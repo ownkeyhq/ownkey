@@ -1,4 +1,18 @@
-import { applyWebhook, lemonSqueezyFor, log, PermanentError, parseWebhook } from "@ownkey/core";
+import {
+  afterPolarOrder,
+  applyPolarEvent,
+  applyWebhook,
+  deliverEmail,
+  lemonSqueezyFor,
+  log,
+  type MailMessage,
+  markDeadEmails,
+  PermanentError,
+  PermanentMailError,
+  parsePolarWebhook,
+  parseWebhook,
+  requeueStaleEmails,
+} from "@ownkey/core";
 import { connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -38,21 +52,28 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     .limit(1);
   if (!row || row.event.status === "processed") return;
   const now = new Date().toISOString();
+  const processed = env.DB.prepare(
+    "UPDATE provider_events SET status = 'processed', processed_at = ?, attempts = attempts + 1, error = NULL, updated_at = ? WHERE id = ? AND status <> 'processed'",
+  ).bind(now, now, eventId);
+  const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
+  if (row.connection.provider === "polar") {
+    const event = parsePolarWebhook(row.event.body ?? "");
+    if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
+    const applied = await applyPolarEvent(ctx, row.connection, event);
+    if (applied.statements.length > 0) await env.DB.batch(applied.statements);
+    if (applied.followUp) await afterPolarOrder(ctx, row.connection, applied.followUp);
+    await processed.run();
+    return;
+  }
   const event = parseWebhook(row.event.body ?? "");
   if (event === null) throw new PermanentError("the stored body is not a Lemon Squeezy webhook");
-  const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
   const statements = await applyWebhook(
     ctx,
     row.connection,
     () => lemonSqueezyFor(ctx, row.connection),
     event,
   );
-  await env.DB.batch([
-    ...statements,
-    env.DB.prepare(
-      "UPDATE provider_events SET status = 'processed', processed_at = ?, attempts = attempts + 1, error = NULL, updated_at = ? WHERE id = ? AND status <> 'processed'",
-    ).bind(now, now, eventId),
-  ]);
+  await env.DB.batch([...statements, processed]);
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -113,6 +134,46 @@ async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
   }
 }
 
+function isMailMessage(body: unknown): body is MailMessage {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    typeof (body as { emailId?: unknown }).emailId === "string" &&
+    ["string", "undefined"].includes(typeof (body as { sealedLink?: unknown }).sealedLink)
+  );
+}
+
+async function consumeEmails(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
+  for (const message of batch.messages) {
+    if (!isMailMessage(message.body)) {
+      log("error", "malformed email message", { queue: batch.queue, messageId: message.id });
+      message.ack();
+      continue;
+    }
+    const mail = message.body;
+    const sellerless = backgroundContext(env, "", (p) => ctx.waitUntil(p));
+    try {
+      await deliverEmail(sellerless, mail);
+      message.ack();
+    } catch (error) {
+      if (error instanceof PermanentMailError) {
+        message.ack();
+        continue;
+      }
+      message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
+    }
+  }
+}
+
+async function consumeDeadEmails(batch: MessageBatch, env: Env, ctx: ExecutionContext) {
+  const ids = batch.messages.flatMap((m) => (isMailMessage(m.body) ? [m.body.emailId] : []));
+  await markDeadEmails(
+    backgroundContext(env, "", (p) => ctx.waitUntil(p)),
+    ids,
+  );
+  for (const message of batch.messages) message.ack();
+}
+
 export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
   const consumers: Record<
     string,
@@ -120,13 +181,24 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
   > = {
     [`ownkey-events-${env.ENVIRONMENT}`]: consumeEvents,
     [`ownkey-events-dlq-${env.ENVIRONMENT}`]: consumeDeadEvents,
+    [`ownkey-email-${env.ENVIRONMENT}`]: consumeEmails,
+    [`ownkey-email-dlq-${env.ENVIRONMENT}`]: consumeDeadEmails,
   };
   const consume = consumers[batch.queue];
   if (consume === undefined) throw new Error(`no consumer for queue ${batch.queue}`);
   await consume(batch, env, ctx);
 }
 
-export async function scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+export async function scheduled(
+  _controller: ScheduledController,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<void> {
+  const requeued = await requeueStaleEmails(
+    backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+    pendingAfterMs,
+  );
+  if (requeued > 0) log("info", "re-enqueued queued emails", { count: requeued });
   const db = drizzle(env.DB);
   const now = Date.now();
   const stale = await db

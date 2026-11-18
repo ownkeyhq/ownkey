@@ -4,7 +4,8 @@ import { type AppEnv, opContext, requireSecretKey } from "./context";
 import { download } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
-import { lemonSqueezyWebhook } from "./webhooks";
+import { mountWeb } from "./web";
+import { lemonSqueezyWebhook, polarWebhook } from "./webhooks";
 import { wordpress } from "./wp";
 
 export const app = new Hono<AppEnv>();
@@ -34,8 +35,12 @@ app.get("/download/:token", download);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
 app.post("/webhooks/lemonsqueezy/:connection_id", lemonSqueezyWebhook);
+app.post("/webhooks/polar/:connection_id", polarWebhook);
+
+mountWeb(app);
 
 mountRest(app, registry, "public");
+mountRest(app, registry, "customer");
 app.use("/v1/*", requireSecretKey);
 mountRest(app, registry, "secret");
 

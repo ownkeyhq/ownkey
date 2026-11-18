@@ -1,0 +1,92 @@
+import type { Polar } from "./client";
+import { type PolarSubscription, polarSubscription } from "./events";
+
+export interface PolarCheckoutInput {
+  productId: string;
+  price: { amount: number; currency: string };
+  email: string;
+  name: string | null;
+  externalCustomerId: string;
+  ownkeyCheckoutId: string;
+  successUrl: string | null;
+}
+
+export interface PolarCheckout {
+  id: string;
+  url: string;
+  expires_at: string;
+}
+
+export async function createPolarCheckout(
+  polar: Polar,
+  input: PolarCheckoutInput,
+): Promise<PolarCheckout> {
+  const body: Record<string, unknown> = {
+    products: [input.productId],
+    customer_email: input.email,
+    external_customer_id: input.externalCustomerId,
+    metadata: { ownkey_checkout_id: input.ownkeyCheckoutId },
+    allow_discount_codes: false,
+    allow_trial: false,
+    ...(input.name ? { customer_name: input.name } : {}),
+    ...(input.successUrl ? { success_url: input.successUrl } : {}),
+  };
+  body.prices = {
+    [input.productId]: [
+      {
+        amount_type: "fixed",
+        price_amount: input.price.amount,
+        price_currency: input.price.currency.toLowerCase(),
+      },
+    ],
+  };
+  const out = await polar.request<PolarCheckout>("POST", "/v1/checkouts/", body);
+  return { id: out.id, url: out.url, expires_at: out.expires_at };
+}
+
+// Polar keeps an ad-hoc checkout price on the subscription it creates and charges it again at
+// every renewal (proved in the sandbox, stage m4 log), so every checkout carries its amount as
+// an ad-hoc price and never depends on the product's catalog price, which the seller can change.
+export function ensurePrice(
+  amount: number,
+  currency: string,
+): { amount: number; currency: string } {
+  return { amount, currency };
+}
+
+async function patchSubscription(
+  polar: Polar,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<PolarSubscription> {
+  const out = await polar.request<unknown>(
+    "PATCH",
+    `/v1/subscriptions/${encodeURIComponent(id)}`,
+    body,
+  );
+  return polarSubscription.parse(out);
+}
+
+export function setNextCharge(polar: Polar, id: string, at: string) {
+  return patchSubscription(polar, id, { current_billing_period_end: at });
+}
+
+export function cancelAtPeriodEnd(polar: Polar, id: string) {
+  return patchSubscription(polar, id, { cancel_at_period_end: true });
+}
+
+export async function customerPortalUrl(
+  polar: Polar,
+  polarCustomerId: string,
+  returnUrl: string | null,
+): Promise<string> {
+  const out = await polar.request<{ customer_portal_url: string }>(
+    "POST",
+    "/v1/customer-sessions/",
+    {
+      customer_id: polarCustomerId,
+      ...(returnUrl ? { return_url: returnUrl } : {}),
+    },
+  );
+  return out.customer_portal_url;
+}

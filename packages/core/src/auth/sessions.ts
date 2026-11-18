@@ -1,0 +1,122 @@
+import { sha256Hex } from "../encoding";
+import { newId } from "../ids";
+
+const crockford = "0123456789abcdefghjkmnpqrstvwxyz";
+
+export const signInCodeMs = 15 * 60 * 1000;
+export const embedTokenMs = 60 * 60 * 1000;
+export const customerSessionMs = 12 * 60 * 60 * 1000;
+export const userSessionMs = 7 * 24 * 60 * 60 * 1000;
+
+export type SessionKind = "user" | "customer" | "embed" | "signin_code";
+
+const prefixes: Record<SessionKind, string> = {
+  signin_code: "okc_",
+  customer: "oks_",
+  embed: "oke_",
+  user: "oku_",
+};
+
+const tokenShape = /^ok[csue]_[0-9a-hjkmnp-tv-z]{32}$/;
+
+function newToken(kind: SessionKind): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let body = "";
+  for (const byte of bytes) body += crockford[byte & 31];
+  return `${prefixes[kind]}${body}`;
+}
+
+export interface Issued {
+  token: string;
+  expiresAt: string;
+}
+
+export async function issueSession(
+  d1: D1Database,
+  kind: SessionKind,
+  sellerId: string,
+  subjectId: string,
+  ttlMs: number,
+  now: Date,
+): Promise<Issued> {
+  const token = newToken(kind);
+  const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+  await d1
+    .prepare(
+      "INSERT INTO sessions (id, seller_id, kind, subject_id, hash, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(
+      newId("ses"),
+      sellerId,
+      kind,
+      subjectId,
+      await sha256Hex(token),
+      expiresAt,
+      now.toISOString(),
+      now.toISOString(),
+    )
+    .run();
+  return { token, expiresAt };
+}
+
+export async function claimSignInCode(
+  d1: D1Database,
+  code: string,
+  subjectPrefix: "cus_" | "usr_",
+  now: Date,
+): Promise<{ sellerId: string; subjectId: string } | null> {
+  if (!code.startsWith(prefixes.signin_code) || !tokenShape.test(code)) return null;
+  const at = now.toISOString();
+  const row = await d1
+    .prepare(
+      `UPDATE sessions SET used_at = ?, updated_at = ?
+       WHERE hash = ? AND kind = 'signin_code' AND used_at IS NULL AND expires_at > ?
+         AND substr(subject_id, 1, 4) = ?
+       RETURNING seller_id, subject_id`,
+    )
+    .bind(at, at, await sha256Hex(code), at, subjectPrefix)
+    .first<{ seller_id: string; subject_id: string }>();
+  return row ? { sellerId: row.seller_id, subjectId: row.subject_id } : null;
+}
+
+export interface SessionRow {
+  sellerId: string;
+  subjectId: string;
+  kind: SessionKind;
+  expiresAt: string;
+}
+
+export async function findSession(
+  d1: D1Database,
+  token: string | null,
+  kinds: SessionKind[],
+  now: Date,
+): Promise<SessionRow | null> {
+  if (token === null || !tokenShape.test(token)) return null;
+  const kind = (Object.entries(prefixes) as [SessionKind, string][]).find(([, p]) =>
+    token.startsWith(p),
+  )?.[0];
+  if (kind === undefined || kind === "signin_code" || !kinds.includes(kind)) return null;
+  const row = await d1
+    .prepare(
+      "SELECT seller_id, subject_id, kind, expires_at FROM sessions WHERE hash = ? AND kind = ? AND expires_at > ? AND used_at IS NULL",
+    )
+    .bind(await sha256Hex(token), kind, now.toISOString())
+    .first<{ seller_id: string; subject_id: string; kind: SessionKind; expires_at: string }>();
+  return row
+    ? {
+        sellerId: row.seller_id,
+        subjectId: row.subject_id,
+        kind: row.kind,
+        expiresAt: row.expires_at,
+      }
+    : null;
+}
+
+export async function endSession(d1: D1Database, token: string, now: Date): Promise<void> {
+  if (!tokenShape.test(token)) return;
+  await d1
+    .prepare("UPDATE sessions SET used_at = ?, updated_at = ? WHERE hash = ? AND used_at IS NULL")
+    .bind(now.toISOString(), now.toISOString(), await sha256Hex(token))
+    .run();
+}

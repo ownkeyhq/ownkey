@@ -1,0 +1,217 @@
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { accountUrlOf } from "../billing/checkouts";
+import { open, seal } from "../crypto/secretbox";
+import { brands, emails, licenses, products } from "../db/schema";
+import { newId } from "../ids";
+import { log } from "../log";
+import type { OpContext } from "../ops/context";
+import { licenseIssued, loginLink, type Rendered } from "./templates";
+
+export interface MailMessage {
+  emailId: string;
+  sealedLink?: string;
+}
+
+const claimStaleMs = 5 * 60 * 1000;
+
+function sealContext(emailId: string): string {
+  return `email:${emailId}:link`;
+}
+
+export async function enqueueEmails(ctx: OpContext, ids: string[]): Promise<void> {
+  if (ids.length === 0 || ctx.mailQueue === null) return;
+  await ctx.mailQueue.sendBatch(ids.map((emailId) => ({ body: { emailId } })));
+}
+
+export async function queuedEmailsOfLicense(ctx: OpContext, licenseId: string): Promise<string[]> {
+  const rows = await ctx.db
+    .select({ id: emails.id })
+    .from(emails)
+    .where(
+      and(eq(emails.licenseId, licenseId), eq(emails.status, "queued"), eq(emails.attempts, 0)),
+    );
+  return rows.map((r) => r.id);
+}
+
+const loginLinkWindowMs = 15 * 60 * 1000;
+const loginLinksPerWindow = 3;
+
+export async function queueLoginLink(
+  ctx: OpContext,
+  input: {
+    sellerId: string;
+    customerId: string | null;
+    brandId: string | null;
+    to: string;
+    link: string;
+  },
+  capped: boolean,
+): Promise<boolean> {
+  const id = newId("eml");
+  const now = ctx.now();
+  const since = new Date(now.getTime() - loginLinkWindowMs).toISOString();
+  const inserted = await ctx.d1
+    .prepare(
+      `INSERT INTO emails (id, seller_id, customer_id, brand_id, template, "to", status, created_at, updated_at)
+       SELECT ?, ?, ?, ?, 'login_link', ?, 'queued', ?, ?
+       WHERE ? = 0 OR (SELECT count(*) FROM emails WHERE "to" = ? AND created_at > ? AND template = 'login_link' AND seller_id = ? AND NOT (status = 'failed' AND attempts = 0)) < ?`,
+    )
+    .bind(
+      id,
+      input.sellerId,
+      input.customerId,
+      input.brandId,
+      input.to,
+      now.toISOString(),
+      now.toISOString(),
+      capped ? 1 : 0,
+      input.to,
+      since,
+      input.sellerId,
+      loginLinksPerWindow,
+    )
+    .run();
+  if (inserted.meta.changes !== 1) return false;
+  try {
+    if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
+    await ctx.mailQueue.send({
+      emailId: id,
+      sealedLink: await seal(ctx.secrets.credentialsKey, input.link, sealContext(id)),
+    });
+  } catch (error) {
+    await ctx.db
+      .update(emails)
+      .set({ status: "failed", error: "enqueue failed", updatedAt: ctx.now().toISOString() })
+      .where(eq(emails.id, id));
+    throw error;
+  }
+  return true;
+}
+
+async function render(
+  ctx: OpContext,
+  row: typeof emails.$inferSelect,
+  message: MailMessage,
+): Promise<{ rendered: Rendered; fromName: string; replyTo: string | null }> {
+  const [brand] =
+    row.brandId === null
+      ? []
+      : await ctx.db.select().from(brands).where(eq(brands.id, row.brandId)).limit(1);
+  const brandName = brand?.name ?? "Ownkey";
+  const fromName = brand?.fromName ?? brandName;
+  const replyTo = brand?.fromEmail ?? null;
+  if (row.template === "license_issued") {
+    if (row.licenseId === null || !brand)
+      throw new PermanentMailError("license email without a license");
+    const [license] = await ctx.db
+      .select({ key: licenses.key, productName: products.name })
+      .from(licenses)
+      .innerJoin(products, eq(products.id, licenses.productId))
+      .where(eq(licenses.id, row.licenseId))
+      .limit(1);
+    if (!license) throw new PermanentMailError("the license is gone");
+    return {
+      rendered: licenseIssued({
+        brandName,
+        productName: license.productName,
+        key: license.key,
+        accountUrl: accountUrlOf(ctx, brand),
+      }),
+      fromName,
+      replyTo,
+    };
+  }
+  if (row.template === "login_link") {
+    if (message.sealedLink === undefined) throw new PermanentMailError("the sign-in link is gone");
+    const link = await open(ctx.secrets.credentialsKey, message.sealedLink, sealContext(row.id));
+    return { rendered: loginLink({ brandName, link }), fromName, replyTo };
+  }
+  throw new PermanentMailError(`unknown template ${row.template}`);
+}
+
+export class PermanentMailError extends Error {}
+
+export async function deliverEmail(ctx: OpContext, message: MailMessage): Promise<void> {
+  const now = ctx.now();
+  const claim = await ctx.d1
+    .prepare(
+      `UPDATE emails SET status = 'sending', attempts = attempts + 1, updated_at = ?
+       WHERE id = ? AND (status IN ('queued', 'failed') OR (status = 'sending' AND updated_at < ?))`,
+    )
+    .bind(now.toISOString(), message.emailId, new Date(now.getTime() - claimStaleMs).toISOString())
+    .run();
+  if (claim.meta.changes !== 1) {
+    const held = await ctx.d1
+      .prepare("SELECT status FROM emails WHERE id = ?")
+      .bind(message.emailId)
+      .first<{ status: string }>();
+    // Another delivery holds a fresh claim (or died holding it): retry until it sends or the
+    // claim goes stale and this one takes it over.
+    if (held?.status === "sending") throw new Error("another delivery holds this email");
+    return;
+  }
+  const [row] = await ctx.db.select().from(emails).where(eq(emails.id, message.emailId)).limit(1);
+  if (!row) return;
+  try {
+    const { rendered, fromName, replyTo } = await render(ctx, row, message);
+    if (ctx.mailer === null || ctx.emailFrom === null)
+      throw new Error("email sending is not set up");
+    await ctx.mailer.send({
+      from: { email: ctx.emailFrom, name: fromName },
+      to: row.to,
+      ...(replyTo ? { replyTo } : {}),
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+    });
+    await ctx.db
+      .update(emails)
+      .set({
+        status: "sent",
+        sentAt: ctx.now().toISOString(),
+        error: null,
+        updatedAt: ctx.now().toISOString(),
+      })
+      .where(eq(emails.id, row.id));
+  } catch (error) {
+    const text = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    await ctx.db
+      .update(emails)
+      .set({ status: "failed", error: text, updatedAt: ctx.now().toISOString() })
+      .where(eq(emails.id, row.id));
+    log("warn", "email send failed", { emailId: row.id, template: row.template, error: text });
+    throw error;
+  }
+}
+
+export async function requeueStaleEmails(ctx: OpContext, olderThanMs: number): Promise<number> {
+  const rows = await ctx.db
+    .select({ id: emails.id })
+    .from(emails)
+    .where(
+      and(
+        eq(emails.status, "queued"),
+        eq(emails.attempts, 0),
+        eq(emails.template, "license_issued"),
+        lt(emails.createdAt, new Date(ctx.now().getTime() - olderThanMs).toISOString()),
+      ),
+    )
+    .limit(100);
+  await enqueueEmails(
+    ctx,
+    rows.map((r) => r.id),
+  );
+  return rows.length;
+}
+
+export async function markDeadEmails(ctx: OpContext, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await ctx.db
+    .update(emails)
+    .set({
+      status: "failed",
+      error: sql`coalesce(${emails.error}, 'dead-lettered')`,
+      updatedAt: ctx.now().toISOString(),
+    })
+    .where(and(inArray(emails.id, ids), sql`${emails.status} <> 'sent'`));
+}

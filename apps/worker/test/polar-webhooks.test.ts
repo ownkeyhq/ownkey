@@ -1,0 +1,974 @@
+import { env } from "cloudflare:test";
+import { addInterval, verifyStandardWebhook } from "@ownkey/core";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, type Json } from "./helpers";
+import {
+  consumeEmails,
+  consumeEvents,
+  deliverPolar,
+  event,
+  fakeProviders,
+  licenseOfOrder,
+  order,
+  type PolarWorld,
+  polarSecret,
+  postPolar,
+  seedPolarWorld,
+  subscription,
+} from "./polar";
+
+let world: PolarWorld;
+let providers: ReturnType<typeof fakeProviders>;
+const mailQueue: string[] = [];
+let seq = 0;
+
+beforeAll(async () => {
+  world = await seedPolarWorld();
+  providers = fakeProviders();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockImplementation((async (
+    messages: Iterable<MessageSendRequest>,
+  ) => {
+    for (const m of messages) mailQueue.push((m.body as { emailId: string }).emailId);
+  }) as never);
+  vi.spyOn(env.EMAIL_QUEUE, "send").mockImplementation((async (body: unknown) => {
+    mailQueue.push((body as { emailId: string }).emailId);
+  }) as never);
+});
+afterAll(() => vi.restoreAllMocks());
+beforeEach(() => {
+  providers.calls.length = 0;
+  mailQueue.length = 0;
+});
+
+function ids() {
+  seq += 1;
+  return { order: `ord_${seq}`, sub: `sub_${seq}`, email: `buyer${seq}@example.com` };
+}
+
+async function rows<T = Json>(sql: string, ...bind: unknown[]): Promise<T[]> {
+  return (
+    await env.DB.prepare(sql)
+      .bind(...bind)
+      .all<T>()
+  ).results;
+}
+
+async function purchase(at = "2026-11-18T10:00:00Z") {
+  const id = ids();
+  const sub = subscription(id.sub, { modifiedAt: at, periodEnd: addInterval(at, "year", 1) });
+  await deliverPolar(
+    world.connection,
+    event(
+      "order.paid",
+      order(id.order, {
+        subscription: sub,
+        email: id.email,
+        createdAt: at,
+        customerId: `pcus_${seq}`,
+      }),
+    ),
+  );
+  return { ...id, sub, license: await licenseOfOrder(world.seller.sellerId, id.order) };
+}
+
+describe("Polar webhook endpoint", () => {
+  it("takes a Standard Webhooks signature and refuses a wrong, old or missing one", async () => {
+    const e = event("subscription.updated", subscription("sub_sig", {}));
+    expect((await postPolar(world.connection, e, { "webhook-signature": "v1,AAAA" })).status).toBe(
+      401,
+    );
+    expect((await postPolar(world.connection, e, {}, "polar_whs_other_secret_0000")).status).toBe(
+      401,
+    );
+    const old = String(Math.floor(Date.now() / 1000) - 600);
+    expect((await postPolar(world.connection, e, { "webhook-timestamp": old })).status).toBe(401);
+    expect((await postPolar(world.connection, e, { "webhook-id": "" })).status).toBe(401);
+    expect((await postPolar("con_doesnotexist0000000", e)).status).toBe(404);
+    expect((await postPolar(world.lsConnection, e)).status).toBe(404);
+    const notJson = { id: "msg_notjson", raw: "{not json" };
+    expect((await postPolar(world.connection, notJson)).status).toBe(400);
+    expect((await postPolar(world.connection, e)).status).toBe(200);
+  });
+
+  it("verifies the Standard Webhooks test vector with a whsec_ secret", async () => {
+    const headers = {
+      id: "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      timestamp: "1614265330",
+      signature: "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+    };
+    const raw = '{"test": 2432232314}';
+    const at = new Date(1614265330 * 1000);
+    const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+    expect(await verifyStandardWebhook(secret, headers, raw, at)).toBe(true);
+    expect(await verifyStandardWebhook(secret, headers, `${raw} `, at)).toBe(false);
+  });
+
+  it("rule-18: a redelivered event id is acknowledged as a duplicate once processed", async () => {
+    const e = event("subscription.updated", subscription("sub_dup", {}));
+    await deliverPolar(world.connection, e);
+    const again = await postPolar(world.connection, e);
+    expect(again).toEqual({ status: 200, body: { received: true, duplicate: true } });
+    expect(
+      await rows(
+        "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+        world.connection,
+        e.id,
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("a new purchase on Polar", () => {
+  it("issues a key {PREFIX}-XXXX-XXXX-XXXX-XXXX for the buyer and queues its email", async () => {
+    const p = await purchase();
+    expect(p.license.key).toMatch(/^LZB(-[0-9A-HJKMNP-TV-Z]{4}){4}$/);
+    expect(p.license).toMatchObject({
+      source: "polar",
+      plan_id: world.plan.id,
+      paid_until: "2027-11-18T10:00:00.000Z",
+      activation_limit: 1,
+      locked_renewal_amount: 4900,
+      locked_renewal_currency: "USD",
+    });
+    const [customer] = await rows(
+      "SELECT email FROM customers WHERE id = ?",
+      p.license.customer_id,
+    );
+    expect(customer.email).toBe(p.email);
+    expect(
+      await rows(
+        "SELECT external_customer_id FROM customer_accounts WHERE customer_id = ?",
+        p.license.customer_id,
+      ),
+    ).toEqual([{ external_customer_id: "pcus_1" }]);
+    const [payment] = await rows(
+      "SELECT kind, amount, currency, license_id FROM payments WHERE external_payment_id = ?",
+      p.order,
+    );
+    expect(payment).toEqual({
+      kind: "new",
+      amount: 4118,
+      currency: "USD",
+      license_id: p.license.id,
+    });
+    const [sub] = await rows(
+      "SELECT license_id, status FROM subscriptions WHERE external_subscription_id = ?",
+      p.sub.id,
+    );
+    expect(sub).toEqual({ license_id: p.license.id, status: "active" });
+    const emails = await rows(
+      'SELECT id, template, status, "to" FROM emails WHERE license_id = ?',
+      p.license.id,
+    );
+    expect(emails).toEqual([
+      { id: expect.any(String), template: "license_issued", status: "queued", to: p.email },
+    ]);
+    expect(mailQueue).toEqual([emails[0].id]);
+  });
+
+  it("sends the key email once through the binding and logs it as sent", async () => {
+    const p = await purchase();
+    const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "m1" });
+    const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
+    await consumeEmails([email.id]);
+    await consumeEmails([email.id]);
+    expect(send).toHaveBeenCalledTimes(1);
+    const message = send.mock.calls[0]?.[0] as Json;
+    expect(message.to).toBe(p.email);
+    expect(message.from).toEqual({ email: "noreply@ownkey.dev", name: "Lazy Blocks" });
+    expect(message.replyTo).toBe("support@lazyblocks.example");
+    expect(message.subject).toBe("Your Lazy Blocks Pro license key");
+    expect(message.text).toContain(p.license.key);
+    expect(message.text).toContain(`/account/${world.brand.slug}`);
+    const [row] = await rows("SELECT status, attempts, sent_at FROM emails WHERE id = ?", email.id);
+    expect(row).toMatchObject({ status: "sent", attempts: 1 });
+    send.mockRestore();
+  });
+
+  it("retries a failed send through the queue and records the error", async () => {
+    const p = await purchase();
+    const send = vi.spyOn(env.EMAIL, "send").mockRejectedValue(new Error("sending_not_ready"));
+    const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
+    const result = await consumeEmails([email.id]);
+    expect(result.retryMessages).toHaveLength(1);
+    const [row] = await rows("SELECT status, error FROM emails WHERE id = ?", email.id);
+    expect(row).toEqual({ status: "failed", error: "sending_not_ready" });
+    send.mockResolvedValue({ messageId: "m2" });
+    await consumeEmails([email.id]);
+    expect((await rows("SELECT status FROM emails WHERE id = ?", email.id))[0].status).toBe("sent");
+    send.mockRestore();
+  });
+
+  it("rule-18: the same order delivered again under a new event id changes nothing", async () => {
+    const p = await purchase();
+    const before = await rows(
+      "SELECT count(*) AS n FROM licenses WHERE seller_id = ?",
+      world.seller.sellerId,
+    );
+    await deliverPolar(
+      world.connection,
+      event("order.paid", order(p.order, { subscription: p.sub, email: p.email })),
+    );
+    expect(
+      await rows("SELECT count(*) AS n FROM licenses WHERE seller_id = ?", world.seller.sellerId),
+    ).toEqual(before);
+    expect(
+      await rows("SELECT id FROM payments WHERE external_payment_id = ?", p.order),
+    ).toHaveLength(1);
+    expect(await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id)).toHaveLength(1);
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      p.license.paid_until,
+    );
+  });
+
+  it("links a subscription that arrived before its order", async () => {
+    const id = ids();
+    const sub = subscription(id.sub, { modifiedAt: "2026-11-18T10:00:00Z" });
+    await deliverPolar(world.connection, event("subscription.active", sub));
+    expect(
+      (
+        await rows(
+          "SELECT license_id FROM subscriptions WHERE external_subscription_id = ?",
+          id.sub,
+        )
+      )[0].license_id,
+    ).toBeNull();
+    await deliverPolar(
+      world.connection,
+      event("order.paid", order(id.order, { subscription: sub, email: id.email })),
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, id.order);
+    expect(
+      (
+        await rows(
+          "SELECT license_id FROM subscriptions WHERE external_subscription_id = ?",
+          id.sub,
+        )
+      )[0].license_id,
+    ).toBe(license.id);
+  });
+});
+
+describe("renewals on Polar", () => {
+  it("rule-07: a cycle payment adds one interval to the later of paid_at and paid_until, once", async () => {
+    const p = await purchase();
+    const cycle = order(`${p.order}_c1`, {
+      subscription: p.sub,
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:15:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", cycle));
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      addInterval("2027-11-18T10:15:00.000Z", "year", 1),
+    );
+    await deliverPolar(world.connection, event("order.paid", cycle));
+    expect(
+      await rows("SELECT id FROM payments WHERE external_payment_id = ?", cycle.id),
+    ).toHaveLength(1);
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      "2028-11-18T10:15:00.000Z",
+    );
+    const early = order(`${p.order}_c2`, {
+      subscription: p.sub,
+      reason: "subscription_cycle",
+      createdAt: "2028-01-01T00:00:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", early));
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      "2029-11-18T10:15:00.000Z",
+    );
+  });
+
+  it("rule-05: a refund voids only its own period; a partial refund voids nothing", async () => {
+    const p = await purchase();
+    const cycle = order(`${p.order}_r1`, {
+      subscription: p.sub,
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:00:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", cycle));
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      "2028-11-18T10:00:00.000Z",
+    );
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...cycle, refunded_amount: 1000 }),
+    );
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
+      "2028-11-18T10:00:00.000Z",
+    );
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...cycle, refunded_amount: 4118 }),
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, p.order);
+    expect(license.paid_until).toBe("2027-11-18T10:00:00.000Z");
+    expect(license.disabled_at).toBeNull();
+    const periods = await rows(
+      "SELECT ends_at, voided_at IS NOT NULL AS voided FROM license_periods WHERE license_id = ? ORDER BY starts_at",
+      license.id,
+    );
+    expect(periods).toEqual([
+      { ends_at: "2027-11-18T10:00:00.000Z", voided: 0 },
+      { ends_at: "2028-11-18T10:00:00.000Z", voided: 1 },
+    ]);
+  });
+
+  it("rule-06: a refund of the first payment disables; a replayed payment never revives it", async () => {
+    const p = await purchase();
+    const first = order(p.order, { subscription: p.sub, email: p.email });
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...first, refunded_amount: 4118 }),
+    );
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).disabled_reason).toBe("refund");
+    await deliverPolar(world.connection, event("order.paid", first));
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).disabled_reason).toBe("refund");
+  });
+
+  it("rule-06: an older subscription snapshot never overwrites a newer one; ended stays ended", async () => {
+    const p = await purchase();
+    await deliverPolar(
+      world.connection,
+      event("subscription.canceled", {
+        ...p.sub,
+        status: "canceled",
+        modified_at: "2026-12-01T00:00:00Z",
+      }),
+    );
+    await deliverPolar(
+      world.connection,
+      event("subscription.updated", {
+        ...p.sub,
+        status: "active",
+        modified_at: "2026-11-20T00:00:00Z",
+      }),
+    );
+    expect(
+      (
+        await rows("SELECT status FROM subscriptions WHERE external_subscription_id = ?", p.sub.id)
+      )[0].status,
+    ).toBe("ended");
+  });
+
+  it("refunds out of order wait for their payment", async () => {
+    const id = ids();
+    const sub = subscription(id.sub, {});
+    const paid = order(id.order, { subscription: sub, email: id.email });
+    await postPolar(world.connection, event("order.refunded", { ...paid, refunded_amount: 4118 }));
+    const [pending] = await rows(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'order.refunded' AND status = 'pending'",
+      world.connection,
+    );
+    const result = await consumeEvents([pending.id]);
+    expect(result.retryMessages).toHaveLength(1);
+    await deliverPolar(world.connection, event("order.paid", paid));
+    await consumeEvents([pending.id]);
+    expect((await licenseOfOrder(world.seller.sellerId, id.order)).disabled_reason).toBe("refund");
+  });
+});
+
+async function importedLicense(locked: number, paidUntil = "2026-12-20T00:00:00.000Z") {
+  seq += 1;
+  const licenseId = `lic_imported${seq}`;
+  const customerId = `cus_imported${seq}`;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)").bind(
+      customerId,
+      world.seller.sellerId,
+      `renew${seq}@example.com`,
+    ),
+    env.DB.prepare(
+      `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, paid_until, activation_limit, locked_renewal_amount, locked_renewal_currency, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'USD', 'lemonsqueezy')`,
+    ).bind(
+      licenseId,
+      world.seller.sellerId,
+      `IMPORTED-${seq}`,
+      `IMPORTED-${seq}`,
+      world.product.id,
+      world.plan.id,
+      customerId,
+      paidUntil,
+      locked,
+    ),
+    env.DB.prepare(
+      "INSERT INTO license_periods (id, seller_id, license_id, starts_at, ends_at, created_at) VALUES (?, ?, ?, '2025-12-20T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z')",
+    ).bind(`per_${licenseId.slice(4)}`, world.seller.sellerId, licenseId, paidUntil),
+  ]);
+  return { licenseId, customerId };
+}
+
+async function lsSubscription(
+  licenseId: string,
+  status: string,
+  cancel: boolean,
+  periodEnd = "2027-01-15T00:00:00.000Z",
+) {
+  seq += 1;
+  await env.DB.prepare(
+    "INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, cancel_at_period_end, current_period_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(
+      `sub_ls${seq}`,
+      world.seller.sellerId,
+      licenseId,
+      world.lsConnection,
+      `${700 + seq}`,
+      status,
+      cancel ? 1 : 0,
+      periodEnd,
+    )
+    .run();
+  return `${700 + seq}`;
+}
+
+describe("renewal checkouts", () => {
+  it("rule-08: a renewal checkout charges the locked price, whatever the plan's price is now", async () => {
+    const { licenseId } = await importedLicense(3900);
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
+      renewal_amount: 5900,
+      price_amount: 5900,
+    });
+    const res = await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      kind: "renewal",
+      amount: 3900,
+      currency: "USD",
+      status: "open",
+      license_id: licenseId,
+    });
+    const call = providers.calls.find((c) => c.path === "sandbox-api.polar.sh/v1/checkouts/");
+    expect(call?.body).toMatchObject({
+      products: [expect.stringMatching(/^prod-personal-/)],
+      prices: {
+        [call?.body.products[0]]: [
+          { amount_type: "fixed", price_amount: 3900, price_currency: "usd" },
+        ],
+      },
+      metadata: { ownkey_checkout_id: res.body.id },
+      external_customer_id: expect.stringMatching(/^cus_imported/),
+    });
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
+      renewal_amount: 4900,
+      price_amount: 4900,
+    });
+  });
+
+  it("keeps one open checkout per license, also for two presses at once", async () => {
+    const { licenseId } = await importedLicense(3900);
+    const [a, b] = await Promise.all([
+      api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`),
+      api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`),
+    ]);
+    expect(a.body.id).toBe(b.body.id);
+    const again = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/licenses/${licenseId}/renewal-checkout`,
+    );
+    expect(again.body.id).toBe(a.body.id);
+    expect(
+      await rows("SELECT id FROM checkouts WHERE license_id = ? AND status = 'open'", licenseId),
+    ).toHaveLength(1);
+  });
+
+  it("rule-10: refuses a renewal while a subscription on the license will charge again", async () => {
+    const active = await importedLicense(3900);
+    await lsSubscription(active.licenseId, "active", false);
+    const refused = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/licenses/${active.licenseId}/renewal-checkout`,
+    );
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("not_renewable");
+    const pastDue = await importedLicense(3900);
+    await lsSubscription(pastDue.licenseId, "past_due", false);
+    expect(
+      (await api(world.seller.admin, "POST", `/v1/licenses/${pastDue.licenseId}/renewal-checkout`))
+        .body.error.message,
+    ).toMatch(/payment method/);
+    const cancelled = await importedLicense(3900);
+    await lsSubscription(cancelled.licenseId, "active", true);
+    expect(
+      (
+        await api(
+          world.seller.admin,
+          "POST",
+          `/v1/licenses/${cancelled.licenseId}/renewal-checkout`,
+        )
+      ).status,
+    ).toBe(200);
+  });
+
+  it("rule-10: a subscription on a connection that closes before its next charge is renewable", async () => {
+    const { licenseId } = await importedLicense(3900);
+    await lsSubscription(licenseId, "active", false, "2027-05-01T00:00:00.000Z");
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+      state: "legacy",
+      closes_at: "2027-03-31T00:00:00.000Z",
+    });
+    const res = await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`);
+    expect(res.status).toBe(200);
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+      state: "active",
+      closes_at: null,
+    });
+  });
+
+  it("renews the same key from paid_until, moves the next charge there, and cancels the other subscription (rule-10)", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const lsSub = await lsSubscription(licenseId, "active", false, "2027-05-01T00:00:00.000Z");
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+      state: "legacy",
+      closes_at: "2027-03-31T00:00:00.000Z",
+    });
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const id = ids();
+    const sub = subscription(id.sub, {
+      amount: 3900,
+      metadata: { ownkey_checkout_id: checkout.id },
+    });
+    providers.subs.set(id.sub, sub);
+    providers.calls.length = 0;
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(id.order, {
+          subscription: sub,
+          metadata: { ownkey_checkout_id: checkout.id },
+          externalId: checkout.customer_id,
+          net: 3277,
+        }),
+      ),
+    );
+    const [license] = await rows("SELECT key, paid_until FROM licenses WHERE id = ?", licenseId);
+    expect(license).toEqual({
+      key: expect.stringMatching(/^IMPORTED-/),
+      paid_until: "2028-03-20T00:00:00.000Z",
+    });
+    const [payment] = await rows(
+      "SELECT kind, license_id, checkout_id FROM payments WHERE external_payment_id = ?",
+      id.order,
+    );
+    expect(payment).toEqual({ kind: "renewal", license_id: licenseId, checkout_id: checkout.id });
+    expect((await rows("SELECT status FROM checkouts WHERE id = ?", checkout.id))[0].status).toBe(
+      "paid",
+    );
+    expect(providers.calls).toContainEqual({
+      method: "PATCH",
+      path: `sandbox-api.polar.sh/v1/subscriptions/${id.sub}`,
+      body: { current_billing_period_end: "2028-03-20T00:00:00.000Z" },
+    });
+    expect(providers.calls).toContainEqual({
+      method: "DELETE",
+      path: `api.lemonsqueezy.com/v1/subscriptions/${lsSub}`,
+      body: null,
+    });
+    const [ls] = await rows(
+      "SELECT cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
+      lsSub,
+    );
+    expect(ls.cancel_at_period_end).toBe(1);
+    const [polar] = await rows(
+      "SELECT current_period_end, license_id FROM subscriptions WHERE external_subscription_id = ?",
+      id.sub,
+    );
+    expect(polar).toEqual({
+      current_period_end: "2028-03-20T00:00:00.000Z",
+      license_id: licenseId,
+    });
+    expect(await rows("SELECT id FROM emails WHERE license_id = ?", licenseId)).toHaveLength(0);
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+      state: "active",
+      closes_at: null,
+    });
+  });
+
+  it("refuses a renewal of a lifetime or disabled license", async () => {
+    const { licenseId } = await importedLicense(3900);
+    await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/disable`, {
+      reason: "manual",
+    });
+    const res = await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`);
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toMatch(/disabled/);
+  });
+});
+
+describe("Polar connections", () => {
+  it("takes an organization id as store_id and never returns the token or secret", async () => {
+    const bad = await api(world.seller.admin, "POST", "/v1/connections", {
+      brand: world.brand.id,
+      provider: "polar",
+      mode: "sandbox",
+      api_key: "polar_oat_test_0123456789abcdefghij",
+      store_id: "11111",
+    });
+    expect(bad.status).toBe(400);
+    const list = await api(world.seller.admin, "GET", "/v1/connections");
+    expect(list.text).not.toContain("polar_oat_test");
+    expect(list.text).not.toContain(polarSecret);
+    const test = await api(world.seller.admin, "POST", `/v1/connections/${world.connection}/test`);
+    expect(test.body).toMatchObject({ ok: true, store: { name: "Lazy Blocks" } });
+  });
+});
+
+describe("review round 1", () => {
+  it("sends the locked price as an ad-hoc price even when it equals the mapped catalog price", async () => {
+    const { licenseId } = await importedLicense(4900);
+    providers.calls.length = 0;
+    expect(
+      (await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)).status,
+    ).toBe(200);
+    const call = providers.calls.find((c) => c.path === "sandbox-api.polar.sh/v1/checkouts/");
+    expect(Object.values(call?.body.prices ?? {})).toEqual([
+      [{ amount_type: "fixed", price_amount: 4900, price_currency: "usd" }],
+    ]);
+  });
+
+  it("refuses a plan checkout whose first price differs from its renewal price", async () => {
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, { price_amount: 2900 });
+    const refused = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {
+      email: "first@example.com",
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("price_differs");
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, { price_amount: 4900 });
+    providers.calls.length = 0;
+    const ok = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {
+      email: "first@example.com",
+    });
+    expect(ok.body).toMatchObject({ kind: "new", amount: 4900 });
+    const call = providers.calls.find((c) => c.path === "sandbox-api.polar.sh/v1/checkouts/");
+    expect(Object.values(call?.body.prices ?? {})).toEqual([
+      [{ amount_type: "fixed", price_amount: 4900, price_currency: "usd" }],
+    ]);
+  });
+
+  it("marks an event type Ownkey does not use as processed", async () => {
+    const e = event("checkout.updated", { id: "pchk_x" });
+    await deliverPolar(world.connection, e);
+    const [row] = await rows(
+      "SELECT status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+      world.connection,
+      e.id,
+    );
+    expect(row).toEqual({ status: "processed", error: null });
+  });
+
+  it("retries an email while another delivery holds a fresh claim, and sends it once", async () => {
+    const p = await purchase();
+    const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
+    await env.DB.prepare(
+      "UPDATE emails SET status = 'sending', attempts = 1, updated_at = ? WHERE id = ?",
+    )
+      .bind(new Date().toISOString(), email.id)
+      .run();
+    const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "m3" });
+    expect((await consumeEmails([email.id])).retryMessages).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+    await env.DB.prepare("UPDATE emails SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?")
+      .bind(email.id)
+      .run();
+    await consumeEmails([email.id]);
+    expect(send).toHaveBeenCalledTimes(1);
+    send.mockRestore();
+  });
+
+  it("links a subscription the order names only by id", async () => {
+    const id = ids();
+    await deliverPolar(world.connection, event("subscription.active", subscription(id.sub, {})));
+    await deliverPolar(
+      world.connection,
+      event("order.paid", {
+        ...order(id.order, {
+          email: id.email,
+          customerId: `pcus_${id.sub}`,
+          reason: "subscription_create",
+        }),
+        subscription_id: id.sub,
+      }),
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, id.order);
+    expect(
+      (
+        await rows(
+          "SELECT license_id FROM subscriptions WHERE external_subscription_id = ?",
+          id.sub,
+        )
+      )[0].license_id,
+    ).toBe(license.id);
+  });
+
+  it("matches a renewal order by its provider checkout id when the metadata is missing", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const [row] = await rows(
+      "SELECT external_checkout_id FROM checkouts WHERE id = ?",
+      checkout.id,
+    );
+    const id = ids();
+    const sub = subscription(id.sub, { amount: 3900 });
+    await deliverPolar(
+      world.connection,
+      event("order.paid", {
+        ...order(id.order, { subscription: sub, net: 3277, customerId: `pcus_${id.sub}` }),
+        checkout_id: row.external_checkout_id,
+      }),
+    );
+    expect(await licenseOfOrder(world.seller.sellerId, id.order)).toBeNull();
+    expect(
+      (await rows("SELECT paid_until FROM licenses WHERE id = ?", licenseId))[0].paid_until,
+    ).toBe("2028-03-20T00:00:00.000Z");
+  });
+
+  it("rule-10: replaying an older subscription's order never cancels its successor", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const first = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const a = ids();
+    const subA = subscription(a.sub, { amount: 3900, metadata: { ownkey_checkout_id: first.id } });
+    const orderA = order(a.order, {
+      subscription: subA,
+      metadata: { ownkey_checkout_id: first.id },
+      net: 3277,
+      customerId: `pcus_${a.sub}`,
+    });
+    await deliverPolar(world.connection, event("order.paid", orderA));
+    await deliverPolar(
+      world.connection,
+      event("subscription.canceled", {
+        ...subA,
+        status: "canceled",
+        modified_at: "2027-04-01T00:00:00Z",
+      }),
+    );
+    const second = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const b = ids();
+    const subB = subscription(b.sub, {
+      amount: 3900,
+      metadata: { ownkey_checkout_id: second.id },
+      modifiedAt: "2027-04-02T00:00:00Z",
+    });
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(b.order, {
+          subscription: subB,
+          metadata: { ownkey_checkout_id: second.id },
+          net: 3277,
+          customerId: `pcus_${b.sub}`,
+          createdAt: "2027-04-02T00:00:00Z",
+        }),
+      ),
+    );
+    providers.calls.length = 0;
+    await deliverPolar(world.connection, event("order.paid", orderA));
+    expect(providers.calls.filter((c) => c.method === "PATCH" && c.path.endsWith(b.sub))).toEqual(
+      [],
+    );
+    expect(
+      (
+        await rows(
+          "SELECT cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
+          b.sub,
+        )
+      )[0].cancel_at_period_end,
+    ).toBe(0);
+  });
+});
+
+describe("review round 2", () => {
+  for (const [what, snapshot] of [
+    ["already set to cancel", { cancel: true }],
+    ["past due", { status: "past_due" }],
+  ] as const) {
+    it(`rule-10: a renewal's new subscription ${what} still cancels the old charging one`, async () => {
+      const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+      const lsSub = await lsSubscription(licenseId, "active", false, "2027-05-01T00:00:00.000Z");
+      await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+        state: "legacy",
+        closes_at: "2027-03-31T00:00:00.000Z",
+      });
+      const checkout = (
+        await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+      ).body;
+      const id = ids();
+      const sub = subscription(id.sub, {
+        amount: 3900,
+        metadata: { ownkey_checkout_id: checkout.id },
+        ...snapshot,
+      });
+      providers.calls.length = 0;
+      await deliverPolar(
+        world.connection,
+        event(
+          "order.paid",
+          order(id.order, {
+            subscription: sub,
+            metadata: { ownkey_checkout_id: checkout.id },
+            net: 3277,
+            customerId: `pcus_${id.sub}`,
+          }),
+        ),
+      );
+      expect(providers.calls).toContainEqual({
+        method: "DELETE",
+        path: `api.lemonsqueezy.com/v1/subscriptions/${lsSub}`,
+        body: null,
+      });
+      await api(world.seller.admin, "PUT", `/v1/connections/${world.lsConnection}/state`, {
+        state: "active",
+        closes_at: null,
+      });
+    });
+  }
+
+  it("charges and locks the plan's renewal price, and refuses a recurring plan without one", async () => {
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
+      renewal_amount: null,
+      price_amount: 4500,
+    });
+    const refused = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {
+      email: "locked@example.com",
+    });
+    expect(refused.body.error?.code).toBe("no_price");
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
+      renewal_amount: 4900,
+      price_amount: 4900,
+    });
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {
+        email: "locked@example.com",
+      })
+    ).body;
+    const id = ids();
+    const sub = subscription(id.sub, {
+      amount: 4900,
+      metadata: { ownkey_checkout_id: checkout.id },
+    });
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(id.order, {
+          subscription: sub,
+          metadata: { ownkey_checkout_id: checkout.id },
+          customerId: `pcus_${id.sub}`,
+          email: "locked@example.com",
+        }),
+      ),
+    );
+    expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+      locked_renewal_amount: 4900,
+      locked_renewal_currency: "USD",
+    });
+  });
+
+  it("rule-10: an older subscription's order arriving after its successor's cancels nothing", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const first = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const a = ids();
+    const subA = subscription(a.sub, { amount: 3900, metadata: { ownkey_checkout_id: first.id } });
+    const orderA = order(a.order, {
+      subscription: subA,
+      metadata: { ownkey_checkout_id: first.id },
+      net: 3277,
+      customerId: `pcus_${a.sub}`,
+      createdAt: "2026-11-18T10:00:00Z",
+    });
+    const b = ids();
+    const subB = subscription(b.sub, { amount: 3900, modifiedAt: "2027-04-02T00:00:00Z" });
+    await deliverPolar(
+      world.connection,
+      event("order.paid", {
+        ...order(b.order, {
+          subscription: subB,
+          net: 3277,
+          customerId: `pcus_${b.sub}`,
+          createdAt: "2027-04-02T00:00:00Z",
+          reason: "subscription_create",
+        }),
+        checkout_id: null,
+      }),
+    );
+    await env.DB.prepare(
+      "UPDATE subscriptions SET license_id = ? WHERE external_subscription_id = ?",
+    )
+      .bind(licenseId, b.sub)
+      .run();
+    await env.DB.prepare("UPDATE payments SET license_id = ? WHERE external_payment_id = ?")
+      .bind(licenseId, b.order)
+      .run();
+    providers.calls.length = 0;
+    await deliverPolar(world.connection, event("order.paid", orderA));
+    expect(providers.calls.filter((c) => c.method === "PATCH" && c.path.endsWith(b.sub))).toEqual(
+      [],
+    );
+    expect(
+      (
+        await rows(
+          "SELECT cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
+          b.sub,
+        )
+      )[0].cancel_at_period_end,
+    ).toBe(0);
+  });
+
+  it("rule-10: replaying the order of an ended subscription cancels nothing", async () => {
+    const { licenseId } = await importedLicense(3900, "2027-03-20T00:00:00.000Z");
+    const lsSub = await lsSubscription(licenseId, "active", true);
+    const checkout = (
+      await api(world.seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`)
+    ).body;
+    const a = ids();
+    const subA = subscription(a.sub, {
+      amount: 3900,
+      metadata: { ownkey_checkout_id: checkout.id },
+    });
+    const orderA = order(a.order, {
+      subscription: subA,
+      metadata: { ownkey_checkout_id: checkout.id },
+      net: 3277,
+      customerId: `pcus_${a.sub}`,
+    });
+    await deliverPolar(world.connection, event("order.paid", orderA));
+    await deliverPolar(
+      world.connection,
+      event("subscription.revoked", {
+        ...subA,
+        status: "canceled",
+        modified_at: "2027-01-01T00:00:00Z",
+      }),
+    );
+    await env.DB.prepare(
+      "UPDATE subscriptions SET cancel_at_period_end = 0 WHERE external_subscription_id = ?",
+    )
+      .bind(lsSub)
+      .run();
+    providers.calls.length = 0;
+    await deliverPolar(
+      world.connection,
+      event("order.paid", {
+        ...orderA,
+        subscription: { ...subA, status: "canceled", modified_at: "2027-01-01T00:00:00Z" },
+      }),
+    );
+    expect(providers.calls.filter((c) => c.path.endsWith(`/subscriptions/${lsSub}`))).toEqual([]);
+  });
+});

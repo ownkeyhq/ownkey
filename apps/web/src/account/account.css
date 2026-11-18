@@ -1,0 +1,91 @@
+.account {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.embedded .account {
+  max-width: none;
+  padding: 4px;
+}
+
+.account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 36px;
+}
+
+.account-user {
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.brand-logo {
+  display: block;
+  max-height: 32px;
+  max-width: 200px;
+  object-fit: contain;
+}
+
+.brand-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sign-in {
+  max-width: 400px;
+}
+
+.license {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.license h2 {
+  margin-bottom: 2px;
+}
+
+.sites-head {
+  align-items: baseline;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.site-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site {
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.site:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.sites > .muted {
+  padding-top: 8px;
+}
+
+.license-actions .warn {
+  flex-basis: 100%;
+}
+
+@media (max-width: 520px) {
+  .license {
+    padding: 16px;
+  }
+}

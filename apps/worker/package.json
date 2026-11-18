@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "pnpm --filter @ownkey/web build && vitest run",
     "types": "wrangler types --env staging --strict-vars false"
   },
   "dependencies": {

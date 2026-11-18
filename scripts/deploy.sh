@@ -14,6 +14,8 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 sha=$(git rev-parse HEAD)
 
+pnpm --filter @ownkey/web build
+
 pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 pnpm exec wrangler deploy --env "$env" --var "COMMIT_SHA:$sha"
 

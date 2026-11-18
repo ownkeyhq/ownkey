@@ -1,4 +1,6 @@
 import {
+  bearerKey,
+  findSession,
   nonPathInput,
   type Op,
   pathParams,
@@ -60,12 +62,41 @@ function uploadOf(c: Context<AppEnv>): Upload {
 
 const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
-export function mountRest(app: Hono<AppEnv>, registry: Registry, which: "public" | "secret"): void {
+type Mount = "public" | "customer" | "secret";
+
+function mountOf(op: Op): Mount {
+  return op.scope === "public" ? "public" : op.scope === "customer" ? "customer" : "secret";
+}
+
+async function customerAuth(c: Context<AppEnv>): Promise<Refusal | null> {
+  const session = await findSession(
+    c.env.DB,
+    bearerKey(c.req.header("authorization")),
+    ["customer", "embed"],
+    new Date(),
+  );
+  if (session === null) {
+    return new Refusal("invalid_session", "Sign in again: the session is missing or expired", 401);
+  }
+  c.set("auth", {
+    sellerId: session.sellerId,
+    scope: "customer",
+    apiKeyId: `session:${session.kind}`,
+    customerId: session.subjectId,
+  });
+  return null;
+}
+
+export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): void {
   for (const op of registry.values()) {
-    if ((op.scope === "public") !== (which === "public")) continue;
+    if (mountOf(op) !== which) continue;
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
     app.on(op.http.method, honoPath, async (c) => {
       try {
+        if (which === "customer") {
+          const refused = await customerAuth(c);
+          if (refused) return refusal(c, refused);
+        }
         const params: Record<string, string> = {};
         for (const name of pathParams(op.http.path)) params[name] = c.req.param(name) ?? "";
         const rest = usesQuery(op) ? queryInput(op, new URL(c.req.url)) : await jsonInput(c);

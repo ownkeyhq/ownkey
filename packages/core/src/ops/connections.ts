@@ -4,6 +4,7 @@ import { open, seal } from "../crypto/secretbox";
 import { connections } from "../db/schema";
 import { newId } from "../ids";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
+import { Polar } from "../providers/polar/client";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import {
@@ -18,7 +19,11 @@ import {
   unique,
 } from "./shared";
 
-const provider = z.enum(["lemonsqueezy"]);
+const provider = z.enum(["lemonsqueezy", "polar"]);
+const storeShape = {
+  lemonsqueezy: /^\d{1,12}$/,
+  polar: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+};
 const state = z.enum(["active", "legacy", "closed"]);
 
 const connectionOut = z.object({
@@ -86,6 +91,13 @@ export async function lemonSqueezyFor(ctx: OpContext, row: ConnectionRow): Promi
   return new LemonSqueezy((await connectionCredentials(ctx, row)).api_key, ctx.fetch);
 }
 
+export async function polarFor(ctx: OpContext, row: ConnectionRow): Promise<Polar> {
+  if (row.provider !== "polar") {
+    throw new Refusal("invalid_input", `Connection ${row.id} is not a Polar connection`, 400);
+  }
+  return new Polar((await connectionCredentials(ctx, row)).api_key, row.mode, ctx.fetch);
+}
+
 export const connectionOps = [
   defineOp({
     name: "connections.list",
@@ -112,16 +124,21 @@ export const connectionOps = [
   defineOp({
     name: "connections.create",
     summary:
-      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id. Credentials are stored encrypted and never returned.",
+      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Credentials are stored encrypted and never returned.",
     scope: "admin",
-    input: z.object({
-      brand: ref("brand"),
-      provider,
-      mode: z.enum(["live", "sandbox"]),
-      api_key: z.string().min(20).max(4000),
-      store_id: z.string().regex(/^\d{1,12}$/, "the numeric store id"),
-      webhook_secret: z.string().min(6).max(200).optional(),
-    }),
+    input: z
+      .object({
+        brand: ref("brand"),
+        provider,
+        mode: z.enum(["live", "sandbox"]),
+        api_key: z.string().min(20).max(4000),
+        store_id: z.string().max(100),
+        webhook_secret: z.string().min(6).max(200).optional(),
+      })
+      .refine((i) => storeShape[i.provider].test(i.store_id), {
+        message: "store_id: the Lemon Squeezy store number, or the Polar organization id",
+        path: ["store_id"],
+      }),
     output: connectionOut,
     http: { method: "POST", path: "/v1/connections" },
     handler: async (ctx, input) => {
@@ -214,6 +231,23 @@ export const connectionOps = [
     http: { method: "POST", path: "/v1/connections/{connection}/test" },
     handler: async (ctx, input) => {
       const row = await findConnection(ctx, input.connection);
+      if (row.provider === "polar") {
+        const polar = await polarFor(ctx, row);
+        try {
+          const org = await polar.request<{ id: string; name: string; website?: string | null }>(
+            "GET",
+            `/v1/organizations/${row.externalStoreId}`,
+          );
+          return {
+            ok: true,
+            store: { id: org.id, name: org.name, url: org.website ?? null },
+            error: null,
+          };
+        } catch (error) {
+          if (error instanceof Refusal) return { ok: false, store: null, error: error.message };
+          throw error;
+        }
+      }
       const client = await lemonSqueezyFor(ctx, row);
       try {
         const store = await client.get<{

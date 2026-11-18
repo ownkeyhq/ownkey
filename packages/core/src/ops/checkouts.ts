@@ -1,0 +1,129 @@
+import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { type CheckoutRow, createPlanCheckout, createRenewalCheckout } from "../billing/checkouts";
+import { emails, licenses, products } from "../db/schema";
+import { enqueueEmails } from "../emails/service";
+import { newId } from "../ids";
+import { emailOut, toEmail } from "./account";
+import { findCustomer } from "./customers";
+import { defineOp, Refusal } from "./registry";
+import { id, timestamps } from "./shared";
+
+const checkoutOut = z.object({
+  id: z.string(),
+  brand_id: z.string(),
+  connection_id: z.string(),
+  customer_id: z.string().nullable(),
+  license_id: z.string().nullable(),
+  plan_id: z.string(),
+  kind: z.enum(["new", "renewal", "upgrade"]),
+  amount: z.int(),
+  currency: z.string(),
+  url: z.string().nullable(),
+  status: z.enum(["open", "paid", "expired"]),
+  expires_at: z.string().nullable(),
+  ...timestamps,
+});
+
+function toCheckout(row: CheckoutRow): z.input<typeof checkoutOut> {
+  return {
+    id: row.id,
+    brand_id: row.brandId,
+    connection_id: row.connectionId,
+    customer_id: row.customerId,
+    license_id: row.licenseId,
+    plan_id: row.planId,
+    kind: row.kind,
+    amount: row.amount,
+    currency: row.currency,
+    url: row.url,
+    status: row.status,
+    expires_at: row.expiresAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+export const checkoutOps = [
+  defineOp({
+    name: "checkouts.createRenewal",
+    summary:
+      "Create (or reuse) the checkout that renews a license at its locked price on the brand's checkout connection. Refused unless the license is renewable: no subscription on it will charge again.",
+    scope: "admin",
+    input: z.object({ license: id("license") }),
+    output: checkoutOut,
+    http: { method: "POST", path: "/v1/licenses/{license}/renewal-checkout" },
+    handler: async (ctx, input) => toCheckout(await createRenewalCheckout(ctx, input.license)),
+  }),
+  defineOp({
+    name: "checkouts.createForPlan",
+    summary:
+      "Create a checkout for a new purchase of a plan by a buyer's email, on the brand's checkout connection. The paid order issues a new key.",
+    scope: "admin",
+    input: z.object({
+      plan: id("plan"),
+      email: z
+        .email()
+        .max(254)
+        .transform((v) => v.trim().toLowerCase()),
+      name: z.string().min(1).max(200).optional(),
+    }),
+    output: checkoutOut,
+    http: { method: "POST", path: "/v1/plans/{plan}/checkouts" },
+    handler: async (ctx, input) =>
+      toCheckout(
+        await createPlanCheckout(ctx, input.plan, { email: input.email, name: input.name ?? null }),
+      ),
+  }),
+  defineOp({
+    name: "emails.list",
+    summary: "List the emails sent to a customer, newest first.",
+    scope: "read",
+    input: z.object({ customer: id("customer") }),
+    output: z.object({ emails: z.array(emailOut) }),
+    http: { method: "GET", path: "/v1/customers/{customer}/emails" },
+    handler: async (ctx, input) => {
+      const customer = await findCustomer(ctx, input.customer);
+      const rows = await ctx.db
+        .select()
+        .from(emails)
+        .where(and(eq(emails.sellerId, ctx.auth.sellerId), eq(emails.customerId, customer.id)))
+        .orderBy(desc(emails.createdAt))
+        .limit(200);
+      return { emails: rows.map(toEmail) };
+    },
+  }),
+  defineOp({
+    name: "emails.resendLicense",
+    summary: "Send a license's key email again, to the customer's current email address.",
+    scope: "admin",
+    input: z.object({ license: id("license") }),
+    output: emailOut,
+    http: { method: "POST", path: "/v1/licenses/{license}/resend-email" },
+    handler: async (ctx, input) => {
+      const [row] = await ctx.db
+        .select({ license: licenses, brandId: products.brandId })
+        .from(licenses)
+        .innerJoin(products, eq(products.id, licenses.productId))
+        .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, input.license)))
+        .limit(1);
+      if (!row) throw new Refusal("not_found", `No license "${input.license}"`, 404);
+      const customer = await findCustomer(ctx, row.license.customerId);
+      const emailId = newId("eml");
+      await ctx.db.insert(emails).values({
+        id: emailId,
+        sellerId: ctx.auth.sellerId,
+        customerId: customer.id,
+        brandId: row.brandId,
+        licenseId: row.license.id,
+        template: "license_issued",
+        to: customer.email,
+        status: "queued",
+        dedupeKey: `license_issued:${row.license.id}:resend:${emailId}`,
+      });
+      await enqueueEmails(ctx, [emailId]);
+      const [email] = await ctx.db.select().from(emails).where(eq(emails.id, emailId));
+      return toEmail(email as typeof emails.$inferSelect);
+    },
+  }),
+];

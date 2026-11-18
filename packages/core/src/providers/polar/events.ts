@@ -1,0 +1,540 @@
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
+import { checkouts, type connections, plans, products, providerPrices } from "../../db/schema";
+import { newId } from "../../ids";
+import { normalizeKey } from "../../licenses/access";
+import { addInterval, isoOf } from "../../licenses/dates";
+import { newLicenseKey } from "../../licenses/keys";
+import {
+  insertPayment,
+  insertRefund,
+  licenseOfSubscription,
+  type Statement,
+  settle,
+  statement,
+} from "../../licenses/ledger";
+import type { OpContext } from "../../ops/context";
+import { PermanentError } from "../lemonsqueezy/events";
+import { email } from "../lemonsqueezy/records";
+
+type Connection = typeof connections.$inferSelect;
+
+const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
+const metadata = z.record(z.string(), z.unknown()).default({});
+
+const polarCustomer = z.object({
+  id: z.string().min(1).max(100),
+  email: z.string().max(320).nullable().optional(),
+  name: z.string().max(300).nullable().optional(),
+  external_id: z.string().max(200).nullable().optional(),
+  billing_address: z.object({ country: z.string().nullable().optional() }).nullable().optional(),
+});
+
+export const polarSubscription = z.object({
+  id: z.string().min(1).max(100),
+  status: z.string().max(40),
+  amount: z.number().int(),
+  currency: z.string().min(3).max(3),
+  current_period_end: time.nullable(),
+  cancel_at_period_end: z.boolean(),
+  ended_at: time.nullable().optional(),
+  created_at: time,
+  modified_at: time.nullable().optional(),
+  product_id: z.string().max(100),
+  checkout_id: z.string().max(100).nullable().optional(),
+  metadata,
+});
+export type PolarSubscription = z.output<typeof polarSubscription>;
+
+export const polarOrder = z.object({
+  id: z.string().min(1).max(100),
+  created_at: time,
+  modified_at: time.nullable().optional(),
+  status: z.string().max(40),
+  paid: z.boolean(),
+  net_amount: z.number().int(),
+  refunded_amount: z.number().int(),
+  currency: z.string().min(3).max(3),
+  billing_reason: z.string().max(60),
+  product_id: z.string().max(100).nullable(),
+  subscription_id: z.string().max(100).nullable(),
+  checkout_id: z.string().max(100).nullable().optional(),
+  metadata,
+  customer: polarCustomer,
+  subscription: polarSubscription.nullable().optional(),
+});
+export type PolarOrder = z.output<typeof polarOrder>;
+
+export interface PolarWebhook {
+  type: string;
+  timestamp?: string;
+  data: Record<string, unknown>;
+  provider?: string;
+  provider_subscription_id?: string;
+}
+
+export function parsePolarWebhook(raw: string): PolarWebhook | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const b = body as Partial<PolarWebhook> | null;
+  if (
+    typeof b !== "object" ||
+    b === null ||
+    typeof b.type !== "string" ||
+    b.type.length > 100 ||
+    typeof b.data !== "object" ||
+    b.data === null
+  ) {
+    return null;
+  }
+  return b as PolarWebhook;
+}
+
+interface Scope {
+  d1: D1Database;
+  sellerId: string;
+  connectionId: string;
+  now: string;
+}
+
+interface PlanRef {
+  id: string;
+  productId: string;
+  brandId: string;
+  keyPrefix: string | null;
+  activationLimit: number | null;
+  renewalAmount: number | null;
+  currency: string | null;
+  supportInterval: "month" | "year" | null;
+  supportIntervalCount: number | null;
+}
+
+async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
+  const [row] = await ctx.db
+    .select({
+      id: plans.id,
+      productId: plans.productId,
+      brandId: products.brandId,
+      keyPrefix: products.keyPrefix,
+      activationLimit: plans.activationLimit,
+      renewalAmount: plans.renewalAmount,
+      currency: plans.currency,
+      supportInterval: plans.supportInterval,
+      supportIntervalCount: plans.supportIntervalCount,
+    })
+    .from(plans)
+    .innerJoin(products, eq(products.id, plans.productId))
+    .where(where)
+    .limit(1);
+  return row ?? null;
+}
+
+export async function planOfPolarProduct(
+  ctx: OpContext,
+  connectionId: string,
+  productId: string,
+): Promise<PlanRef | null> {
+  const [price] = await ctx.db
+    .select({ planId: providerPrices.planId })
+    .from(providerPrices)
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.kind, "new"),
+        eq(providerPrices.externalProductId, productId),
+      ),
+    )
+    .limit(1);
+  return price ? planRef(ctx, eq(plans.id, price.planId)) : null;
+}
+
+type CheckoutRow = typeof checkouts.$inferSelect;
+
+async function checkoutOf(
+  ctx: OpContext,
+  connection: Connection,
+  meta: Record<string, unknown>,
+  providerCheckoutId: string | null | undefined,
+): Promise<CheckoutRow | null> {
+  const id = meta.ownkey_checkout_id;
+  const byId = typeof id === "string" && /^chk_[0-9a-z]{1,40}$/.test(id) ? id : null;
+  if (byId === null && !providerCheckoutId) return null;
+  const [row] = await ctx.db
+    .select()
+    .from(checkouts)
+    .where(
+      and(
+        byId !== null
+          ? eq(checkouts.id, byId)
+          : eq(checkouts.externalCheckoutId, providerCheckoutId as string),
+        eq(checkouts.sellerId, connection.sellerId),
+        eq(checkouts.connectionId, connection.id),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+function statusOf(sub: PolarSubscription): "active" | "past_due" | "canceled" | "ended" {
+  switch (sub.status) {
+    case "past_due":
+    case "unpaid":
+    case "paused":
+    case "incomplete":
+      return "past_due";
+    case "canceled":
+    case "incomplete_expired":
+      return "ended";
+    default:
+      return sub.cancel_at_period_end ? "canceled" : "active";
+  }
+}
+
+function snapshotTime(sub: PolarSubscription): string {
+  return isoOf(sub.modified_at ?? sub.created_at);
+}
+
+export function subscriptionRecords(s: Scope, sub: PolarSubscription, license: SQL): Statement[] {
+  const status = statusOf(sub);
+  return [
+    statement(
+      s.d1,
+      sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+          status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
+          created_at, updated_at)
+        VALUES (${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
+          ${sub.cancel_at_period_end ? 1 : 0}, ${sub.amount}, ${sub.currency.toUpperCase()},
+          ${sub.current_period_end === null ? null : isoOf(sub.current_period_end)},
+          ${snapshotTime(sub)}, ${s.now}, ${s.now})
+        ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
+          status = excluded.status,
+          cancel_at_period_end = excluded.cancel_at_period_end,
+          amount = excluded.amount,
+          currency = excluded.currency,
+          current_period_end = excluded.current_period_end,
+          provider_updated_at = excluded.provider_updated_at,
+          license_id = coalesce(subscriptions.license_id, excluded.license_id),
+          updated_at = excluded.updated_at
+        WHERE subscriptions.provider_updated_at IS NULL
+          OR subscriptions.provider_updated_at < excluded.provider_updated_at
+          OR (subscriptions.provider_updated_at = excluded.provider_updated_at
+            AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
+    ),
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+          AND license_id IS NULL AND ${license} IS NOT NULL`,
+    ),
+    statement(
+      s.d1,
+      sql`UPDATE payments SET license_id = ${licenseOfSubscription(s.connectionId, sub.id)},
+          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${licenseOfSubscription(s.connectionId, sub.id)})),
+          updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND license_id IS NULL
+          AND external_subscription_id = ${sub.id}
+          AND ${licenseOfSubscription(s.connectionId, sub.id)} IS NOT NULL`,
+    ),
+    ...settle(s.d1, licenseOfSubscription(s.connectionId, sub.id), s.now),
+  ];
+}
+
+function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
+  const mail = email(c.email);
+  const byExternal =
+    c.external_id && /^cus_[0-9a-z]{1,40}$/.test(c.external_id)
+      ? sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND id = ${c.external_id})`
+      : sql`NULL`;
+  const byAccount = sql`(SELECT customer_id FROM customer_accounts WHERE connection_id = ${s.connectionId} AND external_customer_id = ${c.id})`;
+  const byEmail =
+    mail === null
+      ? sql`NULL`
+      : sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
+  return sql`coalesce(${byExternal}, ${byAccount}, ${byEmail})`;
+}
+
+function customerRecords(s: Scope, c: z.output<typeof polarCustomer>): Statement[] {
+  const mail = email(c.email);
+  const out: Statement[] = [];
+  if (mail !== null) {
+    out.push(
+      statement(
+        s.d1,
+        sql`INSERT INTO customers (id, seller_id, email, name, country, created_at, updated_at)
+          SELECT ${newId("cus")}, ${s.sellerId}, ${mail}, ${c.name ?? null},
+            ${c.billing_address?.country ?? null}, ${s.now}, ${s.now}
+          WHERE ${customerOf(s, c)} IS NULL
+          ON CONFLICT (seller_id, email) DO NOTHING`,
+      ),
+    );
+  }
+  out.push(
+    statement(
+      s.d1,
+      sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
+        SELECT ${newId("cac")}, ${s.sellerId}, ${customerOf(s, c)}, ${s.connectionId}, ${c.id}, ${s.now}, ${s.now}
+        WHERE ${customerOf(s, c)} IS NOT NULL
+        ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
+    ),
+  );
+  return out;
+}
+
+export function licenseOfPolarOrder(sellerId: string, orderId: string): SQL {
+  return sql`(SELECT id FROM licenses WHERE seller_id = ${sellerId} AND source = 'polar' AND external_order_id = ${orderId} ORDER BY created_at, id LIMIT 1)`;
+}
+
+function issueLicense(s: Scope, order: PolarOrder, plan: PlanRef, paidAt: string): Statement[] {
+  const key = newLicenseKey(plan.keyPrefix);
+  const support =
+    plan.supportInterval === null
+      ? null
+      : addInterval(paidAt, plan.supportInterval, plan.supportIntervalCount ?? 1);
+  const license = licenseOfPolarOrder(s.sellerId, order.id);
+  return [
+    statement(
+      s.d1,
+      sql`INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
+          paid_until, support_until, activation_limit, locked_renewal_amount, locked_renewal_currency,
+          source, external_order_id, created_at, updated_at)
+        SELECT ${newId("lic")}, ${s.sellerId}, ${key}, ${normalizeKey(key)}, ${plan.productId}, ${plan.id},
+          ${customerOf(s, order.customer)}, ${paidAt}, ${support}, ${plan.activationLimit},
+          ${plan.renewalAmount}, ${plan.currency}, 'polar', ${order.id}, ${s.now}, ${s.now}
+        WHERE ${customerOf(s, order.customer)} IS NOT NULL AND ${license} IS NULL`,
+    ),
+    statement(
+      s.d1,
+      sql`INSERT INTO emails (id, seller_id, customer_id, template, "to", status, dedupe_key, brand_id,
+          license_id, created_at, updated_at)
+        SELECT ${newId("eml")}, l.seller_id, l.customer_id, 'license_issued', c.email, 'queued',
+          'license_issued:' || l.id, ${plan.brandId}, l.id, ${s.now}, ${s.now}
+        FROM licenses l JOIN customers c ON c.id = l.customer_id
+        WHERE l.id = ${license}
+        ON CONFLICT (seller_id, dedupe_key) DO NOTHING`,
+    ),
+  ];
+}
+
+export interface OrderFollowUp {
+  orderId: string;
+  subscriptionId: string | null;
+}
+
+export interface AppliedEvent {
+  statements: Statement[];
+  followUp: OrderFollowUp | null;
+}
+
+const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
+
+async function orderPaid(ctx: OpContext, connection: Connection, s: Scope, order: PolarOrder) {
+  if (!order.paid) return { statements: [], followUp: null };
+  const checkout = await checkoutOf(ctx, connection, order.metadata, order.checkout_id);
+  const paidAt = isoOf(order.created_at);
+  const renewalCheckout = checkout?.kind === "renewal" && checkout.licenseId !== null;
+  const cycle = order.billing_reason === "subscription_cycle";
+  const upgrade = order.billing_reason === "subscription_update";
+  if (!paidReasons.has(order.billing_reason) && !upgrade) {
+    throw new PermanentError(`order ${order.id}: billing reason ${order.billing_reason}`);
+  }
+
+  const out: Statement[] = [...customerRecords(s, order.customer)];
+  let license: SQL;
+  if (renewalCheckout) {
+    license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`;
+  } else if ((cycle || upgrade) && order.subscription_id !== null) {
+    license = licenseOfSubscription(connection.id, order.subscription_id);
+  } else {
+    const plan =
+      checkout === null
+        ? order.product_id === null
+          ? null
+          : await planOfPolarProduct(ctx, connection.id, order.product_id)
+        : await planRef(ctx, eq(plans.id, checkout.planId));
+    if (plan === null) {
+      throw new PermanentError(`order ${order.id}: product ${order.product_id} has no plan`);
+    }
+    out.push(...issueLicense(s, order, plan, paidAt));
+    license = licenseOfPolarOrder(s.sellerId, order.id);
+  }
+
+  out.push(
+    insertPayment(
+      s.d1,
+      {
+        id: newId("pay"),
+        sellerId: s.sellerId,
+        connectionId: connection.id,
+        customerId: customerOf(s, order.customer),
+        license,
+        checkoutId: checkout?.id ?? null,
+        externalPaymentId: order.id,
+        externalSubscriptionId: order.subscription_id,
+        externalOrderId: order.id,
+        kind: upgrade ? "upgrade" : renewalCheckout || cycle ? "renewal" : "new",
+        amount: order.net_amount,
+        currency: order.currency.toUpperCase(),
+        paidAt,
+        importedAt: null,
+      },
+      s.now,
+    ),
+  );
+  if (checkout !== null) {
+    out.push(
+      statement(
+        s.d1,
+        sql`UPDATE checkouts SET status = 'paid',
+            customer_id = coalesce(customer_id, ${customerOf(s, order.customer)}),
+            license_id = coalesce(license_id, ${license}),
+            updated_at = ${s.now}
+          WHERE id = ${checkout.id} AND status <> 'paid'`,
+      ),
+    );
+  }
+  if (order.subscription) {
+    out.push(...subscriptionRecords(s, order.subscription, license));
+  } else if (order.subscription_id !== null) {
+    out.push(
+      statement(
+        s.d1,
+        sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
+          WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${order.subscription_id}
+            AND license_id IS NULL AND ${license} IS NOT NULL`,
+      ),
+    );
+  }
+  out.push(...settle(s.d1, license, s.now));
+  return {
+    statements: out,
+    followUp: { orderId: order.id, subscriptionId: order.subscription_id },
+  };
+}
+
+async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promise<Statement[]> {
+  if (order.refunded_amount <= 0) return [];
+  const [payment] = await ctx.d1
+    .prepare("SELECT license_id FROM payments WHERE connection_id = ? AND external_payment_id = ?")
+    .bind(s.connectionId, order.id)
+    .all<{ license_id: string | null }>()
+    .then((r) => r.results);
+  // The refund needs its payment; the order's own order.paid may still be on its way.
+  if (!payment) throw new Error(`the payment of order ${order.id} is not known yet`);
+  const license = sql`(SELECT license_id FROM payments WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id})`;
+  return [
+    insertRefund(
+      s.d1,
+      {
+        id: newId("ref"),
+        sellerId: s.sellerId,
+        connectionId: s.connectionId,
+        externalPaymentId: order.id,
+        externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
+        kind: "refund",
+        refunded: order.refunded_amount,
+        providerTotal: order.net_amount,
+        refundedAt: isoOf(order.modified_at ?? order.created_at),
+      },
+      s.now,
+    ),
+    ...settle(s.d1, license, s.now),
+  ];
+}
+
+async function subscriptionMigrated(
+  ctx: OpContext,
+  s: Scope,
+  event: PolarWebhook,
+  sub: PolarSubscription,
+): Promise<Statement[]> {
+  const provider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const fromId = event.provider_subscription_id ?? "";
+  const { results } = await ctx.d1
+    .prepare(
+      `SELECT s.id, s.license_id FROM subscriptions s JOIN connections c ON c.id = s.connection_id
+       WHERE s.seller_id = ? AND c.provider = ? AND s.external_subscription_id = ? AND s.license_id IS NOT NULL`,
+    )
+    .bind(s.sellerId, provider, fromId)
+    .all<{ id: string; license_id: string }>();
+  const licensesFound = [...new Set(results.map((r) => r.license_id))];
+  const old = results[0];
+  if (licensesFound.length !== 1 || old === undefined) {
+    return [
+      statement(
+        s.d1,
+        sql`INSERT INTO match_queue (id, seller_id, connection_id, external_subscription_id, payload, reason,
+            candidates, created_at, updated_at)
+          SELECT ${newId("mtq")}, ${s.sellerId}, ${s.connectionId}, ${sub.id},
+            ${JSON.stringify({ provider: event.provider, provider_subscription_id: fromId })},
+            ${licensesFound.length === 0 ? "no_match" : "several_matches"},
+            ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
+          WHERE NOT EXISTS (SELECT 1 FROM match_queue WHERE connection_id = ${s.connectionId}
+            AND external_subscription_id = ${sub.id} AND resolved_at IS NULL)`,
+      ),
+    ];
+  }
+  const license = sql`${old.license_id}`;
+  return [
+    ...subscriptionRecords(s, sub, license),
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET migrated_from_id = ${old.id}, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+          AND migrated_from_id IS NULL`,
+    ),
+  ];
+}
+
+const subscriptionEvents = new Set([
+  "subscription.created",
+  "subscription.active",
+  "subscription.updated",
+  "subscription.canceled",
+  "subscription.uncanceled",
+  "subscription.past_due",
+  "subscription.revoked",
+]);
+
+export async function applyPolarEvent(
+  ctx: OpContext,
+  connection: Connection,
+  event: PolarWebhook,
+): Promise<AppliedEvent> {
+  const s: Scope = {
+    d1: ctx.d1,
+    sellerId: connection.sellerId,
+    connectionId: connection.id,
+    now: ctx.now().toISOString(),
+  };
+  const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
+    const parsed = schema.safeParse(event.data);
+    if (!parsed.success) {
+      throw new PermanentError(`${event.type}: ${parsed.error.issues[0]?.message}`);
+    }
+    return parsed.data;
+  };
+  if (event.type === "order.paid") return orderPaid(ctx, connection, s, parse(polarOrder));
+  if (event.type === "order.refunded") {
+    return { statements: await orderRefunded(ctx, s, parse(polarOrder)), followUp: null };
+  }
+  if (event.type === "subscription.migrated") {
+    return {
+      statements: await subscriptionMigrated(ctx, s, event, parse(polarSubscription)),
+      followUp: null,
+    };
+  }
+  if (subscriptionEvents.has(event.type)) {
+    const sub = parse(polarSubscription);
+    const checkout = await checkoutOf(ctx, connection, sub.metadata, sub.checkout_id);
+    const license =
+      checkout?.licenseId != null
+        ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
+        : sql`NULL`;
+    return { statements: subscriptionRecords(s, sub, license), followUp: null };
+  }
+  return { statements: [], followUp: null };
+}

@@ -1,0 +1,1 @@
+CREATE INDEX `emails_to_created_idx` ON `emails` (`to`,`created_at`);

@@ -1,5 +1,6 @@
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { KeyMode } from "../auth/api-keys";
+import type { MailMessage } from "../emails/service";
 import type { Scope } from "./registry";
 
 export type Db = DrizzleD1Database<Record<string, never>>;
@@ -8,6 +9,7 @@ export interface Auth {
   sellerId: string;
   scope: Scope;
   apiKeyId: string;
+  customerId?: string;
 }
 
 export interface OpContext {
@@ -25,4 +27,8 @@ export interface OpContext {
   events: Queue<{ eventId: string }> | null;
   clientIp: string | null;
   rateLimit: (bucket: "ip" | "key", key: string) => Promise<boolean>;
+  mailer: SendEmail | null;
+  mailQueue: Queue<MailMessage> | null;
+  emailFrom: string | null;
+  appOrigin: string;
 }

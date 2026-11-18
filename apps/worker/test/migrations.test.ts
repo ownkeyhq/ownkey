@@ -22,7 +22,7 @@ describe("migrations", () => {
     expect(schemaTables).toHaveLength(31);
   });
 
-  it("create the unique indexes of SPEC.md section 3 and the M1 and M3 lookups", async () => {
+  it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
     const indexes = await rows<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%' ORDER BY name",
     );
@@ -36,6 +36,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX connections_store_unique ON connections (seller_id,provider,mode,external_store_id)",
       "CREATE UNIQUE INDEX customer_accounts_connection_external_unique ON customer_accounts (connection_id,external_customer_id)",
       "CREATE UNIQUE INDEX customers_seller_email_unique ON customers (seller_id,email)",
+      "CREATE UNIQUE INDEX emails_seller_dedupe_unique ON emails (seller_id,dedupe_key)",
       "CREATE UNIQUE INDEX external_refs_connection_kind_external_unique ON external_refs (connection_id,kind,external_id)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
       "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
@@ -48,6 +49,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX release_assets_r2_key_unique ON release_assets (r2_key)",
       "CREATE UNIQUE INDEX release_assets_release_filename_unique ON release_assets (release_id,filename)",
       "CREATE UNIQUE INDEX releases_product_version_unique ON releases (product_id,version)",
+      "CREATE UNIQUE INDEX sessions_hash_unique ON sessions (hash)",
       "CREATE UNIQUE INDEX subscriptions_connection_external_unique ON subscriptions (connection_id,external_subscription_id)",
       "CREATE UNIQUE INDEX users_email_unique ON users (email)",
     ]);

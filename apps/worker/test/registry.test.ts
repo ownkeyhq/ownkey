@@ -22,18 +22,20 @@ describe("operation registry", () => {
     expect(res.body.servers).toEqual([{ url: "https://api-staging.ownkey.dev" }]);
   });
 
-  it("lists every operation as an MCP tool for an admin key", async () => {
+  it("lists every operation but the customer account's as an MCP tool for an admin key", async () => {
     const res = await mcp(seller.admin, "tools/list");
     expect(res.status).toBe(200);
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
-    expect(names).toEqual([...registry.keys()].map(toolName).sort());
+    const sellerOps = [...registry.values()].filter((op) => op.scope !== "customer");
+    expect(names).toEqual(sellerOps.map((op) => toolName(op.name)).sort());
+    expect(names).not.toContain("account_get");
   });
 
   it("lists only read and public operations as MCP tools for a read key", async () => {
     const res = await mcp(seller.read, "tools/list");
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
     const reads = [...registry.values()]
-      .filter((op) => op.scope !== "admin")
+      .filter((op) => op.scope !== "admin" && op.scope !== "customer")
       .map((op) => toolName(op.name));
     expect(names).toEqual(reads.sort());
     expect(names).not.toContain("brands_create");

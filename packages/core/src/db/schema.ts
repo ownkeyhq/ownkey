@@ -387,6 +387,7 @@ export const checkouts = sqliteTable(
   },
   (t) => [
     uniqueIndex("checkouts_open_license_unique").on(t.licenseId).where(sql`${t.status} = 'open'`),
+    index("checkouts_connection_external_idx").on(t.connectionId, t.externalCheckoutId),
   ],
 );
 
@@ -494,15 +495,28 @@ export const providerEvents = sqliteTable(
   ],
 );
 
-export const emails = sqliteTable("emails", {
-  ...owned("eml"),
-  customerId: text("customer_id").references(() => customers.id),
-  template: text("template").notNull(),
-  to: text("to").notNull(),
-  status: text("status").notNull(),
-  error: text("error"),
-  sentAt: text("sent_at"),
-});
+export const emails = sqliteTable(
+  "emails",
+  {
+    ...owned("eml"),
+    customerId: text("customer_id").references(() => customers.id),
+    template: text("template").notNull(),
+    to: text("to").notNull(),
+    status: text("status").notNull(),
+    error: text("error"),
+    sentAt: text("sent_at"),
+    dedupeKey: text("dedupe_key"),
+    brandId: text("brand_id").references(() => brands.id),
+    licenseId: text("license_id").references(() => licenses.id),
+    attempts: integer("attempts").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("emails_seller_dedupe_unique").on(t.sellerId, t.dedupeKey),
+    index("emails_customer_idx").on(t.customerId),
+    index("emails_status_created_idx").on(t.status, t.createdAt),
+    index("emails_to_created_idx").on(t.to, t.createdAt),
+  ],
+);
 
 export const apiKeys = sqliteTable(
   "api_keys",
@@ -518,14 +532,18 @@ export const apiKeys = sqliteTable(
   (t) => [uniqueIndex("api_keys_hash_unique").on(t.hash)],
 );
 
-export const sessions = sqliteTable("sessions", {
-  ...owned("ses"),
-  kind: text("kind", { enum: ["user", "customer", "embed", "signin_code"] }).notNull(),
-  subjectId: text("subject_id").notNull(),
-  hash: text("hash").notNull(),
-  expiresAt: text("expires_at").notNull(),
-  usedAt: text("used_at"),
-});
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    ...owned("ses"),
+    kind: text("kind", { enum: ["user", "customer", "embed", "signin_code"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    hash: text("hash").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    usedAt: text("used_at"),
+  },
+  (t) => [uniqueIndex("sessions_hash_unique").on(t.hash)],
+);
 
 export const webhookEndpoints = sqliteTable("webhook_endpoints", {
   ...owned("whe"),

@@ -1,5 +1,7 @@
+import { accountOps } from "./account";
 import { apiKeyOps } from "./api-keys";
 import { brandOps } from "./brands";
+import { checkoutOps } from "./checkouts";
 import { connectionOps } from "./connections";
 import { customerOps } from "./customers";
 import { importOps } from "./imports";
@@ -25,4 +27,6 @@ export const registry = createRegistry([
   ...licenseOps,
   ...customerOps,
   ...paymentOps,
+  ...checkoutOps,
+  ...accountOps,
 ]);

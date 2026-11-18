@@ -143,6 +143,7 @@ export interface NewPayment {
   connectionId: string;
   customerId: SQL | string | null;
   license: SQL;
+  checkoutId?: string | null;
   externalPaymentId: string;
   externalSubscriptionId: string | null;
   externalOrderId: string | null;
@@ -158,11 +159,11 @@ export function insertPayment(d1: D1Database, p: NewPayment, now: string): State
     d1,
     sql`
     INSERT INTO payments
-      (id, seller_id, customer_id, license_id, connection_id, external_payment_id,
+      (id, seller_id, customer_id, license_id, connection_id, checkout_id, external_payment_id,
        external_subscription_id, external_order_id, kind, amount, currency, paid_at, imported_at,
        created_at, updated_at)
     VALUES (${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
-       ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
+       ${p.checkoutId ?? null}, ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
        ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now})
     ON CONFLICT (connection_id, external_payment_id) DO UPDATE SET
       license_id = coalesce(payments.license_id, excluded.license_id),

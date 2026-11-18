@@ -1,0 +1,1 @@
+CREATE INDEX `checkouts_connection_external_idx` ON `checkouts` (`connection_id`,`external_checkout_id`);

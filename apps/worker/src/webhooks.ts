@@ -2,8 +2,10 @@ import {
   eventIdOf,
   log,
   newId,
+  parsePolarWebhook,
   parseWebhook,
   verifySignature,
+  verifyStandardWebhook,
   webhookSecretOf,
 } from "@ownkey/core";
 import { connections, providerEvents } from "@ownkey/core/db/schema";
@@ -48,7 +50,19 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
   const event = parseWebhook(raw);
   if (event === null) return refuse(c, 400, "invalid_body", "Not a Lemon Squeezy webhook body");
 
-  const externalEventId = await eventIdOf(raw);
+  return recordEvent(c, connection, await eventIdOf(raw), event.meta.event_name, raw);
+}
+
+type Connection = typeof connections.$inferSelect;
+
+async function recordEvent(
+  c: Context<AppEnv>,
+  connection: Connection,
+  externalEventId: string,
+  type: string,
+  raw: string,
+) {
+  const db = drizzle(c.env.DB);
   const now = new Date().toISOString();
   await db
     .insert(providerEvents)
@@ -57,7 +71,7 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
       sellerId: connection.sellerId,
       connectionId: connection.id,
       externalEventId,
-      type: event.meta.event_name,
+      type,
       status: "pending",
       receivedAt: now,
       body: raw,
@@ -81,4 +95,46 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
     return c.json({ error: { code: "unavailable", message: "Try again" } }, 500);
   }
   return c.json({ received: true });
+}
+
+async function readConnection(c: Context<AppEnv>, provider: string) {
+  const connectionId = c.req.param("connection_id") ?? "";
+  if (!/^con_[0-9a-z]{1,40}$/.test(connectionId)) return null;
+  const [connection] = await drizzle(c.env.DB)
+    .select()
+    .from(connections)
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        eq(connections.provider, provider),
+        ne(connections.state, "closed"),
+      ),
+    )
+    .limit(1);
+  return connection ?? null;
+}
+
+async function readBody(c: Context<AppEnv>): Promise<string | null> {
+  if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) return null;
+  const raw = await c.req.text();
+  return raw.length > maxBodyBytes ? null : raw;
+}
+
+export async function polarWebhook(c: Context<AppEnv>) {
+  const connection = await readConnection(c, "polar");
+  if (connection === null) return refuse(c, 404, "not_found", "No such webhook endpoint");
+  const raw = await readBody(c);
+  if (raw === null) return refuse(c, 413, "too_large", "The body is over 1 MB");
+  const secret = await webhookSecretOf(secretsOf(c.env).credentialsKey, connection);
+  const headers = {
+    id: c.req.header("webhook-id") ?? "",
+    timestamp: c.req.header("webhook-timestamp") ?? "",
+    signature: c.req.header("webhook-signature") ?? "",
+  };
+  if (secret === null || !(await verifyStandardWebhook(secret, headers, raw, new Date()))) {
+    return refuse(c, 401, "invalid_signature", "The signature does not match");
+  }
+  const event = parsePolarWebhook(raw);
+  if (event === null) return refuse(c, 400, "invalid_body", "Not a Polar webhook body");
+  return recordEvent(c, connection, headers.id, event.type, raw);
 }

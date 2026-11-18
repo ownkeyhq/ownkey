@@ -43,6 +43,27 @@
       "when": 1795030123751,
       "tag": "0005_license_external_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795034005888,
+      "tag": "0006_emails_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795039484458,
+      "tag": "0007_checkout_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795041170192,
+      "tag": "0008_email_recipient_lookup",
+      "breakpoints": true
     }
   ]
 }

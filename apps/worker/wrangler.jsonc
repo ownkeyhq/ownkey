@@ -12,6 +12,11 @@
   "env": {
     "staging": {
       "workers_dev": false,
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
       "preview_urls": false,
       "routes": [
         {
@@ -30,7 +35,9 @@
       "vars": {
         "ENVIRONMENT": "staging",
         "COMMIT_SHA": "unknown",
-        "API_ORIGIN": "https://api-staging.ownkey.dev"
+        "API_ORIGIN": "https://api-staging.ownkey.dev",
+        "APP_ORIGIN": "https://app-staging.ownkey.dev",
+        "EMAIL_FROM": "noreply@ownkey.dev"
       },
       "secrets": {
         "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
@@ -69,6 +76,15 @@
           },
           {
             "queue": "ownkey-events-dlq-staging"
+          },
+          {
+            "queue": "ownkey-email-staging",
+            "dead_letter_queue": "ownkey-email-dlq-staging",
+            "max_retries": 5,
+            "retry_delay": 60
+          },
+          {
+            "queue": "ownkey-email-dlq-staging"
           }
         ]
       },
@@ -101,6 +117,11 @@
     },
     "production": {
       "workers_dev": false,
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
       "preview_urls": false,
       "routes": [
         {
@@ -119,7 +140,9 @@
       "vars": {
         "ENVIRONMENT": "production",
         "COMMIT_SHA": "unknown",
-        "API_ORIGIN": "https://api.ownkey.dev"
+        "API_ORIGIN": "https://api.ownkey.dev",
+        "APP_ORIGIN": "https://app.ownkey.dev",
+        "EMAIL_FROM": "noreply@ownkey.dev"
       },
       "secrets": {
         "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
@@ -158,6 +181,15 @@
           },
           {
             "queue": "ownkey-events-dlq-production"
+          },
+          {
+            "queue": "ownkey-email-production",
+            "dead_letter_queue": "ownkey-email-dlq-production",
+            "max_retries": 5,
+            "retry_delay": 60
+          },
+          {
+            "queue": "ownkey-email-dlq-production"
           }
         ]
       },

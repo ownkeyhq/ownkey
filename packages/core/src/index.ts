@@ -1,15 +1,26 @@
 export { authenticate, bearerKey, generateApiKey, hashApiKey, keyModeFor } from "./auth/api-keys";
+export { endSession, findSession } from "./auth/sessions";
+export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
 export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload } from "./downloads/access";
 export { signDownload, verifyDownload } from "./downloads/token";
+export {
+  deliverEmail,
+  type MailMessage,
+  markDeadEmails,
+  PermanentMailError,
+  requeueStaleEmails,
+} from "./emails/service";
 export { newId } from "./ids";
 export { type LicenseForProduct, mayDownload, stateOf } from "./licenses/access";
 export { activate, deactivate, findActivation } from "./licenses/activations";
 export { addInterval, addIntervalSql, type Interval } from "./licenses/dates";
+export { newLicenseKey } from "./licenses/keys";
 export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
-export { lemonSqueezyFor, webhookSecretOf } from "./ops/connections";
+export { publicBrand } from "./ops/account";
+export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { registry } from "./ops/index";
 export { buildOpenApi, inputSchema, nonPathInput, usesQuery } from "./ops/openapi";
@@ -30,3 +41,6 @@ export {
   parseWebhook,
   verifySignature,
 } from "./providers/lemonsqueezy/events";
+export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
+export { afterPolarOrder } from "./providers/polar/follow-up";
+export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";

@@ -1,0 +1,265 @@
+import {
+  endSession,
+  exchangeUserCode,
+  log,
+  publicBrand,
+  Refusal,
+  registry,
+  runOp,
+  sendUserSignIn,
+  userAuth,
+} from "@ownkey/core";
+import { drizzle } from "drizzle-orm/d1";
+import type { Context, Hono } from "hono";
+import { type AppEnv, opContext, refusal } from "./context";
+
+const cookieName = "ownkey_session";
+const maxJsonBytes = 1_000_000;
+
+function hostOf(origin: string): string {
+  return new URL(origin).host;
+}
+
+function onApp(c: Context<AppEnv>): boolean {
+  return new URL(c.req.url).host === hostOf(c.env.APP_ORIGIN);
+}
+
+function onApi(c: Context<AppEnv>): boolean {
+  return new URL(c.req.url).host === hostOf(c.env.API_ORIGIN);
+}
+
+function json(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
+async function page(
+  c: Context<AppEnv>,
+  file: "/account.html" | "/dashboard.html",
+  config: unknown,
+  frameAncestors: string,
+  extraScript = "",
+): Promise<Response> {
+  const asset = await c.env.ASSETS.fetch(new URL(file, c.req.url));
+  if (!asset.ok) return c.json({ error: { code: "not_found", message: "Not found" } }, 404);
+  const html = (await asset.text()).replace(
+    "<!--ownkey-config-->",
+    `<script id="ownkey-config" type="application/json">${json(config)}</script>`,
+  );
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": [
+        "default-src 'self'",
+        `script-src 'self'${extraScript}`,
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' https: data:",
+        "connect-src 'self'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        `frame-ancestors ${frameAncestors}`,
+      ].join("; "),
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+function notFound(c: Context<AppEnv>) {
+  return c.json({ error: { code: "not_found", message: "Not found" } }, 404);
+}
+
+async function body(c: Context<AppEnv>): Promise<Record<string, unknown>> {
+  if (Number(c.req.header("content-length") ?? "0") > maxJsonBytes) {
+    throw new Refusal("too_large", "The JSON body is over 1 MB", 413);
+  }
+  const text = await c.req.text();
+  if (text.length > maxJsonBytes) throw new Refusal("too_large", "The JSON body is over 1 MB", 413);
+  if (text.trim() === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {}
+  throw new Refusal("invalid_json", "The body is not a JSON object", 400);
+}
+
+function sessionCookie(c: Context<AppEnv>): string | null {
+  const header = c.req.header("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === cookieName) return rest.join("=");
+  }
+  return null;
+}
+
+function sameOrigin(c: Context<AppEnv>): boolean {
+  return c.req.header("origin") === c.env.APP_ORIGIN;
+}
+
+const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
+
+const dashboardRefuses = new Set(["apiKeys.create"]);
+
+export function mountWeb(app: Hono<AppEnv>): void {
+  app.get("/embed.js", async (c) => {
+    if (!onApi(c)) return notFound(c);
+    const asset = await c.env.ASSETS.fetch(new URL("/embed.js", c.req.url));
+    if (!asset.ok) return notFound(c);
+    return new Response(asset.body, {
+      headers: {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  });
+
+  app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
+  app.get("/account/:brand", async (c) => {
+    if (!onApi(c)) return notFound(c);
+    const ctx = opContext(c, publicAuth);
+    const brand = await publicBrand(ctx, c.req.param("brand"));
+    if (brand === null) return notFound(c);
+    const ancestors = brand.embedOrigins.length === 0 ? "'none'" : brand.embedOrigins.join(" ");
+    return page(
+      c,
+      "/account.html",
+      {
+        brand: {
+          slug: brand.slug,
+          name: brand.name,
+          logo_url: brand.logoUrl,
+          colors: brand.colors ?? {},
+        },
+        embed_origins: brand.embedOrigins,
+        api_origin: c.env.API_ORIGIN,
+      },
+      ancestors,
+    );
+  });
+
+  app.get("/", async (c) => {
+    if (!onApp(c)) return notFound(c);
+    return page(c, "/dashboard.html", { api_origin: c.env.API_ORIGIN }, "'none'");
+  });
+
+  app.get("/embed-test/:brand", async (c) => {
+    if (!onApp(c) || c.env.ENVIRONMENT !== "staging") return notFound(c);
+    const brand = c.req.param("brand").replace(/[^a-z0-9-]/g, "");
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Embed test</title></head><body style="margin:0;font-family:system-ui,sans-serif;background:#fafafa"><main style="max-width:880px;margin:0 auto;padding:32px 16px"><h1 style="font-size:20px">Brand site: account</h1><ownkey-account></ownkey-account></main><script src="${c.env.API_ORIGIN}/embed.js" data-brand="${brand}"></script></body></html>`;
+    return new Response(html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": `default-src 'self'; script-src ${c.env.API_ORIGIN}; style-src 'unsafe-inline'; frame-src ${c.env.API_ORIGIN}; frame-ancestors 'none'`,
+      },
+    });
+  });
+
+  app.post("/app/sign-in", async (c) => {
+    if (!onApp(c) || !sameOrigin(c)) return notFound(c);
+    try {
+      const input = await body(c);
+      const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+      if (!/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email)) {
+        throw new Refusal("invalid_input", "email: an email address", 400);
+      }
+      const ctx = opContext(c, publicAuth);
+      if (
+        !(await ctx.rateLimit("ip", ctx.clientIp ?? "unknown")) ||
+        !(await ctx.rateLimit("key", `user-signin:${email}`))
+      ) {
+        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+      }
+      ctx.waitUntil(
+        sendUserSignIn(ctx, email).catch((error: unknown) =>
+          log("error", "dashboard sign-in link failed", { error }),
+        ),
+      );
+      return c.json({ sent: true });
+    } catch (error) {
+      if (error instanceof Refusal) return refusal(c, error);
+      throw error;
+    }
+  });
+
+  app.post("/app/session", async (c) => {
+    if (!onApp(c) || !sameOrigin(c)) return notFound(c);
+    try {
+      const input = await body(c);
+      const code = typeof input.code === "string" ? input.code : "";
+      const ctx = opContext(c, publicAuth);
+      if (!(await ctx.rateLimit("ip", ctx.clientIp ?? "unknown"))) {
+        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+      }
+      const issued = await exchangeUserCode(ctx, code);
+      if (issued === null) {
+        throw new Refusal(
+          "invalid_code",
+          "This sign-in link is used or expired; ask for a new one",
+          401,
+        );
+      }
+      const maxAge = Math.floor((Date.parse(issued.expiresAt) - Date.now()) / 1000);
+      c.header(
+        "Set-Cookie",
+        `${cookieName}=${issued.token}; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=${maxAge}`,
+      );
+      return c.json({ signed_in: true });
+    } catch (error) {
+      if (error instanceof Refusal) return refusal(c, error);
+      throw error;
+    }
+  });
+
+  app.delete("/app/session", async (c) => {
+    if (!onApp(c) || !sameOrigin(c)) return notFound(c);
+    const token = sessionCookie(c);
+    if (token) await endSession(c.env.DB, token, new Date());
+    c.header("Set-Cookie", `${cookieName}=; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=0`);
+    return c.json({ signed_in: false });
+  });
+
+  app.get("/app/me", async (c) => {
+    if (!onApp(c)) return notFound(c);
+    const user = await userAuth(
+      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+      sessionCookie(c),
+    );
+    if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
+    c.header("Cache-Control", "no-store");
+    return c.json({ email: user.email, role: user.role, seller_id: user.auth.sellerId });
+  });
+
+  app.post("/app/ops/:name", async (c) => {
+    if (!onApp(c) || !sameOrigin(c)) return notFound(c);
+    const user = await userAuth(
+      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+      sessionCookie(c),
+    );
+    if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
+    try {
+      const name = c.req.param("name");
+      const op = registry.get(name);
+      if (
+        !op ||
+        op.scope === "customer" ||
+        op.scope === "public" ||
+        op.upload ||
+        dashboardRefuses.has(name)
+      ) {
+        throw new Refusal("unknown_op", `No operation "${name}" for the dashboard`, 404);
+      }
+      const result = await runOp(registry, opContext(c, user.auth), name, await body(c));
+      c.header("Cache-Control", "no-store");
+      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      return c.json(result.data as object);
+    } catch (error) {
+      if (error instanceof Refusal) return refusal(c, error);
+      throw error;
+    }
+  });
+}

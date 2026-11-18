@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { OpContext } from "./context";
 
-export type Scope = "admin" | "read" | "public";
+export type Scope = "admin" | "read" | "public" | "customer";
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Upload {
@@ -101,6 +101,12 @@ export async function runOp(
   if (!op) return refused(new Refusal("unknown_op", `No operation "${name}"`, 404));
   if (op.scope === "admin" && ctx.auth.scope !== "admin") {
     return refused(new Refusal("forbidden", `"${name}" needs an admin key`, 403));
+  }
+  if (op.scope === "read" && ctx.auth.scope !== "admin" && ctx.auth.scope !== "read") {
+    return refused(new Refusal("forbidden", `"${name}" needs a secret key`, 403));
+  }
+  if ((op.scope === "customer") !== (ctx.auth.scope === "customer") && op.scope !== "public") {
+    return refused(new Refusal("forbidden", `"${name}" is not open to this session`, 403));
   }
   const parsed = op.input.safeParse(rawInput ?? {});
   if (!parsed.success) return refused(new Refusal("invalid_input", issues(parsed.error), 400));

@@ -5,6 +5,7 @@ import {
   isCredentialsKey,
   keyModeFor,
   log,
+  type MailMessage,
   type OpContext,
   Refusal,
 } from "@ownkey/core";
@@ -20,6 +21,15 @@ export function secretsOf(env: Env): OpContext["secrets"] {
     throw new Refusal("misconfigured", "The server is missing a required secret", 500);
   }
   return { credentialsKey, downloadHmacKey };
+}
+
+export function mailOf(env: Env) {
+  return {
+    mailer: env.EMAIL,
+    mailQueue: env.EMAIL_QUEUE as Queue<MailMessage>,
+    emailFrom: env.EMAIL_FROM === "" ? null : env.EMAIL_FROM,
+    appOrigin: env.APP_ORIGIN,
+  };
 }
 
 export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
@@ -38,6 +48,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     events: c.env.EVENTS,
     clientIp: c.req.header("cf-connecting-ip") ?? null,
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+    ...mailOf(c.env),
   };
 }
 

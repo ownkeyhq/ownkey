@@ -1,0 +1,299 @@
+import { and, eq } from "drizzle-orm";
+import {
+  brands,
+  checkouts,
+  connections,
+  customers,
+  licenses,
+  plans,
+  providerPrices,
+  subscriptions,
+} from "../db/schema";
+import { newId } from "../ids";
+import { polarFor } from "../ops/connections";
+import type { OpContext } from "../ops/context";
+import { Refusal } from "../ops/registry";
+import { isUniqueViolation } from "../ops/shared";
+import { createPolarCheckout, ensurePrice } from "../providers/polar/adapter";
+
+export type CheckoutRow = typeof checkouts.$inferSelect;
+
+export type Renewability =
+  | { renewable: true; reason: null }
+  | {
+      renewable: false;
+      reason: "disabled" | "lifetime" | "subscription_active" | "past_due";
+    };
+
+export async function renewability(ctx: OpContext, licenseId: string): Promise<Renewability> {
+  const [license] = await ctx.db
+    .select({ disabledAt: licenses.disabledAt, interval: plans.interval })
+    .from(licenses)
+    .innerJoin(plans, eq(plans.id, licenses.planId))
+    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+    .limit(1);
+  if (!license) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
+  if (license.disabledAt !== null) return { renewable: false, reason: "disabled" };
+  if (license.interval === null) return { renewable: false, reason: "lifetime" };
+  const subs = await ctx.db
+    .select({
+      status: subscriptions.status,
+      cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+      currentPeriodEnd: subscriptions.currentPeriodEnd,
+      closesAt: connections.closesAt,
+    })
+    .from(subscriptions)
+    .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
+    .where(
+      and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
+    );
+  const charging = subs.filter(
+    (s) =>
+      (s.status === "active" || s.status === "past_due") &&
+      !s.cancelAtPeriodEnd &&
+      !(s.closesAt !== null && s.currentPeriodEnd !== null && s.closesAt < s.currentPeriodEnd),
+  );
+  if (charging.some((s) => s.status === "past_due"))
+    return { renewable: false, reason: "past_due" };
+  if (charging.length > 0) return { renewable: false, reason: "subscription_active" };
+  return { renewable: true, reason: null };
+}
+
+const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
+  disabled: "This license is disabled",
+  lifetime: "This license never expires; there is nothing to renew",
+  subscription_active: "A subscription on this license will charge again; it renews by itself",
+  past_due:
+    "The provider is still retrying this license's payment; update the payment method instead",
+};
+
+async function checkoutConnection(ctx: OpContext, brandId: string) {
+  const [brand] = await ctx.db
+    .select()
+    .from(brands)
+    .where(and(eq(brands.sellerId, ctx.auth.sellerId), eq(brands.id, brandId)))
+    .limit(1);
+  if (!brand) throw new Refusal("not_found", "No such brand", 404);
+  if (brand.checkoutConnectionId === null) {
+    throw new Refusal("no_checkout_connection", "This brand has no checkout connection yet", 409);
+  }
+  const [connection] = await ctx.db
+    .select()
+    .from(connections)
+    .where(eq(connections.id, brand.checkoutConnectionId))
+    .limit(1);
+  if (connection?.state !== "active" || connection.provider !== "polar") {
+    throw new Refusal(
+      "no_checkout_connection",
+      "The brand's checkout connection is not an active Polar connection",
+      409,
+    );
+  }
+  return { brand, connection };
+}
+
+async function productMapping(ctx: OpContext, connectionId: string, planId: string) {
+  const [price] = await ctx.db
+    .select()
+    .from(providerPrices)
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.planId, planId),
+        eq(providerPrices.kind, "new"),
+      ),
+    )
+    .limit(1);
+  if (!price?.externalProductId) {
+    throw new Refusal(
+      "plan_not_mapped",
+      "The plan has no product on the brand's checkout connection",
+      409,
+    );
+  }
+  return { productId: price.externalProductId, amount: price.amount, currency: price.currency };
+}
+
+export function accountUrlOf(
+  ctx: OpContext,
+  brand: { slug: string; accountUrl: string | null },
+): string {
+  return brand.accountUrl ?? `${ctx.apiOrigin}/account/${brand.slug}`;
+}
+
+async function openCheckout(ctx: OpContext, licenseId: string): Promise<CheckoutRow | null> {
+  const [row] = await ctx.db
+    .select()
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.sellerId, ctx.auth.sellerId),
+        eq(checkouts.licenseId, licenseId),
+        eq(checkouts.status, "open"),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+const reuseMarginMs = 10 * 60 * 1000;
+
+export async function createRenewalCheckout(
+  ctx: OpContext,
+  licenseId: string,
+): Promise<CheckoutRow> {
+  const r = await renewability(ctx, licenseId);
+  if (!r.renewable) throw new Refusal("not_renewable", reasonText[r.reason], 409);
+  const [row] = await ctx.db
+    .select({ license: licenses, plan: plans, customer: customers })
+    .from(licenses)
+    .innerJoin(plans, eq(plans.id, licenses.planId))
+    .innerJoin(customers, eq(customers.id, licenses.customerId))
+    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+    .limit(1);
+  if (!row) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
+  const amount = row.license.lockedRenewalAmount ?? row.plan.renewalAmount;
+  const currency = row.license.lockedRenewalCurrency ?? row.plan.currency;
+  if (amount === null || currency === null) {
+    throw new Refusal("no_price", "The license has no renewal price", 409);
+  }
+  const brandId = await brandOfProduct(ctx, row.license.productId);
+  const { brand, connection } = await checkoutConnection(ctx, brandId);
+  const mapping = await productMapping(ctx, connection.id, row.license.planId);
+
+  const now = ctx.now();
+  const existing = await openCheckout(ctx, licenseId);
+  if (existing) {
+    const fresh =
+      existing.url !== null &&
+      existing.connectionId === connection.id &&
+      existing.amount === amount &&
+      existing.currency === currency &&
+      existing.expiresAt !== null &&
+      Date.parse(existing.expiresAt) - now.getTime() > reuseMarginMs;
+    if (fresh) return existing;
+    await ctx.db
+      .update(checkouts)
+      .set({ status: "expired", updatedAt: now.toISOString() })
+      .where(and(eq(checkouts.id, existing.id), eq(checkouts.status, "open")));
+  }
+
+  const id = newId("chk");
+  const polar = await polarFor(ctx, connection);
+  const created = await createPolarCheckout(polar, {
+    productId: mapping.productId,
+    price: ensurePrice(amount, currency),
+    email: row.customer.email,
+    name: row.customer.name,
+    externalCustomerId: row.customer.id,
+    ownkeyCheckoutId: id,
+    successUrl: accountUrlOf(ctx, brand),
+  });
+  try {
+    await ctx.db.insert(checkouts).values({
+      id,
+      sellerId: ctx.auth.sellerId,
+      brandId: brand.id,
+      connectionId: connection.id,
+      customerId: row.customer.id,
+      licenseId,
+      planId: row.license.planId,
+      kind: "renewal",
+      amount,
+      currency,
+      externalCheckoutId: created.id,
+      url: created.url,
+      status: "open",
+      expiresAt: new Date(created.expires_at).toISOString(),
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    const other = await openCheckout(ctx, licenseId);
+    if (other) return other;
+    throw error;
+  }
+  return (await ctx.db.select().from(checkouts).where(eq(checkouts.id, id)))[0] as CheckoutRow;
+}
+
+async function brandOfProduct(ctx: OpContext, productId: string): Promise<string> {
+  const row = await ctx.d1
+    .prepare("SELECT brand_id FROM products WHERE id = ? AND seller_id = ?")
+    .bind(productId, ctx.auth.sellerId)
+    .first<{ brand_id: string }>();
+  if (!row) throw new Refusal("not_found", "No such product", 404);
+  return row.brand_id;
+}
+
+export async function createPlanCheckout(
+  ctx: OpContext,
+  planId: string,
+  buyer: { email: string; name: string | null },
+): Promise<CheckoutRow> {
+  const [plan] = await ctx.db
+    .select()
+    .from(plans)
+    .where(and(eq(plans.sellerId, ctx.auth.sellerId), eq(plans.id, planId)))
+    .limit(1);
+  if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
+  const brandId = await brandOfProduct(ctx, plan.productId);
+  const { brand, connection } = await checkoutConnection(ctx, brandId);
+  const mapping = await productMapping(ctx, connection.id, plan.id);
+  // Polar repeats the first charge's price at every renewal and Ownkey takes no coupons, so a
+  // first-year price that differs from the renewal price cannot be sold on Polar.
+  if (
+    plan.priceAmount !== null &&
+    plan.renewalAmount !== null &&
+    plan.priceAmount !== plan.renewalAmount
+  ) {
+    throw new Refusal(
+      "price_differs",
+      "This plan's first price differs from its renewal price; Polar would keep charging the first price",
+      409,
+    );
+  }
+  if (plan.interval !== null && plan.renewalAmount === null) {
+    throw new Refusal("no_price", "This plan has no renewal price to lock", 409);
+  }
+  const amount =
+    plan.interval !== null ? (plan.renewalAmount as number) : (plan.priceAmount ?? mapping.amount);
+  const currency = plan.currency ?? mapping.currency;
+  const now = ctx.now().toISOString();
+  await ctx.db
+    .insert(customers)
+    .values({ id: newId("cus"), sellerId: ctx.auth.sellerId, email: buyer.email, name: buyer.name })
+    .onConflictDoNothing();
+  const [customer] = await ctx.db
+    .select()
+    .from(customers)
+    .where(and(eq(customers.sellerId, ctx.auth.sellerId), eq(customers.email, buyer.email)));
+  if (!customer) throw new Error("customer vanished after insert");
+  const id = newId("chk");
+  const created = await createPolarCheckout(await polarFor(ctx, connection), {
+    productId: mapping.productId,
+    price: ensurePrice(amount, currency),
+    email: customer.email,
+    name: customer.name ?? buyer.name,
+    externalCustomerId: customer.id,
+    ownkeyCheckoutId: id,
+    successUrl: accountUrlOf(ctx, brand),
+  });
+  await ctx.db.insert(checkouts).values({
+    id,
+    sellerId: ctx.auth.sellerId,
+    brandId: brand.id,
+    connectionId: connection.id,
+    customerId: customer.id,
+    licenseId: null,
+    planId: plan.id,
+    kind: "new",
+    amount,
+    currency,
+    externalCheckoutId: created.id,
+    url: created.url,
+    status: "open",
+    expiresAt: new Date(created.expires_at).toISOString(),
+    createdAt: now,
+    updatedAt: now,
+  });
+  return (await ctx.db.select().from(checkouts).where(eq(checkouts.id, id)))[0] as CheckoutRow;
+}

@@ -1,6 +1,6 @@
 import { keyModeFor, type OpContext } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
-import { secretsOf } from "./context";
+import { mailOf, secretsOf } from "./context";
 
 export function backgroundContext(
   env: Env,
@@ -22,5 +22,6 @@ export function backgroundContext(
     events: env.EVENTS,
     clientIp: null,
     rateLimit: async () => true,
+    ...mailOf(env),
   };
 }

@@ -44,7 +44,12 @@ function generic(op: Operation): Command {
   };
 }
 
-const all: Command[] = [...commands, ...operations().map(generic)];
+const all: Command[] = [
+  ...commands,
+  ...operations()
+    .filter((op) => op.scope !== "customer")
+    .map(generic),
+];
 
 function find(argv: string[]): Command | undefined {
   let best: Command | undefined;

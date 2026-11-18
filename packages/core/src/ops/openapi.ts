@@ -78,6 +78,7 @@ function operation(op: Op) {
     tags: [op.name.split(".")[0]],
     "x-scope": op.scope,
     ...(op.scope === "public" ? { security: [] } : {}),
+    ...(op.scope === "customer" ? { security: [{ customerSession: [] }] } : {}),
     parameters: [...params, ...query],
     ...(body ? { requestBody: body } : {}),
     responses: {
@@ -110,7 +111,15 @@ export function buildOpenApi(registry: Registry, serverUrl: string) {
     servers: [{ url: serverUrl }],
     security: [{ secretKey: [] }],
     components: {
-      securitySchemes: { secretKey: { type: "http", scheme: "bearer" } },
+      securitySchemes: {
+        secretKey: { type: "http", scheme: "bearer" },
+        customerSession: {
+          type: "http",
+          scheme: "bearer",
+          description:
+            "A customer session token from account.createSession, or an embed token from sessions.createEmbed",
+        },
+      },
     },
     paths,
   };
