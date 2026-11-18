@@ -31,5 +31,6 @@ jobs:
         run: |
           pnpm --filter @ownkey/core db:generate
           pnpm --filter @ownkey/worker types
+          pnpm openapi
           git status --porcelain
           test -z "$(git status --porcelain)"

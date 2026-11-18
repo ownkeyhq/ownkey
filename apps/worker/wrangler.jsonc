@@ -29,7 +29,11 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "staging",
-        "COMMIT_SHA": "unknown"
+        "COMMIT_SHA": "unknown",
+        "API_ORIGIN": "https://api-staging.ownkey.dev"
+      },
+      "secrets": {
+        "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
       },
       "d1_databases": [
         {
@@ -91,7 +95,11 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "production",
-        "COMMIT_SHA": "unknown"
+        "COMMIT_SHA": "unknown",
+        "API_ORIGIN": "https://api.ownkey.dev"
+      },
+      "secrets": {
+        "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
       },
       "d1_databases": [
         {

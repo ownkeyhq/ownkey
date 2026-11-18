@@ -1,0 +1,25 @@
+import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { KeyMode } from "../auth/api-keys";
+import type { Scope } from "./registry";
+
+export type Db = DrizzleD1Database<Record<string, never>>;
+
+export interface Auth {
+  sellerId: string;
+  scope: Scope;
+  apiKeyId: string;
+}
+
+export interface OpContext {
+  db: Db;
+  d1: D1Database;
+  files: R2Bucket;
+  auth: Auth;
+  secrets: { credentialsKey: string; downloadHmacKey: string };
+  apiOrigin: string;
+  keyMode: KeyMode;
+  now: () => Date;
+  fetch: typeof fetch;
+  cache: Cache | null;
+  waitUntil: (promise: Promise<unknown>) => void;
+}

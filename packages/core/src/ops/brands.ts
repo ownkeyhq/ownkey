@@ -1,0 +1,193 @@
+import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { brands, connections } from "../db/schema";
+import { newId } from "../ids";
+import type { OpContext } from "./context";
+import { defineOp, Refusal } from "./registry";
+import { definedOnly, findBrand, nowIso, ref, slug, timestamps, unique } from "./shared";
+
+const origin = z
+  .string()
+  .max(200)
+  .regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/, "an origin such as https://example.com");
+const hostname = z
+  .string()
+  .max(253)
+  .regex(/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "a host name");
+const httpsUrl = z.url({ protocol: /^https$/ }).max(500);
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "a hex color such as #1a2b3c");
+
+const editable = {
+  name: z.string().min(1).max(120),
+  domain: hostname.nullable(),
+  account_url: httpsUrl.nullable(),
+  from_email: z.email().max(254).nullable(),
+  from_name: z.string().min(1).max(120).nullable(),
+  logo_url: httpsUrl.nullable(),
+  colors: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), color).nullable(),
+  embed_origins: z.array(origin).max(20),
+};
+
+const brandOut = z.object({
+  id: z.string(),
+  slug: z.string(),
+  ...editable,
+  colors: z.record(z.string(), z.string()).nullable(),
+  checkout_connection_id: z.string().nullable(),
+  ...timestamps,
+});
+
+type BrandRow = typeof brands.$inferSelect;
+
+function toBrand(row: BrandRow): z.input<typeof brandOut> {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    domain: row.domain,
+    account_url: row.accountUrl,
+    from_email: row.fromEmail,
+    from_name: row.fromName,
+    logo_url: row.logoUrl,
+    colors: row.colors,
+    embed_origins: row.embedOrigins,
+    checkout_connection_id: row.checkoutConnectionId,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function columns(input: Partial<Record<keyof typeof editable, unknown>>) {
+  return definedOnly({
+    name: input.name as string | undefined,
+    domain: input.domain as string | null | undefined,
+    accountUrl: input.account_url as string | null | undefined,
+    fromEmail: input.from_email as string | null | undefined,
+    fromName: input.from_name as string | null | undefined,
+    logoUrl: input.logo_url as string | null | undefined,
+    colors: input.colors as Record<string, string> | null | undefined,
+    embedOrigins: input.embed_origins as string[] | undefined,
+  });
+}
+
+async function reload(ctx: OpContext, id: string) {
+  return toBrand(await findBrand(ctx, id));
+}
+
+export const brandOps = [
+  defineOp({
+    name: "brands.list",
+    summary: "List the seller's brands.",
+    scope: "read",
+    input: z.object({}),
+    output: z.object({ brands: z.array(brandOut) }),
+    http: { method: "GET", path: "/v1/brands" },
+    handler: async (ctx) => {
+      const rows = await ctx.db
+        .select()
+        .from(brands)
+        .where(eq(brands.sellerId, ctx.auth.sellerId))
+        .orderBy(asc(brands.slug));
+      return { brands: rows.map(toBrand) };
+    },
+  }),
+  defineOp({
+    name: "brands.get",
+    summary: "Get one brand by id or slug.",
+    scope: "read",
+    input: z.object({ brand: ref("brand") }),
+    output: brandOut,
+    http: { method: "GET", path: "/v1/brands/{brand}" },
+    handler: async (ctx, input) => reload(ctx, input.brand),
+  }),
+  defineOp({
+    name: "brands.create",
+    summary: "Create a brand. The slug is unique per seller.",
+    scope: "admin",
+    input: z.object({
+      slug,
+      ...editable,
+      domain: editable.domain.optional(),
+      account_url: editable.account_url.optional(),
+      from_email: editable.from_email.optional(),
+      from_name: editable.from_name.optional(),
+      logo_url: editable.logo_url.optional(),
+      colors: editable.colors.optional(),
+      embed_origins: editable.embed_origins.default([]),
+    }),
+    output: brandOut,
+    http: { method: "POST", path: "/v1/brands" },
+    handler: async (ctx, input) => {
+      const id = newId("brd");
+      await unique(
+        ctx.db.insert(brands).values({
+          id,
+          sellerId: ctx.auth.sellerId,
+          slug: input.slug,
+          ...columns(input),
+          name: input.name,
+        }),
+        `A brand with slug "${input.slug}" already exists`,
+      );
+      return reload(ctx, id);
+    },
+  }),
+  defineOp({
+    name: "brands.update",
+    summary: "Change a brand's name, domain, account page, sender, look or embed origins.",
+    scope: "admin",
+    input: z.object({ brand: ref("brand"), ...z.object(editable).partial().shape }),
+    output: brandOut,
+    http: { method: "PATCH", path: "/v1/brands/{brand}" },
+    handler: async (ctx, input) => {
+      const row = await findBrand(ctx, input.brand);
+      const set = columns(input);
+      if (Object.keys(set).length > 0) {
+        await ctx.db
+          .update(brands)
+          .set({ ...set, updatedAt: nowIso(ctx) })
+          .where(and(eq(brands.id, row.id), eq(brands.sellerId, ctx.auth.sellerId)));
+      }
+      return reload(ctx, row.id);
+    },
+  }),
+  defineOp({
+    name: "brands.setCheckoutConnection",
+    summary:
+      "Set the connection a brand uses for new payments and renewals, or null to clear it. The connection must belong to the brand.",
+    scope: "admin",
+    input: z.object({ brand: ref("brand"), connection_id: z.string().min(1).max(80).nullable() }),
+    output: brandOut,
+    http: { method: "PUT", path: "/v1/brands/{brand}/checkout-connection" },
+    handler: async (ctx, input) => {
+      const row = await findBrand(ctx, input.brand);
+      if (input.connection_id !== null) {
+        const [connection] = await ctx.db
+          .select({ id: connections.id, state: connections.state })
+          .from(connections)
+          .where(
+            and(
+              eq(connections.id, input.connection_id),
+              eq(connections.brandId, row.id),
+              eq(connections.sellerId, ctx.auth.sellerId),
+            ),
+          );
+        if (!connection) {
+          throw new Refusal(
+            "not_found",
+            `No connection "${input.connection_id}" on this brand`,
+            404,
+          );
+        }
+        if (connection.state !== "active") {
+          throw new Refusal("conflict", "Only an active connection takes new payments", 409);
+        }
+      }
+      await ctx.db
+        .update(brands)
+        .set({ checkoutConnectionId: input.connection_id, updatedAt: nowIso(ctx) })
+        .where(eq(brands.id, row.id));
+      return reload(ctx, row.id);
+    },
+  }),
+];

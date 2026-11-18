@@ -12,6 +12,8 @@
       "!**/pnpm-lock.yaml",
       "!apps/worker/worker-configuration.d.ts",
       "!apps/worker/migrations",
+      "!packages/sdk/openapi.json",
+      "!packages/sdk/src/openapi.ts",
       "!**/*.md"
     ]
   },

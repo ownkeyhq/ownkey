@@ -31,6 +31,7 @@ const idPrefixes = [
   "usd",
   "sip",
   "imp",
+  "xrf",
 ] as const;
 
 export type IdPrefix = (typeof idPrefixes)[number];

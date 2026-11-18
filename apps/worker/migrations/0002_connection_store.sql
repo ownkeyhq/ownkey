@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `connections_store_unique` ON `connections` (`seller_id`,`provider`,`mode`,`external_store_id`);

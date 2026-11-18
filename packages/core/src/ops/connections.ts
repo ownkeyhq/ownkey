@@ -1,0 +1,232 @@
+import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { open, seal } from "../crypto/secretbox";
+import { connections } from "../db/schema";
+import { newId } from "../ids";
+import { LemonSqueezy } from "../providers/lemonsqueezy/client";
+import type { OpContext } from "./context";
+import { defineOp, Refusal } from "./registry";
+import {
+  findBrand,
+  findConnection,
+  id,
+  isForeignKeyViolation,
+  isoTime,
+  nowIso,
+  ref,
+  timestamps,
+  unique,
+} from "./shared";
+
+const provider = z.enum(["lemonsqueezy"]);
+const state = z.enum(["active", "legacy", "closed"]);
+
+const connectionOut = z.object({
+  id: z.string(),
+  brand_id: z.string(),
+  provider: z.string(),
+  mode: z.enum(["live", "sandbox"]),
+  state,
+  closes_at: z.string().nullable(),
+  external_store_id: z.string().nullable(),
+  has_webhook_secret: z.boolean(),
+  ...timestamps,
+});
+
+type ConnectionRow = typeof connections.$inferSelect;
+
+function toConnection(row: ConnectionRow): z.input<typeof connectionOut> {
+  return {
+    id: row.id,
+    brand_id: row.brandId,
+    provider: row.provider,
+    mode: row.mode,
+    state: row.state,
+    closes_at: row.closesAt,
+    external_store_id: row.externalStoreId,
+    has_webhook_secret: row.webhookSecret !== null,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function sealContext(row: Pick<ConnectionRow, "sellerId" | "id">, field: string): string {
+  return `${row.sellerId}:${row.id}:${field}`;
+}
+
+export interface LemonSqueezyCredentials {
+  api_key: string;
+}
+
+async function connectionCredentials(
+  ctx: OpContext,
+  row: ConnectionRow,
+): Promise<LemonSqueezyCredentials> {
+  return JSON.parse(
+    await open(ctx.secrets.credentialsKey, row.credentials, sealContext(row, "credentials")),
+  ) as LemonSqueezyCredentials;
+}
+
+export async function lemonSqueezyFor(ctx: OpContext, row: ConnectionRow): Promise<LemonSqueezy> {
+  if (row.provider !== "lemonsqueezy") {
+    throw new Refusal(
+      "invalid_input",
+      `Connection ${row.id} is not a Lemon Squeezy connection`,
+      400,
+    );
+  }
+  return new LemonSqueezy((await connectionCredentials(ctx, row)).api_key, ctx.fetch);
+}
+
+export const connectionOps = [
+  defineOp({
+    name: "connections.list",
+    summary: "List provider connections, optionally of one brand. Credentials are never returned.",
+    scope: "read",
+    input: z.object({ brand: ref("brand").optional() }),
+    output: z.object({ connections: z.array(connectionOut) }),
+    http: { method: "GET", path: "/v1/connections" },
+    handler: async (ctx, input) => {
+      const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
+      const rows = await ctx.db
+        .select()
+        .from(connections)
+        .where(
+          and(
+            eq(connections.sellerId, ctx.auth.sellerId),
+            brandId === null ? undefined : eq(connections.brandId, brandId),
+          ),
+        )
+        .orderBy(asc(connections.createdAt));
+      return { connections: rows.map(toConnection) };
+    },
+  }),
+  defineOp({
+    name: "connections.create",
+    summary:
+      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id. Credentials are stored encrypted and never returned.",
+    scope: "admin",
+    input: z.object({
+      brand: ref("brand"),
+      provider,
+      mode: z.enum(["live", "sandbox"]),
+      api_key: z.string().min(20).max(4000),
+      store_id: z.string().regex(/^\d{1,12}$/, "the numeric store id"),
+      webhook_secret: z.string().min(6).max(200).optional(),
+    }),
+    output: connectionOut,
+    http: { method: "POST", path: "/v1/connections" },
+    handler: async (ctx, input) => {
+      const brand = await findBrand(ctx, input.brand);
+      const row = { id: newId("con"), sellerId: ctx.auth.sellerId };
+      const credentials: LemonSqueezyCredentials = { api_key: input.api_key };
+      await unique(
+        ctx.db.insert(connections).values({
+          ...row,
+          brandId: brand.id,
+          provider: input.provider,
+          mode: input.mode,
+          credentials: await seal(
+            ctx.secrets.credentialsKey,
+            JSON.stringify(credentials),
+            sealContext(row, "credentials"),
+          ),
+          webhookSecret:
+            input.webhook_secret === undefined
+              ? null
+              : await seal(
+                  ctx.secrets.credentialsKey,
+                  input.webhook_secret,
+                  sealContext(row, "webhook_secret"),
+                ),
+          externalStoreId: input.store_id,
+        }),
+        `Store ${input.store_id} is connected already`,
+      );
+      return toConnection(await findConnection(ctx, row.id));
+    },
+  }),
+  defineOp({
+    name: "connections.test",
+    summary: "Check a connection's credentials with one read from the provider.",
+    scope: "admin",
+    input: z.object({ connection: id("connection") }),
+    output: z.object({
+      ok: z.boolean(),
+      store: z.object({ id: z.string(), name: z.string(), url: z.string().nullable() }).nullable(),
+      error: z.string().nullable(),
+    }),
+    http: { method: "POST", path: "/v1/connections/{connection}/test" },
+    handler: async (ctx, input) => {
+      const row = await findConnection(ctx, input.connection);
+      const client = await lemonSqueezyFor(ctx, row);
+      try {
+        const store = await client.get<{
+          data: { id: string; attributes: { name: string; url?: string | null } };
+        }>(`/v1/stores/${row.externalStoreId}`);
+        return {
+          ok: true,
+          store: {
+            id: store.data.id,
+            name: store.data.attributes.name,
+            url: store.data.attributes.url ?? null,
+          },
+          error: null,
+        };
+      } catch (error) {
+        if (error instanceof Refusal) return { ok: false, store: null, error: error.message };
+        throw error;
+      }
+    },
+  }),
+  defineOp({
+    name: "connections.setState",
+    summary:
+      "Set a connection active, legacy (keeps receiving events for what it still bills) or closed, with the date the provider stops charging.",
+    scope: "admin",
+    input: z.object({
+      connection: id("connection"),
+      state,
+      closes_at: isoTime.nullable().optional(),
+    }),
+    output: connectionOut,
+    http: { method: "PUT", path: "/v1/connections/{connection}/state" },
+    handler: async (ctx, input) => {
+      const row = await findConnection(ctx, input.connection);
+      await ctx.db
+        .update(connections)
+        .set({
+          state: input.state,
+          ...(input.closes_at === undefined ? {} : { closesAt: input.closes_at }),
+          updatedAt: nowIso(ctx),
+        })
+        .where(eq(connections.id, row.id));
+      return toConnection(await findConnection(ctx, row.id));
+    },
+  }),
+  defineOp({
+    name: "connections.delete",
+    summary:
+      "Delete a connection that nothing refers to yet. One with prices, imports, events or payments is set closed instead.",
+    scope: "admin",
+    input: z.object({ connection: id("connection") }),
+    output: z.object({ deleted: z.literal(true), id: z.string() }),
+    http: { method: "DELETE", path: "/v1/connections/{connection}" },
+    handler: async (ctx, input) => {
+      const row = await findConnection(ctx, input.connection);
+      try {
+        await ctx.db.delete(connections).where(eq(connections.id, row.id));
+      } catch (error) {
+        if (isForeignKeyViolation(error)) {
+          throw new Refusal(
+            "conflict",
+            "This connection is in use; set its state to closed instead",
+            409,
+          );
+        }
+        throw error;
+      }
+      return { deleted: true as const, id: row.id };
+    },
+  }),
+];

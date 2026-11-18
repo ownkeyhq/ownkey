@@ -19,24 +19,35 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(30);
+    expect(schemaTables).toHaveLength(31);
   });
 
-  it("create the unique indexes of SPEC.md section 3", async () => {
+  it("create the unique indexes of SPEC.md section 3 and the M1 lookups", async () => {
     const indexes = await rows<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%' ORDER BY name",
     );
     const shapes = indexes.map((i) => i.sql.replace(/[`"]/g, "").replace(/\s+/g, " "));
     expect(shapes).toEqual([
       "CREATE UNIQUE INDEX activations_active_site_unique ON activations (license_id,product_id,site_url_normalized) WHERE activations.deactivated_at IS NULL",
+      "CREATE UNIQUE INDEX api_keys_hash_unique ON api_keys (hash)",
+      "CREATE UNIQUE INDEX brands_seller_slug_unique ON brands (seller_id,slug)",
       "CREATE UNIQUE INDEX checkouts_open_license_unique ON checkouts (license_id) WHERE checkouts.status = 'open'",
+      "CREATE UNIQUE INDEX connections_store_unique ON connections (seller_id,provider,mode,external_store_id)",
       "CREATE UNIQUE INDEX customers_seller_email_unique ON customers (seller_id,email)",
+      "CREATE UNIQUE INDEX external_refs_connection_kind_external_unique ON external_refs (connection_id,kind,external_id)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
       "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
       "CREATE UNIQUE INDEX payments_connection_external_unique ON payments (connection_id,external_payment_id)",
+      "CREATE UNIQUE INDEX plan_grants_plan_product_unique ON plan_grants (plan_id,product_id)",
+      "CREATE UNIQUE INDEX products_seller_slug_unique ON products (seller_id,slug)",
       "CREATE UNIQUE INDEX provider_events_connection_external_unique ON provider_events (connection_id,external_event_id)",
+      "CREATE UNIQUE INDEX provider_prices_connection_kind_price_unique ON provider_prices (connection_id,kind,external_price_id)",
       "CREATE UNIQUE INDEX refunds_connection_external_unique ON refunds (connection_id,external_refund_id)",
+      "CREATE UNIQUE INDEX release_assets_r2_key_unique ON release_assets (r2_key)",
+      "CREATE UNIQUE INDEX release_assets_release_filename_unique ON release_assets (release_id,filename)",
+      "CREATE UNIQUE INDEX releases_product_version_unique ON releases (product_id,version)",
       "CREATE UNIQUE INDEX subscriptions_connection_external_unique ON subscriptions (connection_id,external_subscription_id)",
+      "CREATE UNIQUE INDEX users_email_unique ON users (email)",
     ]);
   });
 

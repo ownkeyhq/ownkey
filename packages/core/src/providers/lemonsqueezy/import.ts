@@ -1,0 +1,764 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  type connections,
+  externalRefs,
+  importRuns,
+  planGrants,
+  plans,
+  products,
+  providerPrices,
+  releaseAssets,
+  releases,
+} from "../../db/schema";
+import { toHex } from "../../encoding";
+import { newId } from "../../ids";
+import type { OpContext } from "../../ops/context";
+import { Refusal } from "../../ops/registry";
+import { contentTypeOf, createRelease, purgeLatest } from "../../ops/releases";
+import { chunks } from "../../ops/shared";
+import { compareVersions, isVersion } from "../../releases/semver";
+import { putOnce, storedSha256 } from "../../releases/store";
+import {
+  fetchFiles,
+  fetchProducts,
+  fetchStore,
+  type LsFile,
+  type LsProduct,
+  type LsVariant,
+  planNameOf,
+  sellableVariants,
+} from "./catalog";
+import type { LemonSqueezy } from "./client";
+
+export type Part = "catalog" | "files";
+export const parts: readonly Part[] = ["catalog", "files"];
+const fileRef = "lemonsqueezy.file";
+const downloadHost = "https://app.lemonsqueezy.com/";
+const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
+const downloadHosts = /^([a-z0-9-]+\.)*(lemonsqueezy\.com|amazonaws\.com)$/;
+const maxFileBytes = 40_000_000;
+
+type Connection = typeof connections.$inferSelect;
+type ProductRow = typeof products.$inferSelect;
+
+export interface Counts {
+  [name: string]: number;
+}
+
+export interface Report {
+  unmapped: { ls_product_id: string; name: string; candidates: string[] }[];
+  unplaced: { ls_file_id: string; name: string; reason: string }[];
+  failed: { ls_file_id: string; name: string; error: string }[];
+  rate_limited?: {
+    at: string;
+    retry_after: string | null;
+    limit: string | null;
+    remaining: string | null;
+  };
+}
+
+export interface Session {
+  ctx: OpContext;
+  connection: Connection;
+  client: LemonSqueezy;
+  map: Record<string, string>;
+  deadline: number;
+  waitSeconds: number | null;
+}
+
+function emptyReport(): Report {
+  return { unmapped: [], unplaced: [], failed: [] };
+}
+
+function bump(counts: Counts, name: string, by = 1) {
+  counts[name] = (counts[name] ?? 0) + by;
+}
+
+async function brandProducts(s: Session): Promise<ProductRow[]> {
+  return s.ctx.db
+    .select()
+    .from(products)
+    .where(
+      and(eq(products.sellerId, s.ctx.auth.sellerId), eq(products.brandId, s.connection.brandId)),
+    );
+}
+
+function matchProduct(
+  ls: Pick<LsProduct, "id" | "name" | "slug">,
+  candidates: Pick<ProductRow, "id" | "slug" | "name">[],
+  map: Record<string, string>,
+): { productId: string | null; candidates: string[] } {
+  const wanted = map[ls.id];
+  if (wanted !== undefined) {
+    const hit = candidates.find((c) => c.id === wanted || c.slug === wanted);
+    return { productId: hit?.id ?? null, candidates: hit ? [hit.slug] : [] };
+  }
+  const name = ls.name.toLowerCase();
+  const hits = candidates.filter((c) => {
+    const own = c.name.toLowerCase();
+    return (
+      own === name ||
+      c.slug === ls.slug ||
+      ls.slug.startsWith(`${c.slug}-`) ||
+      (/^\s*[-–—]/.test(name.slice(own.length)) && name.startsWith(own))
+    );
+  });
+  return {
+    productId: hits.length === 1 ? (hits[0]?.id ?? null) : null,
+    candidates: hits.map((h) => h.slug),
+  };
+}
+
+function planFields(product: LsProduct, variant: LsVariant, currency: string) {
+  if (variant.isSubscription && variant.interval !== "month" && variant.interval !== "year") {
+    throw new Refusal("unsupported", `Variant ${variant.id} renews every ${variant.interval}`, 422);
+  }
+  const interval = variant.isSubscription ? (variant.interval as "month" | "year") : null;
+  return {
+    name: planNameOf(product, variant),
+    kind: "single" as const,
+    activationLimit: variant.activationLimit,
+    interval,
+    intervalCount: interval === null ? 1 : variant.intervalCount,
+    downloads: interval === null ? ("lifetime" as const) : ("while_paid" as const),
+    priceAmount: variant.price,
+    renewalAmount: interval === null ? null : variant.price,
+    currency,
+  };
+}
+
+async function mappedVariants(
+  s: Session,
+): Promise<Map<string, { planId: string; productId: string }>> {
+  const rows = await s.ctx.db
+    .select({
+      variantId: providerPrices.externalPriceId,
+      planId: providerPrices.planId,
+      productId: plans.productId,
+    })
+    .from(providerPrices)
+    .innerJoin(plans, eq(plans.id, providerPrices.planId))
+    .where(and(eq(providerPrices.connectionId, s.connection.id), eq(providerPrices.kind, "new")));
+  return new Map(
+    rows
+      .filter((r) => r.variantId !== null)
+      .map((r) => [r.variantId as string, { planId: r.planId, productId: r.productId }]),
+  );
+}
+
+export async function planCatalog(s: Session) {
+  const store = await fetchStore(s.client, s.connection.externalStoreId ?? "");
+  const lsProducts = await fetchProducts(s.client, store.id);
+  const own = await brandProducts(s);
+  const mapped = await mappedVariants(s);
+  return {
+    store,
+    products: lsProducts.map((p) => {
+      const match = matchProduct(p, own, s.map);
+      return {
+        ls_product_id: p.id,
+        name: p.name,
+        slug: p.slug,
+        product: own.find((o) => o.id === match.productId)?.slug ?? null,
+        candidates: match.candidates,
+        plans: sellableVariants(p).map((v) => ({
+          ls_variant_id: v.id,
+          variant: v.name,
+          status: v.status,
+          plan_id: mapped.get(v.id)?.planId ?? null,
+          ...(() => {
+            const f = planFields(p, v, store.currency);
+            return {
+              name: f.name,
+              activation_limit: f.activationLimit,
+              interval: f.interval,
+              downloads: f.downloads,
+              price_amount: f.priceAmount,
+            };
+          })(),
+        })),
+      };
+    }),
+  };
+}
+
+export async function runCatalog(s: Session, counts: Counts, report: Report): Promise<boolean> {
+  const store = await fetchStore(s.client, s.connection.externalStoreId ?? "");
+  const lsProducts = await fetchProducts(s.client, store.id);
+  const own = await brandProducts(s);
+  const mapped = await mappedVariants(s);
+  for (const product of lsProducts) {
+    const match = matchProduct(product, own, s.map);
+    if (match.productId === null) {
+      report.unmapped.push({
+        ls_product_id: product.id,
+        name: product.name,
+        candidates: match.candidates,
+      });
+      bump(counts, "products_unmapped");
+      continue;
+    }
+    bump(counts, "products_mapped");
+    for (const variant of sellableVariants(product)) {
+      if (mapped.has(variant.id)) {
+        bump(counts, "plans_unchanged");
+        continue;
+      }
+      const fields = planFields(product, variant, store.currency);
+      const planId = newId("pln");
+      const { sellerId } = s.ctx.auth;
+      try {
+        await s.ctx.db.batch([
+          s.ctx.db
+            .insert(plans)
+            .values({ id: planId, sellerId, productId: match.productId, ...fields }),
+          s.ctx.db
+            .insert(planGrants)
+            .values({ id: newId("pgr"), sellerId, planId, productId: match.productId }),
+          s.ctx.db.insert(providerPrices).values({
+            id: newId("ppr"),
+            sellerId,
+            connectionId: s.connection.id,
+            planId,
+            kind: "new",
+            amount: variant.price,
+            currency: store.currency,
+            interval: fields.interval,
+            intervalCount: fields.interval === null ? null : fields.intervalCount,
+            externalProductId: product.id,
+            externalPriceId: variant.id,
+          }),
+        ]);
+        bump(counts, "plans_created");
+      } catch (error) {
+        if (!/UNIQUE constraint failed/.test(String((error as Error).cause ?? error))) throw error;
+        bump(counts, "plans_unchanged");
+      }
+    }
+  }
+  return true;
+}
+
+interface PendingFile extends LsFile {
+  lsProductId: string;
+  productId: string;
+  planId: string;
+}
+
+async function listFiles(s: Session) {
+  const lsProducts = await fetchProducts(s.client, s.connection.externalStoreId ?? "");
+  const mapped = await mappedVariants(s);
+  const files: PendingFile[] = [];
+  const skipped: LsFile[] = [];
+  for (const product of lsProducts) {
+    for (const variant of product.variants) {
+      const target = mapped.get(variant.id);
+      for (const file of await fetchFiles(s.client, variant.id)) {
+        if (target) files.push({ ...file, lsProductId: product.id, ...target });
+        else skipped.push(file);
+      }
+    }
+  }
+  const seen = await s.ctx.db
+    .select({ externalId: externalRefs.externalId })
+    .from(externalRefs)
+    .where(and(eq(externalRefs.connectionId, s.connection.id), eq(externalRefs.kind, fileRef)));
+  const done = new Set(seen.map((r) => r.externalId));
+  return { files, skipped, done };
+}
+
+export async function planFiles(s: Session) {
+  const { files, skipped, done } = await listFiles(s);
+  const all = [...files, ...skipped];
+  const byProduct = new Map<
+    string,
+    { files: number; pending: number; versions: Set<string>; draft: number; unversioned: number }
+  >();
+  for (const f of files) {
+    const p = byProduct.get(f.productId) ?? {
+      files: 0,
+      pending: 0,
+      versions: new Set(),
+      draft: 0,
+      unversioned: 0,
+    };
+    p.files += 1;
+    if (!done.has(f.id)) p.pending += 1;
+    if (f.version === null) p.unversioned += 1;
+    else p.versions.add(f.version);
+    if (f.status === "draft") p.draft += 1;
+    byProduct.set(f.productId, p);
+  }
+  return {
+    files: all.length,
+    pending: all.filter((f) => !done.has(f.id)).length,
+    variant_without_plan: skipped.length,
+    products: [...byProduct.entries()].map(([productId, p]) => ({
+      product_id: productId,
+      files: p.files,
+      pending: p.pending,
+      versions: p.versions.size,
+      draft: p.draft,
+      unversioned: p.unversioned,
+    })),
+  };
+}
+
+class RateLimited extends Error {
+  constructor(readonly headers: Headers) {
+    super("Lemon Squeezy rate-limited the download");
+  }
+
+  seconds(): number {
+    const header = this.headers.get("retry-after");
+    const after = header === null ? Number.NaN : Number(header);
+    return Number.isFinite(after) && after >= 0 ? Math.min(Math.ceil(after), 3600) : 60;
+  }
+}
+
+function limitedBy(current: RateLimited | null, next: RateLimited): RateLimited {
+  return current === null || next.seconds() < current.seconds() ? next : current;
+}
+
+function pause(s: Session, report: Report, limited: RateLimited): false {
+  s.waitSeconds = limited.seconds();
+  report.rate_limited = {
+    at: s.ctx.now().toISOString(),
+    retry_after: limited.headers.get("retry-after"),
+    limit: limited.headers.get("x-ratelimit-limit"),
+    remaining: limited.headers.get("x-ratelimit-remaining"),
+  };
+  return false;
+}
+
+async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffer>> {
+  if (!file.downloadUrl.startsWith(downloadHost)) {
+    throw new Error("download URL is not on app.lemonsqueezy.com");
+  }
+  if (file.size > maxFileBytes) throw new Error(`file is ${file.size} bytes, over ${maxFileBytes}`);
+  let url = file.downloadUrl;
+  let res: Response;
+  for (let hop = 0; ; hop++) {
+    res = await s.ctx.fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent } });
+    if (res.status === 429) {
+      await res.body?.cancel();
+      throw new RateLimited(res.headers);
+    }
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status > 399 || location === null) break;
+    await res.body?.cancel();
+    const next = new URL(location, url);
+    if (hop >= 3 || next.protocol !== "https:" || !downloadHosts.test(next.host)) {
+      throw new Error(`download redirected to ${next.host}`);
+    }
+    url = next.toString();
+  }
+  if (!res.ok) {
+    await res.body?.cancel();
+    const why = [res.headers.get("server"), res.headers.get("cf-mitigated")].filter(Boolean);
+    throw new Error(
+      `download answered ${res.status} from ${new URL(url).host}${why.length ? ` (${why.join(", ")})` : ""}`,
+    );
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length !== file.size)
+    throw new Error(`downloaded ${bytes.length} bytes, expected ${file.size}`);
+  return bytes;
+}
+
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  return toHex(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+function streamOf(bytes: Uint8Array<ArrayBuffer>) {
+  return {
+    stream: new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(bytes);
+        c.close();
+      },
+    }),
+    length: bytes.length,
+  };
+}
+
+function suffixed(filename: string, suffix: string): string {
+  const dot = filename.lastIndexOf(".");
+  const slug =
+    suffix
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "plan";
+  return dot <= 0
+    ? `${filename}-${slug}`
+    : `${filename.slice(0, dot)}-${slug}${filename.slice(dot)}`;
+}
+
+async function releaseFor(s: Session, productId: string, version: string, group: PendingFile[]) {
+  const [existing] = await s.ctx.db
+    .select()
+    .from(releases)
+    .where(and(eq(releases.productId, productId), eq(releases.version, version)));
+  if (existing) return existing;
+  const releasedAt = group.map((f) => f.createdAt).sort()[0] ?? s.ctx.now().toISOString();
+  try {
+    await createRelease(s.ctx, productId, {
+      version,
+      channel: "stable",
+      notes: null,
+      releasedAt: new Date(releasedAt).toISOString(),
+      yankedAt: group.every((f) => f.status === "draft") ? s.ctx.now().toISOString() : null,
+    });
+  } catch (error) {
+    if (!(error instanceof Refusal && error.code === "conflict")) throw error;
+  }
+  const [row] = await s.ctx.db
+    .select()
+    .from(releases)
+    .where(and(eq(releases.productId, productId), eq(releases.version, version)));
+  if (!row) throw new Error("release vanished after insert");
+  return row;
+}
+
+interface Cluster {
+  sha256: string;
+  filename: string;
+  bytes: Uint8Array<ArrayBuffer>;
+  planIds: string[] | null;
+  files: PendingFile[];
+}
+
+function clusterGroup(
+  group: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[],
+  planNames: Map<string, string>,
+  stored: { sha256: string; filename: string }[],
+): Cluster[] {
+  const plansWithFiles = new Set(group.map((g) => g.file.planId));
+  const bySha = new Map<string, Cluster>();
+  for (const g of group) {
+    const c = bySha.get(g.sha256) ?? {
+      sha256: g.sha256,
+      filename: g.file.name,
+      bytes: g.bytes,
+      planIds: [],
+      files: [],
+    };
+    c.files.push(g.file);
+    if (!c.planIds?.includes(g.file.planId)) c.planIds?.push(g.file.planId);
+    bySha.set(g.sha256, c);
+  }
+  const clusters = [...bySha.values()].map((c) => {
+    const everyPlan = c.planIds?.length === plansWithFiles.size;
+    const newToRelease = stored.length > 0 && !stored.some((k) => k.sha256 === c.sha256);
+    return { ...c, planIds: everyPlan && !newToRelease ? null : (c.planIds?.sort() ?? null) };
+  });
+  clusters.sort(
+    (a, b) =>
+      Number(a.planIds !== null) - Number(b.planIds !== null) || a.sha256.localeCompare(b.sha256),
+  );
+  const taken = new Set<string>(stored.map((k) => k.filename));
+  for (const c of clusters) {
+    let name = c.filename;
+    if (taken.has(name)) {
+      name = suffixed(c.filename, (c.planIds ?? []).map((p) => planNames.get(p) ?? p).join("-"));
+      for (let n = 2; taken.has(name); n++) name = suffixed(c.filename, String(n));
+    }
+    taken.add(name);
+    c.filename = name;
+  }
+  return clusters;
+}
+
+async function storeCluster(
+  s: Session,
+  release: typeof releases.$inferSelect,
+  cluster: Cluster,
+): Promise<string> {
+  const existing = await s.ctx.db
+    .select()
+    .from(releaseAssets)
+    .where(eq(releaseAssets.releaseId, release.id));
+  const same = existing.find((a) => a.sha256 === cluster.sha256);
+  if (same) {
+    if (same.planIds !== null) {
+      const plans = [...new Set([...same.planIds, ...cluster.files.map((f) => f.planId)])].sort();
+      if (plans.length !== same.planIds.length) {
+        await s.ctx.db
+          .update(releaseAssets)
+          .set({ planIds: plans, updatedAt: s.ctx.now().toISOString() })
+          .where(eq(releaseAssets.id, same.id));
+      }
+    }
+    return same.id;
+  }
+  const r2Key = `${s.ctx.auth.sellerId}/${release.productId}/${release.version}/${cluster.filename}`;
+  const stored = await putOnce(
+    s.ctx.files,
+    r2Key,
+    streamOf(cluster.bytes),
+    contentTypeOf(cluster.filename),
+  );
+  if (!stored.written && (await storedSha256(s.ctx.files, r2Key)) !== stored.sha256) {
+    throw new Error(`other bytes are stored at ${r2Key}`);
+  }
+  const assetId = newId("ast");
+  await s.ctx.db
+    .insert(releaseAssets)
+    .values({
+      id: assetId,
+      sellerId: s.ctx.auth.sellerId,
+      releaseId: release.id,
+      filename: cluster.filename,
+      r2Key,
+      sha256: stored.sha256,
+      size: stored.size,
+      planIds: cluster.planIds,
+    })
+    .onConflictDoNothing();
+  const [row] = await s.ctx.db
+    .select({ id: releaseAssets.id })
+    .from(releaseAssets)
+    .where(eq(releaseAssets.r2Key, r2Key));
+  if (!row) throw new Error("asset vanished after insert");
+  return row.id;
+}
+
+async function recordRefs(
+  s: Session,
+  refs: { fileId: string; assetId: string | null; note: string }[],
+) {
+  const rows = refs.map((r) => ({
+    id: newId("xrf"),
+    sellerId: s.ctx.auth.sellerId,
+    connectionId: s.connection.id,
+    kind: fileRef,
+    externalId: r.fileId,
+    targetId: r.assetId,
+    note: r.note,
+  }));
+  const statements = chunks(rows, 7).map((part) =>
+    s.ctx.db.insert(externalRefs).values(part).onConflictDoNothing(),
+  );
+  const [head, ...tail] = statements;
+  if (head) await s.ctx.db.batch([head, ...tail]);
+}
+
+async function importGroup(
+  s: Session,
+  group: PendingFile[],
+  counts: Counts,
+  planNames: Map<string, string>,
+): Promise<RateLimited | null> {
+  const first = group[0] as PendingFile;
+  const version = first.version as string;
+  const downloaded: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
+  const seen = new Map<string, Uint8Array<ArrayBuffer>>();
+  let limited: RateLimited | null = null;
+  for (const file of group) {
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = await download(s, file);
+    } catch (error) {
+      if (!(error instanceof RateLimited)) throw error;
+      limited = limitedBy(limited, error);
+      continue;
+    }
+    const digest = await sha256(bytes);
+    bump(counts, "files_downloaded");
+    bump(counts, "bytes_downloaded", bytes.length);
+    if (!seen.has(digest)) seen.set(digest, bytes);
+    downloaded.push({ file, sha256: digest, bytes: seen.get(digest) as Uint8Array<ArrayBuffer> });
+  }
+  if (downloaded.length === 0) return limited;
+  const [before] = await s.ctx.db
+    .select({ yankedAt: releases.yankedAt })
+    .from(releases)
+    .where(and(eq(releases.productId, first.productId), eq(releases.version, version)));
+  const published =
+    group.some((f) => f.status !== "draft") || (before !== undefined && before.yankedAt === null);
+  const release = await releaseFor(s, first.productId, version, group);
+  const known = await s.ctx.db
+    .select({
+      id: releaseAssets.id,
+      sha256: releaseAssets.sha256,
+      filename: releaseAssets.filename,
+    })
+    .from(releaseAssets)
+    .where(eq(releaseAssets.releaseId, release.id));
+  const kept = downloaded.filter((d) => !published || d.file.status !== "draft");
+  const drafts = downloaded.filter((d) => !kept.includes(d));
+  await recordRefs(
+    s,
+    drafts.map((d) => ({ fileId: d.file.id, assetId: null, note: "draft in a published version" })),
+  );
+  if (drafts.length > 0) bump(counts, "files_skipped_draft", drafts.length);
+  const clusters = clusterGroup(kept, planNames, known);
+  const refs: { fileId: string; assetId: string; note: string }[] = [];
+  for (const cluster of clusters) {
+    const before = await s.ctx.db
+      .select({ id: releaseAssets.id })
+      .from(releaseAssets)
+      .where(eq(releaseAssets.releaseId, release.id));
+    const assetId = await storeCluster(s, release, cluster);
+    if (!before.some((a) => a.id === assetId)) bump(counts, "assets_created");
+    for (const [i, file] of cluster.files.entries()) {
+      refs.push({ fileId: file.id, assetId, note: i === 0 ? "asset" : "same bytes" });
+    }
+  }
+  await recordRefs(s, refs);
+  await purgeLatest(s.ctx, release.productId);
+  bump(counts, "files_imported", kept.length);
+  return limited;
+}
+
+async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, report: Report) {
+  const bytes = await download(s, file);
+  bump(counts, "files_downloaded");
+  bump(counts, "bytes_downloaded", bytes.length);
+  const digest = await sha256(bytes);
+  const productIds = [...new Set([...(await mappedVariants(s)).values()].map((v) => v.productId))];
+  let match: { id: string } | undefined;
+  for (const ids of chunks(productIds, 1)) {
+    [match] = await s.ctx.db
+      .select({ id: releaseAssets.id })
+      .from(releaseAssets)
+      .innerJoin(releases, eq(releases.id, releaseAssets.releaseId))
+      .where(
+        and(
+          eq(releaseAssets.sellerId, s.ctx.auth.sellerId),
+          eq(releaseAssets.sha256, digest),
+          inArray(releases.productId, ids),
+        ),
+      )
+      .limit(1);
+    if (match) break;
+  }
+  if (!match) {
+    report.unplaced.push({
+      ls_file_id: file.id,
+      name: file.name,
+      reason: "no version and no stored file with its sha256",
+    });
+    bump(counts, "files_unplaced");
+    return;
+  }
+  await recordRefs(s, [{ fileId: file.id, assetId: match.id, note: "same bytes, no version" }]);
+  bump(counts, "files_imported");
+}
+
+export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
+  const { files, done } = await listFiles(s);
+  const pending = files.filter((f) => !done.has(f.id));
+  const planRows = await s.ctx.db
+    .select({ id: plans.id, name: plans.name })
+    .from(plans)
+    .where(eq(plans.sellerId, s.ctx.auth.sellerId));
+  const planNames = new Map(planRows.map((p) => [p.id, p.name]));
+
+  const groups = new Map<string, PendingFile[]>();
+  for (const file of pending) {
+    if (file.version === null) continue;
+    if (!isVersion(file.version)) {
+      report.failed.push({
+        ls_file_id: file.id,
+        name: file.name,
+        error: `version "${file.version}" is not a version`,
+      });
+      bump(counts, "files_failed");
+      continue;
+    }
+    const key = `${file.productId} ${file.version}`;
+    groups.set(key, [...(groups.get(key) ?? []), file]);
+  }
+  const ordered = [...groups.values()].sort(
+    (a, b) =>
+      (a[0]?.productId ?? "").localeCompare(b[0]?.productId ?? "") ||
+      compareVersions(a[0]?.version ?? "0", b[0]?.version ?? "0"),
+  );
+  let limited: RateLimited | null = null;
+  for (const group of ordered) {
+    if (Date.now() > s.deadline) return limited === null ? false : pause(s, report, limited);
+    try {
+      const groupLimited = await importGroup(s, group, counts, planNames);
+      if (groupLimited) limited = limitedBy(limited, groupLimited);
+    } catch (error) {
+      if (error instanceof Refusal && error.status === 502) throw error;
+      for (const file of group) {
+        report.failed.push({
+          ls_file_id: file.id,
+          name: file.name,
+          error: (error as Error).message,
+        });
+      }
+      bump(counts, "files_failed", group.length);
+    }
+  }
+  if (limited !== null) return pause(s, report, limited);
+  for (const file of pending.filter((f) => f.version === null)) {
+    if (Date.now() > s.deadline) return false;
+    try {
+      await placeUnversioned(s, file, counts, report);
+    } catch (error) {
+      if (error instanceof RateLimited) {
+        limited = limitedBy(limited, error);
+        continue;
+      }
+      if (error instanceof Refusal && error.status === 502) throw error;
+      report.failed.push({ ls_file_id: file.id, name: file.name, error: (error as Error).message });
+      bump(counts, "files_failed");
+    }
+  }
+  return limited === null ? true : pause(s, report, limited);
+}
+
+export async function openRun(s: Session, part: Part) {
+  const [running] = await s.ctx.db
+    .select()
+    .from(importRuns)
+    .where(
+      and(
+        eq(importRuns.connectionId, s.connection.id),
+        eq(importRuns.part, part),
+        eq(importRuns.status, "running"),
+      ),
+    )
+    .limit(1);
+  if (running) return running;
+  const id = newId("imp");
+  const at = s.ctx.now().toISOString();
+  await s.ctx.db.insert(importRuns).values({
+    id,
+    sellerId: s.ctx.auth.sellerId,
+    connectionId: s.connection.id,
+    source: "lemonsqueezy",
+    part,
+    status: "running",
+    startedAt: at,
+    report: emptyReport(),
+  });
+  const [row] = await s.ctx.db.select().from(importRuns).where(eq(importRuns.id, id));
+  if (!row) throw new Error("import run vanished after insert");
+  return row;
+}
+
+export async function closeRun(
+  s: Session,
+  runId: string,
+  counts: Counts,
+  report: Report,
+  finished: boolean,
+  error: string | null,
+) {
+  const at = s.ctx.now().toISOString();
+  await s.ctx.db
+    .update(importRuns)
+    .set({
+      counts,
+      report,
+      error,
+      status: error !== null ? "failed" : finished ? "done" : "running",
+      finishedAt: finished || error !== null ? at : null,
+      updatedAt: at,
+    })
+    .where(and(eq(importRuns.id, runId), sql`${importRuns.status} = 'running'`));
+}

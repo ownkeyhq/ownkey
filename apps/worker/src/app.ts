@@ -1,7 +1,11 @@
-import { log } from "@ownkey/core";
+import { buildOpenApi, log, registry } from "@ownkey/core";
 import { Hono } from "hono";
+import { type AppEnv, opContext, requireSecretKey } from "./context";
+import { download } from "./download";
+import { handleMcp } from "./mcp";
+import { mountRest } from "./rest";
 
-export const app = new Hono<{ Bindings: Env }>();
+export const app = new Hono<AppEnv>();
 
 app.use(async (c, next) => {
   const started = Date.now();
@@ -18,6 +22,19 @@ app.get("/health", (c) => {
   c.header("Cache-Control", "no-store");
   return c.json({ ok: true, commit: c.env.COMMIT_SHA, env: c.env.ENVIRONMENT });
 });
+
+app.get("/openapi.json", (c) => {
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json(buildOpenApi(registry, c.env.API_ORIGIN));
+});
+
+app.get("/download/:token", download);
+
+app.use("/v1/*", requireSecretKey);
+mountRest(app, registry);
+
+app.use("/mcp", requireSecretKey);
+app.all("/mcp", (c) => handleMcp(c.req.raw, registry, opContext(c, c.get("auth"))));
 
 app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
 

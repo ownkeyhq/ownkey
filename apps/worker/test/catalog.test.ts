@@ -1,0 +1,261 @@
+import { env } from "cloudflare:test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { api, type Seller, seedSeller } from "./helpers";
+
+let seller: Seller;
+beforeAll(async () => {
+  seller = await seedSeller();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("brands", () => {
+  it("creates, reads by slug, updates and lists a brand", async () => {
+    const created = await api(seller.admin, "POST", "/v1/brands", {
+      slug: "priority-vision",
+      name: "Priority Vision",
+      embed_origins: ["https://priority.vision"],
+      colors: { accent: "#112233" },
+    });
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({
+      slug: "priority-vision",
+      domain: null,
+      checkout_connection_id: null,
+    });
+
+    const updated = await api(seller.admin, "PATCH", "/v1/brands/priority-vision", {
+      domain: "priority.vision",
+      from_email: "hello@priority.vision",
+    });
+    expect(updated.body).toMatchObject({
+      id: created.body.id,
+      domain: "priority.vision",
+      name: "Priority Vision",
+    });
+    expect(updated.body.updated_at >= created.body.updated_at).toBe(true);
+    const list = await api(seller.read, "GET", "/v1/brands");
+    expect(list.body.brands.map((b: { slug: string }) => b.slug)).toContain("priority-vision");
+  });
+
+  it("gives exactly one of several concurrent creates of a slug, and 409 to the rest", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        api(seller.admin, "POST", "/v1/brands", { slug: "race", name: "Race" }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409, 409, 409, 409]);
+    const rows = await env.DB.prepare(
+      "SELECT count(*) AS n FROM brands WHERE slug = 'race'",
+    ).first<{ n: number }>();
+    expect(rows?.n).toBe(1);
+  });
+
+  it("refuses a checkout connection of another brand", async () => {
+    const a = await api(seller.admin, "POST", "/v1/brands", { slug: "brand-a", name: "A" });
+    await api(seller.admin, "POST", "/v1/brands", { slug: "brand-b", name: "B" });
+    const connection = await api(seller.admin, "POST", "/v1/connections", {
+      brand: a.body.id,
+      provider: "lemonsqueezy",
+      mode: "live",
+      api_key: "lsq_test_key_0123456789",
+      store_id: "1",
+    });
+    const wrong = await api(seller.admin, "PUT", "/v1/brands/brand-b/checkout-connection", {
+      connection_id: connection.body.id,
+    });
+    expect(wrong.status).toBe(404);
+    const right = await api(seller.admin, "PUT", "/v1/brands/brand-a/checkout-connection", {
+      connection_id: connection.body.id,
+    });
+    expect(right.body.checkout_connection_id).toBe(connection.body.id);
+    const cleared = await api(seller.admin, "PUT", "/v1/brands/brand-a/checkout-connection", {
+      connection_id: null,
+    });
+    expect(cleared.body.checkout_connection_id).toBeNull();
+  });
+});
+
+describe("products and plans", () => {
+  it("creates a product under a brand slug and a plan that grants it", async () => {
+    await api(seller.admin, "POST", "/v1/brands", { slug: "ghost-kit", name: "Ghost Kit" });
+    const product = await api(seller.admin, "POST", "/v1/products", {
+      brand: "ghost-kit",
+      slug: "ghost-kit-pro",
+      name: "Ghost Kit Pro",
+      kind: "plugin",
+      key_prefix: "GK",
+    });
+    expect(product.status).toBe(200);
+    const plan = await api(seller.admin, "POST", "/v1/plans", {
+      product: "ghost-kit-pro",
+      name: "Freelancer",
+      activation_limit: 10,
+      interval: "year",
+      price_amount: 9700,
+      renewal_amount: 9700,
+      currency: "USD",
+    });
+    expect(plan.status).toBe(200);
+    expect(plan.body).toMatchObject({
+      kind: "single",
+      activation_limit: 10,
+      free_sites: 10,
+      downloads: "while_paid",
+      grants: [product.body.id],
+    });
+  });
+
+  it("refuses a price without a currency and a second product on a single plan", async () => {
+    const noCurrency = await api(seller.admin, "POST", "/v1/plans", {
+      product: "ghost-kit-pro",
+      name: "X",
+      activation_limit: null,
+      interval: null,
+      price_amount: 100,
+    });
+    expect(noCurrency.status).toBe(400);
+    const plans = await api(seller.read, "GET", "/v1/plans?product=ghost-kit-pro");
+    const planId = plans.body.plans[0].id;
+    await api(seller.admin, "POST", "/v1/products", {
+      brand: "ghost-kit",
+      slug: "other",
+      name: "Other",
+      kind: "plugin",
+    });
+    const grants = await api(seller.admin, "PUT", `/v1/plans/${planId}/grants`, {
+      products: ["other"],
+    });
+    expect(grants.status).toBe(409);
+  });
+
+  it("lets a bundle plan grant several products and always keeps its own", async () => {
+    await api(seller.admin, "POST", "/v1/brands", { slug: "pv", name: "PV" });
+    for (const slug of ["aspect", "essence", "bundle"]) {
+      await api(seller.admin, "POST", "/v1/products", {
+        brand: "pv",
+        slug,
+        name: slug,
+        kind: "theme",
+      });
+    }
+    const plan = await api(seller.admin, "POST", "/v1/plans", {
+      product: "bundle",
+      name: "Lifetime",
+      kind: "bundle",
+      activation_limit: null,
+      interval: null,
+      downloads: "lifetime",
+      support_interval: "year",
+      support_interval_count: 1,
+      price_amount: 29900,
+      currency: "USD",
+    });
+    const set = await api(seller.admin, "PUT", `/v1/plans/${plan.body.id}/grants`, {
+      products: ["aspect", "essence"],
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.grants).toHaveLength(3);
+    const again = await api(seller.admin, "PUT", `/v1/plans/${plan.body.id}/grants`, {
+      products: ["aspect"],
+    });
+    expect(again.body.grants).toHaveLength(2);
+    const toSingle = await api(seller.admin, "PATCH", `/v1/plans/${plan.body.id}`, {
+      kind: "single",
+    });
+    expect(toSingle.status).toBe(409);
+  });
+
+  it("maps a provider price once per connection and external id", async () => {
+    const product = await api(seller.read, "GET", "/v1/products/ghost-kit-pro");
+    const plans = await api(seller.read, "GET", `/v1/plans?product=${product.body.id}`);
+    const planId = plans.body.plans[0].id;
+    const brand = await api(seller.read, "GET", "/v1/brands/ghost-kit");
+    const connection = await api(seller.admin, "POST", "/v1/connections", {
+      brand: brand.body.id,
+      provider: "lemonsqueezy",
+      mode: "live",
+      api_key: "lsq_test_key_0123456789",
+      store_id: "11111",
+    });
+    const price = {
+      connection_id: connection.body.id,
+      kind: "new",
+      amount: 9700,
+      currency: "USD",
+      interval: "year",
+      interval_count: 1,
+      external_product_id: "100001",
+      external_price_id: "200003",
+    };
+    await api(seller.admin, "POST", `/v1/plans/${planId}/provider-prices`, price);
+    const twice = await api(seller.admin, "POST", `/v1/plans/${planId}/provider-prices`, {
+      ...price,
+      amount: 9900,
+    });
+    expect(twice.body.provider_prices).toHaveLength(1);
+    expect(twice.body.provider_prices[0].amount).toBe(9900);
+  });
+});
+
+describe("connections", () => {
+  it("tests a Lemon Squeezy connection with its decrypted key and never echoes the key", async () => {
+    const key = "lsq_round_trip_key_0123456789";
+    const brand = await api(seller.admin, "POST", "/v1/brands", {
+      slug: "lazy-blocks",
+      name: "Lazy Blocks",
+    });
+    const connection = await api(seller.admin, "POST", "/v1/connections", {
+      brand: brand.body.id,
+      provider: "lemonsqueezy",
+      mode: "live",
+      api_key: key,
+      store_id: "22222",
+    });
+    const seen: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      seen.push(`${String(input)} ${new Headers(init?.headers).get("authorization")}`);
+      return Response.json({
+        data: { id: "22222", attributes: { name: "Lazy Blocks", url: "https://lazyblocks.com" } },
+      });
+    });
+    const ok = await api(seller.admin, "POST", `/v1/connections/${connection.body.id}/test`);
+    expect(ok.body).toEqual({
+      ok: true,
+      store: { id: "22222", name: "Lazy Blocks", url: "https://lazyblocks.com" },
+      error: null,
+    });
+    expect(seen).toEqual([`https://api.lemonsqueezy.com/v1/stores/22222 Bearer ${key}`]);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("{}", { status: 401 }),
+    );
+    const refused = await api(seller.admin, "POST", `/v1/connections/${connection.body.id}/test`);
+    expect(refused.body).toMatchObject({ ok: false, error: "Lemon Squeezy refused the API key" });
+    expect(refused.text).not.toContain(key);
+  });
+
+  it("deletes an unused connection and refuses one in use", async () => {
+    const brand = await api(seller.read, "GET", "/v1/brands/lazy-blocks");
+    const make = () =>
+      api(seller.admin, "POST", "/v1/connections", {
+        brand: brand.body.id,
+        provider: "lemonsqueezy",
+        mode: "sandbox",
+        api_key: "lsq_test_key_0123456789",
+        store_id: "1",
+      });
+    const unused = await make();
+    const twice = await make();
+    expect(twice.status).toBe(409);
+    expect(twice.body.error.message).toBe("Store 1 is connected already");
+    expect((await api(seller.admin, "DELETE", `/v1/connections/${unused.body.id}`)).status).toBe(
+      200,
+    );
+    const used = await make();
+    await api(seller.admin, "PUT", "/v1/brands/lazy-blocks/checkout-connection", {
+      connection_id: used.body.id,
+    });
+    const refused = await api(seller.admin, "DELETE", `/v1/connections/${used.body.id}`);
+    expect(refused.status).toBe(409);
+  });
+});

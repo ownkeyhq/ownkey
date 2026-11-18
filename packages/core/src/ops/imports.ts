@@ -1,0 +1,183 @@
+import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { importRuns } from "../db/schema";
+import {
+  type Counts,
+  closeRun,
+  openRun,
+  type Part,
+  parts,
+  planCatalog,
+  planFiles,
+  type Report,
+  runCatalog,
+  runFiles,
+  type Session,
+} from "../providers/lemonsqueezy/import";
+import { lemonSqueezyFor } from "./connections";
+import type { OpContext } from "./context";
+import { defineOp, Refusal } from "./registry";
+import { findConnection, id } from "./shared";
+
+const budgetMs = 20_000;
+const part = z.enum(["catalog", "files"]);
+
+const common = {
+  connection: id("connection"),
+  parts: z
+    .array(part)
+    .min(1)
+    .default([...parts])
+    .describe(
+      "run in this order: catalog maps products and creates plans, files imports every zip",
+    ),
+  products: z
+    .record(z.string().regex(/^\d+$/), z.string().min(1).max(80))
+    .default({})
+    .describe(
+      "Lemon Squeezy product id → Ownkey product id or slug, where the automatic match fails",
+    ),
+};
+
+const runOut = z.object({
+  id: z.string(),
+  connection_id: z.string(),
+  part: z.string(),
+  status: z.string(),
+  counts: z.record(z.string(), z.number()),
+  report: z.unknown(),
+  error: z.string().nullable(),
+  started_at: z.string(),
+  finished_at: z.string().nullable(),
+});
+
+function toRun(row: typeof importRuns.$inferSelect): z.input<typeof runOut> {
+  return {
+    id: row.id,
+    connection_id: row.connectionId,
+    part: row.part,
+    status: row.status,
+    counts: row.counts,
+    report: row.report,
+    error: row.error,
+    started_at: row.startedAt,
+    finished_at: row.finishedAt,
+  };
+}
+
+async function session(
+  ctx: OpContext,
+  input: { connection: string; products: Record<string, string> },
+): Promise<Session> {
+  const connection = await findConnection(ctx, input.connection);
+  if (connection.provider !== "lemonsqueezy") {
+    throw new Refusal("invalid_input", "This is not a Lemon Squeezy connection", 400);
+  }
+  return {
+    ctx,
+    connection,
+    client: await lemonSqueezyFor(ctx, connection),
+    map: input.products,
+    deadline: Date.now() + budgetMs,
+    waitSeconds: null,
+  };
+}
+
+function ordered(wanted: Part[]): Part[] {
+  return parts.filter((p) => wanted.includes(p));
+}
+
+export const importOps = [
+  defineOp({
+    name: "imports.lemonsqueezy.plan",
+    summary:
+      "Dry run of a Lemon Squeezy import: how its products map to Ownkey products, the plans it would create, and the files it would import. Writes nothing.",
+    scope: "admin",
+    input: z.object(common),
+    output: z.object({ catalog: z.unknown().nullable(), files: z.unknown().nullable() }),
+    http: { method: "POST", path: "/v1/imports/lemonsqueezy/plan" },
+    handler: async (ctx, input) => {
+      const s = await session(ctx, input);
+      const wanted = ordered(input.parts);
+      return {
+        catalog: wanted.includes("catalog") ? await planCatalog(s) : null,
+        files: wanted.includes("files") ? await planFiles(s) : null,
+      };
+    },
+  }),
+  defineOp({
+    name: "imports.lemonsqueezy.run",
+    summary:
+      "Run a Lemon Squeezy import in parts, catalog then files, for up to about 20 seconds per call. Call again until done is true. A rerun after done creates nothing new.",
+    scope: "admin",
+    input: z.object(common),
+    output: z.object({
+      done: z.boolean(),
+      wait_seconds: z
+        .int()
+        .nullable()
+        .describe("when set, the provider asked to wait this long before the next call"),
+      runs: z.array(runOut),
+    }),
+    http: { method: "POST", path: "/v1/imports/lemonsqueezy/run" },
+    handler: async (ctx, input) => {
+      const s = await session(ctx, input);
+      const runs: z.input<typeof runOut>[] = [];
+      for (const p of ordered(input.parts)) {
+        const run = await openRun(s, p);
+        const counts: Counts = { ...run.counts };
+        const report = (run.report as Report | null) ?? { unmapped: [], unplaced: [], failed: [] };
+        const runPart = p === "catalog" ? runCatalog : runFiles;
+        if (p === "files") {
+          report.unplaced = [];
+          report.failed = [];
+          delete report.rate_limited;
+        }
+        if (p === "catalog") {
+          for (const name of Object.keys(counts)) delete counts[name];
+          report.unmapped = [];
+        }
+        let finished = false;
+        try {
+          finished = await runPart(s, counts, report);
+          if (p === "files") {
+            counts.files_failed = report.failed.length;
+            counts.files_unplaced = report.unplaced.length;
+          }
+          await closeRun(s, run.id, counts, report, finished, null);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await closeRun(s, run.id, counts, report, false, message);
+          throw error;
+        }
+        const [row] = await ctx.db.select().from(importRuns).where(eq(importRuns.id, run.id));
+        if (row) runs.push(toRun(row));
+        if (!finished) return { done: false, wait_seconds: s.waitSeconds, runs };
+      }
+      return { done: true, wait_seconds: null, runs };
+    },
+  }),
+  defineOp({
+    name: "imports.status",
+    summary: "List the import runs of a connection, newest first, with their counts and report.",
+    scope: "read",
+    input: z.object({ connection: id("connection") }),
+    output: z.object({ runs: z.array(runOut) }),
+    http: { method: "GET", path: "/v1/imports" },
+    handler: async (ctx, input) => {
+      const connection = await findConnection(ctx, input.connection);
+      const rows = await ctx.db
+        .select()
+        .from(importRuns)
+        .where(
+          and(
+            eq(importRuns.connectionId, connection.id),
+            eq(importRuns.sellerId, ctx.auth.sellerId),
+          ),
+        )
+        .orderBy(desc(importRuns.startedAt))
+        .limit(50);
+      return { runs: rows.map(toRun) };
+    },
+  }),
+];

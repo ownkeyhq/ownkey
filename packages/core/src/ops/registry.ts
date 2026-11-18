@@ -1,0 +1,117 @@
+import type { z } from "zod";
+import type { OpContext } from "./context";
+
+export type Scope = "admin" | "read";
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface Upload {
+  stream: ReadableStream<Uint8Array>;
+  length: number;
+}
+
+export interface OpHttp {
+  method: HttpMethod;
+  path: `/v1/${string}`;
+}
+
+interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
+  name: string;
+  summary: string;
+  scope: Scope;
+  input: I;
+  output: O;
+  http: OpHttp;
+  upload?: boolean;
+}
+
+export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType> extends OpShape<I, O> {
+  handler: (ctx: OpContext, input: z.output<I>, upload: Upload | null) => Promise<z.input<O>>;
+}
+
+export interface Op extends OpShape<z.ZodObject, z.ZodType> {
+  handler: (ctx: OpContext, input: unknown, upload: Upload | null) => Promise<unknown>;
+}
+
+export type Registry = ReadonlyMap<string, Op>;
+
+export class Refusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 411 | 413 | 422 | 500 | 502 = 400,
+  ) {
+    super(message);
+    this.name = "Refusal";
+  }
+}
+
+export type OpResult =
+  | { ok: true; data: unknown }
+  | { ok: false; status: number; error: { code: string; message: string } };
+
+const opName = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z]*)+$/;
+
+export function defineOp<I extends z.ZodObject, O extends z.ZodType>(
+  definition: OpDefinition<I, O>,
+): Op {
+  return definition as unknown as Op;
+}
+
+export function pathParams(path: string): string[] {
+  return [...path.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1] as string);
+}
+
+export function createRegistry(ops: readonly Op[]): Registry {
+  const registry = new Map<string, Op>();
+  const routes = new Set<string>();
+  for (const op of ops) {
+    if (!opName.test(op.name)) throw new Error(`Operation name "${op.name}" is not group.verb`);
+    if (registry.has(op.name)) throw new Error(`Operation "${op.name}" is defined twice`);
+    const route = `${op.http.method} ${op.http.path.replace(/\{[a-z_]+\}/g, "{}")}`;
+    if (routes.has(route)) throw new Error(`Route "${route}" is defined twice`);
+    for (const param of pathParams(op.http.path)) {
+      if (!(param in op.input.shape)) throw new Error(`${op.name}: input has no "${param}"`);
+    }
+    routes.add(route);
+    registry.set(op.name, op);
+  }
+  return registry;
+}
+
+function issues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) =>
+      issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message,
+    )
+    .join("; ");
+}
+
+export function refused(error: Refusal): OpResult {
+  return { ok: false, status: error.status, error: { code: error.code, message: error.message } };
+}
+
+export async function runOp(
+  registry: Registry,
+  ctx: OpContext,
+  name: string,
+  rawInput: unknown,
+  upload: Upload | null = null,
+): Promise<OpResult> {
+  const op = registry.get(name);
+  if (!op) return refused(new Refusal("unknown_op", `No operation "${name}"`, 404));
+  if (op.scope === "admin" && ctx.auth.scope !== "admin") {
+    return refused(new Refusal("forbidden", `"${name}" needs an admin key`, 403));
+  }
+  const parsed = op.input.safeParse(rawInput ?? {});
+  if (!parsed.success) return refused(new Refusal("invalid_input", issues(parsed.error), 400));
+  if (op.upload && upload === null) {
+    return refused(new Refusal("invalid_input", `"${name}" needs the file as its body`, 400));
+  }
+  try {
+    const data = await op.handler(ctx, parsed.data, upload);
+    return { ok: true, data: op.output.parse(data) };
+  } catch (error) {
+    if (error instanceof Refusal) return refused(error);
+    throw error;
+  }
+}
