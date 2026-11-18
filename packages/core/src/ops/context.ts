@@ -22,4 +22,7 @@ export interface OpContext {
   fetch: typeof fetch;
   cache: Cache | null;
   waitUntil: (promise: Promise<unknown>) => void;
+  events: Queue<{ eventId: string }> | null;
+  clientIp: string | null;
+  rateLimit: (bucket: "ip" | "key", key: string) => Promise<boolean>;
 }

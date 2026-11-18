@@ -1,9 +1,14 @@
 import { apiKeyOps } from "./api-keys";
 import { brandOps } from "./brands";
 import { connectionOps } from "./connections";
+import { customerOps } from "./customers";
 import { importOps } from "./imports";
+import { licenseOps } from "./licenses";
+import { paymentOps } from "./payments";
 import { planOps } from "./plans";
 import { productOps } from "./products";
+import { providerEventOps } from "./provider-events";
+import { publicLicenseOps } from "./public-licenses";
 import { createRegistry } from "./registry";
 import { releaseOps } from "./releases";
 
@@ -15,4 +20,9 @@ export const registry = createRegistry([
   ...connectionOps,
   ...releaseOps,
   ...importOps,
+  ...publicLicenseOps,
+  ...providerEventOps,
+  ...licenseOps,
+  ...customerOps,
+  ...paymentOps,
 ]);

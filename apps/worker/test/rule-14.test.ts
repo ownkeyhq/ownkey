@@ -1,7 +1,8 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { seedSeller } from "./helpers";
+import { api, seedSeller, upload } from "./helpers";
+import { order, seedLicense, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
 
 const token = "eyJhc3NldCI6ImFzdF8xIn0.c2lnbmF0dXJlLXNlY3JldA";
 const licenseKey = "LZB-7K2M-9XQ4-T8VN-3HRA";
@@ -89,5 +90,59 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     expect(body).not.toContain(seller.admin);
     expect(logs).not.toContain(apiKey);
     expect(logs).not.toContain(seller.admin);
+  });
+
+  it("keeps license keys and download tokens of /wp/v1 and the public license API out of logs", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    const release = await api(world.seller.admin, "POST", "/v1/releases", {
+      product: world.product.id,
+      version: "1.0.0",
+    });
+    expect(
+      (await upload(world.seller.admin, release.body.id, "p.zip", new Uint8Array([1]))).status,
+    ).toBe(200);
+    for (const [path, body] of [
+      [
+        `/wp/v1/${world.product.id}/activate`,
+        { license: license.key, url: "https://a.example.com" },
+      ],
+      [`/wp/v1/${world.product.id}/update`, { license: license.key, url: "https://a.example.com" }],
+      [
+        `/wp/v1/${world.product.id}/activate?license=${license.key}`,
+        { license: "LZB-NOPE", url: "x" },
+      ],
+      [`/v1/products/${world.product.id}/licenses/validate`, { key: license.key }],
+      [`/v1/products/${world.product.id}/licenses/activate`, { key: license.key, site_url: 5 }],
+    ] as const) {
+      const exchange = await captureExchange(
+        new Request(`https://api.ownkey.dev${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+      expect(exchange.logs, path).not.toContain(license.key);
+      const link = /"download_link":"[^"]*\/download\/([^"]+)"/.exec(exchange.body)?.[1];
+      if (link) expect(exchange.logs).not.toContain(link);
+      if (path.endsWith("/update")) expect(link).toBeTruthy();
+    }
+  });
+
+  it("keeps a webhook's signature and secret out of logs", async () => {
+    const world = await seedWorld();
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    const signature = await sign(webhookSecret, raw);
+    for (const sig of [signature, "f".repeat(64)]) {
+      const { logs } = await captureExchange(
+        new Request(`https://api.ownkey.dev/webhooks/lemonsqueezy/${world.connection}`, {
+          method: "POST",
+          headers: { "X-Signature": sig, "Content-Type": "application/json" },
+          body: raw,
+        }),
+      );
+      expect(logs).not.toContain(sig);
+      expect(logs).not.toContain(webhookSecret);
+    }
   });
 });

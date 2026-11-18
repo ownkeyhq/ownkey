@@ -1,0 +1,21 @@
+{
+  "name": "activate-edd-valid",
+  "product": "lazy-blocks-pro",
+  "endpoint": "activate",
+  "key": "edd",
+  "note": "new site",
+  "recorded_at": "2026-11-18T17:50:30.745Z",
+  "source": "https://api.lazyblocks.com (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture-2.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": "<EDD_KEY>"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true
+    }
+  }
+}

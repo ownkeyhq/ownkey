@@ -4,6 +4,8 @@ import { type AppEnv, opContext, requireSecretKey } from "./context";
 import { download } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
+import { lemonSqueezyWebhook } from "./webhooks";
+import { wordpress } from "./wp";
 
 export const app = new Hono<AppEnv>();
 
@@ -30,8 +32,12 @@ app.get("/openapi.json", (c) => {
 
 app.get("/download/:token", download);
 
+app.post("/wp/v1/:product_id/:action", wordpress);
+app.post("/webhooks/lemonsqueezy/:connection_id", lemonSqueezyWebhook);
+
+mountRest(app, registry, "public");
 app.use("/v1/*", requireSecretKey);
-mountRest(app, registry);
+mountRest(app, registry, "secret");
 
 app.use("/mcp", requireSecretKey);
 app.all("/mcp", (c) => handleMcp(c.req.raw, registry, opContext(c, c.get("auth"))));

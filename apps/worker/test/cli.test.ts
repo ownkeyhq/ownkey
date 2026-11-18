@@ -370,6 +370,8 @@ describe("ownkey import lemonsqueezy", () => {
       "lemonsqueezy",
       "--connection",
       connection,
+      "--only",
+      "catalog,files",
       "--dry-run",
       "--json",
     ]);
@@ -380,7 +382,14 @@ describe("ownkey import lemonsqueezy", () => {
   });
 
   it("calls the run until done, one progress line per call, and prints the runs", async () => {
-    const res = await ownkey(seller.admin, ["import", "lemonsqueezy", "--connection", connection]);
+    const res = await ownkey(seller.admin, [
+      "import",
+      "lemonsqueezy",
+      "--connection",
+      connection,
+      "--only",
+      "catalog,files",
+    ]);
     expect(res.code, res.stderr).toBe(0);
     const progress = res.stderr.trimEnd().split("\n");
     expect(progress[0]).toBe(
@@ -388,7 +397,7 @@ describe("ownkey import lemonsqueezy", () => {
     );
     expect(progress).toHaveLength(2);
     expect(progress[1]).toBe(
-      "call 2: catalog done products_mapped=1 plans_unchanged=3; files done files_downloaded=6 bytes_downloaded=174 assets_created=2 files_imported=6 files_failed=0 files_unplaced=0",
+      "call 2: catalog done products_mapped=1 plans_created=3; files done files_downloaded=6 bytes_downloaded=174 assets_created=2 files_imported=6 files_failed=0 files_unplaced=0",
     );
     const [header, ...runs] = res.stdout.trimEnd().split("\n");
     expect(cells(header as string).slice(0, 5)).toEqual([

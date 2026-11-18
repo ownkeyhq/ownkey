@@ -67,6 +67,14 @@ async function connectionCredentials(
   ) as LemonSqueezyCredentials;
 }
 
+export async function webhookSecretOf(
+  credentialsKey: string,
+  row: ConnectionRow,
+): Promise<string | null> {
+  if (row.webhookSecret === null) return null;
+  return open(credentialsKey, row.webhookSecret, sealContext(row, "webhook_secret"));
+}
+
 export async function lemonSqueezyFor(ctx: OpContext, row: ConnectionRow): Promise<LemonSqueezy> {
   if (row.provider !== "lemonsqueezy") {
     throw new Refusal(
@@ -143,6 +151,53 @@ export const connectionOps = [
         }),
         `Store ${input.store_id} is connected already`,
       );
+      return toConnection(await findConnection(ctx, row.id));
+    },
+  }),
+  defineOp({
+    name: "connections.setCredentials",
+    summary:
+      "Replace a connection's API key, its webhook secret, or both. The old values are overwritten and never returned.",
+    scope: "admin",
+    input: z
+      .object({
+        connection: id("connection"),
+        api_key: z.string().min(20).max(4000).optional(),
+        webhook_secret: z.string().min(6).max(200).optional(),
+      })
+      .refine((i) => i.api_key !== undefined || i.webhook_secret !== undefined, {
+        message: "give api_key, webhook_secret or both",
+      }),
+    output: connectionOut,
+    http: { method: "PUT", path: "/v1/connections/{connection}/credentials" },
+    handler: async (ctx, input) => {
+      const row = await findConnection(ctx, input.connection);
+      const credentials: LemonSqueezyCredentials | null =
+        input.api_key === undefined ? null : { api_key: input.api_key };
+      await ctx.db
+        .update(connections)
+        .set({
+          ...(credentials === null
+            ? {}
+            : {
+                credentials: await seal(
+                  ctx.secrets.credentialsKey,
+                  JSON.stringify(credentials),
+                  sealContext(row, "credentials"),
+                ),
+              }),
+          ...(input.webhook_secret === undefined
+            ? {}
+            : {
+                webhookSecret: await seal(
+                  ctx.secrets.credentialsKey,
+                  input.webhook_secret,
+                  sealContext(row, "webhook_secret"),
+                ),
+              }),
+          updatedAt: nowIso(ctx),
+        })
+        .where(eq(connections.id, row.id));
       return toConnection(await findConnection(ctx, row.id));
     },
   }),

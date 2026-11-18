@@ -1,0 +1,213 @@
+import { and, eq } from "drizzle-orm";
+import type { z } from "zod";
+import { type connections, payments, plans, providerPrices, subscriptions } from "../../db/schema";
+import { toHex } from "../../encoding";
+import type { Statement } from "../../licenses/ledger";
+import type { OpContext } from "../../ops/context";
+import type { LemonSqueezy } from "./client";
+import {
+  invoiceRecords,
+  type LsLicenseKey,
+  licenseRecords,
+  lsInvoice,
+  lsLicenseKey,
+  lsOrder,
+  lsSubscription,
+  orderRecords,
+  type PlanRow,
+  pastDueRecords,
+  type Scope,
+  subscriptionRecords,
+} from "./records";
+
+type Connection = typeof connections.$inferSelect;
+
+export class PermanentError extends Error {}
+
+export interface LsWebhook {
+  meta: { event_name: string; test_mode?: boolean };
+  data: { type: string; id: string; attributes: Record<string, unknown> };
+}
+
+export function parseWebhook(raw: string): LsWebhook | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const b = body as Partial<LsWebhook> | null;
+  if (
+    typeof b !== "object" ||
+    b === null ||
+    typeof b.meta?.event_name !== "string" ||
+    b.meta.event_name.length > 100 ||
+    typeof b.data !== "object" ||
+    b.data === null ||
+    typeof b.data.id !== "string" ||
+    typeof b.data.attributes !== "object" ||
+    b.data.attributes === null
+  ) {
+    return null;
+  }
+  return b as LsWebhook;
+}
+
+// X-Signature is the hex HMAC-SHA256 of the raw body with the webhook's secret.
+export async function verifySignature(
+  secret: string,
+  raw: string,
+  signature: string,
+): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const mac = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) mac[i] = Number.parseInt(signature.slice(i * 2, i * 2 + 2), 16);
+  return crypto.subtle.verify("HMAC", key, mac, new TextEncoder().encode(raw));
+}
+
+// Lemon Squeezy sends no event id. A redelivery repeats the body byte for byte, so the body's
+// hash identifies the event.
+export async function eventIdOf(raw: string): Promise<string> {
+  return toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)));
+}
+
+export async function planOfVariant(
+  ctx: OpContext,
+  connectionId: string,
+  variantId: string,
+): Promise<PlanRow | null> {
+  const [row] = await ctx.db
+    .select({
+      id: plans.id,
+      productId: plans.productId,
+      activationLimit: plans.activationLimit,
+      renewalAmount: plans.renewalAmount,
+      currency: plans.currency,
+      supportInterval: plans.supportInterval,
+      supportIntervalCount: plans.supportIntervalCount,
+      interval: plans.interval,
+      intervalCount: plans.intervalCount,
+    })
+    .from(providerPrices)
+    .innerJoin(plans, eq(plans.id, providerPrices.planId))
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.kind, "new"),
+        eq(providerPrices.externalPriceId, variantId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+async function planOfKey(
+  ctx: OpContext,
+  client: LemonSqueezy,
+  connectionId: string,
+  key: LsLicenseKey,
+): Promise<PlanRow> {
+  const item = await client.get<{ data: { attributes: { variant_id: number } } }>(
+    `/v1/order-items/${key.order_item_id}`,
+  );
+  const variantId = String(item.data.attributes.variant_id);
+  const plan = await planOfVariant(ctx, connectionId, variantId);
+  if (plan === null) throw new PermanentError(`variant ${variantId} has no plan in Ownkey`);
+  return plan;
+}
+
+async function orderOfSubscription(
+  ctx: OpContext,
+  connectionId: string,
+  subscriptionId: string,
+): Promise<string> {
+  const [row] = await ctx.db
+    .select({ orderId: subscriptions.externalOrderId })
+    .from(subscriptions)
+    .where(
+      and(
+        eq(subscriptions.connectionId, connectionId),
+        eq(subscriptions.externalSubscriptionId, subscriptionId),
+      ),
+    )
+    .limit(1);
+  if (!row?.orderId) throw new Error(`subscription ${subscriptionId} is not known yet`);
+  const [payment] = await ctx.db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(eq(payments.connectionId, connectionId), eq(payments.externalPaymentId, row.orderId)),
+    )
+    .limit(1);
+  if (!payment) throw new Error(`the payment of order ${row.orderId} is not known yet`);
+  return row.orderId;
+}
+
+const subscriptionEvents = new Set([
+  "subscription_created",
+  "subscription_updated",
+  "subscription_cancelled",
+  "subscription_resumed",
+  "subscription_expired",
+  "subscription_paused",
+  "subscription_unpaused",
+  "subscription_plan_changed",
+]);
+
+const invoiceEvents = new Set([
+  "subscription_payment_success",
+  "subscription_payment_recovered",
+  "subscription_payment_refunded",
+]);
+
+export async function applyWebhook(
+  ctx: OpContext,
+  connection: Connection,
+  client: () => Promise<LemonSqueezy>,
+  event: LsWebhook,
+): Promise<Statement[]> {
+  if (event.meta.test_mode === true && connection.mode === "live") return [];
+  const s: Scope = {
+    d1: ctx.d1,
+    sellerId: connection.sellerId,
+    connectionId: connection.id,
+    now: ctx.now().toISOString(),
+    importedAt: null,
+  };
+  const name = event.meta.event_name;
+  const attributes = { ...event.data.attributes, id: event.data.id };
+  const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
+    const parsed = schema.safeParse(attributes);
+    if (!parsed.success) throw new PermanentError(`${name}: ${parsed.error.issues[0]?.message}`);
+    return parsed.data;
+  };
+  if (name === "order_created" || name === "order_refunded") {
+    return orderRecords(s, parse(lsOrder));
+  }
+  if (subscriptionEvents.has(name)) {
+    return subscriptionRecords(s, parse(lsSubscription), null);
+  }
+  if (invoiceEvents.has(name)) {
+    const invoice = parse(lsInvoice);
+    const orderId =
+      invoice.billing_reason === "initial" && invoice.refunded_amount > 0
+        ? await orderOfSubscription(ctx, connection.id, String(invoice.subscription_id))
+        : null;
+    return invoiceRecords(s, invoice, orderId);
+  }
+  if (name === "subscription_payment_failed") {
+    return pastDueRecords(s, parse(lsInvoice));
+  }
+  if (name === "license_key_created" || name === "license_key_updated") {
+    const key = parse(lsLicenseKey);
+    return licenseRecords(s, key, await planOfKey(ctx, await client(), connection.id, key), null);
+  }
+  return [];
+}

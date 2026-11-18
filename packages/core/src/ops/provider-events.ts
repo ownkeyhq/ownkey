@@ -1,0 +1,103 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { providerEvents } from "../db/schema";
+import { defineOp, Refusal } from "./registry";
+import { id, nowIso } from "./shared";
+
+const status = z.enum(["pending", "processed", "failed"]);
+
+const eventOut = z.object({
+  id: z.string(),
+  connection_id: z.string(),
+  type: z.string(),
+  status,
+  attempts: z.int(),
+  received_at: z.string(),
+  processed_at: z.string().nullable(),
+  error: z.string().nullable(),
+});
+
+type EventRow = typeof providerEvents.$inferSelect;
+
+function toEvent(row: EventRow): z.input<typeof eventOut> {
+  return {
+    id: row.id,
+    connection_id: row.connectionId,
+    type: row.type,
+    status: row.status,
+    attempts: row.attempts,
+    received_at: row.receivedAt,
+    processed_at: row.processedAt,
+    error: row.error,
+  };
+}
+
+export const providerEventOps = [
+  defineOp({
+    name: "providerEvents.list",
+    summary:
+      "List incoming provider events, newest first, optionally of one connection or status. Failed ones can be replayed.",
+    scope: "read",
+    input: z.object({
+      connection: id("connection").optional(),
+      status: status.optional(),
+      before: id("event").optional().describe("id of the last event of the previous page"),
+      limit: z.int().min(1).max(200).default(50),
+    }),
+    output: z.object({ events: z.array(eventOut) }),
+    http: { method: "GET", path: "/v1/provider-events" },
+    handler: async (ctx, input) => {
+      const rows = await ctx.db
+        .select()
+        .from(providerEvents)
+        .where(
+          and(
+            eq(providerEvents.sellerId, ctx.auth.sellerId),
+            input.connection === undefined
+              ? undefined
+              : eq(providerEvents.connectionId, input.connection),
+            input.status === undefined ? undefined : eq(providerEvents.status, input.status),
+            input.before === undefined
+              ? undefined
+              : sql`(${providerEvents.receivedAt}, ${providerEvents.id}) < (SELECT e.received_at, e.id FROM provider_events e WHERE e.seller_id = ${ctx.auth.sellerId} AND e.id = ${input.before})`,
+          ),
+        )
+        .orderBy(desc(providerEvents.receivedAt), desc(providerEvents.id))
+        .limit(input.limit);
+      return { events: rows.map(toEvent) };
+    },
+  }),
+  defineOp({
+    name: "providerEvents.replay",
+    summary:
+      "Apply a provider event again: it goes back to pending and into the queue. Payments and refunds are keyed by their provider ids, so a replay adds nothing twice.",
+    scope: "admin",
+    input: z.object({ event: id("event") }),
+    output: eventOut,
+    http: { method: "POST", path: "/v1/provider-events/{event}/replay" },
+    handler: async (ctx, input) => {
+      const [row] = await ctx.db
+        .select()
+        .from(providerEvents)
+        .where(
+          and(eq(providerEvents.sellerId, ctx.auth.sellerId), eq(providerEvents.id, input.event)),
+        )
+        .limit(1);
+      if (!row) throw new Refusal("not_found", `No event "${input.event}"`, 404);
+      if (row.body === null) {
+        throw new Refusal("conflict", "This event's body was deleted after 90 days", 409);
+      }
+      if (ctx.events === null) throw new Refusal("misconfigured", "No event queue", 500);
+      await ctx.db
+        .update(providerEvents)
+        .set({ status: "pending", attempts: 0, error: null, updatedAt: nowIso(ctx) })
+        .where(eq(providerEvents.id, row.id));
+      await ctx.events.send({ eventId: row.id });
+      const [after] = await ctx.db
+        .select()
+        .from(providerEvents)
+        .where(eq(providerEvents.id, row.id));
+      return toEvent(after ?? row);
+    },
+  }),
+];

@@ -1,0 +1,23 @@
+{
+  "name": "deactivate-invalid-uuid-visual",
+  "product": "visual-portfolio-pro",
+  "endpoint": "deactivate",
+  "key": "invalid-uuid",
+  "note": "a key no store issued",
+  "recorded_at": "2026-11-18T16:39:38.699Z",
+  "source": "https://api.visualportfolio.com (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": "<INVALID_UUID_KEY>",
+    "instance_id": "d382b10c-b1b1-46b8-bae8-3bf4dca63061"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "error": "license_key not found."
+    }
+  }
+}

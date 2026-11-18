@@ -215,6 +215,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a connection's API key, its webhook secret, or both. The old values are overwritten and never returned. */
+        put: operations["connections.setCredentials"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/test": {
         parameters: {
             query?: never;
@@ -293,7 +310,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. */
+        /** Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update. */
         post: operations["releases.addAsset"];
         delete?: never;
         options?: never;
@@ -308,7 +325,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The highest stable release that is not yanked and has a file. With a plan, the highest one that has a file for that plan, and that file (a plan-restricted file wins). */
+        /** The highest stable release that is not yanked and has a file. With a plan, the highest one with a file for that plan, and the file it updates to: the plan's own build of a file (named with the plan as a suffix) replaces it; other plan-only files are extras. */
         get: operations["releases.latest"];
         put?: never;
         post?: never;
@@ -395,7 +412,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run a Lemon Squeezy import in parts, catalog then files, for up to about 20 seconds per call. Call again until done is true. A rerun after done creates nothing new. */
+        /** Run a Lemon Squeezy import in parts (catalog, files, customers, payments, subscriptions, licenses), for up to about 20 seconds per call. Call again until done is true; a part that is done is skipped. With rerun, finished parts start over: a rerun creates nothing new. */
         post: operations["imports.lemonsqueezy.run"];
         delete?: never;
         options?: never;
@@ -412,6 +429,363 @@ export interface paths {
         };
         /** List the import runs of a connection, newest first, with their counts and report. */
         get: operations["imports.status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/licenses/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a license key for a product, without a seller key. With instance_id or site_url, also the activation of that site. An unknown key, a malformed key and a key that does not grant the product answer the same. */
+        post: operations["licenses.validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/licenses/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate a license key on a site, without a seller key. The same site again returns the same instance_id. Local and staging sites take no slot, up to the free-site cap. */
+        post: operations["licenses.activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/licenses/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a site by its instance_id, or by its site_url when the client has no instance_id, without a seller key. */
+        post: operations["licenses.deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List incoming provider events, newest first, optionally of one connection or status. Failed ones can be replayed. */
+        get: operations["providerEvents.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-events/{event}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a provider event again: it goes back to pending and into the queue. Payments and refunds are keyed by their provider ids, so a replay adds nothing twice. */
+        post: operations["providerEvents.replay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a license by its key. Spaces and letter case in the key do not matter. */
+        get: operations["licenses.find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one license with its periods, activations and subscriptions. */
+        get: operations["licenses.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{customer}/licenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a customer's licenses, oldest first. */
+        get: operations["licenses.listByCustomer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add paid time to a license by hand. With an interval, the period starts at paid_until when that is in the future, else now. With starts_at and ends_at, it covers exactly those dates. paid_until is recomputed in the same batch. */
+        post: operations["licenses.addPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set how many production sites a license can activate. null = unlimited. */
+        put: operations["licenses.setLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/locked-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the price this license renews at, whatever the plan's current price. */
+        put: operations["licenses.setLockedPrice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a license by hand. A license that is already disabled keeps its date and reason. */
+        post: operations["licenses.disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable a disabled license again. Refunds and chargebacks recorded before now no longer disable it. */
+        post: operations["licenses.enable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licenses/{license}/activations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a license's activations, deactivated ones included, oldest first. */
+        get: operations["activations.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/activations/{activation}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a site, freeing its slot. Deactivating it again changes nothing. */
+        post: operations["activations.deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List customers, newest first. */
+        get: operations["customers.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a customer by email. Letter case and surrounding spaces do not matter. */
+        get: operations["customers.find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{customer}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one customer with their accounts at payment providers. */
+        get: operations["customers.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{customer}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a customer's payments, newest first, each with its refunds. */
+        get: operations["payments.listByCustomer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{payment}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the refunds and chargebacks of one payment, oldest first. */
+        get: operations["payments.listRefunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/match-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List provider subscriptions that could not be matched to a license, newest first. By default only the unresolved ones. */
+        get: operations["matchQueue.list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1630,6 +2004,62 @@ export interface operations {
             };
         };
     };
+    "connections.setCredentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    api_key?: string;
+                    webhook_secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        provider: string;
+                        /** @enum {string} */
+                        mode: "live" | "sandbox";
+                        /** @enum {string} */
+                        state: "active" | "legacy" | "closed";
+                        closes_at: string | null;
+                        external_store_id: string | null;
+                        has_webhook_secret: boolean;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "connections.test": {
         parameters: {
             query?: never;
@@ -1810,6 +2240,8 @@ export interface operations {
                                 size: number;
                                 /** @description null = every plan that grants the product */
                                 plan_ids: string[] | null;
+                                /** @description the shared file this plan-only file replaces for its plans, as their update */
+                                replaces: string | null;
                                 platform: string | null;
                                 arch: string | null;
                                 created_at: string;
@@ -1886,6 +2318,8 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
+                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            replaces: string | null;
                             platform: string | null;
                             arch: string | null;
                             created_at: string;
@@ -1917,6 +2351,7 @@ export interface operations {
             query: {
                 filename: string;
                 plan_ids?: string[];
+                replaces?: string;
             };
             header?: never;
             path: {
@@ -1944,6 +2379,8 @@ export interface operations {
                         size: number;
                         /** @description null = every plan that grants the product */
                         plan_ids: string[] | null;
+                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        replaces: string | null;
                         platform: string | null;
                         arch: string | null;
                         created_at: string;
@@ -2004,6 +2441,8 @@ export interface operations {
                                 size: number;
                                 /** @description null = every plan that grants the product */
                                 plan_ids: string[] | null;
+                                /** @description the shared file this plan-only file replaces for its plans, as their update */
+                                replaces: string | null;
                                 platform: string | null;
                                 arch: string | null;
                                 created_at: string;
@@ -2020,6 +2459,8 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
+                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            replaces: string | null;
                             platform: string | null;
                             arch: string | null;
                             created_at: string;
@@ -2085,6 +2526,8 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
+                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            replaces: string | null;
                             platform: string | null;
                             arch: string | null;
                             created_at: string;
@@ -2149,6 +2592,8 @@ export interface operations {
                             size: number;
                             /** @description null = every plan that grants the product */
                             plan_ids: string[] | null;
+                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            replaces: string | null;
                             platform: string | null;
                             arch: string | null;
                             created_at: string;
@@ -2234,13 +2679,17 @@ export interface operations {
                     /** @description connection id */
                     connection: string;
                     /**
-                     * @description run in this order: catalog maps products and creates plans, files imports every zip
+                     * @description run in this order: catalog maps products and creates plans, files imports every zip, customers, payments (orders and invoices), subscriptions, licenses (keys with their activations)
                      * @default [
                      *       "catalog",
-                     *       "files"
+                     *       "files",
+                     *       "customers",
+                     *       "payments",
+                     *       "subscriptions",
+                     *       "licenses"
                      *     ]
                      */
-                    parts?: ("catalog" | "files")[];
+                    parts?: ("catalog" | "files" | "customers" | "payments" | "subscriptions" | "licenses")[];
                     /**
                      * @description Lemon Squeezy product id → Ownkey product id or slug, where the automatic match fails
                      * @default {}
@@ -2261,6 +2710,10 @@ export interface operations {
                     "application/json": {
                         catalog: unknown | null;
                         files: unknown | null;
+                        /** @description how many of each record the customers, payments, subscriptions and licenses parts read */
+                        records: {
+                            [key: string]: number;
+                        } | null;
                     };
                 };
             };
@@ -2293,13 +2746,17 @@ export interface operations {
                     /** @description connection id */
                     connection: string;
                     /**
-                     * @description run in this order: catalog maps products and creates plans, files imports every zip
+                     * @description run in this order: catalog maps products and creates plans, files imports every zip, customers, payments (orders and invoices), subscriptions, licenses (keys with their activations)
                      * @default [
                      *       "catalog",
-                     *       "files"
+                     *       "files",
+                     *       "customers",
+                     *       "payments",
+                     *       "subscriptions",
+                     *       "licenses"
                      *     ]
                      */
-                    parts?: ("catalog" | "files")[];
+                    parts?: ("catalog" | "files" | "customers" | "payments" | "subscriptions" | "licenses")[];
                     /**
                      * @description Lemon Squeezy product id → Ownkey product id or slug, where the automatic match fails
                      * @default {}
@@ -2307,6 +2764,11 @@ export interface operations {
                     products?: {
                         [key: string]: string;
                     };
+                    /**
+                     * @description start the parts that are done again; send it on the first call only
+                     * @default false
+                     */
+                    rerun?: boolean;
                 };
             };
         };
@@ -2383,6 +2845,1264 @@ export interface operations {
                             error: string | null;
                             started_at: string;
                             finished_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    instance_id?: string;
+                    /** @description the site's home URL */
+                    site_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled" | "not_found";
+                        /** @description null = lifetime, or when not found */
+                        paid_until: string | null;
+                        /** @description null = unlimited, or when not found */
+                        activation_limit: number | null;
+                        activation: {
+                            instance_id: string;
+                            site_url: string;
+                            /** @enum {string} */
+                            kind: "production" | "staging" | "local";
+                        } | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    /** @description the site's home URL */
+                    site_url: string;
+                    /** @description what the client reports (wp_get_environment_type); stored, never trusted */
+                    environment?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        instance_id: string;
+                        site_url: string;
+                        /** @enum {string} */
+                        kind: "production" | "staging" | "local";
+                        created: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    instance_id?: string;
+                    /** @description the site's home URL */
+                    site_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deactivated: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "providerEvents.list": {
+        parameters: {
+            query?: {
+                connection?: string;
+                status?: "pending" | "processed" | "failed";
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        events: {
+                            id: string;
+                            connection_id: string;
+                            type: string;
+                            /** @enum {string} */
+                            status: "pending" | "processed" | "failed";
+                            attempts: number;
+                            received_at: string;
+                            processed_at: string | null;
+                            error: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "providerEvents.replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        connection_id: string;
+                        type: string;
+                        /** @enum {string} */
+                        status: "pending" | "processed" | "failed";
+                        attempts: number;
+                        received_at: string;
+                        processed_at: string | null;
+                        error: string | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.find": {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                        periods: {
+                            id: string;
+                            /** @description null = a manual or imported period */
+                            payment_id: string | null;
+                            starts_at: string;
+                            /** @description null = lifetime */
+                            ends_at: string | null;
+                            interval: ("month" | "year") | null;
+                            interval_count: number | null;
+                            voided_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                        activations: {
+                            id: string;
+                            product_id: string;
+                            instance_id: string;
+                            site_url: string;
+                            site_url_normalized: string;
+                            /** @enum {string} */
+                            kind: "production" | "staging" | "local";
+                            reported_environment: string | null;
+                            first_seen_at: string;
+                            last_seen_at: string;
+                            deactivated_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                        subscriptions: {
+                            id: string;
+                            connection_id: string;
+                            external_subscription_id: string;
+                            /** @enum {string} */
+                            status: "active" | "past_due" | "canceled" | "ended";
+                            cancel_at_period_end: boolean;
+                            amount: number | null;
+                            currency: string | null;
+                            current_period_end: string | null;
+                            payment_method: string | null;
+                            provider_updated_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.listByCustomer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        licenses: {
+                            id: string;
+                            key: string;
+                            product_id: string;
+                            plan_id: string;
+                            customer_id: string;
+                            /** @description null = lifetime */
+                            paid_until: string | null;
+                            support_until: string | null;
+                            disabled_at: string | null;
+                            disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                            /** @description null = unlimited */
+                            activation_limit: number | null;
+                            /** @description null = the plan's free_sites */
+                            free_sites: number | null;
+                            site_exemption: boolean;
+                            locked_renewal_amount: number | null;
+                            locked_renewal_currency: string | null;
+                            source: string;
+                            external_license_id: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.addPeriod": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    interval?: "month" | "year";
+                    /** @default 1 */
+                    interval_count?: number;
+                    /** Format: date-time */
+                    starts_at?: string;
+                    /** Format: date-time */
+                    ends_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                        periods: {
+                            id: string;
+                            /** @description null = a manual or imported period */
+                            payment_id: string | null;
+                            starts_at: string;
+                            /** @description null = lifetime */
+                            ends_at: string | null;
+                            interval: ("month" | "year") | null;
+                            interval_count: number | null;
+                            voided_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                        activations: {
+                            id: string;
+                            product_id: string;
+                            instance_id: string;
+                            site_url: string;
+                            site_url_normalized: string;
+                            /** @enum {string} */
+                            kind: "production" | "staging" | "local";
+                            reported_environment: string | null;
+                            first_seen_at: string;
+                            last_seen_at: string;
+                            deactivated_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                        subscriptions: {
+                            id: string;
+                            connection_id: string;
+                            external_subscription_id: string;
+                            /** @enum {string} */
+                            status: "active" | "past_due" | "canceled" | "ended";
+                            cancel_at_period_end: boolean;
+                            amount: number | null;
+                            currency: string | null;
+                            current_period_end: string | null;
+                            payment_method: string | null;
+                            provider_updated_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.setLimit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    activation_limit: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.setLockedPrice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amount: number;
+                    currency: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        key: string;
+                        product_id: string;
+                        plan_id: string;
+                        customer_id: string;
+                        /** @description null = lifetime */
+                        paid_until: string | null;
+                        support_until: string | null;
+                        disabled_at: string | null;
+                        disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                        /** @description null = unlimited */
+                        activation_limit: number | null;
+                        /** @description null = the plan's free_sites */
+                        free_sites: number | null;
+                        site_exemption: boolean;
+                        locked_renewal_amount: number | null;
+                        locked_renewal_currency: string | null;
+                        source: string;
+                        external_license_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "activations.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        activations: {
+                            id: string;
+                            product_id: string;
+                            instance_id: string;
+                            site_url: string;
+                            site_url_normalized: string;
+                            /** @enum {string} */
+                            kind: "production" | "staging" | "local";
+                            reported_environment: string | null;
+                            first_seen_at: string;
+                            last_seen_at: string;
+                            deactivated_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "activations.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activation: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        product_id: string;
+                        instance_id: string;
+                        site_url: string;
+                        site_url_normalized: string;
+                        /** @enum {string} */
+                        kind: "production" | "staging" | "local";
+                        reported_environment: string | null;
+                        first_seen_at: string;
+                        last_seen_at: string;
+                        deactivated_at: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customers.list": {
+        parameters: {
+            query?: {
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        customers: {
+                            id: string;
+                            email: string;
+                            name: string | null;
+                            country: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customers.find": {
+        parameters: {
+            query: {
+                email: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        email: string;
+                        name: string | null;
+                        country: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "customers.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        email: string;
+                        name: string | null;
+                        country: string | null;
+                        created_at: string;
+                        updated_at: string;
+                        accounts: {
+                            connection_id: string;
+                            external_customer_id: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "payments.listByCustomer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        payments: {
+                            id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            connection_id: string;
+                            external_payment_id: string;
+                            external_subscription_id: string | null;
+                            external_order_id: string | null;
+                            /** @enum {string} */
+                            kind: "new" | "renewal" | "upgrade";
+                            /** @description before tax, in minor units */
+                            amount: number;
+                            currency: string;
+                            paid_at: string;
+                            imported_at: string | null;
+                            refunds: {
+                                id: string;
+                                payment_id: string;
+                                connection_id: string;
+                                external_refund_id: string;
+                                /** @enum {string} */
+                                kind: "refund" | "chargeback";
+                                amount: number;
+                                currency: string;
+                                refunded_at: string;
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "payments.listRefunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        refunds: {
+                            id: string;
+                            payment_id: string;
+                            connection_id: string;
+                            external_refund_id: string;
+                            /** @enum {string} */
+                            kind: "refund" | "chargeback";
+                            amount: number;
+                            currency: string;
+                            refunded_at: string;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "matchQueue.list": {
+        parameters: {
+            query?: {
+                resolved?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            connection_id: string;
+                            external_subscription_id: string;
+                            payload: unknown;
+                            reason: string;
+                            /** @description ids of licenses that could be the match */
+                            candidates: string[];
+                            resolved_license_id: string | null;
+                            resolved_at: string | null;
+                            created_at: string;
+                            updated_at: string;
                         }[];
                     };
                 };

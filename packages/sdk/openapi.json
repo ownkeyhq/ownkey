@@ -4345,6 +4345,154 @@
         }
       }
     },
+    "/v1/connections/{connection}/credentials": {
+      "put": {
+        "operationId": "connections.setCredentials",
+        "summary": "Replace a connection's API key, its webhook secret, or both. The old values are overwritten and never returned.",
+        "tags": [
+          "connections"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 4000
+                  },
+                  "webhook_secret": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 200
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "live",
+                        "sandbox"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "legacy",
+                        "closed"
+                      ]
+                    },
+                    "closes_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "external_store_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "has_webhook_secret": {
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "brand_id",
+                    "provider",
+                    "mode",
+                    "state",
+                    "closes_at",
+                    "external_store_id",
+                    "has_webhook_secret",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/connections/{connection}/test": {
       "post": {
         "operationId": "connections.test",
@@ -4843,6 +4991,13 @@
                             ],
                             "description": "null = every plan that grants the product"
                           },
+                          "replaces": {
+                            "description": "the shared file this plan-only file replaces for its plans, as their update",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "platform": {
                             "type": [
                               "string",
@@ -4869,6 +5024,7 @@
                           "sha256",
                           "size",
                           "plan_ids",
+                          "replaces",
                           "platform",
                           "arch",
                           "created_at",
@@ -5033,6 +5189,13 @@
                                   ],
                                   "description": "null = every plan that grants the product"
                                 },
+                                "replaces": {
+                                  "description": "the shared file this plan-only file replaces for its plans, as their update",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
                                 "platform": {
                                   "type": [
                                     "string",
@@ -5059,6 +5222,7 @@
                                 "sha256",
                                 "size",
                                 "plan_ids",
+                                "replaces",
                                 "platform",
                                 "arch",
                                 "created_at",
@@ -5134,7 +5298,7 @@
     "/v1/releases/{release}/assets": {
       "post": {
         "operationId": "releases.addAsset",
-        "summary": "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it.",
+        "summary": "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update.",
         "tags": [
           "releases"
         ],
@@ -5178,6 +5342,16 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "replaces",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            }
           }
         ],
         "requestBody": {
@@ -5230,6 +5404,13 @@
                       ],
                       "description": "null = every plan that grants the product"
                     },
+                    "replaces": {
+                      "description": "the shared file this plan-only file replaces for its plans, as their update",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "platform": {
                       "type": [
                         "string",
@@ -5256,6 +5437,7 @@
                     "sha256",
                     "size",
                     "plan_ids",
+                    "replaces",
                     "platform",
                     "arch",
                     "created_at",
@@ -5302,7 +5484,7 @@
     "/v1/products/{product}/releases/latest": {
       "get": {
         "operationId": "releases.latest",
-        "summary": "The highest stable release that is not yanked and has a file. With a plan, the highest one that has a file for that plan, and that file (a plan-restricted file wins).",
+        "summary": "The highest stable release that is not yanked and has a file. With a plan, the highest one with a file for that plan, and the file it updates to: the plan's own build of a file (named with the plan as a suffix) replaces it; other plan-only files are extras.",
         "tags": [
           "releases"
         ],
@@ -5411,6 +5593,13 @@
                                     ],
                                     "description": "null = every plan that grants the product"
                                   },
+                                  "replaces": {
+                                    "description": "the shared file this plan-only file replaces for its plans, as their update",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "platform": {
                                     "type": [
                                       "string",
@@ -5437,6 +5626,7 @@
                                   "sha256",
                                   "size",
                                   "plan_ids",
+                                  "replaces",
                                   "platform",
                                   "arch",
                                   "created_at",
@@ -5507,6 +5697,13 @@
                               ],
                               "description": "null = every plan that grants the product"
                             },
+                            "replaces": {
+                              "description": "the shared file this plan-only file replaces for its plans, as their update",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "platform": {
                               "type": [
                                 "string",
@@ -5533,6 +5730,7 @@
                             "sha256",
                             "size",
                             "plan_ids",
+                            "replaces",
                             "platform",
                             "arch",
                             "created_at",
@@ -5706,6 +5904,13 @@
                             ],
                             "description": "null = every plan that grants the product"
                           },
+                          "replaces": {
+                            "description": "the shared file this plan-only file replaces for its plans, as their update",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "platform": {
                             "type": [
                               "string",
@@ -5732,6 +5937,7 @@
                           "sha256",
                           "size",
                           "plan_ids",
+                          "replaces",
                           "platform",
                           "arch",
                           "created_at",
@@ -5905,6 +6111,13 @@
                             ],
                             "description": "null = every plan that grants the product"
                           },
+                          "replaces": {
+                            "description": "the shared file this plan-only file replaces for its plans, as their update",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "platform": {
                             "type": [
                               "string",
@@ -5931,6 +6144,7 @@
                           "sha256",
                           "size",
                           "plan_ids",
+                          "replaces",
                           "platform",
                           "arch",
                           "created_at",
@@ -6126,16 +6340,24 @@
                   "parts": {
                     "default": [
                       "catalog",
-                      "files"
+                      "files",
+                      "customers",
+                      "payments",
+                      "subscriptions",
+                      "licenses"
                     ],
-                    "description": "run in this order: catalog maps products and creates plans, files imports every zip",
+                    "description": "run in this order: catalog maps products and creates plans, files imports every zip, customers, payments (orders and invoices), subscriptions, licenses (keys with their activations)",
                     "minItems": 1,
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "catalog",
-                        "files"
+                        "files",
+                        "customers",
+                        "payments",
+                        "subscriptions",
+                        "licenses"
                       ]
                     }
                   },
@@ -6184,11 +6406,31 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "records": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "how many of each record the customers, payments, subscriptions and licenses parts read"
                     }
                   },
                   "required": [
                     "catalog",
-                    "files"
+                    "files",
+                    "records"
                   ],
                   "additionalProperties": false
                 }
@@ -6231,7 +6473,7 @@
     "/v1/imports/lemonsqueezy/run": {
       "post": {
         "operationId": "imports.lemonsqueezy.run",
-        "summary": "Run a Lemon Squeezy import in parts, catalog then files, for up to about 20 seconds per call. Call again until done is true. A rerun after done creates nothing new.",
+        "summary": "Run a Lemon Squeezy import in parts (catalog, files, customers, payments, subscriptions, licenses), for up to about 20 seconds per call. Call again until done is true; a part that is done is skipped. With rerun, finished parts start over: a rerun creates nothing new.",
         "tags": [
           "imports"
         ],
@@ -6253,16 +6495,24 @@
                   "parts": {
                     "default": [
                       "catalog",
-                      "files"
+                      "files",
+                      "customers",
+                      "payments",
+                      "subscriptions",
+                      "licenses"
                     ],
-                    "description": "run in this order: catalog maps products and creates plans, files imports every zip",
+                    "description": "run in this order: catalog maps products and creates plans, files imports every zip, customers, payments (orders and invoices), subscriptions, licenses (keys with their activations)",
                     "minItems": 1,
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "catalog",
-                        "files"
+                        "files",
+                        "customers",
+                        "payments",
+                        "subscriptions",
+                        "licenses"
                       ]
                     }
                   },
@@ -6279,6 +6529,11 @@
                       "minLength": 1,
                       "maxLength": 80
                     }
+                  },
+                  "rerun": {
+                    "default": false,
+                    "description": "start the parts that are done again; send it on the first call only",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6502,6 +6757,3988 @@
                   },
                   "required": [
                     "runs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/licenses/validate": {
+      "post": {
+        "operationId": "licenses.validate",
+        "summary": "Check a license key for a product, without a seller key. With instance_id or site_url, also the activation of that site. An unknown key, a malformed key and a key that does not grant the product answer the same.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "instance_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "site_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "the site's home URL"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "valid",
+                        "expired",
+                        "disabled",
+                        "not_found"
+                      ]
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime, or when not found",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited, or when not found"
+                    },
+                    "activation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "instance_id": {
+                              "type": "string"
+                            },
+                            "site_url": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "production",
+                                "staging",
+                                "local"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "instance_id",
+                            "site_url",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "valid",
+                    "status",
+                    "paid_until",
+                    "activation_limit",
+                    "activation"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/licenses/activate": {
+      "post": {
+        "operationId": "licenses.activate",
+        "summary": "Activate a license key on a site, without a seller key. The same site again returns the same instance_id. Local and staging sites take no slot, up to the free-site cap.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "site_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "the site's home URL"
+                  },
+                  "environment": {
+                    "description": "what the client reports (wp_get_environment_type); stored, never trusted",
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "key",
+                  "site_url"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "site_url": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "production",
+                        "staging",
+                        "local"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instance_id",
+                    "site_url",
+                    "kind",
+                    "created"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/licenses/deactivate": {
+      "post": {
+        "operationId": "licenses.deactivate",
+        "summary": "Deactivate a site by its instance_id, or by its site_url when the client has no instance_id, without a seller key.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "instance_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "site_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "the site's home URL"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deactivated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "deactivated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/provider-events": {
+      "get": {
+        "operationId": "providerEvents.list",
+        "summary": "List incoming provider events, newest first, optionally of one connection or status. Failed ones can be replayed.",
+        "tags": [
+          "providerEvents"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "processed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "id of the last event of the previous page",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "processed",
+                              "failed"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "received_at": {
+                            "type": "string"
+                          },
+                          "processed_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "connection_id",
+                          "type",
+                          "status",
+                          "attempts",
+                          "received_at",
+                          "processed_at",
+                          "error"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "events"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/provider-events/{event}/replay": {
+      "post": {
+        "operationId": "providerEvents.replay",
+        "summary": "Apply a provider event again: it goes back to pending and into the queue. Payments and refunds are keyed by their provider ids, so a replay adds nothing twice.",
+        "tags": [
+          "providerEvents"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "event",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "event id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "connection_id": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "processed",
+                        "failed"
+                      ]
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "received_at": {
+                      "type": "string"
+                    },
+                    "processed_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "connection_id",
+                    "type",
+                    "status",
+                    "attempts",
+                    "received_at",
+                    "processed_at",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/find": {
+      "get": {
+        "operationId": "licenses.find",
+        "summary": "Find a license by its key. Spaces and letter case in the key do not matter.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "the license key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}": {
+      "get": {
+        "operationId": "licenses.get",
+        "summary": "Get one license with its periods, activations and subscriptions.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "periods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "payment_id": {
+                            "description": "null = a manual or imported period",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "starts_at": {
+                            "type": "string"
+                          },
+                          "ends_at": {
+                            "description": "null = lifetime",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "interval": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "month",
+                                  "year"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "interval_count": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "voided_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "payment_id",
+                          "starts_at",
+                          "ends_at",
+                          "interval",
+                          "interval_count",
+                          "voided_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "activations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "instance_id": {
+                            "type": "string"
+                          },
+                          "site_url": {
+                            "type": "string"
+                          },
+                          "site_url_normalized": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "production",
+                              "staging",
+                              "local"
+                            ]
+                          },
+                          "reported_environment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "first_seen_at": {
+                            "type": "string"
+                          },
+                          "last_seen_at": {
+                            "type": "string"
+                          },
+                          "deactivated_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "product_id",
+                          "instance_id",
+                          "site_url",
+                          "site_url_normalized",
+                          "kind",
+                          "reported_environment",
+                          "first_seen_at",
+                          "last_seen_at",
+                          "deactivated_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "subscriptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "past_due",
+                              "canceled",
+                              "ended"
+                            ]
+                          },
+                          "cancel_at_period_end": {
+                            "type": "boolean"
+                          },
+                          "amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "current_period_end": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "payment_method": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider_updated_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "connection_id",
+                          "external_subscription_id",
+                          "status",
+                          "cancel_at_period_end",
+                          "amount",
+                          "currency",
+                          "current_period_end",
+                          "payment_method",
+                          "provider_updated_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at",
+                    "periods",
+                    "activations",
+                    "subscriptions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customer}/licenses": {
+      "get": {
+        "operationId": "licenses.listByCustomer",
+        "summary": "List a customer's licenses, oldest first.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "customer id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "licenses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "plan_id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": "string"
+                          },
+                          "paid_until": {
+                            "description": "null = lifetime",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "support_until": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "disabled_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "disabled_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "chargeback",
+                                  "refund",
+                                  "manual"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "activation_limit": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null = unlimited"
+                          },
+                          "free_sites": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null = the plan's free_sites"
+                          },
+                          "site_exemption": {
+                            "type": "boolean"
+                          },
+                          "locked_renewal_amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "locked_renewal_currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "external_license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "product_id",
+                          "plan_id",
+                          "customer_id",
+                          "paid_until",
+                          "support_until",
+                          "disabled_at",
+                          "disabled_reason",
+                          "activation_limit",
+                          "free_sites",
+                          "site_exemption",
+                          "locked_renewal_amount",
+                          "locked_renewal_currency",
+                          "source",
+                          "external_license_id",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "licenses"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/periods": {
+      "post": {
+        "operationId": "licenses.addPeriod",
+        "summary": "Add paid time to a license by hand. With an interval, the period starts at paid_until when that is in the future, else now. With starts_at and ends_at, it covers exactly those dates. paid_until is recomputed in the same batch.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "interval": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year"
+                    ]
+                  },
+                  "interval_count": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120
+                  },
+                  "starts_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "ends_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "periods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "payment_id": {
+                            "description": "null = a manual or imported period",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "starts_at": {
+                            "type": "string"
+                          },
+                          "ends_at": {
+                            "description": "null = lifetime",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "interval": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "month",
+                                  "year"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "interval_count": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "voided_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "payment_id",
+                          "starts_at",
+                          "ends_at",
+                          "interval",
+                          "interval_count",
+                          "voided_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "activations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "instance_id": {
+                            "type": "string"
+                          },
+                          "site_url": {
+                            "type": "string"
+                          },
+                          "site_url_normalized": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "production",
+                              "staging",
+                              "local"
+                            ]
+                          },
+                          "reported_environment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "first_seen_at": {
+                            "type": "string"
+                          },
+                          "last_seen_at": {
+                            "type": "string"
+                          },
+                          "deactivated_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "product_id",
+                          "instance_id",
+                          "site_url",
+                          "site_url_normalized",
+                          "kind",
+                          "reported_environment",
+                          "first_seen_at",
+                          "last_seen_at",
+                          "deactivated_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "subscriptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "past_due",
+                              "canceled",
+                              "ended"
+                            ]
+                          },
+                          "cancel_at_period_end": {
+                            "type": "boolean"
+                          },
+                          "amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "current_period_end": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "payment_method": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "provider_updated_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "connection_id",
+                          "external_subscription_id",
+                          "status",
+                          "cancel_at_period_end",
+                          "amount",
+                          "currency",
+                          "current_period_end",
+                          "payment_method",
+                          "provider_updated_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at",
+                    "periods",
+                    "activations",
+                    "subscriptions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/limit": {
+      "put": {
+        "operationId": "licenses.setLimit",
+        "summary": "Set how many production sites a license can activate. null = unlimited.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "activation_limit": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "activation_limit"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/locked-price": {
+      "put": {
+        "operationId": "licenses.setLockedPrice",
+        "summary": "Set the price this license renews at, whatever the plan's current price.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000000
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currency"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/disable": {
+      "post": {
+        "operationId": "licenses.disable",
+        "summary": "Disable a license by hand. A license that is already disabled keeps its date and reason.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/enable": {
+      "post": {
+        "operationId": "licenses.enable",
+        "summary": "Enable a disabled license again. Refunds and chargebacks recorded before now no longer disable it.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "plan_id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": "string"
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "support_until": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "disabled_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chargeback",
+                            "refund",
+                            "manual"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited"
+                    },
+                    "free_sites": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = the plan's free_sites"
+                    },
+                    "site_exemption": {
+                      "type": "boolean"
+                    },
+                    "locked_renewal_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "locked_renewal_currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "external_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "product_id",
+                    "plan_id",
+                    "customer_id",
+                    "paid_until",
+                    "support_until",
+                    "disabled_at",
+                    "disabled_reason",
+                    "activation_limit",
+                    "free_sites",
+                    "site_exemption",
+                    "locked_renewal_amount",
+                    "locked_renewal_currency",
+                    "source",
+                    "external_license_id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{license}/activations": {
+      "get": {
+        "operationId": "activations.list",
+        "summary": "List a license's activations, deactivated ones included, oldest first.",
+        "tags": [
+          "activations"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "activations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "instance_id": {
+                            "type": "string"
+                          },
+                          "site_url": {
+                            "type": "string"
+                          },
+                          "site_url_normalized": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "production",
+                              "staging",
+                              "local"
+                            ]
+                          },
+                          "reported_environment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "first_seen_at": {
+                            "type": "string"
+                          },
+                          "last_seen_at": {
+                            "type": "string"
+                          },
+                          "deactivated_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "product_id",
+                          "instance_id",
+                          "site_url",
+                          "site_url_normalized",
+                          "kind",
+                          "reported_environment",
+                          "first_seen_at",
+                          "last_seen_at",
+                          "deactivated_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "activations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/activations/{activation}/deactivate": {
+      "post": {
+        "operationId": "activations.deactivate",
+        "summary": "Deactivate a site, freeing its slot. Deactivating it again changes nothing.",
+        "tags": [
+          "activations"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "activation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "activation id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "product_id": {
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "site_url": {
+                      "type": "string"
+                    },
+                    "site_url_normalized": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "production",
+                        "staging",
+                        "local"
+                      ]
+                    },
+                    "reported_environment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "first_seen_at": {
+                      "type": "string"
+                    },
+                    "last_seen_at": {
+                      "type": "string"
+                    },
+                    "deactivated_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "product_id",
+                    "instance_id",
+                    "site_url",
+                    "site_url_normalized",
+                    "kind",
+                    "reported_environment",
+                    "first_seen_at",
+                    "last_seen_at",
+                    "deactivated_at",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers": {
+      "get": {
+        "operationId": "customers.list",
+        "summary": "List customers, newest first.",
+        "tags": [
+          "customers"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "id of the last customer of the previous page",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "country": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "email",
+                          "name",
+                          "country",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "customers"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/find": {
+      "get": {
+        "operationId": "customers.find",
+        "summary": "Find a customer by email. Letter case and surrounding spaces do not matter.",
+        "tags": [
+          "customers"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "country": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "name",
+                    "country",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customer}": {
+      "get": {
+        "operationId": "customers.get",
+        "summary": "Get one customer with their accounts at payment providers.",
+        "tags": [
+          "customers"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "customer id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "country": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_customer_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "connection_id",
+                          "external_customer_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "name",
+                    "country",
+                    "created_at",
+                    "updated_at",
+                    "accounts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customer}/payments": {
+      "get": {
+        "operationId": "payments.listByCustomer",
+        "summary": "List a customer's payments, newest first, each with its refunds.",
+        "tags": [
+          "payments"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "customer id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_payment_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "external_order_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "new",
+                              "renewal",
+                              "upgrade"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "before tax, in minor units"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "paid_at": {
+                            "type": "string"
+                          },
+                          "imported_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "refunds": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "payment_id": {
+                                  "type": "string"
+                                },
+                                "connection_id": {
+                                  "type": "string"
+                                },
+                                "external_refund_id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "refund",
+                                    "chargeback"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "refunded_at": {
+                                  "type": "string"
+                                },
+                                "created_at": {
+                                  "type": "string"
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "payment_id",
+                                "connection_id",
+                                "external_refund_id",
+                                "kind",
+                                "amount",
+                                "currency",
+                                "refunded_at",
+                                "created_at",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "customer_id",
+                          "license_id",
+                          "connection_id",
+                          "external_payment_id",
+                          "external_subscription_id",
+                          "external_order_id",
+                          "kind",
+                          "amount",
+                          "currency",
+                          "paid_at",
+                          "imported_at",
+                          "refunds",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/{payment}/refunds": {
+      "get": {
+        "operationId": "payments.listRefunds",
+        "summary": "List the refunds and chargebacks of one payment, oldest first.",
+        "tags": [
+          "payments"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "payment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "payment id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refunds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "payment_id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_refund_id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "refund",
+                              "chargeback"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "refunded_at": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "payment_id",
+                          "connection_id",
+                          "external_refund_id",
+                          "kind",
+                          "amount",
+                          "currency",
+                          "refunded_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "refunds"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/match-queue": {
+      "get": {
+        "operationId": "matchQueue.list",
+        "summary": "List provider subscriptions that could not be matched to a license, newest first. By default only the unresolved ones.",
+        "tags": [
+          "matchQueue"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "resolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": "string"
+                          },
+                          "payload": {},
+                          "reason": {
+                            "type": "string"
+                          },
+                          "candidates": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "ids of licenses that could be the match"
+                          },
+                          "resolved_license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "resolved_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "connection_id",
+                          "external_subscription_id",
+                          "payload",
+                          "reason",
+                          "candidates",
+                          "resolved_license_id",
+                          "resolved_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
                   ],
                   "additionalProperties": false
                 }

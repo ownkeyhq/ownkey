@@ -22,17 +22,19 @@ describe("migrations", () => {
     expect(schemaTables).toHaveLength(31);
   });
 
-  it("create the unique indexes of SPEC.md section 3 and the M1 lookups", async () => {
+  it("create the unique indexes of SPEC.md section 3 and the M1 and M3 lookups", async () => {
     const indexes = await rows<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%' ORDER BY name",
     );
     const shapes = indexes.map((i) => i.sql.replace(/[`"]/g, "").replace(/\s+/g, " "));
     expect(shapes).toEqual([
       "CREATE UNIQUE INDEX activations_active_site_unique ON activations (license_id,product_id,site_url_normalized) WHERE activations.deactivated_at IS NULL",
+      "CREATE UNIQUE INDEX activations_license_instance_unique ON activations (license_id,instance_id)",
       "CREATE UNIQUE INDEX api_keys_hash_unique ON api_keys (hash)",
       "CREATE UNIQUE INDEX brands_seller_slug_unique ON brands (seller_id,slug)",
       "CREATE UNIQUE INDEX checkouts_open_license_unique ON checkouts (license_id) WHERE checkouts.status = 'open'",
       "CREATE UNIQUE INDEX connections_store_unique ON connections (seller_id,provider,mode,external_store_id)",
+      "CREATE UNIQUE INDEX customer_accounts_connection_external_unique ON customer_accounts (connection_id,external_customer_id)",
       "CREATE UNIQUE INDEX customers_seller_email_unique ON customers (seller_id,email)",
       "CREATE UNIQUE INDEX external_refs_connection_kind_external_unique ON external_refs (connection_id,kind,external_id)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",

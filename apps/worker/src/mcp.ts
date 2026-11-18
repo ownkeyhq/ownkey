@@ -19,7 +19,7 @@ export function toolName(opName: string): string {
 
 function tools(registry: Registry, auth: Auth) {
   return [...registry.values()]
-    .filter((op) => op.scope === "read" || auth.scope === "admin")
+    .filter((op) => op.scope !== "admin" || auth.scope === "admin")
     .map((op) => {
       const schema = inputSchema(op);
       if (op.upload) {

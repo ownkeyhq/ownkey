@@ -29,11 +29,11 @@ describe("operation registry", () => {
     expect(names).toEqual([...registry.keys()].map(toolName).sort());
   });
 
-  it("lists only read operations as MCP tools for a read key", async () => {
+  it("lists only read and public operations as MCP tools for a read key", async () => {
     const res = await mcp(seller.read, "tools/list");
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
     const reads = [...registry.values()]
-      .filter((op) => op.scope === "read")
+      .filter((op) => op.scope !== "admin")
       .map((op) => toolName(op.name));
     expect(names).toEqual(reads.sort());
     expect(names).not.toContain("brands_create");

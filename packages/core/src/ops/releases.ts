@@ -4,6 +4,7 @@ import { planGrants, plans, releaseAssets, releases } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import { newId } from "../ids";
+import { chooseAsset, visibleTo } from "../releases/choose";
 import { compareVersions, isVersion } from "../releases/semver";
 import { putOnce, storedSha256 } from "../releases/store";
 import type { OpContext } from "./context";
@@ -28,6 +29,10 @@ const assetOut = z.object({
   sha256: z.string(),
   size: z.int(),
   plan_ids: z.array(z.string()).nullable().describe("null = every plan that grants the product"),
+  replaces: z
+    .string()
+    .nullable()
+    .describe("the shared file this plan-only file replaces for its plans, as their update"),
   platform: z.string().nullable(),
   arch: z.string().nullable(),
   ...timestamps,
@@ -58,6 +63,7 @@ function toAsset(row: AssetRow): AssetOut {
     sha256: row.sha256,
     size: row.size,
     plan_ids: row.planIds,
+    replaces: row.replaces,
     platform: row.platform,
     arch: row.arch,
     created_at: row.createdAt,
@@ -119,7 +125,7 @@ async function loadRelease(ctx: OpContext, releaseId: string): Promise<ReleaseOu
 }
 
 function latestCacheKey(productId: string): string {
-  return `https://cache.ownkey.internal/releases/latest/${productId}`;
+  return `https://cache.ownkey.internal/releases/latest/v2/${productId}`;
 }
 
 export async function purgeLatest(ctx: OpContext, productId: string): Promise<void> {
@@ -149,12 +155,14 @@ async function stableReleases(ctx: OpContext, productId: string): Promise<Releas
   return list;
 }
 
-function assetFor(assets: AssetOut[], planId: string | null): AssetOut | null {
-  if (planId !== null) {
-    const restricted = assets.find((a) => a.plan_ids?.includes(planId));
-    if (restricted) return restricted;
+export async function latestFor(ctx: OpContext, productId: string, planId: string | null) {
+  for (const release of await stableReleases(ctx, productId)) {
+    if (planId === null) return { release, asset: chooseAsset(release.assets, null) };
+    const visible = visibleTo(release.assets, planId);
+    const asset = chooseAsset(visible, planId);
+    if (asset !== null) return { release: { ...release, assets: visible }, asset };
   }
-  return assets.find((a) => a.plan_ids === null || a.plan_ids === undefined) ?? null;
+  return { release: null, asset: null };
 }
 
 async function checkPlans(ctx: OpContext, productId: string, planIds: string[]): Promise<void> {
@@ -188,6 +196,7 @@ interface NewAsset {
   release: ReleaseRow;
   filename: string;
   planIds: string[] | null;
+  replaces: string | null;
   upload: Upload;
 }
 
@@ -216,6 +225,7 @@ export async function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRo
       sha256: stored.sha256,
       size: stored.size,
       planIds: asset.planIds,
+      replaces: asset.replaces,
     }),
     `This release already has ${asset.filename}`,
   );
@@ -278,19 +288,38 @@ export const releaseOps = [
   defineOp({
     name: "releases.addAsset",
     summary:
-      "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it.",
+      "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update.",
     scope: "admin",
     upload: true,
     input: z.object({
       release: id("release"),
       filename,
       plan_ids: z.array(id("plan")).min(1).max(50).optional(),
+      replaces: filename.optional(),
     }),
     output: assetOut,
     http: { method: "POST", path: "/v1/releases/{release}/assets" },
     handler: async (ctx, input, upload) => {
       const release = await findRelease(ctx, input.release);
       if (input.plan_ids) await checkPlans(ctx, release.productId, input.plan_ids);
+      if (input.replaces !== undefined) {
+        const [shared] = await ctx.db
+          .select({ planIds: releaseAssets.planIds })
+          .from(releaseAssets)
+          .where(
+            and(
+              eq(releaseAssets.releaseId, release.id),
+              eq(releaseAssets.filename, input.replaces),
+            ),
+          );
+        if (!input.plan_ids || !shared || shared.planIds !== null) {
+          throw new Refusal(
+            "invalid_input",
+            "replaces: name a shared file of this release, and give plan_ids",
+            400,
+          );
+        }
+      }
       if (upload === null || upload.length === 0) {
         throw new Refusal("invalid_input", "The file is empty", 400);
       }
@@ -299,6 +328,7 @@ export const releaseOps = [
           release,
           filename: input.filename,
           planIds: input.plan_ids ? [...new Set(input.plan_ids)].sort() : null,
+          replaces: input.replaces ?? null,
           upload,
         }),
       );
@@ -323,25 +353,14 @@ export const releaseOps = [
   defineOp({
     name: "releases.latest",
     summary:
-      "The highest stable release that is not yanked and has a file. With a plan, the highest one that has a file for that plan, and that file (a plan-restricted file wins).",
+      "The highest stable release that is not yanked and has a file. With a plan, the highest one with a file for that plan, and the file it updates to: the plan's own build of a file (named with the plan as a suffix) replaces it; other plan-only files are extras.",
     scope: "read",
     input: z.object({ product: ref("product"), plan: id("plan").optional() }),
     output: z.object({ release: releaseOut.nullable(), asset: assetOut.nullable() }),
     http: { method: "GET", path: "/v1/products/{product}/releases/latest" },
     handler: async (ctx, input) => {
       const product = await findProduct(ctx, input.product);
-      const planId = input.plan ?? null;
-      for (const release of await stableReleases(ctx, product.id)) {
-        const asset = assetFor(release.assets, planId);
-        if (planId === null || asset !== null) {
-          const visible =
-            planId === null
-              ? release.assets
-              : release.assets.filter((a) => a.plan_ids === null || a.plan_ids?.includes(planId));
-          return { release: { ...release, assets: visible }, asset };
-        }
-      }
-      return { release: null, asset: null };
+      return latestFor(ctx, product.id, input.plan ?? null);
     },
   }),
   defineOp({

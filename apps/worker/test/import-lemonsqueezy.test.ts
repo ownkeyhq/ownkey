@@ -127,6 +127,7 @@ async function runUntilDone(connection: string, parts = ["catalog", "files"]) {
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
       connection,
       parts,
+      rerun: i === 0,
     });
     expect(res.status, res.text).toBe(200);
     if (res.body.done) return res.body;
@@ -185,6 +186,7 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
   it("dry run maps products by name and slug, lists the plans it would create, and writes nothing", async () => {
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
       connection: priorityVision,
+      parts: ["catalog", "files"],
     });
     expect(res.status).toBe(200);
     const byName = Object.fromEntries(

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
+  index,
   integer,
   sqliteTable,
   text,
@@ -200,16 +201,25 @@ export const customers = sqliteTable(
   (t) => [uniqueIndex("customers_seller_email_unique").on(t.sellerId, t.email)],
 );
 
-export const customerAccounts = sqliteTable("customer_accounts", {
-  ...owned("cac"),
-  customerId: text("customer_id")
-    .notNull()
-    .references(() => customers.id),
-  connectionId: text("connection_id")
-    .notNull()
-    .references(() => connections.id),
-  externalCustomerId: text("external_customer_id").notNull(),
-});
+export const customerAccounts = sqliteTable(
+  "customer_accounts",
+  {
+    ...owned("cac"),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalCustomerId: text("external_customer_id").notNull(),
+  },
+  (t) => [
+    uniqueIndex("customer_accounts_connection_external_unique").on(
+      t.connectionId,
+      t.externalCustomerId,
+    ),
+  ],
+);
 
 export const licenses = sqliteTable(
   "licenses",
@@ -231,6 +241,7 @@ export const licenses = sqliteTable(
     paidUntil: text("paid_until"),
     supportUntil: text("support_until"),
     activationLimit: integer("activation_limit"),
+    externalLimit: integer("external_limit"),
     freeSites: integer("free_sites"),
     siteExemption: integer("site_exemption", { mode: "boolean" }).notNull().default(true),
     lockedRenewalAmount: integer("locked_renewal_amount"),
@@ -238,8 +249,14 @@ export const licenses = sqliteTable(
     source: text("source").notNull(),
     externalLicenseId: text("external_license_id"),
     externalOrderId: text("external_order_id"),
+    enabledAt: text("enabled_at"),
   },
-  (t) => [uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized)],
+  (t) => [
+    uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized),
+    index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
+    index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
+    index("licenses_customer_idx").on(t.customerId),
+  ],
 );
 
 export const payments = sqliteTable(
@@ -259,9 +276,14 @@ export const payments = sqliteTable(
     amount: integer("amount").notNull(),
     currency: text("currency").notNull(),
     paidAt: text("paid_at").notNull(),
+    importedAt: text("imported_at"),
   },
   (t) => [
     uniqueIndex("payments_connection_external_unique").on(t.connectionId, t.externalPaymentId),
+    index("payments_connection_order_idx").on(t.connectionId, t.externalOrderId),
+    index("payments_connection_subscription_idx").on(t.connectionId, t.externalSubscriptionId),
+    index("payments_license_idx").on(t.licenseId),
+    index("payments_customer_idx").on(t.customerId),
   ],
 );
 
@@ -279,7 +301,10 @@ export const licensePeriods = sqliteTable(
     intervalCount: integer("interval_count"),
     voidedAt: text("voided_at"),
   },
-  (t) => [uniqueIndex("license_periods_payment_unique").on(t.paymentId)],
+  (t) => [
+    uniqueIndex("license_periods_payment_unique").on(t.paymentId),
+    index("license_periods_license_idx").on(t.licenseId),
+  ],
 );
 
 export const refunds = sqliteTable(
@@ -298,7 +323,10 @@ export const refunds = sqliteTable(
     currency: text("currency").notNull(),
     refundedAt: text("refunded_at").notNull(),
   },
-  (t) => [uniqueIndex("refunds_connection_external_unique").on(t.connectionId, t.externalRefundId)],
+  (t) => [
+    uniqueIndex("refunds_connection_external_unique").on(t.connectionId, t.externalRefundId),
+    index("refunds_payment_idx").on(t.paymentId),
+  ],
 );
 
 export const subscriptions = sqliteTable(
@@ -320,12 +348,15 @@ export const subscriptions = sqliteTable(
     currentPeriodEnd: text("current_period_end"),
     providerUpdatedAt: text("provider_updated_at"),
     paymentMethod: text("payment_method"),
+    externalOrderId: text("external_order_id"),
   },
   (t) => [
     uniqueIndex("subscriptions_connection_external_unique").on(
       t.connectionId,
       t.externalSubscriptionId,
     ),
+    index("subscriptions_connection_order_idx").on(t.connectionId, t.externalOrderId),
+    index("subscriptions_license_idx").on(t.licenseId),
   ],
 );
 
@@ -395,6 +426,7 @@ export const activations = sqliteTable(
     uniqueIndex("activations_active_site_unique")
       .on(t.licenseId, t.productId, t.siteUrlNormalized)
       .where(sql`${t.deactivatedAt} IS NULL`),
+    uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
   ],
 );
 
@@ -428,6 +460,7 @@ export const releaseAssets = sqliteTable(
     sha256: text("sha256").notNull(),
     size: integer("size").notNull(),
     planIds: text("plan_ids", { mode: "json" }).$type<string[]>(),
+    replaces: text("replaces"),
     platform: text("platform"),
     arch: text("arch"),
   },
@@ -457,6 +490,7 @@ export const providerEvents = sqliteTable(
   },
   (t) => [
     uniqueIndex("provider_events_connection_external_unique").on(t.connectionId, t.externalEventId),
+    index("provider_events_status_received_idx").on(t.status, t.receivedAt),
   ],
 );
 

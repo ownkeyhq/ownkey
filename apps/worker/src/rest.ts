@@ -58,8 +58,11 @@ function uploadOf(c: Context<AppEnv>): Upload {
   return { stream: c.req.raw.body ?? new Blob([]).stream(), length };
 }
 
-export function mountRest(app: Hono<AppEnv>, registry: Registry): void {
+const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
+
+export function mountRest(app: Hono<AppEnv>, registry: Registry, which: "public" | "secret"): void {
   for (const op of registry.values()) {
+    if ((op.scope === "public") !== (which === "public")) continue;
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
     app.on(op.http.method, honoPath, async (c) => {
       try {
@@ -69,7 +72,7 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry): void {
         const upload = op.upload ? uploadOf(c) : null;
         const result = await runOp(
           registry,
-          opContext(c, c.get("auth")),
+          opContext(c, op.scope === "public" ? publicAuth : c.get("auth")),
           op.name,
           { ...rest, ...params },
           upload,

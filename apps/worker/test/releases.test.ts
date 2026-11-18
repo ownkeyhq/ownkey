@@ -201,21 +201,51 @@ describe("releases.latest", () => {
     expect((await latest()).release.version).toBe("1.10.0");
   });
 
-  it("gives a plan its restricted file over the shared one, and other plans the shared one", async () => {
+  it("gives a plan its own build of a file, and keeps other plan-only files as extras", async () => {
     await add("1.12.0", { "p.zip": [], "p-agency.zip": [] });
     const rel = (await latest()).release;
     expect(rel.version).toBe("1.12.0");
-    const restricted = await add("1.13.0", { "p.zip": [] });
-    await upload(seller.admin, restricted.id, "extra.zip", bytes("agency only"), [agency.id]);
+    const build = await add("1.13.0", { "p.zip": [] });
+    await upload(
+      seller.admin,
+      build.id,
+      "p-agency.zip",
+      bytes("agency build"),
+      [agency.id],
+      "p.zip",
+    );
+    await upload(seller.admin, build.id, "extra.zip", bytes("agency only"), [agency.id]);
     const forAgency = await latest(agency.id);
-    expect(forAgency.asset.filename).toBe("extra.zip");
+    expect(forAgency.asset.filename).toBe("p-agency.zip");
+    expect(forAgency.release.assets.map((a: Json) => a.filename)).toEqual([
+      "extra.zip",
+      "p-agency.zip",
+      "p.zip",
+    ]);
     const forPersonal = await latest(personal.id);
     expect(forPersonal.asset.filename).toBe("p.zip");
     expect(forPersonal.release.assets.map((a: Json) => a.filename)).toEqual(["p.zip"]);
   });
 
+  it("keeps a plan's build when the plan is renamed, and refuses replaces without a shared file", async () => {
+    await api(seller.admin, "PATCH", `/v1/plans/${agency.id}`, { name: "Studio" });
+    expect((await latest(agency.id)).asset.filename).toBe("p-agency.zip");
+    await api(seller.admin, "PATCH", `/v1/plans/${agency.id}`, { name: "Agency" });
+    const rel = await add("1.13.0-rc.1", { "p.zip": [] }, { channel: "beta" });
+    const bad = await upload(seller.admin, rel.id, "q.zip", bytes("q"), [agency.id], "missing.zip");
+    expect(bad.status).toBe(400);
+    const noPlans = await upload(seller.admin, rel.id, "q.zip", bytes("q"), [], "p.zip");
+    expect(noPlans.status).toBe(400);
+  });
+
+  it("never updates a plan to an extra file", async () => {
+    const addOn = await add("1.13.1", { "p.zip": [] });
+    await upload(seller.admin, addOn.id, "p-addon.zip", bytes("add-on"), [agency.id]);
+    expect((await latest(agency.id)).asset.filename).toBe("p.zip");
+  });
+
   it("serves a new release at once although the previous answer is cached", async () => {
-    expect((await latest()).release.version).toBe("1.13.0");
+    expect((await latest()).release.version).toBe("1.13.1");
     await add("1.14.0", { "p.zip": [] });
     expect((await latest()).release.version).toBe("1.14.0");
   });
@@ -224,7 +254,7 @@ describe("releases.latest", () => {
     const res = await api(seller.read, "GET", `/v1/releases?product=${product.id}`);
     const top = res.body.releases.find((r: Json) => r.version === "1.14.0");
     await api(seller.admin, "PUT", `/v1/releases/${top.id}/channel`, { channel: "beta" });
-    expect((await latest()).release.version).toBe("1.13.0");
+    expect((await latest()).release.version).toBe("1.13.1");
     expect(res.body.releases[0].version).toBe("3.0.0");
   });
 });

@@ -1,0 +1,217 @@
+import { type SQL, sql } from "drizzle-orm";
+import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
+import { addIntervalSql } from "./dates";
+
+export type Statement = D1PreparedStatement;
+
+const dialect = new SQLiteAsyncDialect();
+
+export function statement(d1: D1Database, query: SQL): Statement {
+  const { sql: text, params } = dialect.sqlToQuery(query);
+  return d1.prepare(text).bind(...params);
+}
+
+// A live payment the date rule chains. A payment the license's imported period already counts
+// (paid before the import read the source, which is that period's created_at) is not one.
+const ledgerPayment = (p: string) =>
+  sql.raw(
+    `${p}.imported_at IS NULL AND ${p}.kind IN ('new', 'renewal') AND NOT EXISTS (SELECT 1 FROM license_periods ip WHERE ip.id = 'per_' || substr(${p}.license_id, 5) AND ip.created_at >= ${p}.paid_at)`,
+  );
+
+function fullyRefunded(paymentId: SQL): SQL {
+  return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT p.amount FROM payments p WHERE p.id = ${paymentId}))`;
+}
+
+// The latest end of the periods the chain does not own (imported, manual) that existed when
+// Ownkey recorded the payment, whatever their start.
+function fixedEnd(licenseId: SQL, recordedAt: SQL): SQL {
+  return sql`(SELECT max(f.ends_at) FROM license_periods f LEFT JOIN payments fp ON fp.id = f.payment_id WHERE f.license_id = ${licenseId} AND f.voided_at IS NULL AND f.ends_at IS NOT NULL AND f.created_at <= ${recordedAt} AND (fp.id IS NULL OR NOT (${ledgerPayment("fp")})))`;
+}
+
+// A payment the import took over is no longer chained: its period, derived from its id, goes.
+export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
+  return statement(
+    d1,
+    sql`DELETE FROM license_periods
+      WHERE license_id = (SELECT id FROM licenses WHERE id = ${license}) AND payment_id IS NOT NULL
+        AND id = 'per_' || substr(payment_id, 5)
+        AND payment_id IN (SELECT p.id FROM payments p WHERE p.license_id = license_periods.license_id
+          AND NOT (${ledgerPayment("p")}))`,
+  );
+}
+
+export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
+  const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
+  const voidRefunded = statement(
+    d1,
+    sql`
+    UPDATE license_periods
+    SET voided_at = (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = license_periods.payment_id),
+        updated_at = ${now}
+    WHERE license_id = ${lic} AND voided_at IS NULL AND payment_id IS NOT NULL
+      AND ${fullyRefunded(sql.raw("license_periods.payment_id"))}`,
+  );
+
+  // Each payment starts at the later of its paid_at, the end of every earlier payment that was
+  // still paid at that moment (refunded later, or never), and the fixed periods that existed.
+  // Positions depend only on dates, never on the order events arrived in; a refund voids its
+  // own period and moves no other.
+  const lid = sql.raw("(SELECT id FROM lic)");
+  const earlier = sql`(SELECT max(json_extract(h.value, '$.e')) FROM json_each(chain.hist) h WHERE json_extract(h.value, '$.g') IS NULL OR json_extract(h.value, '$.g') > pay.paid_at)`;
+  const firstBase = sql`max(pay.paid_at, coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
+  const nextBase = sql`max(pay.paid_at, coalesce(${earlier}, pay.paid_at), coalesce(${fixedEnd(lid, sql.raw("pay.recorded_at"))}, pay.paid_at))`;
+  const endOf = (base: SQL) => addIntervalSql(base, sql.raw("pay.iv"), sql.raw("pay.ic"));
+  const chain = statement(
+    d1,
+    sql`
+    WITH RECURSIVE
+    lic AS (
+      SELECT l.id, l.seller_id, pl.interval AS iv, pl.interval_count AS ic
+      FROM licenses l JOIN plans pl ON pl.id = l.plan_id WHERE l.id = ${lic}
+    ),
+    pay AS (
+      SELECT p.id, p.paid_at, p.created_at AS recorded_at,
+        row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
+        CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
+        CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
+        CASE WHEN ${fullyRefunded(sql.raw("p.id"))}
+          THEN (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = p.id) END AS gone
+      FROM payments p
+      JOIN lic ON lic.id = p.license_id
+      LEFT JOIN license_periods per ON per.payment_id = p.id
+      WHERE ${ledgerPayment("p")}
+    ),
+    chain(n, id, starts, hist) AS (
+      SELECT n, id, ${firstBase},
+        json_array(json_object('e', ${endOf(firstBase)}, 'g', gone))
+      FROM pay WHERE n = 1
+      UNION ALL
+      SELECT pay.n, pay.id, ${nextBase},
+        json_insert(chain.hist, '$[#]', json_object('e', ${endOf(nextBase)}, 'g', pay.gone))
+      FROM chain JOIN pay ON pay.n = chain.n + 1
+    )
+    INSERT INTO license_periods
+      (id, seller_id, license_id, payment_id, starts_at, ends_at, interval, interval_count, created_at, updated_at)
+    SELECT 'per_' || substr(chain.id, 5), lic.seller_id, lic.id, chain.id, chain.starts,
+      ${addIntervalSql(sql.raw("chain.starts"), sql.raw("pay.iv"), sql.raw("pay.ic"))},
+      pay.iv, pay.ic, ${now}, ${now}
+    FROM chain JOIN pay ON pay.n = chain.n CROSS JOIN lic
+    WHERE true
+    ON CONFLICT (id) DO UPDATE SET
+      starts_at = excluded.starts_at,
+      ends_at = excluded.ends_at,
+      updated_at = excluded.updated_at
+    WHERE license_periods.starts_at IS NOT excluded.starts_at
+      OR license_periods.ends_at IS NOT excluded.ends_at`,
+  );
+
+  const paidUntil = sql`CASE
+    WHEN EXISTS (SELECT 1 FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL AND p.ends_at IS NULL) THEN NULL
+    ELSE coalesce(
+      (SELECT max(p.ends_at) FROM license_periods p WHERE p.license_id = licenses.id AND p.voided_at IS NULL),
+      (SELECT min(p.starts_at) FROM license_periods p WHERE p.license_id = licenses.id),
+      licenses.paid_until)
+    END`;
+  const recompute = statement(
+    d1,
+    sql`
+    UPDATE licenses SET paid_until = ${paidUntil}, updated_at = ${now}
+    WHERE id = ${lic} AND paid_until IS NOT ${paidUntil}`,
+  );
+
+  const chargeback = sql`EXISTS (SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.license_id = licenses.id AND r.kind = 'chargeback' AND r.refunded_at > coalesce(licenses.enabled_at, ''))`;
+  const purchase = sql.raw(
+    "(SELECT p.id FROM payments p WHERE p.license_id = licenses.id AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)",
+  );
+  const purchaseRefunded = sql`(${purchase} IS NOT NULL AND ${fullyRefunded(purchase)} AND (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = ${purchase}) > coalesce(licenses.enabled_at, ''))`;
+  const disable = statement(
+    d1,
+    sql`
+    UPDATE licenses
+    SET disabled_at = ${now},
+        disabled_reason = CASE WHEN ${chargeback} THEN 'chargeback' ELSE 'refund' END,
+        updated_at = ${now}
+    WHERE id = ${lic} AND disabled_at IS NULL AND (${chargeback} OR ${purchaseRefunded})`,
+  );
+
+  return [dropUnchainedPeriods(d1, license), chain, voidRefunded, recompute, disable];
+}
+
+export interface NewPayment {
+  id: string;
+  sellerId: string;
+  connectionId: string;
+  customerId: SQL | string | null;
+  license: SQL;
+  externalPaymentId: string;
+  externalSubscriptionId: string | null;
+  externalOrderId: string | null;
+  kind: "new" | "renewal" | "upgrade";
+  amount: number;
+  currency: string;
+  paidAt: string;
+  importedAt: string | null;
+}
+
+export function insertPayment(d1: D1Database, p: NewPayment, now: string): Statement {
+  return statement(
+    d1,
+    sql`
+    INSERT INTO payments
+      (id, seller_id, customer_id, license_id, connection_id, external_payment_id,
+       external_subscription_id, external_order_id, kind, amount, currency, paid_at, imported_at,
+       created_at, updated_at)
+    VALUES (${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
+       ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
+       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now})
+    ON CONFLICT (connection_id, external_payment_id) DO UPDATE SET
+      license_id = coalesce(payments.license_id, excluded.license_id),
+      customer_id = coalesce(payments.customer_id, excluded.customer_id),
+      updated_at = CASE WHEN payments.license_id IS NULL AND excluded.license_id IS NOT NULL THEN excluded.updated_at ELSE payments.updated_at END`,
+  );
+}
+
+export interface NewRefund {
+  id: string;
+  sellerId: string;
+  connectionId: string;
+  externalPaymentId: string;
+  externalRefundId: string;
+  kind: "refund" | "chargeback";
+  // The provider's running refunded total, out of the provider's total for the payment.
+  refunded: number;
+  providerTotal: number;
+  refundedAt: string;
+}
+
+// Providers report a running refunded total.
+// The refunded share is taken of the recorded payment's amount (before tax), so a refund reported
+// on an invoice whose tax differs from its order's still counts against the order's money.
+export function insertRefund(d1: D1Database, r: NewRefund, now: string): Statement {
+  const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id), 0)`;
+  const share =
+    r.refunded >= r.providerTotal || r.providerTotal <= 0
+      ? sql`p.amount`
+      : sql`min(p.amount, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  return statement(
+    d1,
+    sql`
+    INSERT INTO refunds
+      (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency,
+       refunded_at, created_at, updated_at)
+    SELECT ${r.id}, p.seller_id, p.id, p.connection_id, ${r.externalRefundId}, ${r.kind},
+      ${share} - ${recorded}, p.currency, ${r.refundedAt}, ${now}, ${now}
+    FROM payments p
+    WHERE p.connection_id = ${r.connectionId} AND p.external_payment_id = ${r.externalPaymentId}
+      AND ${share} - ${recorded} > 0
+    ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
+  );
+}
+
+export function licenseOfSubscription(connectionId: string, externalSubscriptionId: string): SQL {
+  return sql`(SELECT license_id FROM subscriptions WHERE connection_id = ${connectionId} AND external_subscription_id = ${externalSubscriptionId})`;
+}
+
+export function licenseOfOrder(sellerId: string, externalOrderId: string): SQL {
+  return sql`(SELECT id FROM licenses WHERE seller_id = ${sellerId} AND external_order_id = ${externalOrderId} ORDER BY created_at, id LIMIT 1)`;
+}

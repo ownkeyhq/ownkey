@@ -1,0 +1,22 @@
+{
+  "name": "deactivate-none",
+  "product": "lazy-blocks-pro",
+  "endpoint": "deactivate",
+  "key": "none",
+  "note": "empty license",
+  "recorded_at": "2026-11-18T16:39:53.580Z",
+  "source": "https://api.lazyblocks.com (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": ""
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "error": "The license key field is required."
+    }
+  }
+}

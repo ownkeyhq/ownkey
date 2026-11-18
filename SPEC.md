@@ -354,7 +354,7 @@ Paddle Billing, Stripe, Dodo, Creem, Gumroad. The adapter interface stays the sa
 ## 11. Releases and downloads
 
 * Assets live in R2 at `{seller}/{product}/{version}/{filename}` and are never overwritten. The server computes sha256 on upload.
-* The asset a license gets for a release: the one restricted to its plan if there is one, otherwise the unrestricted one.
+* The asset a license gets for a release: its plan's own build of the unrestricted file if there is one (an asset restricted to the plan that names the file it `replaces`; the importer marks a per-variant build this way), otherwise the unrestricted one. Any other asset restricted to the plan is an extra the plan can download, never its update.
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
 * `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. In M2, before keys are imported, `plugins-api` has already checked the key with the old provider and asks for a link with no `license_id`; from M3 on the link carries the license.
 * The latest-release metadata is cached in the Cache API for 5 minutes and purged on a new release.

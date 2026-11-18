@@ -35,7 +35,19 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     fetch: (input, init) => fetch(input, init),
     cache: typeof caches === "undefined" ? null : caches.default,
     waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+    events: c.env.EVENTS,
+    clientIp: c.req.header("cf-connecting-ip") ?? null,
+    rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
   };
+}
+
+async function rateLimit(env: Env, bucket: "ip" | "key", key: string): Promise<boolean> {
+  const limiter = bucket === "ip" ? env.PUBLIC_IP_LIMIT : env.PUBLIC_KEY_LIMIT;
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${bucket}:${key}`)),
+  );
+  const id = [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return (await limiter.limit({ key: id })).success;
 }
 
 export function refusal(c: Context, error: Refusal) {

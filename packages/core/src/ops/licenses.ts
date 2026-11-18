@@ -1,0 +1,402 @@
+import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
+import { activations, licensePeriods, licenses, subscriptions } from "../db/schema";
+import { newId } from "../ids";
+import { normalizeKey } from "../licenses/access";
+import { addIntervalSql } from "../licenses/dates";
+import { settle, statement } from "../licenses/ledger";
+import type { OpContext } from "./context";
+import { findCustomer } from "./customers";
+import { defineOp, Refusal } from "./registry";
+import { currency, id, isoTime, money, nowIso, timestamps } from "./shared";
+
+const interval = z.enum(["month", "year"]);
+
+const licenseOut = z.object({
+  id: z.string(),
+  key: z.string(),
+  product_id: z.string(),
+  plan_id: z.string(),
+  customer_id: z.string(),
+  paid_until: z.string().nullable().describe("null = lifetime"),
+  support_until: z.string().nullable(),
+  disabled_at: z.string().nullable(),
+  disabled_reason: z.enum(["chargeback", "refund", "manual"]).nullable(),
+  activation_limit: z.int().nullable().describe("null = unlimited"),
+  free_sites: z.int().nullable().describe("null = the plan's free_sites"),
+  site_exemption: z.boolean(),
+  locked_renewal_amount: z.int().nullable(),
+  locked_renewal_currency: z.string().nullable(),
+  source: z.string(),
+  external_license_id: z.string().nullable(),
+  ...timestamps,
+});
+
+const periodOut = z.object({
+  id: z.string(),
+  payment_id: z.string().nullable().describe("null = a manual or imported period"),
+  starts_at: z.string(),
+  ends_at: z.string().nullable().describe("null = lifetime"),
+  interval: interval.nullable(),
+  interval_count: z.int().nullable(),
+  voided_at: z.string().nullable(),
+  ...timestamps,
+});
+
+const activationOut = z.object({
+  id: z.string(),
+  product_id: z.string(),
+  instance_id: z.string(),
+  site_url: z.string(),
+  site_url_normalized: z.string(),
+  kind: z.enum(["production", "staging", "local"]),
+  reported_environment: z.string().nullable(),
+  first_seen_at: z.string(),
+  last_seen_at: z.string(),
+  deactivated_at: z.string().nullable(),
+  ...timestamps,
+});
+
+const subscriptionOut = z.object({
+  id: z.string(),
+  connection_id: z.string(),
+  external_subscription_id: z.string(),
+  status: z.enum(["active", "past_due", "canceled", "ended"]),
+  cancel_at_period_end: z.boolean(),
+  amount: z.int().nullable(),
+  currency: z.string().nullable(),
+  current_period_end: z.string().nullable(),
+  payment_method: z.string().nullable(),
+  provider_updated_at: z.string().nullable(),
+  ...timestamps,
+});
+
+const licenseDetailOut = licenseOut.extend({
+  periods: z.array(periodOut),
+  activations: z.array(activationOut),
+  subscriptions: z.array(subscriptionOut),
+});
+
+type LicenseRow = typeof licenses.$inferSelect;
+
+function toLicense(row: LicenseRow): z.input<typeof licenseOut> {
+  return {
+    id: row.id,
+    key: row.key,
+    product_id: row.productId,
+    plan_id: row.planId,
+    customer_id: row.customerId,
+    paid_until: row.paidUntil,
+    support_until: row.supportUntil,
+    disabled_at: row.disabledAt,
+    disabled_reason: row.disabledReason,
+    activation_limit: row.activationLimit,
+    free_sites: row.freeSites,
+    site_exemption: row.siteExemption,
+    locked_renewal_amount: row.lockedRenewalAmount,
+    locked_renewal_currency: row.lockedRenewalCurrency,
+    source: row.source,
+    external_license_id: row.externalLicenseId,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function toActivation(row: typeof activations.$inferSelect): z.input<typeof activationOut> {
+  return {
+    id: row.id,
+    product_id: row.productId,
+    instance_id: row.instanceId,
+    site_url: row.siteUrl,
+    site_url_normalized: row.siteUrlNormalized,
+    kind: row.kind,
+    reported_environment: row.reportedEnvironment,
+    first_seen_at: row.firstSeenAt,
+    last_seen_at: row.lastSeenAt,
+    deactivated_at: row.deactivatedAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+async function findLicense(ctx: OpContext, licenseId: string): Promise<LicenseRow> {
+  const [row] = await ctx.db
+    .select()
+    .from(licenses)
+    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+    .limit(1);
+  if (!row) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
+  return row;
+}
+
+async function activationsOf(ctx: OpContext, licenseId: string) {
+  const rows = await ctx.db
+    .select()
+    .from(activations)
+    .where(and(eq(activations.sellerId, ctx.auth.sellerId), eq(activations.licenseId, licenseId)))
+    .orderBy(asc(activations.firstSeenAt), asc(activations.id));
+  return rows.map(toActivation);
+}
+
+async function licenseDetail(
+  ctx: OpContext,
+  licenseId: string,
+): Promise<z.input<typeof licenseDetailOut>> {
+  const row = await findLicense(ctx, licenseId);
+  const [periodRows, activationRows, subscriptionRows] = await Promise.all([
+    ctx.db
+      .select()
+      .from(licensePeriods)
+      .where(
+        and(eq(licensePeriods.sellerId, ctx.auth.sellerId), eq(licensePeriods.licenseId, row.id)),
+      )
+      .orderBy(asc(licensePeriods.startsAt), asc(licensePeriods.id)),
+    activationsOf(ctx, row.id),
+    ctx.db
+      .select()
+      .from(subscriptions)
+      .where(
+        and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, row.id)),
+      )
+      .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id)),
+  ]);
+  return {
+    ...toLicense(row),
+    periods: periodRows.map((p) => ({
+      id: p.id,
+      payment_id: p.paymentId,
+      starts_at: p.startsAt,
+      ends_at: p.endsAt,
+      interval: p.interval,
+      interval_count: p.intervalCount,
+      voided_at: p.voidedAt,
+      created_at: p.createdAt,
+      updated_at: p.updatedAt,
+    })),
+    activations: activationRows,
+    subscriptions: subscriptionRows.map((s) => ({
+      id: s.id,
+      connection_id: s.connectionId,
+      external_subscription_id: s.externalSubscriptionId,
+      status: s.status,
+      cancel_at_period_end: s.cancelAtPeriodEnd,
+      amount: s.amount,
+      currency: s.currency,
+      current_period_end: s.currentPeriodEnd,
+      payment_method: s.paymentMethod,
+      provider_updated_at: s.providerUpdatedAt,
+      created_at: s.createdAt,
+      updated_at: s.updatedAt,
+    })),
+  };
+}
+
+async function updateLicense(
+  ctx: OpContext,
+  licenseId: string,
+  set: Partial<typeof licenses.$inferInsert>,
+  only?: SQL,
+) {
+  const row = await findLicense(ctx, licenseId);
+  await ctx.db
+    .update(licenses)
+    .set({ ...set, updatedAt: nowIso(ctx) })
+    .where(and(eq(licenses.id, row.id), only));
+  return toLicense(await findLicense(ctx, row.id));
+}
+
+const licenseInput = z.object({ license: id("license") });
+
+export const licenseOps = [
+  defineOp({
+    name: "licenses.find",
+    summary: "Find a license by its key. Spaces and letter case in the key do not matter.",
+    scope: "read",
+    input: z.object({ key: z.string().min(1).max(200).describe("the license key") }),
+    output: licenseOut,
+    http: { method: "GET", path: "/v1/licenses/find" },
+    handler: async (ctx, input) => {
+      const [row] = await ctx.db
+        .select()
+        .from(licenses)
+        .where(
+          and(
+            eq(licenses.sellerId, ctx.auth.sellerId),
+            eq(licenses.keyNormalized, normalizeKey(input.key)),
+          ),
+        )
+        .limit(1);
+      if (!row) throw new Refusal("not_found", "No license with this key", 404);
+      return toLicense(row);
+    },
+  }),
+  defineOp({
+    name: "licenses.get",
+    summary: "Get one license with its periods, activations and subscriptions.",
+    scope: "read",
+    input: licenseInput,
+    output: licenseDetailOut,
+    http: { method: "GET", path: "/v1/licenses/{license}" },
+    handler: (ctx, input) => licenseDetail(ctx, input.license),
+  }),
+  defineOp({
+    name: "licenses.listByCustomer",
+    summary: "List a customer's licenses, oldest first.",
+    scope: "read",
+    input: z.object({ customer: id("customer") }),
+    output: z.object({ licenses: z.array(licenseOut) }),
+    http: { method: "GET", path: "/v1/customers/{customer}/licenses" },
+    handler: async (ctx, input) => {
+      const customer = await findCustomer(ctx, input.customer);
+      const rows = await ctx.db
+        .select()
+        .from(licenses)
+        .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.customerId, customer.id)))
+        .orderBy(asc(licenses.createdAt), asc(licenses.id));
+      return { licenses: rows.map(toLicense) };
+    },
+  }),
+  defineOp({
+    name: "licenses.addPeriod",
+    summary:
+      "Add paid time to a license by hand. With an interval, the period starts at paid_until when that is in the future, else now. With starts_at and ends_at, it covers exactly those dates. paid_until is recomputed in the same batch.",
+    scope: "admin",
+    input: z.object({
+      license: id("license"),
+      interval: interval.optional(),
+      interval_count: z.int().min(1).max(120).default(1),
+      starts_at: isoTime.optional(),
+      ends_at: isoTime.optional(),
+    }),
+    output: licenseDetailOut,
+    http: { method: "POST", path: "/v1/licenses/{license}/periods" },
+    handler: async (ctx, input) => {
+      const explicit = input.starts_at !== undefined || input.ends_at !== undefined;
+      if (explicit === (input.interval !== undefined)) {
+        throw new Refusal("invalid_input", "Send either interval, or starts_at and ends_at", 400);
+      }
+      if (explicit && (input.starts_at === undefined || input.ends_at === undefined)) {
+        throw new Refusal("invalid_input", "Send both starts_at and ends_at", 400);
+      }
+      const starts = input.starts_at === undefined ? null : new Date(input.starts_at).toISOString();
+      const ends = input.ends_at === undefined ? null : new Date(input.ends_at).toISOString();
+      if (starts !== null && ends !== null && ends <= starts) {
+        throw new Refusal("invalid_input", "ends_at must be after starts_at", 400);
+      }
+      const row = await findLicense(ctx, input.license);
+      if (row.paidUntil === null) {
+        throw new Refusal("conflict", "This license is lifetime, it needs no more time", 409);
+      }
+      const now = nowIso(ctx);
+      const base = sql`max(${now}, l.paid_until)`;
+      const iv = input.interval ?? null;
+      const ic = iv === null ? null : input.interval_count;
+      const startsAt = starts === null ? base : sql`${starts}`;
+      const endsAt = ends === null ? addIntervalSql(base, sql`${iv}`, sql`${ic}`) : sql`${ends}`;
+      await ctx.d1.batch([
+        statement(
+          ctx.d1,
+          sql`
+          INSERT INTO license_periods
+            (id, seller_id, license_id, payment_id, starts_at, ends_at, interval, interval_count, created_at, updated_at)
+          SELECT ${newId("per")}, l.seller_id, l.id, NULL, ${startsAt}, ${endsAt}, ${iv}, ${ic}, ${now}, ${now}
+          FROM licenses l WHERE l.id = ${row.id} AND l.paid_until IS NOT NULL`,
+        ),
+        ...settle(ctx.d1, sql`${row.id}`, now),
+      ]);
+      return licenseDetail(ctx, row.id);
+    },
+  }),
+  defineOp({
+    name: "licenses.setLimit",
+    summary: "Set how many production sites a license can activate. null = unlimited.",
+    scope: "admin",
+    input: z.object({
+      license: id("license"),
+      activation_limit: z.int().min(0).max(1_000_000).nullable(),
+    }),
+    output: licenseOut,
+    http: { method: "PUT", path: "/v1/licenses/{license}/limit" },
+    handler: (ctx, input) =>
+      updateLicense(ctx, input.license, { activationLimit: input.activation_limit }),
+  }),
+  defineOp({
+    name: "licenses.setLockedPrice",
+    summary: "Set the price this license renews at, whatever the plan's current price.",
+    scope: "admin",
+    input: z.object({ license: id("license"), amount: money, currency }),
+    output: licenseOut,
+    http: { method: "PUT", path: "/v1/licenses/{license}/locked-price" },
+    handler: (ctx, input) =>
+      updateLicense(ctx, input.license, {
+        lockedRenewalAmount: input.amount,
+        lockedRenewalCurrency: input.currency,
+      }),
+  }),
+  defineOp({
+    name: "licenses.disable",
+    summary:
+      "Disable a license by hand. A license that is already disabled keeps its date and reason.",
+    scope: "admin",
+    input: licenseInput,
+    output: licenseOut,
+    http: { method: "POST", path: "/v1/licenses/{license}/disable" },
+    handler: (ctx, input) =>
+      updateLicense(
+        ctx,
+        input.license,
+        { disabledAt: nowIso(ctx), disabledReason: "manual" },
+        isNull(licenses.disabledAt),
+      ),
+  }),
+  defineOp({
+    name: "licenses.enable",
+    summary:
+      "Enable a disabled license again. Refunds and chargebacks recorded before now no longer disable it.",
+    scope: "admin",
+    input: licenseInput,
+    output: licenseOut,
+    http: { method: "POST", path: "/v1/licenses/{license}/enable" },
+    handler: (ctx, input) =>
+      updateLicense(
+        ctx,
+        input.license,
+        { disabledAt: null, disabledReason: null, enabledAt: nowIso(ctx) },
+        isNotNull(licenses.disabledAt),
+      ),
+  }),
+  defineOp({
+    name: "activations.list",
+    summary: "List a license's activations, deactivated ones included, oldest first.",
+    scope: "read",
+    input: licenseInput,
+    output: z.object({ activations: z.array(activationOut) }),
+    http: { method: "GET", path: "/v1/licenses/{license}/activations" },
+    handler: async (ctx, input) => {
+      const row = await findLicense(ctx, input.license);
+      return { activations: await activationsOf(ctx, row.id) };
+    },
+  }),
+  defineOp({
+    name: "activations.deactivate",
+    summary: "Deactivate a site, freeing its slot. Deactivating it again changes nothing.",
+    scope: "admin",
+    input: z.object({ activation: id("activation") }),
+    output: activationOut,
+    http: { method: "POST", path: "/v1/activations/{activation}/deactivate" },
+    handler: async (ctx, input) => {
+      const where = and(
+        eq(activations.sellerId, ctx.auth.sellerId),
+        eq(activations.id, input.activation),
+      );
+      const now = nowIso(ctx);
+      await ctx.db
+        .update(activations)
+        .set({ deactivatedAt: now, updatedAt: now })
+        .where(and(where, isNull(activations.deactivatedAt)));
+      const [row] = await ctx.db.select().from(activations).where(where).limit(1);
+      if (!row) throw new Refusal("not_found", `No activation "${input.activation}"`, 404);
+      return toActivation(row);
+    },
+  }),
+];

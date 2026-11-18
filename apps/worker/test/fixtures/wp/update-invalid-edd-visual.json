@@ -1,0 +1,55 @@
+{
+  "name": "update-invalid-edd-visual",
+  "product": "visual-portfolio-pro",
+  "endpoint": "update",
+  "key": "invalid-edd",
+  "note": "a key no store issued",
+  "recorded_at": "2026-11-18T16:39:51.943Z",
+  "source": "https://api.visualportfolio.com (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": "<INVALID_EDD_KEY>"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "name": "Visual Portfolio Pro",
+      "version": "3.11.0",
+      "download_link": ""
+    },
+    "wporg_fields": [
+      "active_installs",
+      "added",
+      "author",
+      "author_profile",
+      "banners",
+      "business_model",
+      "commercial_support_url",
+      "contributors",
+      "donate_link",
+      "guideline_labels",
+      "homepage",
+      "icons",
+      "last_updated",
+      "num_ratings",
+      "preview_link",
+      "rating",
+      "ratings",
+      "repository_url",
+      "requires",
+      "requires_php",
+      "requires_plugins",
+      "screenshots",
+      "sections",
+      "slug",
+      "support_threads",
+      "support_threads_resolved",
+      "support_url",
+      "tags",
+      "tested"
+    ]
+  }
+}

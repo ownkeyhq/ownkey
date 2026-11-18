@@ -16,6 +16,7 @@ import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { contentTypeOf, createRelease, purgeLatest } from "../../ops/releases";
 import { chunks } from "../../ops/shared";
+import { suffixed } from "../../releases/choose";
 import { compareVersions, isVersion } from "../../releases/semver";
 import { putOnce, storedSha256 } from "../../releases/store";
 import {
@@ -30,8 +31,15 @@ import {
 } from "./catalog";
 import type { LemonSqueezy } from "./client";
 
-export type Part = "catalog" | "files";
-export const parts: readonly Part[] = ["catalog", "files"];
+export const parts = [
+  "catalog",
+  "files",
+  "customers",
+  "payments",
+  "subscriptions",
+  "licenses",
+] as const;
+export type Part = (typeof parts)[number];
 const fileRef = "lemonsqueezy.file";
 const downloadHost = "https://app.lemonsqueezy.com/";
 const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
@@ -49,6 +57,7 @@ export interface Report {
   unmapped: { ls_product_id: string; name: string; candidates: string[] }[];
   unplaced: { ls_file_id: string; name: string; reason: string }[];
   failed: { ls_file_id: string; name: string; error: string }[];
+  notes?: { resource: string; id: string; reason: string }[];
   rate_limited?: {
     at: string;
     retry_after: string | null;
@@ -382,18 +391,6 @@ function streamOf(bytes: Uint8Array<ArrayBuffer>) {
   };
 }
 
-function suffixed(filename: string, suffix: string): string {
-  const dot = filename.lastIndexOf(".");
-  const slug =
-    suffix
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "plan";
-  return dot <= 0
-    ? `${filename}-${slug}`
-    : `${filename.slice(0, dot)}-${slug}${filename.slice(dot)}`;
-}
-
 async function releaseFor(s: Session, productId: string, version: string, group: PendingFile[]) {
   const [existing] = await s.ctx.db
     .select()
@@ -425,13 +422,14 @@ interface Cluster {
   filename: string;
   bytes: Uint8Array<ArrayBuffer>;
   planIds: string[] | null;
+  replaces: string | null;
   files: PendingFile[];
 }
 
 function clusterGroup(
   group: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[],
   planNames: Map<string, string>,
-  stored: { sha256: string; filename: string }[],
+  stored: { sha256: string; filename: string; planIds: string[] | null }[],
 ): Cluster[] {
   const plansWithFiles = new Set(group.map((g) => g.file.planId));
   const bySha = new Map<string, Cluster>();
@@ -441,6 +439,7 @@ function clusterGroup(
       filename: g.file.name,
       bytes: g.bytes,
       planIds: [],
+      replaces: null,
       files: [],
     };
     c.files.push(g.file);
@@ -457,13 +456,16 @@ function clusterGroup(
       Number(a.planIds !== null) - Number(b.planIds !== null) || a.sha256.localeCompare(b.sha256),
   );
   const taken = new Set<string>(stored.map((k) => k.filename));
+  const shared = new Set<string>(stored.filter((k) => k.planIds === null).map((k) => k.filename));
   for (const c of clusters) {
     let name = c.filename;
+    if (c.planIds !== null && shared.has(name)) c.replaces = name;
     if (taken.has(name)) {
       name = suffixed(c.filename, (c.planIds ?? []).map((p) => planNames.get(p) ?? p).join("-"));
       for (let n = 2; taken.has(name); n++) name = suffixed(c.filename, String(n));
     }
     taken.add(name);
+    if (c.planIds === null) shared.add(name);
     c.filename = name;
   }
   return clusters;
@@ -513,6 +515,7 @@ async function storeCluster(
       sha256: stored.sha256,
       size: stored.size,
       planIds: cluster.planIds,
+      replaces: cluster.replaces,
     })
     .onConflictDoNothing();
   const [row] = await s.ctx.db
@@ -582,6 +585,7 @@ async function importGroup(
       id: releaseAssets.id,
       sha256: releaseAssets.sha256,
       filename: releaseAssets.filename,
+      planIds: releaseAssets.planIds,
     })
     .from(releaseAssets)
     .where(eq(releaseAssets.releaseId, release.id));

@@ -1,0 +1,530 @@
+import { env } from "cloudflare:test";
+import { addInterval } from "@ownkey/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/licenses.json";
+import { api, type Json } from "./helpers";
+import { drain, invoice, post, seedWorld, type World, webhookBody } from "./lemonsqueezy";
+
+const lsApiKey = "lsq_fixture_api_key_0123456789";
+const parts = ["customers", "payments", "subscriptions", "licenses"];
+
+let world: World;
+let store: string;
+let fetched: string[];
+let afterFetch: (path: string) => void;
+
+function keyOf(label: string): Json {
+  return recorded.keys[recorded.picks.indexOf(label)] as Json;
+}
+
+function pages(): Record<string, Json> {
+  const page = (data: Json[], next: string | null = null) => ({ data, links: { next } });
+  const keys = recorded.keys as Json[];
+  const second = `https://api.lemonsqueezy.com/v1/license-keys?filter[store_id]=${store}&page[number]=2&page[size]=100`;
+  const out: Record<string, Json> = {
+    [`/v1/stores/${store}`]: {
+      data: { type: "stores", id: store, attributes: { name: "Lazy Blocks", currency: "USD" } },
+    },
+    [`/v1/customers?filter[store_id]=${store}&page[size]=100`]: page(recorded.customers),
+    [`/v1/orders?filter[store_id]=${store}&page[size]=100`]: page(recorded.orders),
+    [`/v1/subscription-invoices?filter[store_id]=${store}&page[size]=100`]: page(recorded.invoices),
+    [`/v1/subscriptions?filter[store_id]=${store}&page[size]=100`]: page(recorded.subscriptions),
+    [`/v1/license-keys?filter[store_id]=${store}&page[size]=100`]: page(keys.slice(0, 6), second),
+    [`/v1/license-keys?filter[store_id]=${store}&page[number]=2&page[size]=100`]: page(
+      keys.slice(6),
+    ),
+    "/v1/license-key-instances?page[size]=100": page([
+      ...(recorded.instances as Json[]),
+      {
+        type: "license-key-instances",
+        id: "99999",
+        attributes: {
+          license_key_id: 424242,
+          identifier: "0f0f0f0f-0000-4000-8000-000000000000",
+          name: "https://someone-else.example.com",
+          created_at: "2026-01-01T00:00:00.000000Z",
+          updated_at: "2026-01-01T00:00:00.000000Z",
+        },
+      },
+    ]),
+  };
+  for (const [id, price] of Object.entries(recorded.prices)) {
+    out[`/v1/prices/${id}`] = { data: { type: "prices", id, attributes: price } };
+  }
+  for (const [id, variant] of Object.entries(recorded.items)) {
+    out[`/v1/order-items/${id}`] = {
+      data: { type: "order-items", id, attributes: { variant_id: variant } },
+    };
+  }
+  return out;
+}
+
+let all: Record<string, Json> = {};
+
+function install() {
+  all = pages();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.host !== "api.lemonsqueezy.com") throw new Error(`unexpected fetch ${url.host}`);
+    if (new Headers(init?.headers).get("authorization") !== `Bearer ${lsApiKey}`) {
+      return new Response("{}", { status: 401 });
+    }
+    const path = decodeURIComponent(url.pathname + url.search);
+    fetched.push(path);
+    const body = all[path];
+    afterFetch(path);
+    return body ? Response.json(body) : new Response("{}", { status: 404 });
+  });
+}
+
+async function run() {
+  return api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+    connection: world.connection,
+    parts,
+  });
+}
+
+async function runUntilDone() {
+  for (let i = 0; i < 10; i++) {
+    const res = await run();
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    if (res.body.done) return res.body;
+  }
+  throw new Error("import never finished");
+}
+
+async function license(label: string): Promise<Json> {
+  return env.DB.prepare("SELECT * FROM licenses WHERE seller_id = ? AND key = ?")
+    .bind(world.seller.sellerId, keyOf(label).attributes.key)
+    .first<Json>();
+}
+
+async function state() {
+  const out: Record<string, unknown[]> = {};
+  for (const table of [
+    "licenses",
+    "license_periods",
+    "payments",
+    "refunds",
+    "subscriptions",
+    "customers",
+    "customer_accounts",
+    "activations",
+    "external_refs",
+  ]) {
+    out[table] = (
+      await env.DB.prepare(`SELECT * FROM ${table} WHERE seller_id = ? ORDER BY id`)
+        .bind(world.seller.sellerId)
+        .all()
+    ).results;
+  }
+  return out;
+}
+
+const iso = (ls: string) => new Date(ls).toISOString();
+
+beforeEach(async () => {
+  world = await seedWorld();
+  store = (
+    await env.DB.prepare("SELECT external_store_id AS s FROM connections WHERE id = ?")
+      .bind(world.connection)
+      .first<{ s: string }>()
+  )?.s as string;
+  fetched = [];
+  afterFetch = () => {};
+  install();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("Lemon Squeezy import, parts customers, payments, subscriptions and licenses", () => {
+  it("imports every key with one period ending at the source's date", async () => {
+    const result = await runUntilDone();
+    const byPart = Object.fromEntries(result.runs.map((r: Json) => [r.part, r.counts]));
+    expect(byPart.licenses).toMatchObject({
+      licenses_seen: 12,
+      activations_seen: 10,
+      licenses_without_source_date: 1,
+    });
+    const expected: Record<string, string | null> = {};
+    for (const [i, label] of recorded.picks.entries()) {
+      const key = (recorded.keys as Json[])[i].attributes;
+      const sub = (recorded.subscriptions as Json[]).find(
+        (s) => s.attributes.order_id === key.order_id,
+      )?.attributes;
+      const source = key.expires_at ?? sub?.ends_at ?? sub?.renews_at ?? null;
+      if (source !== null) expected[label] = iso(source);
+    }
+    for (const [label, date] of Object.entries(expected)) {
+      expect((await license(label)).paid_until, label).toBe(date);
+    }
+    const periods = await env.DB.prepare(
+      "SELECT count(*) AS n, count(DISTINCT license_id) AS licenses FROM license_periods WHERE seller_id = ?",
+    )
+      .bind(world.seller.sellerId)
+      .first<Json>();
+    expect(periods).toEqual({ n: 12, licenses: 12 });
+  });
+
+  it("gives a subscription key without any source date one interval from its last payment", async () => {
+    await runUntilDone();
+    const order = (recorded.orders as Json[]).find(
+      (o) => Number(o.id) === keyOf("suspended, no dates").attributes.order_id,
+    );
+    const paid = new Date(order.attributes.created_at);
+    paid.setUTCFullYear(paid.getUTCFullYear() + 1);
+    expect((await license("suspended, no dates")).paid_until).toBe(paid.toISOString());
+  });
+
+  it("disables keys whose first payment was refunded or charged back, and no other", async () => {
+    await runUntilDone();
+    const reasons: Record<string, string | null> = {};
+    for (const label of recorded.picks) reasons[label] = (await license(label)).disabled_reason;
+    expect(reasons).toEqual({
+      "active with renewals": null,
+      "active, first year": null,
+      "cancelled, key expires before the subscription ends": "refund",
+      "cancelled, still active": null,
+      expired: null,
+      "first order refunded": "refund",
+      "renewal refunded": null,
+      unpaid: null,
+      unlimited: null,
+      chargeback: "chargeback",
+      disabled: "chargeback",
+      "suspended, no dates": null,
+    });
+  });
+
+  it("records orders and renewal invoices as payments with their dates and adds no time for them", async () => {
+    await runUntilDone();
+    const paid = (recorded.orders as Json[]).length;
+    const renewals = (recorded.invoices as Json[]).filter(
+      (i) =>
+        i.attributes.billing_reason !== "initial" &&
+        ["paid", "refunded", "partial_refund", "chargeback"].includes(i.attributes.status),
+    ).length;
+    const row = await env.DB.prepare(
+      "SELECT count(*) AS n, count(imported_at) AS imported, count(license_id) AS linked FROM payments WHERE seller_id = ?",
+    )
+      .bind(world.seller.sellerId)
+      .first<Json>();
+    expect(row).toEqual({ n: paid + renewals, imported: paid + renewals, linked: paid + renewals });
+  });
+
+  it("locks the subscription's current item price, the larger limit, and the activations' kinds", async () => {
+    await runUntilDone();
+    const first = await license("active, first year");
+    const sub = (recorded.subscriptions as Json[]).find(
+      (s) => s.attributes.order_id === keyOf("active, first year").attributes.order_id,
+    );
+    const price = (recorded.prices as Json)[sub.attributes.first_subscription_item.price_id];
+    expect(first.locked_renewal_amount).toBe(price.unit_price);
+    expect(first.activation_limit).toBe(20);
+    expect((await license("unlimited")).activation_limit).toBeNull();
+    const kinds = await env.DB.prepare(
+      "SELECT kind, count(*) AS n FROM activations WHERE seller_id = ? GROUP BY kind ORDER BY kind",
+    )
+      .bind(world.seller.sellerId)
+      .all<Json>();
+    expect(kinds.results).toEqual([
+      { kind: "local", n: 2 },
+      { kind: "production", n: 6 },
+      { kind: "staging", n: 2 },
+    ]);
+  });
+
+  it("rule-18: a rerun after done creates nothing and changes nothing", async () => {
+    await runUntilDone();
+    const before = await state();
+    fetched = [];
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts,
+      rerun: true,
+    });
+    expect(res.status).toBe(200);
+    if (!res.body.done) await runUntilDone();
+    expect(fetched.some((p) => p.startsWith("/v1/license-keys"))).toBe(true);
+    expect(await state()).toEqual(before);
+  });
+
+  it("resumes a part at the page where the time budget stopped it", async () => {
+    const realNow = Date.now.bind(Date);
+    let late = false;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/license-keys") && !path.includes("page[number]=2")) late = true;
+    };
+    vi.spyOn(Date, "now").mockImplementation(() => (late ? realNow() + 3_600_000 : realNow()));
+    const stopped = await run();
+    expect(stopped.body.done).toBe(false);
+    expect(stopped.body.runs.at(-1)).toMatchObject({ part: "licenses", status: "running" });
+    late = false;
+    afterFetch = () => {};
+    fetched = [];
+    const done = await runUntilDone();
+    expect(done.done).toBe(true);
+    expect(fetched.filter((p) => p.startsWith("/v1/license-keys"))).toEqual([
+      `/v1/license-keys?filter[store_id]=${store}&page[number]=2&page[size]=100`,
+    ]);
+    const count = await env.DB.prepare("SELECT count(*) AS n FROM licenses WHERE seller_id = ?")
+      .bind(world.seller.sellerId)
+      .first<{ n: number }>();
+    expect(count?.n).toBe(12);
+  });
+
+  it("rule-19: a key's license, its period and its paid_until are written in one batch", async () => {
+    const victim = keyOf("expired").attributes.key;
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_period BEFORE INSERT ON license_periods
+       WHEN (SELECT key FROM licenses WHERE id = NEW.license_id) = '${victim}'
+       BEGIN SELECT RAISE(ABORT, 'injected failure'); END`,
+    ).run();
+    try {
+      const res = await run();
+      for (let i = 0; i < 6 && res.status === 200 && !res.body.done; i++) {
+        const next = await run();
+        if (next.status !== 200) break;
+      }
+      const orphans = await env.DB.prepare(
+        "SELECT count(*) AS n FROM licenses l WHERE l.seller_id = ? AND NOT EXISTS (SELECT 1 FROM license_periods p WHERE p.license_id = l.id)",
+      )
+        .bind(world.seller.sellerId)
+        .first<{ n: number }>();
+      expect(orphans?.n).toBe(0);
+      expect(await license("expired")).toBeNull();
+    } finally {
+      await env.DB.prepare("DROP TRIGGER fail_period").run();
+    }
+    await runUntilDone();
+    expect((await license("expired")).paid_until).toBe(iso(keyOf("expired").attributes.expires_at));
+  });
+
+  it("dry run counts what each part would read", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ data: [], meta: { page: { total: 7 } } }),
+    );
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
+      connection: world.connection,
+      parts,
+    });
+    expect(res.body.records).toEqual({
+      customers: 7,
+      orders: 7,
+      "subscription-invoices": 7,
+      subscriptions: 7,
+      "license-keys": 7,
+    });
+  });
+});
+
+describe("import and webhooks together", () => {
+  const label = "active with renewals";
+  const subscriptionOf = () =>
+    (recorded.subscriptions as Json[]).find(
+      (s) => s.attributes.order_id === keyOf(label).attributes.order_id,
+    );
+  const renewalOf = () =>
+    (recorded.invoices as Json[]).find(
+      (i) =>
+        i.attributes.subscription_id === Number(subscriptionOf().id) &&
+        i.attributes.billing_reason === "renewal",
+    );
+  const source = () => iso(subscriptionOf().attributes.renews_at);
+
+  it("counts a renewal once when its webhook arrived before the import", async () => {
+    const renewal = renewalOf();
+    const res = await post(
+      world.connection,
+      webhookBody(
+        "subscription_payment_success",
+        "subscription-invoices",
+        renewal.id,
+        renewal.attributes,
+      ),
+    );
+    expect(res.status).toBe(200);
+    await drain(world.connection);
+    await runUntilDone();
+    expect((await license(label)).paid_until).toBe(source());
+    const own = await env.DB.prepare(
+      "SELECT count(*) AS n FROM license_periods WHERE license_id = ?",
+    )
+      .bind((await license(label)).id)
+      .first<{ n: number }>();
+    expect(own?.n).toBe(1);
+  });
+
+  it("takes a renewal paid between two imports from the second import's date", async () => {
+    const sub = subscriptionOf();
+    const later = addInterval(source(), "year", 1);
+    const subsPage = all[`/v1/subscriptions?filter[store_id]=${store}&page[size]=100`];
+    await runUntilDone();
+    expect((await license(label)).paid_until).toBe(source());
+    const moved = {
+      ...sub,
+      attributes: { ...sub.attributes, renews_at: later, updated_at: later },
+    };
+    subsPage.data = subsPage.data.map((s: Json) => (s.id === sub.id ? moved : s));
+    const invoicesPage = all[`/v1/subscription-invoices?filter[store_id]=${store}&page[size]=100`];
+    invoicesPage.data = [
+      ...invoicesPage.data,
+      {
+        ...renewalOf(),
+        id: "77777",
+        attributes: { ...renewalOf().attributes, created_at: source(), updated_at: source() },
+      },
+    ];
+    // The first call of the rerun stops after customers; the rest come without rerun.
+    const realNow = Date.now.bind(Date);
+    let late = false;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/orders")) late = true;
+    };
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (late ? realNow() + 3_600_000 : realNow()));
+    const first = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts,
+      rerun: true,
+    });
+    expect(first.body.done).toBe(false);
+    clock.mockRestore();
+    afterFetch = () => {};
+    await runUntilDone();
+    expect((await license(label)).paid_until).toBe(later);
+  });
+
+  it("keeps a period support added when the first live renewal of an imported key arrives", async () => {
+    await runUntilDone();
+    const before = (await license(label)).paid_until as string;
+    const added = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/licenses/${(await license(label)).id}/periods`,
+      {
+        interval: "month",
+      },
+    );
+    expect(added.status).toBe(200);
+    const paid = invoice({ subscription: Number(subscriptionOf().id), createdAt: before });
+    await post(
+      world.connection,
+      webhookBody("subscription_payment_success", "subscription-invoices", "88888", paid),
+    );
+    await drain(world.connection);
+    expect((await license(label)).paid_until).toBe(
+      addInterval(addInterval(before, "month", 1), "year", 1),
+    );
+  });
+
+  it("refuses the licenses part before the payments and subscriptions parts ran", async () => {
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts: ["customers", "licenses"],
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe("Run the payments and subscriptions parts before licenses");
+  });
+
+  it("gives a subscription key whose subscription was not read one interval, never lifetime", async () => {
+    const sub = subscriptionOf();
+    const subsPage = all[`/v1/subscriptions?filter[store_id]=${store}&page[size]=100`];
+    subsPage.data = subsPage.data.filter((s: Json) => s.id !== sub.id);
+    await runUntilDone();
+    // Without the subscription its renewals are not this key's: the order is its last payment.
+    const order = (recorded.orders as Json[]).find(
+      (o) => Number(o.id) === keyOf(label).attributes.order_id,
+    );
+    const last = iso(order.attributes.created_at);
+    expect((await license(label)).paid_until).toBe(addInterval(last, "year", 1));
+  });
+
+  it("counts once a renewal and its snapshot processed between the subscriptions and licenses parts", async () => {
+    const sub = subscriptionOf();
+    await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts: ["customers", "payments", "subscriptions"],
+    });
+    const later = addInterval(source(), "year", 1);
+    const paid = invoice({ subscription: Number(sub.id), createdAt: source() });
+    await post(
+      world.connection,
+      webhookBody("subscription_payment_success", "subscription-invoices", "66666", paid),
+    );
+    await post(
+      world.connection,
+      webhookBody("subscription_updated", "subscriptions", sub.id, {
+        ...sub.attributes,
+        renews_at: later,
+        updated_at: source(),
+      }),
+    );
+    await drain(world.connection);
+    await runUntilDone();
+    expect((await license(label)).paid_until).toBe(later);
+  });
+
+  it("keeps support's added time carried by a live renewal when the import runs again", async () => {
+    await runUntilDone();
+    const lic = await license(label);
+    await api(world.seller.admin, "POST", `/v1/licenses/${lic.id}/periods`, { interval: "month" });
+    const paid = invoice({ subscription: Number(subscriptionOf().id), createdAt: lic.paid_until });
+    await post(
+      world.connection,
+      webhookBody("subscription_payment_success", "subscription-invoices", "88889", paid),
+    );
+    await drain(world.connection);
+    const extended = (await license(label)).paid_until;
+    expect(extended).toBe(addInterval(addInterval(lic.paid_until, "month", 1), "year", 1));
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts,
+      rerun: true,
+    });
+    if (!res.body.done) await runUntilDone();
+    expect((await license(label)).paid_until).toBe(extended);
+  });
+
+  it("follows a source date that moved without a payment, on a rerun", async () => {
+    await runUntilDone();
+    const sub = subscriptionOf();
+    const later = addInterval(source(), "month", 2);
+    const subsPage = all[`/v1/subscriptions?filter[store_id]=${store}&page[size]=100`];
+    subsPage.data = subsPage.data.map((s: Json) =>
+      s.id === sub.id
+        ? {
+            ...s,
+            attributes: { ...s.attributes, renews_at: later, updated_at: new Date().toISOString() },
+          }
+        : s,
+    );
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts,
+      rerun: true,
+    });
+    if (!res.body.done) await runUntilDone();
+    expect((await license(label)).paid_until).toBe(later);
+  });
+
+  it("keeps a limit support set on a license imported before external_limit existed", async () => {
+    await runUntilDone();
+    const lic = await license(label);
+    await env.DB.prepare(
+      "UPDATE licenses SET external_limit = NULL, activation_limit = 0 WHERE id = ?",
+    )
+      .bind(lic.id)
+      .run();
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts,
+      rerun: true,
+    });
+    if (!res.body.done) await runUntilDone();
+    const after = await license(label);
+    expect(after.activation_limit).toBe(0);
+    expect(after.external_limit).toBe(keyOf(label).attributes.activation_limit);
+  });
+});

@@ -8,6 +8,12 @@ export type Json = any;
 
 let seq = 0;
 
+let ips = 0;
+export function clientIp(): string {
+  ips += 1;
+  return `198.51.${(ips >> 8) & 255}.${ips & 255}`;
+}
+
 export interface Seller {
   sellerId: string;
   admin: string;
@@ -41,6 +47,7 @@ export async function api(
   const init: RequestInit = {
     method,
     headers: {
+      "CF-Connecting-IP": clientIp(),
       ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...headers,
@@ -123,9 +130,11 @@ export async function upload(
   filename: string,
   body: Uint8Array,
   planIds: string[] = [],
+  replaces?: string,
 ) {
   const query = new URLSearchParams({ filename });
   for (const planId of planIds) query.append("plan_ids", planId);
+  if (replaces) query.set("replaces", replaces);
   const res = await SELF.fetch(`${origin}/v1/releases/${releaseId}/assets?${query}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/octet-stream" },

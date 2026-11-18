@@ -1,0 +1,750 @@
+import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { api, type Json } from "./helpers";
+import {
+  drain,
+  fakeLemonSqueezyApi,
+  invoice,
+  licenseKey,
+  licenseRow,
+  order,
+  periods,
+  post,
+  seedWorld,
+  sign,
+  subscription,
+  variants,
+  type World,
+  webhookBody,
+  webhookSecret,
+} from "./lemonsqueezy";
+
+const key = "5D3C8E2A-1B4F-4C6D-9E8F-0A1B2C3D4E5F";
+
+let world: World;
+
+async function deliver(name: string, type: string, id: string, attributes: Json) {
+  const res = await post(world.connection, webhookBody(name, type, id, attributes));
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return drain(world.connection);
+}
+
+const buy = (orderId = "100", o: Parameters<typeof order>[1] = {}) =>
+  deliver("order_created", "orders", orderId, order(orderId, o));
+const issue = (id = "300", o: Parameters<typeof licenseKey>[0] = {}) =>
+  deliver("license_key_created", "license-keys", id, licenseKey(o));
+const subscribe = (id = "900", o: Parameters<typeof subscription>[1] = {}) =>
+  deliver("subscription_created", "subscriptions", id, subscription(id, o));
+const renew = (id: string, o: Parameters<typeof invoice>[0] = {}) =>
+  deliver("subscription_payment_success", "subscription-invoices", id, invoice(o));
+
+async function license() {
+  const row = await licenseRow(world, key);
+  if (!row) throw new Error("no license");
+  return row;
+}
+
+async function state() {
+  const seller = world.seller.sellerId;
+  const tables = [
+    "licenses",
+    "license_periods",
+    "payments",
+    "refunds",
+    "subscriptions",
+    "customers",
+    "customer_accounts",
+    "activations",
+  ];
+  const out: Record<string, unknown[]> = {};
+  for (const table of tables) {
+    out[table] = (
+      await env.DB.prepare(`SELECT * FROM ${table} WHERE seller_id = ? ORDER BY id`)
+        .bind(seller)
+        .all()
+    ).results;
+  }
+  return out;
+}
+
+beforeEach(async () => {
+  world = await seedWorld();
+  world.items.set("1000", variants.personal);
+  fakeLemonSqueezyApi(world);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
+  it("refuses a body whose X-Signature does not match", async () => {
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    expect((await post(world.connection, raw, "0".repeat(64))).status).toBe(401);
+    expect((await post(world.connection, raw, await sign("other-secret", raw))).status).toBe(401);
+    expect((await post(world.connection, raw, "not-hex")).status).toBe(401);
+    expect((await post(world.connection, `${raw} `, await sign(webhookSecret, raw))).status).toBe(
+      401,
+    );
+    const stored = await env.DB.prepare(
+      "SELECT count(*) AS n FROM provider_events WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<{ n: number }>();
+    expect(stored?.n).toBe(0);
+  });
+
+  it("answers 404 for an unknown or closed connection, the same as a malformed id", async () => {
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    expect((await post("con_unknown0000000000", raw)).status).toBe(404);
+    expect((await post("not-a-connection", raw)).status).toBe(404);
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.connection}/state`, {
+      state: "closed",
+    });
+    expect((await post(world.connection, raw)).status).toBe(404);
+  });
+
+  it("refuses a signed body that is not a Lemon Squeezy event", async () => {
+    for (const raw of ["{", "[]", JSON.stringify({ meta: {} }), JSON.stringify({ data: {} })]) {
+      expect((await post(world.connection, raw)).status).toBe(400);
+    }
+  });
+
+  it("stores the event pending, enqueues it and answers 200; a failed enqueue answers 500", async () => {
+    const send = vi.spyOn(env.EVENTS, "send");
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    expect((await post(world.connection, raw)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await env.DB.prepare(
+      "SELECT id, status, type FROM provider_events WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(row).toMatchObject({ status: "pending", type: "order_created" });
+    expect(send.mock.calls[0]?.[0]).toEqual({ eventId: row.id });
+
+    send.mockRejectedValueOnce(new Error("queue down"));
+    expect((await post(world.connection, raw)).status).toBe(500);
+    expect((await post(world.connection, raw)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("acknowledges a redelivered event that is processed and enqueues nothing", async () => {
+    await buy();
+    const send = vi.spyOn(env.EVENTS, "send");
+    const res = await post(
+      world.connection,
+      webhookBody("order_created", "orders", "100", order("100")),
+    );
+    expect(res).toEqual({ status: 200, body: { received: true, duplicate: true } });
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("a purchase, in any order of its events", () => {
+  const orders = [
+    ["order, key, subscription", ["order", "key", "sub"]],
+    ["key, order, subscription", ["key", "order", "sub"]],
+    ["subscription, key, order", ["sub", "key", "order"]],
+    ["subscription, order, key", ["sub", "order", "key"]],
+  ] as const;
+
+  it.each(orders)("%s gives one license paid one interval from the order", async (_n, steps) => {
+    for (const step of steps) {
+      if (step === "order") await buy();
+      if (step === "key") await issue();
+      if (step === "sub") await subscribe();
+    }
+    const row = await license();
+    expect(row).toMatchObject({
+      paid_until: "2027-01-31T10:00:00.000Z",
+      plan_id: world.personal.id,
+      activation_limit: 1,
+      locked_renewal_amount: 4900,
+      disabled_at: null,
+      source: "lemonsqueezy",
+      external_order_id: "100",
+    });
+    const payment = await env.DB.prepare("SELECT * FROM payments WHERE license_id = ?")
+      .bind(row.id)
+      .first<Json>();
+    expect(payment).toMatchObject({
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      external_payment_id: "100",
+    });
+    const sub = await env.DB.prepare(
+      "SELECT license_id, status FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(sub).toEqual({ license_id: row.id, status: "active" });
+    const customer = await env.DB.prepare("SELECT email FROM customers WHERE id = ?")
+      .bind(row.customer_id)
+      .first<Json>();
+    expect(customer?.email).toBe("buyer@example.com");
+  });
+});
+
+describe("rule-07: a new live payment adds one plan interval to the later of paid_at and paid_until", () => {
+  beforeEach(async () => {
+    await buy();
+    await issue();
+    await subscribe();
+  });
+
+  it("extends an early renewal from paid_until, not from the payment date", async () => {
+    await renew("5001", { createdAt: "2027-01-20T09:00:00.000Z" });
+    expect((await license()).paid_until).toBe("2028-01-31T10:00:00.000Z");
+  });
+
+  it("renews a lapsed license from the payment date", async () => {
+    await renew("5001", { createdAt: "2027-06-15T08:30:00.000Z" });
+    expect((await license()).paid_until).toBe("2028-06-15T08:30:00.000Z");
+  });
+
+  it("counts subscription_payment_success and _recovered for one invoice once", async () => {
+    await renew("5001");
+    await deliver("subscription_payment_recovered", "subscription-invoices", "5001", {
+      ...invoice(),
+      updated_at: "2027-02-02T00:00:00.000000Z",
+    });
+    const payments = await env.DB.prepare("SELECT count(*) AS n FROM payments WHERE license_id = ?")
+      .bind((await license()).id)
+      .first<{ n: number }>();
+    expect(payments?.n).toBe(2);
+    expect((await license()).paid_until).toBe("2028-01-31T10:00:00.000Z");
+  });
+
+  it("adds nothing for the initial invoice, which is the order's money", async () => {
+    await renew("4999", { reason: "initial", createdAt: "2026-01-31T10:00:01.000Z" });
+    expect((await license()).paid_until).toBe("2027-01-31T10:00:00.000Z");
+    expect((await periods((await license()).id)).length).toBe(1);
+  });
+
+  it("adds no time for an upgrade payment", async () => {
+    await renew("5002", { reason: "updated", createdAt: "2026-06-01T00:00:00.000Z" });
+    expect((await license()).paid_until).toBe("2027-01-31T10:00:00.000Z");
+  });
+});
+
+describe("rule-05: a refund voids only the period its payment paid for", () => {
+  beforeEach(async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await renew("5001");
+  });
+
+  it("voids the refunded renewal's period and keeps the first", async () => {
+    await deliver(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "5001",
+      invoice({ refunded: 5170 }),
+    );
+    const row = await license();
+    expect(row.paid_until).toBe("2027-01-31T10:00:00.000Z");
+    expect(row.disabled_at).toBeNull();
+    const voided = (await periods(row.id)).filter((p: Json) => p.voided_at !== null);
+    expect(voided).toHaveLength(1);
+  });
+
+  it("voids nothing for a partial refund", async () => {
+    await deliver(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "5001",
+      invoice({ refunded: 1000 }),
+    );
+    expect((await license()).paid_until).toBe("2028-01-31T10:00:00.000Z");
+    const refund = await env.DB.prepare("SELECT amount, kind FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<Json>();
+    expect(refund).toEqual({ amount: 948, kind: "refund" });
+  });
+
+  it("disables the license when the first payment is refunded", async () => {
+    await deliver("order_refunded", "orders", "100", order("100", { refunded: 5170 }));
+    const row = await license();
+    expect(row.disabled_reason).toBe("refund");
+    expect(row.disabled_at).not.toBeNull();
+    expect(row.paid_until).toBe("2028-01-31T10:00:00.000Z");
+  });
+
+  it("keeps a cancelled subscription's license valid until paid_until", async () => {
+    await deliver(
+      "subscription_cancelled",
+      "subscriptions",
+      "900",
+      subscription("900", {
+        status: "cancelled",
+        endsAt: "2027-01-31T10:00:00.000Z",
+        updatedAt: "2026-05-01T00:00:00.000Z",
+      }),
+    );
+    const row = await license();
+    expect(row.paid_until).toBe("2028-01-31T10:00:00.000Z");
+    expect(row.disabled_at).toBeNull();
+  });
+});
+
+describe("rule-06: replayed and out-of-order events", () => {
+  beforeEach(async () => {
+    await buy();
+    await issue();
+    await subscribe();
+  });
+
+  it("never lowers paid_until when an older payment arrives after a newer one", async () => {
+    await renew("5002", { createdAt: "2028-01-30T10:00:00.000Z" });
+    const after = (await license()).paid_until;
+    await renew("5001", { createdAt: "2027-01-30T10:00:00.000Z" });
+    expect((await license()).paid_until >= after).toBe(true);
+    expect((await license()).paid_until).toBe("2029-01-31T10:00:00.000Z");
+  });
+
+  it("never revives a disabled license", async () => {
+    await deliver("order_refunded", "orders", "100", order("100", { refunded: 5170 }));
+    const disabled = (await license()).disabled_at;
+    expect(disabled).not.toBeNull();
+    await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 3 }));
+    expect((await license()).disabled_at).toBe(disabled);
+    await renew("5001");
+    expect((await license()).disabled_at).toBe(disabled);
+  });
+
+  it("ignores a subscription snapshot older than the stored one", async () => {
+    await deliver(
+      "subscription_updated",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "past_due", updatedAt: "2026-09-01T00:00:00.000Z" }),
+    );
+    await deliver(
+      "subscription_updated",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "active", updatedAt: "2026-08-01T00:00:00.000Z" }),
+    );
+    const sub = await env.DB.prepare(
+      "SELECT status, provider_updated_at FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(sub).toEqual({ status: "past_due", provider_updated_at: "2026-09-01T00:00:00.000Z" });
+  });
+
+  it("keeps ended when an older update arrives, and when one with the same time does", async () => {
+    const ended = subscription("900", {
+      status: "expired",
+      endsAt: "2027-01-31T10:00:00.000Z",
+      updatedAt: "2027-02-01T00:00:00.000Z",
+    });
+    await deliver("subscription_expired", "subscriptions", "900", ended);
+    await deliver(
+      "subscription_updated",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "active", updatedAt: "2027-01-15T00:00:00.000Z" }),
+    );
+    await deliver("subscription_updated", "subscriptions", "900", {
+      ...ended,
+      status: "active",
+      ends_at: null,
+    });
+    const sub = await env.DB.prepare("SELECT status FROM subscriptions WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<Json>();
+    expect(sub?.status).toBe("ended");
+  });
+});
+
+describe("rule-18: webhooks are idempotent", () => {
+  it("changes nothing when every event of a purchase and a renewal is delivered again", async () => {
+    const events: [string, string, string, Json][] = [
+      ["order_created", "orders", "100", order("100")],
+      ["license_key_created", "license-keys", "300", licenseKey()],
+      ["subscription_created", "subscriptions", "900", subscription("900")],
+      ["subscription_payment_success", "subscription-invoices", "5001", invoice()],
+      [
+        "subscription_payment_refunded",
+        "subscription-invoices",
+        "5001",
+        invoice({ refunded: 1000 }),
+      ],
+    ];
+    for (const e of events) await deliver(...e);
+    const before = await state();
+    for (const e of events) {
+      const res = await post(world.connection, webhookBody(...e));
+      expect(res.body).toEqual({ received: true, duplicate: true });
+    }
+    const replayed = await env.DB.prepare("SELECT id FROM provider_events WHERE connection_id = ?")
+      .bind(world.connection)
+      .all<{ id: string }>();
+    for (const { id } of replayed.results) {
+      const res = await api(world.seller.admin, "POST", `/v1/provider-events/${id}/replay`);
+      expect(res.status).toBe(200);
+    }
+    await drain(world.connection);
+    expect(await state()).toEqual(before);
+  });
+});
+
+describe("rule-09: a provider change never changes a key, its activations or its paid_until", () => {
+  it("keeps the license as it is when its connection turns legacy and its subscription expires", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await api(world.seller.admin, "PUT", `/v1/connections/${world.connection}/state`, {
+      state: "legacy",
+      closes_at: "2027-03-31T00:00:00.000Z",
+    });
+    const before = await license();
+    await deliver(
+      "subscription_expired",
+      "subscriptions",
+      "900",
+      subscription("900", {
+        status: "expired",
+        endsAt: "2027-01-31T10:00:00.000Z",
+        updatedAt: "2027-02-01T00:00:00.000Z",
+      }),
+    );
+    const after = await license();
+    expect(after.key).toBe(before.key);
+    expect(after.paid_until).toBe(before.paid_until);
+    expect(after.disabled_at).toBeNull();
+  });
+});
+
+describe("rule-08: a license renews at its locked price, whatever the plan's current price", () => {
+  it("keeps the locked price when the plan's renewal price changes and a renewal arrives", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await api(world.seller.admin, "PATCH", `/v1/plans/${world.personal.id}`, {
+      renewal_amount: 7900,
+    });
+    await renew("5001");
+    const row = await license();
+    expect(row.locked_renewal_amount).toBe(4900);
+    expect(row.locked_renewal_currency).toBe("USD");
+  });
+});
+
+describe("the events queue", () => {
+  it("marks an event failed at once when its key's variant has no plan, for a replay later", async () => {
+    world.items.set("7000", 999);
+    await buy("700", { variant: 999 });
+    const res = await post(
+      world.connection,
+      webhookBody("license_key_created", "license-keys", "301", licenseKey({ order: 700 })),
+    );
+    expect(res.status).toBe(200);
+    const result = await drain(world.connection);
+    expect(result.retryMessages).toEqual([]);
+    const row = await env.DB.prepare(
+      "SELECT status, error FROM provider_events WHERE type = 'license_key_created' AND connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(row).toEqual({ status: "failed", error: "variant 999 has no plan in Ownkey" });
+  });
+
+  it("retries a transient failure and keeps the error", async () => {
+    world.items.delete("1000");
+    await post(
+      world.connection,
+      webhookBody("license_key_created", "license-keys", "300", licenseKey()),
+    );
+    const result = await drain(world.connection);
+    expect(result.retryMessages).toEqual([{ msgId: "msg-0" }]);
+    const row = await env.DB.prepare(
+      "SELECT status, attempts, error FROM provider_events WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(row).toMatchObject({ status: "pending", attempts: 1 });
+    expect(row.error).toMatch(/Lemon Squeezy answered 404/);
+  });
+
+  it("marks a dead-lettered event failed and keeps its last error", async () => {
+    world.items.delete("1000");
+    await post(
+      world.connection,
+      webhookBody("license_key_created", "license-keys", "300", licenseKey()),
+    );
+    await drain(world.connection);
+    const row = await env.DB.prepare("SELECT id FROM provider_events WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<{ id: string }>();
+    const { createExecutionContext, createMessageBatch, getQueueResult } = await import(
+      "cloudflare:test"
+    );
+    const batch = createMessageBatch("ownkey-events-dlq-staging", [
+      { id: "dlq-0", timestamp: new Date(), attempts: 1, body: { eventId: row?.id } },
+    ]);
+    const ctx = createExecutionContext();
+    await worker.queue(batch, env, ctx);
+    expect((await getQueueResult(batch, ctx)).explicitAcks).toEqual(["dlq-0"]);
+    const failed = await env.DB.prepare("SELECT status, error FROM provider_events WHERE id = ?")
+      .bind(row?.id)
+      .first<Json>();
+    expect(failed?.status).toBe("failed");
+    expect(failed?.error).toMatch(/Lemon Squeezy answered 404/);
+  });
+});
+
+describe("review round 1", () => {
+  it("measures an initial invoice's refund against the order's money, not the invoice's tax", async () => {
+    await buy("100", { total: 5880, tax: 980 });
+    await issue();
+    await subscribe();
+    await deliver(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "4999",
+      invoice({
+        reason: "initial",
+        total: 5880,
+        tax: 0,
+        refunded: 4900,
+        createdAt: "2026-01-31T10:00:01.000Z",
+      }),
+    );
+    const refund = await env.DB.prepare("SELECT amount FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<Json>();
+    expect(refund?.amount).toBe(4083);
+    expect((await license()).disabled_at).toBeNull();
+    await deliver(
+      "order_refunded",
+      "orders",
+      "100",
+      order("100", { total: 5880, tax: 980, refunded: 4900 }),
+    );
+    const refunds = await env.DB.prepare(
+      "SELECT count(*) AS n FROM refunds WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<{ n: number }>();
+    expect(refunds?.n).toBe(1);
+  });
+
+  it("rule-05: refunding a renewal after the next one was paid moves no other period", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await renew("5001", { createdAt: "2027-01-20T10:00:00.000Z" });
+    await renew("5002", { createdAt: "2028-01-20T10:00:00.000Z" });
+    const before = (await periods((await license()).id)).filter((p: Json) => p.voided_at === null);
+    await deliver("subscription_payment_refunded", "subscription-invoices", "5001", {
+      ...invoice({ refunded: 5170, createdAt: "2027-01-20T10:00:00.000Z" }),
+      refunded_at: "2028-03-01T00:00:00.000000Z",
+    });
+    const after = await periods((await license()).id);
+    expect(after.filter((p: Json) => p.voided_at === null)).toEqual(
+      before.filter((p: Json) => p.starts_at !== "2027-01-31T10:00:00.000Z"),
+    );
+    expect((await license()).paid_until).toBe("2029-01-31T10:00:00.000Z");
+  });
+
+  it("rule-07: extends from paid_until when support added future time with explicit dates", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    const lic = await license();
+    await api(world.seller.admin, "POST", `/v1/licenses/${lic.id}/periods`, {
+      starts_at: "2027-06-01T00:00:00.000Z",
+      ends_at: "2028-06-01T00:00:00.000Z",
+    });
+    await renew("5001", { createdAt: "2027-01-20T10:00:00.000Z" });
+    expect((await license()).paid_until).toBe("2029-06-01T00:00:00.000Z");
+  });
+
+  it("retries an initial invoice's refund until the order's payment exists", async () => {
+    await issue();
+    await subscribe();
+    const raw = webhookBody(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "4999",
+      invoice({
+        reason: "initial",
+        total: 5170,
+        tax: 270,
+        refunded: 5170,
+        createdAt: "2026-01-31T10:00:01.000Z",
+      }),
+    );
+    await post(world.connection, raw);
+    const result = await drain(world.connection);
+    expect(result.retryMessages).toHaveLength(1);
+    await buy();
+    await drain(world.connection);
+    expect((await license()).disabled_reason).toBe("refund");
+  });
+
+  it("keeps the newest payment failure against an older active snapshot", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    for (const at of ["2026-02-02T00:00:00.000Z", "2026-02-04T00:00:00.000Z"]) {
+      await deliver("subscription_payment_failed", "subscription-invoices", `f${at.slice(9, 10)}`, {
+        ...invoice({ createdAt: at, status: "pending" }),
+        updated_at: at.replace(".000Z", ".000000Z"),
+      });
+    }
+    await deliver(
+      "subscription_updated",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "active", updatedAt: "2026-02-03T00:00:00.000Z" }),
+    );
+    const sub = await env.DB.prepare("SELECT status FROM subscriptions WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<Json>();
+    expect(sub?.status).toBe("past_due");
+  });
+
+  it("gives a renewal that arrived first its customer once the license is known", async () => {
+    await renew("5001");
+    await buy();
+    await issue();
+    await subscribe();
+    const payment = await env.DB.prepare(
+      "SELECT p.customer_id AS payment, l.customer_id AS license FROM payments p JOIN licenses l ON l.id = p.license_id WHERE p.connection_id = ? AND p.external_payment_id = 'invoice:5001'",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(payment?.license).toBeTruthy();
+    expect(payment?.payment).toBe(payment?.license);
+  });
+
+  it("keeps a limit support set until Lemon Squeezy's own limit changes", async () => {
+    await buy();
+    await issue("300", { limit: 3 });
+    const lic = await license();
+    expect(lic.activation_limit).toBe(3);
+    await api(world.seller.admin, "PUT", `/v1/licenses/${lic.id}/limit`, { activation_limit: 1 });
+    await deliver("license_key_updated", "license-keys", "300", {
+      ...licenseKey({ limit: 3 }),
+      updated_at: "2026-02-01T00:00:00.000000Z",
+    });
+    expect((await license()).activation_limit).toBe(1);
+    await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 5 }));
+    expect((await license()).activation_limit).toBe(5);
+  });
+
+  it("treats a paused subscription as one that may still charge", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await deliver(
+      "subscription_paused",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "paused", updatedAt: "2026-03-01T00:00:00.000Z" }),
+    );
+    const sub = await env.DB.prepare(
+      "SELECT status, cancel_at_period_end FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<Json>();
+    expect(sub).toEqual({ status: "past_due", cancel_at_period_end: 0 });
+  });
+});
+
+describe("the queues, edge cases", () => {
+  async function batchOf(queue: string, bodies: unknown[]) {
+    const batch = createMessageBatch(
+      queue,
+      bodies.map((body, i) => ({ id: `m-${i}`, timestamp: new Date(), attempts: 2, body })),
+    );
+    const retries = batch.messages.map((m) => vi.spyOn(m, "retry"));
+    const ctx = createExecutionContext();
+    await worker.queue(batch, env, ctx);
+    return { result: await getQueueResult(batch, ctx), retries };
+  }
+
+  it("acks a malformed message on both queues", async () => {
+    for (const queue of ["ownkey-events-staging", "ownkey-events-dlq-staging"]) {
+      const { result } = await batchOf(queue, [{ nope: 1 }, "evt_x"]);
+      expect(result.explicitAcks.sort()).toEqual(["m-0", "m-1"]);
+      expect(result.retryMessages).toEqual([]);
+    }
+  });
+
+  it("never marks a processed event failed from the dead-letter queue, and leaves its effects", async () => {
+    await buy();
+    const before = await state();
+    const row = await env.DB.prepare("SELECT id FROM provider_events WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<{ id: string }>();
+    await batchOf("ownkey-events-dlq-staging", [{ eventId: row?.id }]);
+    await batchOf("ownkey-events-staging", [{ eventId: row?.id }]);
+    const after = await env.DB.prepare("SELECT status, error FROM provider_events WHERE id = ?")
+      .bind(row?.id)
+      .first<Json>();
+    expect(after).toEqual({ status: "processed", error: null });
+    expect(await state()).toEqual(before);
+  });
+
+  it("retries with a growing delay", async () => {
+    world.items.delete("1000");
+    await post(
+      world.connection,
+      webhookBody("license_key_created", "license-keys", "300", licenseKey()),
+    );
+    const row = await env.DB.prepare("SELECT id FROM provider_events WHERE connection_id = ?")
+      .bind(world.connection)
+      .first<{ id: string }>();
+    const { retries } = await batchOf("ownkey-events-staging", [{ eventId: row?.id }]);
+    expect(retries[0]?.mock.calls).toEqual([[{ delaySeconds: 60 }]]);
+  });
+
+  it("refuses a batch from a queue it does not consume", async () => {
+    await expect(batchOf("ownkey-events-production", [{ eventId: "evt_1" }])).rejects.toThrow(
+      "no consumer for queue ownkey-events-production",
+    );
+  });
+
+  it("re-enqueues on the cron only old events never consumed, and drops bodies after 90 days", async () => {
+    const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const rows = [
+      ["evt_cronnew0000000000", "pending", 0, at(0)],
+      ["evt_cronold0000000000", "pending", 0, at(1)],
+      ["evt_cronretry00000000", "pending", 2, at(1)],
+      ["evt_cronproc000000000", "processed", 1, at(1)],
+      ["evt_cronancient000000", "processed", 1, at(91)],
+      ["evt_cronfailed0000000", "failed", 6, at(91)],
+    ] as const;
+    await env.DB.batch(
+      rows.map(([id, status, attempts, received]) =>
+        env.DB.prepare(
+          "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, type, status, attempts, received_at, body) VALUES (?, ?, ?, ?, 'order_created', ?, ?, ?, '{}')",
+        ).bind(id, world.seller.sellerId, world.connection, id, status, attempts, received),
+      ),
+    );
+    const sendBatch = vi.spyOn(env.EVENTS, "sendBatch");
+    await worker.scheduled({ cron: "*/10 * * * *", scheduledTime: Date.now(), noRetry() {} }, env);
+    const sent = sendBatch.mock.calls.flatMap((c) =>
+      [...c[0]].map((m) => (m.body as Json).eventId),
+    );
+    expect(sent.filter((id: string) => id.startsWith("evt_cron"))).toEqual([
+      "evt_cronold0000000000",
+    ]);
+    const bodies = await env.DB.prepare(
+      "SELECT id, body IS NOT NULL AS kept FROM provider_events WHERE id LIKE 'evt_cron%' ORDER BY id",
+    ).all<Json>();
+    expect(Object.fromEntries(bodies.results.map((r) => [r.id, r.kept]))).toEqual({
+      evt_cronancient000000: 0,
+      evt_cronfailed0000000: 1,
+      evt_cronnew0000000000: 1,
+      evt_cronold0000000000: 1,
+      evt_cronproc000000000: 1,
+      evt_cronretry00000000: 1,
+    });
+  });
+});

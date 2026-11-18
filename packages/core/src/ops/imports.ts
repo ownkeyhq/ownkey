@@ -14,13 +14,38 @@ import {
   runFiles,
   type Session,
 } from "../providers/lemonsqueezy/import";
+import {
+  planRecords,
+  runCustomers,
+  runLicenses,
+  runPayments,
+  runSubscriptions,
+} from "../providers/lemonsqueezy/import-keys";
 import { lemonSqueezyFor } from "./connections";
+
+const runners: Record<
+  Part,
+  (
+    s: Session,
+    counts: Counts,
+    report: Report,
+    run: typeof importRuns.$inferSelect,
+  ) => Promise<boolean>
+> = {
+  catalog: runCatalog,
+  files: runFiles,
+  customers: runCustomers,
+  payments: runPayments,
+  subscriptions: runSubscriptions,
+  licenses: runLicenses,
+};
+
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { findConnection, id } from "./shared";
 
 const budgetMs = 20_000;
-const part = z.enum(["catalog", "files"]);
+const part = z.enum(parts);
 
 const common = {
   connection: id("connection"),
@@ -29,7 +54,7 @@ const common = {
     .min(1)
     .default([...parts])
     .describe(
-      "run in this order: catalog maps products and creates plans, files imports every zip",
+      "run in this order: catalog maps products and creates plans, files imports every zip, customers, payments (orders and invoices), subscriptions, licenses (keys with their activations)",
     ),
   products: z
     .record(z.string().regex(/^\d+$/), z.string().min(1).max(80))
@@ -94,7 +119,16 @@ export const importOps = [
       "Dry run of a Lemon Squeezy import: how its products map to Ownkey products, the plans it would create, and the files it would import. Writes nothing.",
     scope: "admin",
     input: z.object(common),
-    output: z.object({ catalog: z.unknown().nullable(), files: z.unknown().nullable() }),
+    output: z.object({
+      catalog: z.unknown().nullable(),
+      files: z.unknown().nullable(),
+      records: z
+        .record(z.string(), z.int())
+        .nullable()
+        .describe(
+          "how many of each record the customers, payments, subscriptions and licenses parts read",
+        ),
+    }),
     http: { method: "POST", path: "/v1/imports/lemonsqueezy/plan" },
     handler: async (ctx, input) => {
       const s = await session(ctx, input);
@@ -102,15 +136,22 @@ export const importOps = [
       return {
         catalog: wanted.includes("catalog") ? await planCatalog(s) : null,
         files: wanted.includes("files") ? await planFiles(s) : null,
+        records: wanted.some((p) => p !== "catalog" && p !== "files") ? await planRecords(s) : null,
       };
     },
   }),
   defineOp({
     name: "imports.lemonsqueezy.run",
     summary:
-      "Run a Lemon Squeezy import in parts, catalog then files, for up to about 20 seconds per call. Call again until done is true. A rerun after done creates nothing new.",
+      "Run a Lemon Squeezy import in parts (catalog, files, customers, payments, subscriptions, licenses), for up to about 20 seconds per call. Call again until done is true; a part that is done is skipped. With rerun, finished parts start over: a rerun creates nothing new.",
     scope: "admin",
-    input: z.object(common),
+    input: z.object({
+      ...common,
+      rerun: z
+        .boolean()
+        .default(false)
+        .describe("start the parts that are done again; send it on the first call only"),
+    }),
     output: z.object({
       done: z.boolean(),
       wait_seconds: z
@@ -123,11 +164,24 @@ export const importOps = [
     handler: async (ctx, input) => {
       const s = await session(ctx, input);
       const runs: z.input<typeof runOut>[] = [];
+      // A rerun opens a run for every requested part at once, so the calls that continue it
+      // find them running instead of the previous runs done.
+      if (input.rerun) for (const p of ordered(input.parts)) await openRun(s, p);
       for (const p of ordered(input.parts)) {
+        const [last] = await ctx.db
+          .select()
+          .from(importRuns)
+          .where(and(eq(importRuns.connectionId, s.connection.id), eq(importRuns.part, p)))
+          .orderBy(desc(importRuns.startedAt), desc(importRuns.id))
+          .limit(1);
+        if (last?.status === "done" && !input.rerun) {
+          runs.push(toRun(last));
+          continue;
+        }
         const run = await openRun(s, p);
         const counts: Counts = { ...run.counts };
         const report = (run.report as Report | null) ?? { unmapped: [], unplaced: [], failed: [] };
-        const runPart = p === "catalog" ? runCatalog : runFiles;
+        const runPart = runners[p];
         if (p === "files") {
           report.unplaced = [];
           report.failed = [];
@@ -139,7 +193,7 @@ export const importOps = [
         }
         let finished = false;
         try {
-          finished = await runPart(s, counts, report);
+          finished = await runPart(s, counts, report, run);
           if (p === "files") {
             counts.files_failed = report.failed.length;
             counts.files_unplaced = report.unplaced.length;

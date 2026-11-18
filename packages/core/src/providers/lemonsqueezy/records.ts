@@ -1,0 +1,508 @@
+import { type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
+import { newId } from "../../ids";
+import { normalizeKey } from "../../licenses/access";
+import { addInterval, addIntervalSql, isoOf } from "../../licenses/dates";
+import {
+  insertPayment,
+  insertRefund,
+  licenseOfOrder,
+  licenseOfSubscription,
+  type Statement,
+  settle,
+  statement,
+} from "../../licenses/ledger";
+
+const int = z.number().int();
+const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
+const id = z.union([z.string(), int]).transform(String);
+
+export const lsOrder = z.object({
+  id,
+  customer_id: int.nullable(),
+  user_email: z.string().nullable(),
+  user_name: z.string().nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  status: z.string(),
+  total: int,
+  tax: int,
+  refunded_amount: int,
+  refunded_at: time.nullable(),
+  created_at: time,
+  updated_at: time,
+  first_order_item: z.object({ id: int, variant_id: int }).nullable().optional(),
+});
+export type LsOrder = z.output<typeof lsOrder>;
+
+export const lsInvoice = z.object({
+  id,
+  subscription_id: int,
+  customer_id: int.nullable(),
+  user_email: z.string().nullable(),
+  billing_reason: z.string(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  status: z.string(),
+  total: int,
+  tax: int,
+  refunded_amount: int,
+  refunded_at: time.nullable(),
+  created_at: time,
+  updated_at: time,
+});
+export type LsInvoice = z.output<typeof lsInvoice>;
+
+export const lsSubscription = z.object({
+  id,
+  order_id: int,
+  order_item_id: int.nullable(),
+  customer_id: int.nullable(),
+  variant_id: int,
+  status: z.string(),
+  cancelled: z.boolean(),
+  payment_processor: z.string().nullable(),
+  renews_at: time.nullable(),
+  ends_at: time.nullable(),
+  first_subscription_item: z.object({ price_id: int, quantity: int }).nullable().optional(),
+  updated_at: time,
+});
+export type LsSubscription = z.output<typeof lsSubscription>;
+
+export const lsLicenseKey = z.object({
+  id,
+  key: z.string().min(1).max(200),
+  order_id: int,
+  order_item_id: int,
+  customer_id: int.nullable(),
+  user_email: z.string().nullable(),
+  user_name: z.string().nullable(),
+  activation_limit: int.nullable(),
+  disabled: z.boolean(),
+  status: z.string(),
+  expires_at: time.nullable(),
+  created_at: time,
+});
+export type LsLicenseKey = z.output<typeof lsLicenseKey>;
+
+export const lsCustomer = z.object({
+  id,
+  email: z.string(),
+  name: z.string().nullable(),
+  country: z.string().nullable(),
+});
+export type LsCustomer = z.output<typeof lsCustomer>;
+
+export interface PlanRow {
+  id: string;
+  productId: string;
+  activationLimit: number | null;
+  renewalAmount: number | null;
+  currency: string | null;
+  supportInterval: "month" | "year" | null;
+  supportIntervalCount: number | null;
+  interval: "month" | "year" | null;
+  intervalCount: number;
+}
+
+export interface Scope {
+  d1: D1Database;
+  sellerId: string;
+  connectionId: string;
+  now: string;
+  importedAt: string | null;
+}
+
+const paidStatuses = new Set(["paid", "refunded", "partial_refund", "chargeback"]);
+
+export function email(value: string | null | undefined): string | null {
+  const clean = (value ?? "").trim().toLowerCase();
+  return clean === "" ? null : clean;
+}
+
+function customerOf(s: Scope, externalCustomerId: number | null, mail: string | null): SQL {
+  const byAccount =
+    externalCustomerId === null
+      ? sql`NULL`
+      : sql`(SELECT customer_id FROM customer_accounts WHERE connection_id = ${s.connectionId} AND external_customer_id = ${String(externalCustomerId)})`;
+  const byEmail =
+    mail === null
+      ? sql`NULL`
+      : sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND email = ${mail})`;
+  return sql`coalesce(${byAccount}, ${byEmail})`;
+}
+
+export function upsertCustomer(
+  s: Scope,
+  c: {
+    externalId: number | string | null;
+    email: string | null;
+    name: string | null;
+    country: string | null;
+  },
+): Statement[] {
+  if (c.email === null) return [];
+  const out = [
+    statement(
+      s.d1,
+      sql`INSERT INTO customers (id, seller_id, email, name, country, created_at, updated_at)
+        VALUES (${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${c.country}, ${s.now}, ${s.now})
+        ON CONFLICT (seller_id, email) DO UPDATE SET
+          name = coalesce(customers.name, excluded.name),
+          country = coalesce(customers.country, excluded.country),
+          updated_at = excluded.updated_at
+        WHERE (customers.name IS NULL AND excluded.name IS NOT NULL)
+          OR (customers.country IS NULL AND excluded.country IS NOT NULL)`,
+    ),
+  ];
+  if (c.externalId !== null) {
+    out.push(
+      statement(
+        s.d1,
+        sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
+          SELECT ${newId("cac")}, ${s.sellerId}, id, ${s.connectionId}, ${String(c.externalId)}, ${s.now}, ${s.now}
+          FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email}
+          ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
+      ),
+    );
+  }
+  return out;
+}
+
+function refundOf(
+  s: Scope,
+  paymentExternalId: string,
+  refundKey: string,
+  money: {
+    status: string;
+    total: number;
+    tax: number;
+    refunded_amount: number;
+    refunded_at: string | null;
+    updated_at: string;
+  },
+): Statement[] {
+  const kind = money.status === "chargeback" ? "chargeback" : "refund";
+  const refunded =
+    kind === "chargeback" && money.refunded_amount <= 0 ? money.total : money.refunded_amount;
+  if (refunded <= 0) return [];
+  return [
+    insertRefund(
+      s.d1,
+      {
+        id: newId("ref"),
+        sellerId: s.sellerId,
+        connectionId: s.connectionId,
+        externalPaymentId: paymentExternalId,
+        externalRefundId: `${refundKey}:${kind}:${refunded}`,
+        kind,
+        refunded,
+        providerTotal: money.total,
+        refundedAt: isoOf(money.refunded_at ?? money.updated_at),
+      },
+      s.now,
+    ),
+  ];
+}
+
+// order_created and order_refunded carry the whole order: the payment is recorded from either.
+export function orderRecords(s: Scope, order: LsOrder): Statement[] {
+  if (!paidStatuses.has(order.status)) return [];
+  const mail = email(order.user_email);
+  const license = licenseOfOrder(s.sellerId, order.id);
+  return [
+    ...upsertCustomer(s, {
+      externalId: order.customer_id,
+      email: mail,
+      name: order.user_name,
+      country: null,
+    }),
+    insertPayment(
+      s.d1,
+      {
+        id: newId("pay"),
+        sellerId: s.sellerId,
+        connectionId: s.connectionId,
+        customerId: customerOf(s, order.customer_id, mail),
+        license,
+        externalPaymentId: order.id,
+        externalSubscriptionId: null,
+        externalOrderId: order.id,
+        kind: "new",
+        amount: order.total - order.tax,
+        currency: order.currency,
+        paidAt: isoOf(order.created_at),
+        importedAt: s.importedAt,
+      },
+      s.now,
+    ),
+    ...refundOf(s, order.id, `order:${order.id}`, order),
+    ...settle(s.d1, licenseOfOrder(s.sellerId, order.id), s.now),
+  ];
+}
+
+// An initial invoice is the order's own money; its refund is the order's refund.
+export function invoiceRecords(
+  s: Scope,
+  invoice: LsInvoice,
+  orderIdOfInitial: string | null,
+): Statement[] {
+  if (!paidStatuses.has(invoice.status)) return [];
+  const subscriptionId = String(invoice.subscription_id);
+  if (invoice.billing_reason === "initial") {
+    if (orderIdOfInitial === null) return [];
+    return [
+      ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice),
+      ...settle(s.d1, licenseOfOrder(s.sellerId, orderIdOfInitial), s.now),
+    ];
+  }
+  const mail = email(invoice.user_email);
+  const license = licenseOfSubscription(s.connectionId, subscriptionId);
+  return [
+    insertPayment(
+      s.d1,
+      {
+        id: newId("pay"),
+        sellerId: s.sellerId,
+        connectionId: s.connectionId,
+        customerId: customerOf(s, invoice.customer_id, mail),
+        license,
+        externalPaymentId: `invoice:${invoice.id}`,
+        externalSubscriptionId: subscriptionId,
+        externalOrderId: null,
+        kind: invoice.billing_reason === "renewal" ? "renewal" : "upgrade",
+        amount: invoice.total - invoice.tax,
+        currency: invoice.currency,
+        paidAt: isoOf(invoice.created_at),
+        importedAt: s.importedAt,
+      },
+      s.now,
+    ),
+    ...refundOf(s, `invoice:${invoice.id}`, `invoice:${invoice.id}`, invoice),
+    ...settle(s.d1, licenseOfSubscription(s.connectionId, subscriptionId), s.now),
+  ];
+}
+
+function statusOf(sub: LsSubscription): "active" | "past_due" | "canceled" | "ended" {
+  switch (sub.status) {
+    case "past_due":
+    case "unpaid":
+      return "past_due";
+    case "paused":
+    case "suspended":
+      return "past_due";
+    case "cancelled":
+      return "canceled";
+    case "expired":
+      return "ended";
+    default:
+      return "active";
+  }
+}
+
+export function subscriptionRecords(
+  s: Scope,
+  sub: LsSubscription,
+  amount: { amount: number; currency: string } | null,
+): Statement[] {
+  const status = statusOf(sub);
+  const updatedAt = isoOf(sub.updated_at);
+  const periodEnd = sub.ends_at ?? sub.renews_at;
+  const orderId = String(sub.order_id);
+  return [
+    statement(
+      s.d1,
+      sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+          status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
+          payment_method, external_order_id, created_at, updated_at)
+        VALUES (${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
+          ${sub.id}, ${status}, ${sub.cancelled || status === "canceled" ? 1 : 0}, ${amount?.amount ?? null},
+          ${amount?.currency ?? null}, ${periodEnd === null ? null : isoOf(periodEnd)}, ${updatedAt},
+          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now})
+        ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
+          status = excluded.status,
+          cancel_at_period_end = excluded.cancel_at_period_end,
+          amount = coalesce(excluded.amount, subscriptions.amount),
+          currency = coalesce(excluded.currency, subscriptions.currency),
+          current_period_end = excluded.current_period_end,
+          provider_updated_at = excluded.provider_updated_at,
+          payment_method = excluded.payment_method,
+          external_order_id = coalesce(subscriptions.external_order_id, excluded.external_order_id),
+          license_id = coalesce(subscriptions.license_id, excluded.license_id),
+          updated_at = excluded.updated_at
+        WHERE subscriptions.provider_updated_at IS NULL
+          OR subscriptions.provider_updated_at < excluded.provider_updated_at
+          OR (subscriptions.provider_updated_at = excluded.provider_updated_at
+            AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
+    ),
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET license_id = ${licenseOfOrder(s.sellerId, orderId)}, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL`,
+    ),
+    ...linkPayments(s, licenseOfSubscription(s.connectionId, sub.id)),
+    ...settle(s.d1, licenseOfSubscription(s.connectionId, sub.id), s.now),
+  ];
+}
+
+export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
+  const at = isoOf(invoice.updated_at);
+  return [
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${String(invoice.subscription_id)}
+          AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})`,
+    ),
+  ];
+}
+
+function linkPayments(s: Scope, license: SQL): Statement[] {
+  return [
+    statement(
+      s.d1,
+      sql`UPDATE payments SET license_id = ${license},
+          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${license})),
+          updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND license_id IS NULL AND ${license} IS NOT NULL
+          AND external_order_id = (SELECT external_order_id FROM licenses WHERE id = ${license})`,
+    ),
+    statement(
+      s.d1,
+      sql`UPDATE payments SET license_id = ${license},
+          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${license})),
+          updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND license_id IS NULL AND ${license} IS NOT NULL
+          AND external_subscription_id IN (SELECT external_subscription_id FROM subscriptions
+            WHERE connection_id = ${s.connectionId} AND license_id = ${license})`,
+    ),
+  ];
+}
+
+function limitOf(source: number | null, plan: number | null): number | null {
+  if (source === null || plan === null) return null;
+  return Math.max(source, plan);
+}
+
+// readAt: when the source's date was last observed. Payments made until then are counted by it.
+export type ImportedPeriod = ({ endsAt: string | null } | { fromLatestPayment: true }) & {
+  readAt: string;
+};
+
+export function licenseRecords(
+  s: Scope,
+  key: LsLicenseKey,
+  plan: PlanRow,
+  imported: ImportedPeriod | null,
+): Statement[] {
+  const normalized = normalizeKey(key.key);
+  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized})`;
+  const mail = email(key.user_email);
+  const orderId = String(key.order_id);
+  const createdAt = isoOf(key.created_at);
+  const limit = limitOf(key.activation_limit, plan.activationLimit);
+  const support =
+    plan.supportInterval === null
+      ? null
+      : addInterval(createdAt, plan.supportInterval, plan.supportIntervalCount ?? 1);
+  const locked = imported
+    ? sql`coalesce((SELECT amount FROM subscriptions WHERE connection_id = ${s.connectionId} AND external_order_id = ${orderId} AND amount IS NOT NULL ORDER BY provider_updated_at DESC LIMIT 1), ${plan.renewalAmount})`
+    : sql`${plan.renewalAmount}`;
+  const lockedCurrency = imported
+    ? sql`coalesce((SELECT currency FROM subscriptions WHERE connection_id = ${s.connectionId} AND external_order_id = ${orderId} AND amount IS NOT NULL ORDER BY provider_updated_at DESC LIMIT 1), ${plan.currency})`
+    : sql`${plan.currency}`;
+  const licenseId = newId("lic");
+  const out: Statement[] = [
+    ...upsertCustomer(s, {
+      externalId: key.customer_id,
+      email: mail,
+      name: key.user_name,
+      country: null,
+    }),
+    statement(
+      s.d1,
+      sql`INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
+          paid_until, support_until, activation_limit, external_limit, locked_renewal_amount, locked_renewal_currency,
+          source, external_license_id, external_order_id, created_at, updated_at)
+        SELECT ${licenseId}, ${s.sellerId}, ${key.key}, ${normalized}, ${plan.productId}, ${plan.id},
+          ${customerOf(s, key.customer_id, mail)},
+          ${imported ? null : createdAt}, ${support}, ${limit}, ${key.activation_limit}, ${locked}, ${lockedCurrency},
+          'lemonsqueezy', ${key.id}, ${orderId}, ${createdAt}, ${s.now}
+        WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL
+        ON CONFLICT (seller_id, key_normalized) DO UPDATE SET
+          activation_limit = CASE WHEN licenses.external_limit IS NULL THEN licenses.activation_limit
+            ELSE excluded.activation_limit END,
+          external_limit = excluded.external_limit,
+          updated_at = excluded.updated_at
+        WHERE licenses.external_limit IS NOT excluded.external_limit`,
+    ),
+  ];
+  out.push(
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
+        WHERE connection_id = ${s.connectionId} AND external_order_id = ${orderId} AND license_id IS NULL
+          AND ${license} IS NOT NULL`,
+    ),
+    ...linkPayments(s, license),
+  );
+  if (imported) {
+    const counted = sql`p.license_id = l.id AND p.connection_id = ${s.connectionId} AND p.paid_at <= ${imported.readAt}`;
+    const paidFor = sql`${counted} AND p.kind IN ('new', 'renewal')
+      AND NOT (EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = p.id)
+        AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id) >= p.amount)`;
+    const latestPaid = sql`coalesce((SELECT max(p.paid_at) FROM payments p WHERE ${paidFor}), ${createdAt})`;
+    const endsAt =
+      "endsAt" in imported
+        ? sql`${imported.endsAt}`
+        : addIntervalSql(latestPaid, sql`${plan.interval}`, sql`${plan.intervalCount}`);
+    const startsAt =
+      "endsAt" in imported && imported.endsAt === null
+        ? latestPaid
+        : sql`min(${latestPaid}, ${endsAt})`;
+    const importedPeriod = sql`(SELECT created_at FROM license_periods WHERE id = 'per_' || substr(${license}, 5))`;
+    out.push(
+      // A later import found payments made after the first one read the source: they chain.
+      statement(
+        s.d1,
+        sql`UPDATE payments SET imported_at = NULL, updated_at = ${s.now}
+          WHERE license_id = ${license} AND connection_id = ${s.connectionId}
+            AND imported_at IS NOT NULL AND kind IN ('new', 'renewal') AND paid_at > ${importedPeriod}`,
+      ),
+      statement(
+        s.d1,
+        sql`DELETE FROM license_periods
+          WHERE license_id = ${license} AND id = 'per_' || substr(payment_id, 5) AND ${importedPeriod} IS NULL
+            AND payment_id IN (SELECT p.id FROM payments p JOIN licenses l ON l.id = p.license_id
+              WHERE l.id = ${license} AND ${counted})`,
+      ),
+      statement(
+        s.d1,
+        sql`INSERT INTO license_periods (id, seller_id, license_id, payment_id, starts_at, ends_at, created_at, updated_at)
+          SELECT 'per_' || substr(l.id, 5), l.seller_id, l.id,
+            (SELECT p.id FROM payments p WHERE ${paidFor} ORDER BY p.paid_at DESC, p.id LIMIT 1),
+            ${startsAt}, ${endsAt}, ${imported.readAt}, ${s.now}
+          FROM licenses l WHERE l.id = ${license}
+          ON CONFLICT (id) DO UPDATE SET
+            starts_at = excluded.starts_at, ends_at = excluded.ends_at, payment_id = excluded.payment_id,
+            created_at = excluded.created_at, updated_at = excluded.updated_at
+          WHERE license_periods.voided_at IS NULL
+            AND license_periods.ends_at IS NOT excluded.ends_at
+            AND excluded.created_at > license_periods.created_at
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.license_id = license_periods.license_id
+              AND p.kind IN ('new', 'renewal') AND p.paid_at > license_periods.created_at
+              AND p.paid_at <= excluded.created_at)`,
+      ),
+    );
+  }
+  out.push(...settle(s.d1, license, s.now));
+  if (key.disabled || key.status === "disabled") {
+    out.push(
+      statement(
+        s.d1,
+        sql`UPDATE licenses SET disabled_at = ${s.now}, disabled_reason = 'manual', updated_at = ${s.now}
+          WHERE id = ${license} AND disabled_at IS NULL AND enabled_at IS NULL`,
+      ),
+    );
+  }
+  return out;
+}

@@ -77,6 +77,7 @@ function operation(op: Op) {
     summary: op.summary,
     tags: [op.name.split(".")[0]],
     "x-scope": op.scope,
+    ...(op.scope === "public" ? { security: [] } : {}),
     parameters: [...params, ...query],
     ...(body ? { requestBody: body } : {}),
     responses: {

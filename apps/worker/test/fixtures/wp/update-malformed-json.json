@@ -1,0 +1,19 @@
+{
+  "name": "update-malformed-json",
+  "product": "lazy-blocks-pro",
+  "endpoint": "update",
+  "key": "none",
+  "note": "not JSON",
+  "recorded_at": "2026-11-18T17:45:06.192Z",
+  "source": "https://api.lazyblocks.com (plugins-api b14e531)",
+  "request": {
+    "raw": "{"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "error": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+    }
+  }
+}

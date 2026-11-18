@@ -61,10 +61,12 @@ const login: Command = {
 
 const push: Command = {
   words: ["releases", "push"],
-  usage: "releases push <product> <version> <file> [--plan-ids a,b] [--channel beta]",
+  usage:
+    "releases push <product> <version> <file> [--plan-ids a,b] [--replaces <shared file>] [--channel beta]",
   summary: "Upload a file to a product's version, creating the release when it is missing.",
   fields: {
     plan_ids: { type: "array", items: string },
+    replaces: string,
     channel: { type: "string", enum: ["stable", "beta"] },
     filename: string,
   },
@@ -77,6 +79,7 @@ const push: Command = {
     ];
     const flags = input(parsed, this.fields) as {
       plan_ids?: string[];
+      replaces?: string;
       channel?: "stable" | "beta";
       filename?: string;
     };
@@ -105,6 +108,7 @@ const push: Command = {
         release: release.id,
         filename: flags.filename ?? (file.split(/[\\/]/).pop() as string),
         ...(flags.plan_ids ? { plan_ids: flags.plan_ids } : {}),
+        ...(flags.replaces ? { replaces: flags.replaces } : {}),
       },
       { body: stream, length: size },
     );
@@ -120,15 +124,26 @@ const push: Command = {
 };
 
 const maxCalls = 500;
+const importParts = [
+  "catalog",
+  "files",
+  "customers",
+  "payments",
+  "subscriptions",
+  "licenses",
+] as const;
+type ImportPart = (typeof importParts)[number];
 
 const importLemonSqueezy: Command = {
   words: ["import", "lemonsqueezy"],
-  usage: "import lemonsqueezy --connection <id> [--only files,catalog] [--dry-run]",
-  summary: "Import a Lemon Squeezy store's catalog and files, calling the API until done.",
+  usage: `import lemonsqueezy --connection <id> [--only ${importParts.join(",")}] [--rerun] [--dry-run]`,
+  summary:
+    "Import a Lemon Squeezy store's catalog, files, customers, payments, subscriptions and keys, calling the API until done.",
   fields: {
     connection: string,
-    only: { type: "array", items: { type: "string", enum: ["catalog", "files"] } },
+    only: { type: "array", items: { type: "string", enum: [...importParts] } },
     dry_run: { type: "boolean" },
+    rerun: { type: "boolean" },
     products: { type: "object", additionalProperties: string },
   },
   required: ["connection"],
@@ -136,14 +151,15 @@ const importLemonSqueezy: Command = {
     positionals(parsed, []);
     const flags = input(parsed, this.fields) as {
       connection?: string;
-      only?: ("catalog" | "files")[];
+      only?: ImportPart[];
       dry_run?: boolean;
+      rerun?: boolean;
       products?: Record<string, string>;
     };
     if (!flags.connection) throw new UsageError("--connection is required");
     const body = {
       connection: flags.connection,
-      ...(flags.only ? { parts: flags.only } : {}),
+      parts: [...(flags.only ?? importParts)],
       ...(flags.products ? { products: flags.products } : {}),
     };
     const client = await clientFor(io);
@@ -152,7 +168,10 @@ const importLemonSqueezy: Command = {
       return 0;
     }
     for (let call = 1; call <= maxCalls; call++) {
-      const result = await client.call("imports.lemonsqueezy.run", body);
+      const result = await client.call("imports.lemonsqueezy.run", {
+        ...body,
+        rerun: call === 1 && flags.rerun === true,
+      });
       const progress = result.runs.map((r) => {
         const counts = Object.entries(r.counts).map(([k, v]) => ` ${k}=${v}`);
         return `${r.part} ${r.status}${counts.join("")}`;
@@ -172,7 +191,7 @@ const importLemonSqueezy: Command = {
       if (failed.length === 0) return 0;
       throw new Failure(
         "import_failed",
-        `${failed.map((r) => r.part).join(", ")} reported failures; run the command again to retry`,
+        `${failed.map((r) => r.part).join(", ")} reported failures; run the command again with --rerun to retry`,
       );
     }
     throw new Failure(

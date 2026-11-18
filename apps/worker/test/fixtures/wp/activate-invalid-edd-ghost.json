@@ -1,0 +1,22 @@
+{
+  "name": "activate-invalid-edd-ghost",
+  "product": "ghost-kit-pro",
+  "endpoint": "activate",
+  "key": "invalid-edd",
+  "note": "a key no store issued",
+  "recorded_at": "2026-11-18T16:39:45.335Z",
+  "source": "https://api.ghostkit.io (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": "<INVALID_EDD_KEY>"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "error": "License doesn't exist"
+    }
+  }
+}

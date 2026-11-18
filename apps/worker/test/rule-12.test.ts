@@ -221,3 +221,79 @@ describe("rule-12: /download streams only what the license may download, and che
     expect(await Promise.all(results.map((r) => r.text()))).toEqual(Array(5).fill("the zip"));
   });
 });
+
+describe("rule-12: /update returns download_link only when the license may download, to a release not yanked", () => {
+  async function update(licenseId: string | null) {
+    const key =
+      licenseId === null
+        ? ""
+        : ((
+            await env.DB.prepare("SELECT key FROM licenses WHERE id = ?").bind(licenseId).first<{
+              key: string;
+            }>()
+          )?.key ?? "");
+    // These keys answer in EDD's words, which link only a site the key is active on.
+    if (key !== "") {
+      await api(null, "POST", `/v1/products/${catalog.product.id}/licenses/activate`, {
+        key,
+        site_url: "https://example.com",
+      });
+    }
+    const res = await SELF.fetch(
+      `https://api-staging.ownkey.dev/wp/v1/${catalog.product.id}/update`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ license: key, url: "https://example.com", version: "4.0.0" }),
+      },
+    );
+    return { status: res.status, body: (await res.json()) as Json };
+  }
+
+  it("links a valid license's plan file, which downloads, and the link lives 1 hour", async () => {
+    const res = await update(await license(catalog.plan.id));
+    expect(res.body).toMatchObject({ success: true, name: "Lazy Blocks Pro", version: "4.2.0" });
+    const token = (res.body.download_link as string).split("/download/")[1] as string;
+    const [payload] = token.split(".");
+    const [, , exp] = JSON.parse(atob((payload as string).replace(/-/g, "+").replace(/_/g, "/")));
+    expect(exp - Date.now() / 1000).toBeGreaterThan(3590);
+    expect(exp - Date.now() / 1000).toBeLessThanOrEqual(3600);
+    const file = await fetchToken(res.body.download_link);
+    expect(await file.text()).toBe("the zip");
+  });
+
+  it("links a lapsed lifetime-downloads license to the shared file, never to its extra", async () => {
+    const res = await update(await license(lifetimePlan.id, { paidUntil: iso(-day) }));
+    const file = await fetchToken(res.body.download_link);
+    expect(file.headers.get("x-checksum-sha256")).toBe(asset.sha256);
+  });
+
+  it.each([
+    ["a disabled license", () => license(catalog.plan.id, { disabledAt: iso(-day) })],
+    ["a lapsed while-paid license", () => license(catalog.plan.id, { paidUntil: iso(-1000) })],
+    ["a plan that does not grant the product", () => license(otherProductPlan.id)],
+    ["no key", async () => null],
+  ])("gives the version and no link for %s", async (_case, make) => {
+    const res = await update(await make());
+    expect(res).toEqual({
+      status: 200,
+      body: { success: true, name: "Lazy Blocks Pro", version: "4.2.0", download_link: "" },
+    });
+  });
+
+  it("skips a yanked release", async () => {
+    const valid = await license(catalog.plan.id);
+    const rel = (
+      await api(seller.admin, "POST", "/v1/releases", {
+        product: catalog.product.id,
+        version: "4.3.0",
+      })
+    ).body;
+    await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", new TextEncoder().encode("4.3.0"));
+    expect((await update(valid)).body.version).toBe("4.3.0");
+    await api(seller.admin, "POST", `/v1/releases/${rel.id}/yank`);
+    const res = await update(valid);
+    expect(res.body.version).toBe("4.2.0");
+    expect(await (await fetchToken(res.body.download_link)).text()).toBe("the zip");
+  });
+});

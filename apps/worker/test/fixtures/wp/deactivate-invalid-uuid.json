@@ -1,0 +1,23 @@
+{
+  "name": "deactivate-invalid-uuid",
+  "product": "lazy-blocks-pro",
+  "endpoint": "deactivate",
+  "key": "invalid-uuid",
+  "note": "a key no store issued",
+  "recorded_at": "2026-11-18T16:39:33.323Z",
+  "source": "https://api.lazyblocks.com (plugins-api b14e531)",
+  "request": {
+    "url": "https://ownkey-fixture.invalid",
+    "php_version": "8.3.0",
+    "wp_version": "6.8.3",
+    "license": "<INVALID_UUID_KEY>",
+    "instance_id": "739c57eb-bb50-4d47-9308-d056c08fa237"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "error": "license_key not found."
+    }
+  }
+}
