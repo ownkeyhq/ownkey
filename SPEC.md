@@ -60,7 +60,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
 | `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id |
 | `products` | brand_id, slug, name, kind (`plugin`, `theme`, `app`), key_prefix, wp_slug |
-| `plans` | product_id, name, activation_limit (null = unlimited), interval (`month`, `year`, null = lifetime), interval_count, price_amount, renewal_amount, currency |
+| `plans` | product_id, name, activation_limit (null = unlimited), free_sites (default 10), interval (`month`, `year`, null = lifetime), interval_count, price_amount, renewal_amount, currency |
 | `provider_prices` | connection_id, plan_id, kind (`new`, `renewal`, `locked`), amount, currency, interval, interval_count, external_product_id, external_price_id |
 | `customers` | email (unique per seller), name, country |
 | `customer_accounts` | customer_id, connection_id, external_customer_id |
@@ -71,7 +71,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `subscriptions` | license_id, connection_id, external_subscription_id, migrated_from_id (an older `subscriptions` row), status (`active`, `past_due`, `canceled`, `ended`), cancel_at_period_end, amount, currency, current_period_end, provider_updated_at |
 | `checkouts` | brand_id, connection_id, customer_id, license_id (null for a new purchase), plan_id, kind (`new`, `renewal`, `upgrade`), amount, currency, external_checkout_id, url, status (`open`, `paid`, `expired`), expires_at |
 | `match_queue` | connection_id, external_subscription_id, payload, reason, candidates, resolved_license_id, resolved_at |
-| `activations` | license_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`), first_seen_at, last_seen_at, deactivated_at |
+| `activations` | license_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`), reported_environment, first_seen_at, last_seen_at, deactivated_at |
 | `releases` | product_id, version, channel (`stable`, `beta`), r2_key, sha256, size, notes, released_at, yanked_at |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
 | `emails` | customer_id, template, to, status, error, sent_at |
@@ -171,7 +171,7 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 
 1. Activating the same site again returns the same `instance_id` and takes no extra slot. A deactivated site that comes back gets its old row reactivated.
 2. Two concurrent requests for the last slot: exactly one succeeds. The count covers rows with `deactivated_at` null and `kind = production` only. A license with `activation_limit` null skips the count. The check and the insert are one statement, backed by the unique index.
-3. `localhost`, `127.0.0.1`, `*.local`, `*.test`, `*.localhost` are stored with `kind = local` and take no slot. Staging hosts take no slot either; the list (`staging.*`, `*.wpengine.com`, `*.kinsta.cloud` and others) is written into this spec before M3 enforces limits.
+3. Local and staging sites take no slot, by the host rules in section 6.1, up to the license's free-site cap.
 4. Site URL normalization: drop the scheme and `www.`, lower-case the host, keep the path (multisite subdirectories), drop a trailing `/`.
 5. A refund voids only the period its payment paid for. A chargeback or a refund of the first payment disables the license. Cancelling a subscription keeps the license valid until `paid_until`.
 6. A replayed or out-of-order event never lowers `paid_until`, never revives a disabled license, and never applies a subscription snapshot older than the stored `provider_updated_at`. A terminal status (`ended`) is not overwritten by an older update.
@@ -188,6 +188,24 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 17. A sign-in link is single-use, lives 15 minutes, carries its code in the URL fragment, and the response is the same whether the email exists or not.
 18. Imports and webhooks are idempotent: running one again reaches the same state.
 19. A payment, an imported period and its `paid_until` are written in one D1 batch.
+
+### 6.1 Site kinds
+
+Every activation is stored with `kind` = `local`, `staging` or `production`, shown in the customer's account, and only `production` counts toward the limit. This matches what EDD Software Licensing, ACF PRO, Freemius, Elementor, Gravity Forms and WP Rocket customers already expect. Lemon Squeezy has no exemption, so Lemon Squeezy customers gain from it.
+
+`kind` is decided by the host only, recomputed from the stored host on every check, never from the path (so `example.com/staging` is production):
+
+1. Normalize: lower case, strip the port and a trailing dot, convert IDN to punycode.
+2. **local:** a single-label host; `localhost`, `*.localhost`; IPv4 `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`; IPv6 `::1`, `fc00::/7`, `fe80::/10`; TLDs `.test`, `.local`, `.localhost`, `.example`, `.invalid`, `.loc`; `*.ddev.site`, `*.lndo.site`.
+3. **staging by label:** any whole label left of the registrable domain (Public Suffix List) equal to `dev`, `local`, `test`, `testing`, `stage`, `staging`, `staging` followed by digits, `stg`, `sandbox`. Whole labels only: `shop.developer.com` is production.
+4. **staging by host:** `*.wpengine.com`, `*.wpenginepowered.com`, `*.cloudwaysapps.com`, `*.flywheelstaging.com`, `*.flywheelsites.com`, `*.wpcomstaging.com`, `*.mystagingwebsite.com`, `*.myftpupload.com`, `*.tempurl.host`, `*.wpmudev.host`, `dev-*` and `test-*` on `pantheonsite.io`, `stg-*`, `staging-*` and `env-*` on `kinsta.cloud` and `kinsta.com`, `*.instawp.xyz`, `*.instawp.co`, `*.instawp.link`, `*.instawp.app`, `*.tastewp.com`, `playground.wordpress.net`, `*.ngrok.io`, `*.ngrok-free.app`. WP Engine and Cloudways also serve production from these domains; they are exempt anyway because every major vendor exempts them, and the free-site cap limits abuse.
+5. The `.dev` TLD is a real public TLD and is **production** (ACF and Gravity Forms agree).
+6. The environment a client reports (`wp_get_environment_type()`) is stored and shown, but never makes a site free on its own. EDD trusts it, which lets anyone mark production as `staging`.
+7. **Free-site cap:** a license may hold at most 10 `local` plus `staging` activations at once (`plans.free_sites`, default 10, with a per-license override). Past the cap, a new local or staging site is refused with the same error as a full limit. Unlimited licenses have no cap.
+8. Support can turn the exemption off for one license, and add custom host patterns for one seller.
+9. The pattern lists live in one file with a test per pattern, including the false positives above.
+
+Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd-software-licensing/blob/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/classes/class-edd-software-licensing.php#L2872-L2948), [ACF PRO license activations](https://www.advancedcustomfields.com/resources/license-activations/), [Freemius `is_localhost_by_address`](https://github.com/Freemius/wordpress-sdk/blob/0875c4ee3c941572f44d60cb2a687c54295db3d7/includes/entities/class-fs-site.php#L143-L245), [Elementor](https://elementor.com/help/staging-site-license-activation/), [Gravity Forms](https://docs.gravityforms.com/urls-ignored-for-gravity-forms-license-site-limits/), [WP Rocket](https://docs.wp-rocket.me/article/109-can-i-run-wp-rocket-on-localhost), [Lemon Squeezy activate](https://docs.lemonsqueezy.com/api/license-api/activate-license-key), [`wp_get_environment_type`](https://developer.wordpress.org/reference/functions/wp_get_environment_type/).
 
 ## 7. Access
 
@@ -377,7 +395,7 @@ Dates follow the Lemon Squeezy shutdown on 2027-03-31 (Linear GEN-40).
 | M0. Skeleton | monorepo, Worker on `staging` and `production`, D1, R2, Queues with a dead-letter queue, migrations, `GET /health`, invocation logs off | deploy passes, migrations apply to an empty database |
 | M1. Catalog, releases, CLI, MCP | operation registry, API keys, brands, products, plans, releases, `/download`, CLI, `/mcp`, Lemon Squeezy connection and `import lemonsqueezy --only files,catalog` | our 4 brands and products created through the CLI; every zip version from Lemon Squeezy in R2 with a matching sha256; download by token works |
 | M2. Updates from Ownkey | contract fixtures recorded from the current `plugins-api`; `plugins-api` takes `download_link` from Ownkey (token without a license) for Lemon Squeezy and EDD keys; key checks unchanged | a built Pro plugin on staging updates from an R2 zip; no requests to Lemon Squeezy files |
-| M3. Lemon Squeezy keys in Ownkey | staging host list written into section 6; full import with periods, payments and locked prices; Lemon Squeezy webhooks with the pending/queue flow; reconciliation; `/wp/v1/*` passing the fixtures; shadow mode in `plugins-api` | every Lemon Squeezy key and activation in D1; every imported `paid_until` equals the source's date; a week without differences; then `plugins-api` checks Lemon Squeezy keys through Ownkey |
+| M3. Lemon Squeezy keys in Ownkey | full import with periods, payments and locked prices; Lemon Squeezy webhooks with the pending/queue flow; reconciliation; `/wp/v1/*` passing the fixtures; shadow mode in `plugins-api` | every Lemon Squeezy key and activation in D1; every imported `paid_until` equals the source's date; a week without differences; then `plugins-api` checks Lemon Squeezy keys through Ownkey |
 | M4. Polar | Polar connections for 4 brands, `ensurePrice`, checkouts with metadata, license issue, key email, inline account on the brands' `/account` pages with Renew, minimal dashboard | in the Polar sandbox: purchase → email → activate → update → renewal of an imported key at its locked price, and the second charge repeats that price → next charge moved to `paid_until` → refund voids only its period |
 | M5. Sales live, by 2027-01-15 | buy buttons go to Polar, Lemon Squeezy sales off | unchanged builds of the 3 Pro plugins, through their old API addresses, activate, deactivate and update with a Lemon Squeezy key, an EDD key and a new Ownkey key; the first live purchase passes the M4 chain |
 | M6. Lemon Squeezy subscriptions, decision by 2027-02-01 | Lemon Squeezy connection `closes_at` = 2027-03-31; `subscription.migrated` handling and the match queue, or `renew_reminder` emails with Renew | every Lemon Squeezy subscription that would renew after 2027-03-31 (and every PayPal one) is linked to a Polar subscription, or is renewable with a reminder sent; one such renewal tested end to end in live mode; on 2027-03-31 no request goes to Lemon Squeezy |
