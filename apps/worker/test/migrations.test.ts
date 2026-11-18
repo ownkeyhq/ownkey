@@ -1,0 +1,70 @@
+import { applyD1Migrations, env } from "cloudflare:test";
+import * as schema from "@ownkey/core/db/schema";
+import { is } from "drizzle-orm";
+import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
+import { describe, expect, it } from "vitest";
+
+const schemaTables = Object.values(schema as Record<string, unknown>)
+  .filter((value): value is SQLiteTable => is(value, SQLiteTable))
+  .map((table) => getTableConfig(table).name)
+  .sort();
+
+async function rows<T>(query: string): Promise<T[]> {
+  return (await env.DB.prepare(query).all<T>()).results;
+}
+
+describe("migrations", () => {
+  it("create every table of the schema and nothing else", async () => {
+    const tables = await rows<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
+    );
+    expect(tables.map((t) => t.name)).toEqual(schemaTables);
+    expect(schemaTables).toHaveLength(30);
+  });
+
+  it("create the unique indexes of SPEC.md section 3", async () => {
+    const indexes = await rows<{ name: string; sql: string }>(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%' ORDER BY name",
+    );
+    const shapes = indexes.map((i) => i.sql.replace(/[`"]/g, "").replace(/\s+/g, " "));
+    expect(shapes).toEqual([
+      "CREATE UNIQUE INDEX activations_active_site_unique ON activations (license_id,product_id,site_url_normalized) WHERE activations.deactivated_at IS NULL",
+      "CREATE UNIQUE INDEX checkouts_open_license_unique ON checkouts (license_id) WHERE checkouts.status = 'open'",
+      "CREATE UNIQUE INDEX customers_seller_email_unique ON customers (seller_id,email)",
+      "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
+      "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
+      "CREATE UNIQUE INDEX payments_connection_external_unique ON payments (connection_id,external_payment_id)",
+      "CREATE UNIQUE INDEX provider_events_connection_external_unique ON provider_events (connection_id,external_event_id)",
+      "CREATE UNIQUE INDEX refunds_connection_external_unique ON refunds (connection_id,external_refund_id)",
+      "CREATE UNIQUE INDEX subscriptions_connection_external_unique ON subscriptions (connection_id,external_subscription_id)",
+    ]);
+  });
+
+  it("record every migration file and apply again as a no-op", async () => {
+    const before = await rows<{ name: string }>("SELECT name FROM d1_migrations ORDER BY id");
+    expect(before.map((m) => m.name)).toEqual(env.TEST_MIGRATIONS.map((m) => m.name));
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    const after = await rows<{ name: string }>("SELECT name FROM d1_migrations ORDER BY id");
+    expect(after).toEqual(before);
+  });
+
+  it("enforce the partial unique indexes on the rows they cover", async () => {
+    const seed = [
+      "INSERT INTO sellers (id, name) VALUES ('sel_1', 'nK')",
+      "INSERT INTO customers (id, seller_id, email) VALUES ('cus_1', 'sel_1', 'a@example.com')",
+      "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_1', 'sel_1', 'lazy-blocks', 'Lazy Blocks')",
+      "INSERT INTO products (id, seller_id, brand_id, slug, name, kind) VALUES ('prd_1', 'sel_1', 'brd_1', 'lazy-blocks-pro', 'Lazy Blocks Pro', 'plugin')",
+      "INSERT INTO plans (id, seller_id, product_id, name) VALUES ('pln_1', 'sel_1', 'prd_1', 'Personal')",
+      "INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source) VALUES ('lic_1', 'sel_1', 'k', 'K', 'prd_1', 'pln_1', 'cus_1', 'manual')",
+    ];
+    await env.DB.batch(seed.map((q) => env.DB.prepare(q)));
+    const activation = (id: string, deactivatedAt: string | null) =>
+      env.DB.prepare(
+        "INSERT INTO activations (id, seller_id, license_id, product_id, instance_id, site_url, site_url_normalized, kind, first_seen_at, last_seen_at, deactivated_at) VALUES (?, 'sel_1', 'lic_1', 'prd_1', ?, 'https://a.com', 'a.com', 'production', 'now', 'now', ?)",
+      ).bind(id, id, deactivatedAt);
+
+    await activation("act_1", "2026-01-01T00:00:00.000Z").run();
+    await activation("act_2", null).run();
+    await expect(activation("act_3", null).run()).rejects.toThrow(/UNIQUE constraint failed/);
+  });
+});

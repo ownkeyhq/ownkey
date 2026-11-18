@@ -1,0 +1,495 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnySQLiteColumn,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import { type IdPrefix, newId } from "../ids";
+import { nowIso } from "../time";
+
+const sqlNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+
+function timestamps() {
+  return {
+    createdAt: text("created_at").notNull().default(sqlNow),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sqlNow)
+      .$onUpdate(() => nowIso()),
+  };
+}
+
+function owned(prefix: IdPrefix) {
+  return {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => newId(prefix)),
+    sellerId: text("seller_id")
+      .notNull()
+      .references(() => sellers.id),
+    ...timestamps(),
+  };
+}
+
+export const sellers = sqliteTable("sellers", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => newId("sel")),
+  name: text("name").notNull(),
+  plan: text("plan"),
+  trialEndsAt: text("trial_ends_at"),
+  ...timestamps(),
+});
+
+export const users = sqliteTable("users", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => newId("usr")),
+  email: text("email").notNull(),
+  name: text("name"),
+  ...timestamps(),
+});
+
+export const sellerUsers = sqliteTable("seller_users", {
+  ...owned("sus"),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id),
+  role: text("role", { enum: ["owner", "admin", "support"] }).notNull(),
+});
+
+export const brands = sqliteTable("brands", {
+  ...owned("brd"),
+  slug: text("slug").notNull(),
+  name: text("name").notNull(),
+  domain: text("domain"),
+  accountUrl: text("account_url"),
+  fromEmail: text("from_email"),
+  fromName: text("from_name"),
+  logoUrl: text("logo_url"),
+  colors: text("colors", { mode: "json" }).$type<Record<string, string>>(),
+  embedOrigins: text("embed_origins", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  checkoutConnectionId: text("checkout_connection_id").references(
+    (): AnySQLiteColumn => connections.id,
+  ),
+});
+
+export const connections = sqliteTable("connections", {
+  ...owned("con"),
+  brandId: text("brand_id")
+    .notNull()
+    .references(() => brands.id),
+  provider: text("provider").notNull(),
+  mode: text("mode", { enum: ["live", "sandbox"] }).notNull(),
+  state: text("state", { enum: ["active", "legacy", "closed"] })
+    .notNull()
+    .default("active"),
+  closesAt: text("closes_at"),
+  credentials: text("credentials").notNull(),
+  webhookSecret: text("webhook_secret"),
+  externalStoreId: text("external_store_id"),
+});
+
+export const products = sqliteTable("products", {
+  ...owned("prd"),
+  brandId: text("brand_id")
+    .notNull()
+    .references(() => brands.id),
+  slug: text("slug").notNull(),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: ["plugin", "theme", "app"] }).notNull(),
+  keyPrefix: text("key_prefix"),
+  wpSlug: text("wp_slug"),
+});
+
+export const plans = sqliteTable("plans", {
+  ...owned("pln"),
+  productId: text("product_id")
+    .notNull()
+    .references(() => products.id),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: ["single", "bundle"] })
+    .notNull()
+    .default("single"),
+  activationLimit: integer("activation_limit"),
+  freeSites: integer("free_sites").notNull().default(10),
+  interval: text("interval", { enum: ["month", "year"] }),
+  intervalCount: integer("interval_count").notNull().default(1),
+  downloads: text("downloads", { enum: ["while_paid", "lifetime"] })
+    .notNull()
+    .default("while_paid"),
+  supportInterval: text("support_interval", { enum: ["month", "year"] }),
+  supportIntervalCount: integer("support_interval_count"),
+  priceAmount: integer("price_amount"),
+  renewalAmount: integer("renewal_amount"),
+  currency: text("currency"),
+});
+
+export const planGrants = sqliteTable("plan_grants", {
+  ...owned("pgr"),
+  planId: text("plan_id")
+    .notNull()
+    .references(() => plans.id),
+  productId: text("product_id")
+    .notNull()
+    .references(() => products.id),
+});
+
+export const providerPrices = sqliteTable("provider_prices", {
+  ...owned("ppr"),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connections.id),
+  planId: text("plan_id")
+    .notNull()
+    .references(() => plans.id),
+  kind: text("kind", { enum: ["new", "renewal", "locked"] }).notNull(),
+  amount: integer("amount").notNull(),
+  currency: text("currency").notNull(),
+  interval: text("interval", { enum: ["month", "year"] }),
+  intervalCount: integer("interval_count"),
+  externalProductId: text("external_product_id"),
+  externalPriceId: text("external_price_id"),
+});
+
+export const customers = sqliteTable(
+  "customers",
+  {
+    ...owned("cus"),
+    email: text("email").notNull(),
+    name: text("name"),
+    country: text("country"),
+  },
+  (t) => [uniqueIndex("customers_seller_email_unique").on(t.sellerId, t.email)],
+);
+
+export const customerAccounts = sqliteTable("customer_accounts", {
+  ...owned("cac"),
+  customerId: text("customer_id")
+    .notNull()
+    .references(() => customers.id),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connections.id),
+  externalCustomerId: text("external_customer_id").notNull(),
+});
+
+export const licenses = sqliteTable(
+  "licenses",
+  {
+    ...owned("lic"),
+    key: text("key").notNull(),
+    keyNormalized: text("key_normalized").notNull(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => plans.id),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    disabledAt: text("disabled_at"),
+    disabledReason: text("disabled_reason", { enum: ["chargeback", "refund", "manual"] }),
+    paidUntil: text("paid_until"),
+    supportUntil: text("support_until"),
+    activationLimit: integer("activation_limit"),
+    freeSites: integer("free_sites"),
+    siteExemption: integer("site_exemption", { mode: "boolean" }).notNull().default(true),
+    lockedRenewalAmount: integer("locked_renewal_amount"),
+    lockedRenewalCurrency: text("locked_renewal_currency"),
+    source: text("source").notNull(),
+    externalLicenseId: text("external_license_id"),
+    externalOrderId: text("external_order_id"),
+  },
+  (t) => [uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized)],
+);
+
+export const payments = sqliteTable(
+  "payments",
+  {
+    ...owned("pay"),
+    customerId: text("customer_id").references(() => customers.id),
+    licenseId: text("license_id").references(() => licenses.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    checkoutId: text("checkout_id").references(() => checkouts.id),
+    externalPaymentId: text("external_payment_id").notNull(),
+    externalSubscriptionId: text("external_subscription_id"),
+    externalOrderId: text("external_order_id"),
+    kind: text("kind", { enum: ["new", "renewal", "upgrade"] }).notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    paidAt: text("paid_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("payments_connection_external_unique").on(t.connectionId, t.externalPaymentId),
+  ],
+);
+
+export const licensePeriods = sqliteTable(
+  "license_periods",
+  {
+    ...owned("per"),
+    licenseId: text("license_id")
+      .notNull()
+      .references(() => licenses.id),
+    paymentId: text("payment_id").references(() => payments.id),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at"),
+    interval: text("interval", { enum: ["month", "year"] }),
+    intervalCount: integer("interval_count"),
+    voidedAt: text("voided_at"),
+  },
+  (t) => [uniqueIndex("license_periods_payment_unique").on(t.paymentId)],
+);
+
+export const refunds = sqliteTable(
+  "refunds",
+  {
+    ...owned("ref"),
+    paymentId: text("payment_id")
+      .notNull()
+      .references(() => payments.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalRefundId: text("external_refund_id").notNull(),
+    kind: text("kind", { enum: ["refund", "chargeback"] }).notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    refundedAt: text("refunded_at").notNull(),
+  },
+  (t) => [uniqueIndex("refunds_connection_external_unique").on(t.connectionId, t.externalRefundId)],
+);
+
+export const subscriptions = sqliteTable(
+  "subscriptions",
+  {
+    ...owned("sub"),
+    licenseId: text("license_id").references(() => licenses.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalSubscriptionId: text("external_subscription_id").notNull(),
+    migratedFromId: text("migrated_from_id").references((): AnySQLiteColumn => subscriptions.id),
+    status: text("status", { enum: ["active", "past_due", "canceled", "ended"] }).notNull(),
+    cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    amount: integer("amount"),
+    currency: text("currency"),
+    currentPeriodEnd: text("current_period_end"),
+    providerUpdatedAt: text("provider_updated_at"),
+    paymentMethod: text("payment_method"),
+  },
+  (t) => [
+    uniqueIndex("subscriptions_connection_external_unique").on(
+      t.connectionId,
+      t.externalSubscriptionId,
+    ),
+  ],
+);
+
+export const checkouts = sqliteTable(
+  "checkouts",
+  {
+    ...owned("chk"),
+    brandId: text("brand_id")
+      .notNull()
+      .references(() => brands.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    customerId: text("customer_id").references(() => customers.id),
+    licenseId: text("license_id").references(() => licenses.id),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => plans.id),
+    kind: text("kind", { enum: ["new", "renewal", "upgrade"] }).notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    externalCheckoutId: text("external_checkout_id"),
+    url: text("url"),
+    status: text("status", { enum: ["open", "paid", "expired"] })
+      .notNull()
+      .default("open"),
+    expiresAt: text("expires_at"),
+  },
+  (t) => [
+    uniqueIndex("checkouts_open_license_unique").on(t.licenseId).where(sql`${t.status} = 'open'`),
+  ],
+);
+
+export const matchQueue = sqliteTable("match_queue", {
+  ...owned("mtq"),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connections.id),
+  externalSubscriptionId: text("external_subscription_id").notNull(),
+  payload: text("payload", { mode: "json" }).notNull(),
+  reason: text("reason").notNull(),
+  candidates: text("candidates", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+  resolvedLicenseId: text("resolved_license_id").references(() => licenses.id),
+  resolvedAt: text("resolved_at"),
+});
+
+export const activations = sqliteTable(
+  "activations",
+  {
+    ...owned("act"),
+    licenseId: text("license_id")
+      .notNull()
+      .references(() => licenses.id),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    instanceId: text("instance_id").notNull(),
+    siteUrl: text("site_url").notNull(),
+    siteUrlNormalized: text("site_url_normalized").notNull(),
+    kind: text("kind", { enum: ["production", "staging", "local"] }).notNull(),
+    reportedEnvironment: text("reported_environment"),
+    firstSeenAt: text("first_seen_at").notNull(),
+    lastSeenAt: text("last_seen_at").notNull(),
+    deactivatedAt: text("deactivated_at"),
+  },
+  (t) => [
+    uniqueIndex("activations_active_site_unique")
+      .on(t.licenseId, t.productId, t.siteUrlNormalized)
+      .where(sql`${t.deactivatedAt} IS NULL`),
+  ],
+);
+
+export const releases = sqliteTable("releases", {
+  ...owned("rel"),
+  productId: text("product_id")
+    .notNull()
+    .references(() => products.id),
+  version: text("version").notNull(),
+  channel: text("channel", { enum: ["stable", "beta"] })
+    .notNull()
+    .default("stable"),
+  notes: text("notes"),
+  releasedAt: text("released_at").notNull(),
+  yankedAt: text("yanked_at"),
+});
+
+export const releaseAssets = sqliteTable("release_assets", {
+  ...owned("ast"),
+  releaseId: text("release_id")
+    .notNull()
+    .references(() => releases.id),
+  filename: text("filename").notNull(),
+  r2Key: text("r2_key").notNull(),
+  sha256: text("sha256").notNull(),
+  size: integer("size").notNull(),
+  planIds: text("plan_ids", { mode: "json" }).$type<string[]>(),
+  platform: text("platform"),
+  arch: text("arch"),
+});
+
+export const providerEvents = sqliteTable(
+  "provider_events",
+  {
+    ...owned("evt"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalEventId: text("external_event_id").notNull(),
+    type: text("type").notNull(),
+    status: text("status", { enum: ["pending", "processed", "failed"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    receivedAt: text("received_at").notNull(),
+    processedAt: text("processed_at"),
+    error: text("error"),
+    body: text("body"),
+  },
+  (t) => [
+    uniqueIndex("provider_events_connection_external_unique").on(t.connectionId, t.externalEventId),
+  ],
+);
+
+export const emails = sqliteTable("emails", {
+  ...owned("eml"),
+  customerId: text("customer_id").references(() => customers.id),
+  template: text("template").notNull(),
+  to: text("to").notNull(),
+  status: text("status").notNull(),
+  error: text("error"),
+  sentAt: text("sent_at"),
+});
+
+export const apiKeys = sqliteTable("api_keys", {
+  ...owned("apk"),
+  name: text("name").notNull(),
+  prefix: text("prefix").notNull(),
+  hash: text("hash").notNull(),
+  scope: text("scope", { enum: ["admin", "read"] }).notNull(),
+  lastUsedAt: text("last_used_at"),
+});
+
+export const sessions = sqliteTable("sessions", {
+  ...owned("ses"),
+  kind: text("kind", { enum: ["user", "customer", "embed", "signin_code"] }).notNull(),
+  subjectId: text("subject_id").notNull(),
+  hash: text("hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+});
+
+export const webhookEndpoints = sqliteTable("webhook_endpoints", {
+  ...owned("whe"),
+  url: text("url").notNull(),
+  secret: text("secret").notNull(),
+  events: text("events", { mode: "json" }).$type<string[]>().notNull(),
+});
+
+export const webhookDeliveries = sqliteTable("webhook_deliveries", {
+  ...owned("whd"),
+  endpointId: text("endpoint_id")
+    .notNull()
+    .references(() => webhookEndpoints.id),
+  event: text("event").notNull(),
+  status: text("status").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: text("next_attempt_at"),
+});
+
+export const usageDaily = sqliteTable("usage_daily", {
+  ...owned("usd"),
+  date: text("date").notNull(),
+  validLicenses: integer("valid_licenses").notNull(),
+});
+
+export const sitePatterns = sqliteTable("site_patterns", {
+  ...owned("sip"),
+  pattern: text("pattern").notNull(),
+  kind: text("kind", { enum: ["local", "staging"] }).notNull(),
+});
+
+export const importRuns = sqliteTable("import_runs", {
+  ...owned("imp"),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connections.id),
+  source: text("source").notNull(),
+  part: text("part").notNull(),
+  status: text("status").notNull(),
+  cursor: text("cursor"),
+  counts: text("counts", { mode: "json" })
+    .$type<Record<string, number>>()
+    .notNull()
+    .default(sql`'{}'`),
+  report: text("report", { mode: "json" }),
+  error: text("error"),
+  startedAt: text("started_at").notNull(),
+  finishedAt: text("finished_at"),
+});

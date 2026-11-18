@@ -1,0 +1,43 @@
+const crockford = "0123456789abcdefghjkmnpqrstvwxyz";
+
+const idPrefixes = [
+  "sel",
+  "usr",
+  "sus",
+  "brd",
+  "con",
+  "prd",
+  "pln",
+  "pgr",
+  "ppr",
+  "cus",
+  "cac",
+  "lic",
+  "per",
+  "pay",
+  "ref",
+  "sub",
+  "chk",
+  "mtq",
+  "act",
+  "rel",
+  "ast",
+  "evt",
+  "eml",
+  "apk",
+  "ses",
+  "whe",
+  "whd",
+  "usd",
+  "sip",
+  "imp",
+] as const;
+
+export type IdPrefix = (typeof idPrefixes)[number];
+
+export function newId(prefix: IdPrefix): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  let out = "";
+  for (const byte of bytes) out += crockford[byte & 31];
+  return `${prefix}_${out}`;
+}

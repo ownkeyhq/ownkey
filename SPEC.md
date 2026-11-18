@@ -12,7 +12,7 @@ The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Unt
 
 | Term | Meaning |
 |---|---|
-| seller | an Ownkey account. Every row belongs to a seller (`seller_id` on every table) |
+| seller | an Ownkey account. Every row belongs to a seller (`seller_id` on every table except `sellers` and `users`) |
 | user | a person who signs in to the seller dashboard |
 | brand | a seller's brand: its own domain, account page, email sender, look, and its own provider connections |
 | product | a plugin, theme or app of a brand |
@@ -50,7 +50,7 @@ Every action is defined once: name, Zod input and output schemas, permission che
 
 ## 3. Data
 
-Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). Money is an integer in minor units (cents) with a currency, always the recurring amount before tax.
+Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). Two exceptions have no `seller_id`: `sellers`, and `users`, since one person can work for several sellers through `seller_users`. Money is an integer in minor units (cents) with a currency, always the recurring amount before tax.
 
 | Table | Columns |
 |---|---|

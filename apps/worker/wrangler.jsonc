@@ -1,0 +1,138 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ownkey",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "logpush": false,
+  "env": {
+    "staging": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "api-staging.ownkey.dev",
+          "custom_domain": true
+        },
+        {
+          "pattern": "app-staging.ownkey.dev",
+          "custom_domain": true
+        }
+      ],
+      "observability": {
+        "enabled": false
+      },
+      "logpush": false,
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "COMMIT_SHA": "unknown"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "ownkey-staging",
+          "database_id": "01ed0f49-bf14-4481-9a14-26939c8ad8a5",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "ownkey-staging"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "EVENTS",
+            "queue": "ownkey-events-staging"
+          },
+          {
+            "binding": "EMAIL_QUEUE",
+            "queue": "ownkey-email-staging"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "ownkey-events-staging",
+            "dead_letter_queue": "ownkey-events-dlq-staging"
+          },
+          {
+            "queue": "ownkey-events-dlq-staging"
+          }
+        ]
+      },
+      "send_email": [
+        {
+          "name": "EMAIL"
+        }
+      ]
+    },
+    "production": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "api.ownkey.dev",
+          "custom_domain": true
+        },
+        {
+          "pattern": "app.ownkey.dev",
+          "custom_domain": true
+        }
+      ],
+      "observability": {
+        "enabled": false
+      },
+      "logpush": false,
+      "vars": {
+        "ENVIRONMENT": "production",
+        "COMMIT_SHA": "unknown"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "ownkey-production",
+          "database_id": "cc366d25-4f68-49fc-9732-b4785b65717b",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "ownkey-production"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "EVENTS",
+            "queue": "ownkey-events-production"
+          },
+          {
+            "binding": "EMAIL_QUEUE",
+            "queue": "ownkey-email-production"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "ownkey-events-production",
+            "dead_letter_queue": "ownkey-events-dlq-production"
+          },
+          {
+            "queue": "ownkey-events-dlq-production"
+          }
+        ]
+      },
+      "send_email": [
+        {
+          "name": "EMAIL"
+        }
+      ]
+    }
+  }
+}

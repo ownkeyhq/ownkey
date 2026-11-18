@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../apps/worker"
+
+wrangler() { pnpm exec wrangler "$@"; }
+
+step=${1:-all}
+shift || true
+envs=("$@")
+[ ${#envs[@]} -eq 0 ] && envs=(staging production)
+
+resources() {
+  local env=$1
+  local d1 r2
+  d1=$(wrangler d1 list --json | python3 -c 'import json,sys; print("\n".join(d["name"] for d in json.load(sys.stdin)))')
+  if ! grep -qx "ownkey-$env" <<<"$d1"; then
+    wrangler d1 create "ownkey-$env" >/dev/null
+    echo "created D1 ownkey-$env: $(wrangler d1 info "ownkey-$env" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["uuid"])')"
+  fi
+
+  r2=$(wrangler r2 bucket list 2>/dev/null | sed -n 's/^name:[[:space:]]*//p')
+  if ! grep -qx "ownkey-$env" <<<"$r2"; then
+    wrangler r2 bucket create "ownkey-$env" >/dev/null
+    echo "created R2 ownkey-$env"
+  fi
+
+  for q in "ownkey-events-$env" "ownkey-events-dlq-$env" "ownkey-email-$env" "ownkey-email-dlq-$env"; do
+    if ! wrangler queues info "$q" >/dev/null 2>&1; then
+      wrangler queues create "$q" >/dev/null
+      echo "created queue $q"
+    fi
+  done
+}
+
+secrets() {
+  local env=$1 have error
+  error=$(mktemp)
+  if ! have=$(wrangler secret list --env "$env" --format json 2>"$error"); then
+    if grep -qF "Worker \"ownkey-$env\" (env: $env) not found" "$error"; then
+      rm -f "$error"
+      echo "skip secrets for $env: worker ownkey-$env is not deployed yet"
+      return
+    fi
+    cat "$error" >&2
+    rm -f "$error"
+    exit 1
+  fi
+  rm -f "$error"
+  have=$(python3 -c 'import json,sys; print("\n".join(s["name"] for s in json.load(sys.stdin)))' <<<"$have")
+  for name in CREDENTIALS_KEY DOWNLOAD_HMAC_KEY; do
+    if ! grep -qx "$name" <<<"$have"; then
+      openssl rand -base64 32 | tr -d '\n' | wrangler secret put "$name" --env "$env" >/dev/null
+      echo "created secret $name for $env"
+    fi
+  done
+}
+
+for env in "${envs[@]}"; do
+  case "$env" in staging | production) ;; *) echo "unknown env: $env" >&2; exit 2 ;; esac
+  case "$step" in
+    all) resources "$env"; secrets "$env" ;;
+    resources) resources "$env" ;;
+    secrets) secrets "$env" ;;
+    *) echo "usage: scripts/provision.sh [all|resources|secrets] [staging|production]..." >&2; exit 2 ;;
+  esac
+done
