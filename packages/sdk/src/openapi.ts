@@ -437,6 +437,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/products/{product_id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check the latest published stable version without a seller key. An eligible license gets a one-hour download link when an asset matches the requested platform and architecture. */
+        post: operations["releases.checkUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/products/{product_id}/licenses/validate": {
         parameters: {
             query?: never;
@@ -3067,6 +3084,59 @@ export interface operations {
                             started_at: string;
                             finished_at: string | null;
                         }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.checkUpdate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key?: string;
+                    /** @description exact asset platform; untagged assets are generic */
+                    platform?: string;
+                    /** @description exact asset architecture; untagged assets are generic */
+                    arch?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description null when there is no published stable release */
+                        version: string | null;
+                        notes: string | null;
+                        /** @description null when no download is available */
+                        download_link: string | null;
                     };
                 };
             };

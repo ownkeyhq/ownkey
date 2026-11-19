@@ -1,7 +1,8 @@
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
-import { latestFor } from "../ops/releases";
+import { latestFor, latestPublicRelease } from "../ops/releases";
+import type { AssetTarget } from "../releases/choose";
 import {
   type LicenseForProduct,
   licenseForProduct,
@@ -56,11 +57,47 @@ export async function updateInfo(
   if (!allowed || latest.asset === null) {
     return { version: latest.release.version, downloadLink: null };
   }
+  return {
+    version: latest.release.version,
+    downloadLink: await downloadLink(ctx, latest.asset.id, license.id, now),
+  };
+}
+
+export async function publicUpdateInfo(
+  ctx: OpContext,
+  product: ProductRef,
+  license: LicenseForProduct | null,
+  target: AssetTarget,
+) {
+  const now = ctx.now();
+  const eligible = license !== null && mayDownload(license, now) ? license : null;
+  const { release, asset } = await latestPublicRelease(
+    sellerContext(ctx, product.sellerId),
+    product.id,
+    eligible?.planId ?? null,
+    target,
+  );
+  return {
+    version: release?.version ?? null,
+    notes: release?.notes ?? null,
+    download_link:
+      eligible === null || asset === null
+        ? null
+        : await downloadLink(ctx, asset.id, eligible.id, now),
+  };
+}
+
+async function downloadLink(
+  ctx: OpContext,
+  assetId: string,
+  licenseId: string,
+  now: Date,
+): Promise<string> {
   const expiresAt = Math.floor(now.getTime() / 1000) + downloadLinkSeconds;
   const token = await signDownload(ctx.secrets.downloadHmacKey, {
-    assetId: latest.asset.id,
-    licenseId: license.id,
+    assetId,
+    licenseId,
     expiresAt,
   });
-  return { version: latest.release.version, downloadLink: `${ctx.apiOrigin}/download/${token}` };
+  return `${ctx.apiOrigin}/download/${token}`;
 }

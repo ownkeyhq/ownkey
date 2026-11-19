@@ -114,6 +114,7 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
       ],
       [`/v1/products/${world.product.id}/licenses/validate`, { key: license.key }],
       [`/v1/products/${world.product.id}/licenses/activate`, { key: license.key, site_url: 5 }],
+      [`/v1/products/${world.product.id}/update`, { key: license.key }],
     ] as const) {
       const exchange = await captureExchange(
         new Request(`https://api.ownkey.dev${path}`, {
@@ -126,6 +127,27 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
       const link = /"download_link":"[^"]*\/download\/([^"]+)"/.exec(exchange.body)?.[1];
       if (link) expect(exchange.logs).not.toContain(link);
       if (path.endsWith("/update")) expect(link).toBeTruthy();
+    }
+  });
+
+  it("keeps an imported key out of the logs when a public update license lookup fails", async () => {
+    const world = await seedWorld();
+    const key = "SYNTHETIC-IMPORTED-LICENSE";
+    await seedLicense(world, { key });
+    await env.DB.prepare("ALTER TABLE licenses RENAME TO licenses_unavailable").run();
+    try {
+      const { logs, body } = await captureExchange(
+        new Request(`https://api.ownkey.dev/v1/products/${world.product.id}/update`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key }),
+        }),
+      );
+      expect(JSON.parse(body)).toEqual({ error: { code: "internal", message: "Internal error" } });
+      expect(logs).toContain("License lookup failed");
+      expect(logs).not.toContain(key);
+    } finally {
+      await env.DB.prepare("ALTER TABLE licenses_unavailable RENAME TO licenses").run();
     }
   });
 
