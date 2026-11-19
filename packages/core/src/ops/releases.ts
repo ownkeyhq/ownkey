@@ -1,10 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { planGrants, plans, releaseAssets, releases } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import { newId } from "../ids";
-import { chooseAsset, visibleTo } from "../releases/choose";
+import { type AssetTarget, chooseAsset, chooseTargetAsset, visibleTo } from "../releases/choose";
 import { compareVersions, isVersion } from "../releases/semver";
 import { putOnce, storedSha256 } from "../releases/store";
 import type { OpContext } from "./context";
@@ -55,6 +55,10 @@ type AssetRow = typeof releaseAssets.$inferSelect;
 type AssetOut = z.input<typeof assetOut>;
 type ReleaseOut = z.input<typeof releaseOut>;
 
+function newestFirst(a: ReleaseRow, b: ReleaseRow): number {
+  return compareVersions(b.version, a.version);
+}
+
 function toAsset(row: AssetRow): AssetOut {
   return {
     id: row.id,
@@ -104,9 +108,7 @@ async function withAssets(ctx: OpContext, rows: ReleaseRow[]): Promise<ReleaseOu
         )),
     );
   }
-  return rows
-    .sort((a, b) => compareVersions(b.version, a.version))
-    .map((row) => toRelease(row, assets));
+  return rows.sort(newestFirst).map((row) => toRelease(row, assets));
 }
 
 async function findRelease(ctx: OpContext, releaseId: string) {
@@ -132,15 +134,16 @@ export async function purgeLatest(ctx: OpContext, productId: string): Promise<vo
   await ctx.cache?.delete(latestCacheKey(productId));
 }
 
+function stableForProduct(productId: string) {
+  return and(eq(releases.productId, productId), eq(releases.channel, "stable"));
+}
+
 // The Cache API is per data center: a purge reaches this one, the others expire within 5 minutes.
 async function stableReleases(ctx: OpContext, productId: string): Promise<ReleaseOut[]> {
   const key = latestCacheKey(productId);
   const cached = await ctx.cache?.match(key);
   if (cached) return (await cached.json()) as ReleaseOut[];
-  const rows = await ctx.db
-    .select()
-    .from(releases)
-    .where(and(eq(releases.productId, productId), eq(releases.channel, "stable")));
+  const rows = await ctx.db.select().from(releases).where(stableForProduct(productId));
   const list = (await withAssets(ctx, rows)).filter(
     (r) => r.yanked_at === null && r.assets.length > 0,
   );
@@ -163,6 +166,40 @@ export async function latestFor(ctx: OpContext, productId: string, planId: strin
     if (asset !== null) return { release: { ...release, assets: visible }, asset };
   }
   return { release: null, asset: null };
+}
+
+export async function latestPublicRelease(
+  ctx: OpContext,
+  productId: string,
+  planId: string | null,
+  target: AssetTarget,
+) {
+  const rows = await ctx.db
+    .select()
+    .from(releases)
+    .where(
+      and(
+        stableForProduct(productId),
+        eq(releases.sellerId, ctx.auth.sellerId),
+        isNull(releases.yankedAt),
+        exists(
+          ctx.db
+            .select({ id: releaseAssets.id })
+            .from(releaseAssets)
+            .where(
+              and(
+                eq(releaseAssets.releaseId, releases.id),
+                eq(releaseAssets.sellerId, ctx.auth.sellerId),
+              ),
+            ),
+        ),
+      ),
+    );
+  const [release] = rows.sort(newestFirst);
+  if (!release) return { release: null, asset: null };
+  if (planId === null) return { release, asset: null };
+  const [withFiles] = await withAssets(ctx, [release]);
+  return { release, asset: chooseTargetAsset(withFiles?.assets ?? [], planId, target) };
 }
 
 async function checkPlans(ctx: OpContext, productId: string, planIds: string[]): Promise<void> {

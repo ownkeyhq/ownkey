@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { licenses, planGrants, plans, products } from "../db/schema";
 import type { Db } from "../ops/context";
 
@@ -68,7 +68,14 @@ export async function licenseForProduct(
       and(eq(planGrants.planId, licenses.planId), eq(planGrants.productId, product.id)),
     )
     .where(and(eq(licenses.sellerId, product.sellerId), eq(licenses.keyNormalized, normalized)))
-    .limit(1);
+    .limit(1)
+    .catch((error: unknown) => {
+      // Drizzle includes the bound license key in its query error.
+      if (error instanceof DrizzleQueryError) {
+        throw new Error("License lookup failed", { cause: error.cause });
+      }
+      throw error;
+    });
   return row ?? null;
 }
 

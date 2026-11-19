@@ -112,7 +112,13 @@ function scalar(value: unknown): string {
   return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
 }
 
-export function createClient(options: ClientOptions) {
+export interface Client {
+  call<N extends OpName>(name: N, input: Input<N>, upload?: Upload): Promise<Output<N>>;
+}
+
+export function createClient(options: Omit<ClientOptions, "key"> & { key?: never }): Client;
+export function createClient(options: ClientOptions): Client;
+export function createClient(options: Omit<ClientOptions, "key"> & { key?: string }): Client {
   const send = options.fetch ?? ((input, init) => fetch(input, init));
   const base = options.baseUrl.replace(/\/+$/, "");
 
@@ -130,7 +136,8 @@ export function createClient(options: ClientOptions) {
       delete rest[param];
     }
     const url = new URL(base + path);
-    const headers: Record<string, string> = { Authorization: `Bearer ${options.key}` };
+    const headers: Record<string, string> = {};
+    if (options.key !== undefined) headers.Authorization = `Bearer ${options.key}`;
     const init: RequestInit & { duplex?: "half" } = { method: op.method, headers };
     if (op.location === "query") {
       for (const [field, value] of Object.entries(rest)) {
@@ -173,5 +180,3 @@ export function createClient(options: ClientOptions) {
     },
   };
 }
-
-export type Client = ReturnType<typeof createClient>;

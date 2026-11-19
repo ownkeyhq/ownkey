@@ -4,6 +4,11 @@ export interface ChoosableAsset {
   replaces?: string | null;
 }
 
+export interface AssetTarget {
+  platform?: string | undefined;
+  arch?: string | undefined;
+}
+
 export function suffixed(filename: string, suffix: string): string {
   const dot = filename.lastIndexOf(".");
   const slug =
@@ -37,4 +42,43 @@ export function chooseAsset<A extends ChoosableAsset>(
 
 export function visibleTo<A extends ChoosableAsset>(assets: A[], planId: string | null): A[] {
   return assets.filter((a) => !restricted(a) || (planId !== null && a.plan_ids.includes(planId)));
+}
+
+export function chooseTargetAsset<
+  A extends ChoosableAsset & { platform: string | null; arch: string | null },
+>(assets: A[], planId: string, target: AssetTarget): A | null {
+  const shared = new Map<string, { asset: A; rank: number }>();
+  const replacements = new Map<string, { asset: A; rank: number }>();
+  for (const asset of visibleTo(assets, planId)) {
+    if (asset.platform !== null && asset.platform !== target.platform) continue;
+    if (asset.arch !== null && asset.arch !== target.arch) continue;
+    const rank = Number(asset.platform !== null) + Number(asset.arch !== null);
+    if (!restricted(asset)) {
+      shared.set(asset.filename, { asset, rank });
+    } else if (asset.replaces) {
+      const current = replacements.get(asset.replaces);
+      if (
+        current === undefined ||
+        rank > current.rank ||
+        (rank === current.rank && asset.filename.localeCompare(current.asset.filename) < 0)
+      ) {
+        replacements.set(asset.replaces, { asset, rank });
+      }
+    }
+  }
+
+  const updates = [...shared.values()];
+  for (const [filename, replacement] of replacements) {
+    const base = shared.get(filename);
+    if (base !== undefined) {
+      replacement.rank = Math.max(base.rank, replacement.rank);
+      base.rank = replacement.rank;
+    }
+    updates.push(replacement);
+  }
+  const bestRank = updates.reduce((best, { rank }) => Math.max(best, rank), -1);
+  return chooseAsset(
+    updates.filter(({ rank }) => rank === bestRank).map(({ asset }) => asset),
+    planId,
+  );
 }

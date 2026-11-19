@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { stateOf } from "../licenses/access";
 import { activate, deactivate, findActivation, touch } from "../licenses/activations";
-import { admit, resolve } from "../licenses/service";
+import { admit, publicUpdateInfo, resolve } from "../licenses/service";
 import { defineOp, Refusal } from "./registry";
 
 const key = z.string().min(1).max(200).describe("the license key");
 const siteUrl = z.string().min(1).max(500).describe("the site's home URL");
 const productId = z.string().min(1).max(80).describe("product id");
+const assetTarget = z.string().min(1).max(80).optional();
 const kind = z.enum(["production", "staging", "local"]);
 
 const notFound = () => new Refusal("license_not_found", "No license for this key and product", 404);
@@ -18,6 +19,31 @@ const activationOut = z.object({
 });
 
 export const publicLicenseOps = [
+  defineOp({
+    name: "releases.checkUpdate",
+    summary:
+      "Check the latest published stable version without a seller key. An eligible license gets a one-hour download link when an asset matches the requested platform and architecture.",
+    scope: "public",
+    input: z.object({
+      product_id: productId,
+      key: z.string().max(200).optional().describe("the license key"),
+      platform: assetTarget.describe("exact asset platform; untagged assets are generic"),
+      arch: assetTarget.describe("exact asset architecture; untagged assets are generic"),
+    }),
+    output: z.object({
+      version: z.string().nullable().describe("null when there is no published stable release"),
+      notes: z.string().nullable(),
+      download_link: z.string().nullable().describe("null when no download is available"),
+    }),
+    http: { method: "POST", path: "/v1/products/{product_id}/update" },
+    handler: async (ctx, input) => {
+      const key = input.key ?? "";
+      await admit(ctx, key);
+      const { product, license } = await resolve(ctx, input.product_id, key);
+      if (product === null) return { version: null, notes: null, download_link: null };
+      return publicUpdateInfo(ctx, product, license, input);
+    },
+  }),
   defineOp({
     name: "licenses.validate",
     summary:
