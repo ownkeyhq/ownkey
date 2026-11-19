@@ -6,6 +6,7 @@ import { api, type Json } from "./helpers";
 import {
   drain,
   invoice,
+  order,
   post,
   seedWorld,
   subscription,
@@ -283,6 +284,57 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
       .bind(world.seller.sellerId)
       .first<Json>();
     expect(row).toEqual({ n: paid + renewals, imported: paid + renewals, linked: paid + renewals });
+  });
+
+  it("records order and invoice tax evidence for new imported payments", async () => {
+    const orders = all[`/v1/orders?filter[store_id]=${store}&page[size]=100`];
+    const invoices = all[`/v1/subscription-invoices?filter[store_id]=${store}&page[size]=100`];
+    orders.data = [
+      ...orders.data,
+      {
+        id: "81001",
+        attributes: { ...order("81001", { total: 3900, tax: 623 }), tax_inclusive: true },
+      },
+    ];
+    invoices.data = [
+      ...invoices.data,
+      {
+        id: "81002",
+        attributes: { ...invoice({ total: 3900, tax: 0 }), tax_inclusive: false },
+      },
+    ];
+    const res = await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: world.connection,
+      parts: ["payments"],
+    });
+    expect(res.status, res.text).toBe(200);
+    const { results } = await env.DB.prepare(
+      `SELECT external_payment_id, amount, tax_amount, fee_amount, net_amount, currency, tax_behavior
+       FROM payments WHERE connection_id = ? AND external_payment_id IN ('81001', 'invoice:81002')
+         AND imported_at IS NOT NULL ORDER BY external_payment_id`,
+    )
+      .bind(world.connection)
+      .all<Json>();
+    expect(results).toEqual([
+      {
+        external_payment_id: "81001",
+        amount: 3277,
+        tax_amount: 623,
+        fee_amount: null,
+        net_amount: null,
+        currency: "USD",
+        tax_behavior: "inclusive",
+      },
+      {
+        external_payment_id: "invoice:81002",
+        amount: 3900,
+        tax_amount: 0,
+        fee_amount: null,
+        net_amount: null,
+        currency: "USD",
+        tax_behavior: "exclusive",
+      },
+    ]);
   });
 
   it("locks the subscription's current item price, the larger limit, and the activations' kinds", async () => {

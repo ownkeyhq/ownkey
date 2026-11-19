@@ -12,6 +12,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { lemonSqueezyPaymentMoney } from "./money";
 
 const int = z.number().int();
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
@@ -26,6 +27,7 @@ export const lsOrder = z.object({
   status: z.string(),
   total: int,
   tax: int,
+  tax_inclusive: z.unknown().optional(),
   refunded_amount: int,
   refunded_at: time.nullable(),
   created_at: time,
@@ -44,6 +46,7 @@ export const lsInvoice = z.object({
   status: z.string(),
   total: int,
   tax: int,
+  tax_inclusive: z.unknown().optional(),
   refunded_amount: int,
   refunded_at: time.nullable(),
   created_at: time,
@@ -115,6 +118,8 @@ export interface Scope {
   now: string;
   importedAt: string | null;
 }
+
+export type PaymentScope = Scope & { paymentMoneyColumns: boolean };
 
 const paidStatuses = new Set(["paid", "refunded", "partial_refund", "chargeback"]);
 
@@ -209,10 +214,11 @@ function refundOf(
 }
 
 // order_created and order_refunded carry the whole order: the payment is recorded from either.
-export function orderRecords(s: Scope, order: LsOrder): Statement[] {
+export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
   if (!paidStatuses.has(order.status)) return [];
   const mail = email(order.user_email);
   const license = licenseOfOrder(s.sellerId, order.id);
+  const money = lemonSqueezyPaymentMoney(order);
   return [
     ...upsertCustomer(s, {
       externalId: order.customer_id,
@@ -232,8 +238,9 @@ export function orderRecords(s: Scope, order: LsOrder): Statement[] {
         externalSubscriptionId: null,
         externalOrderId: order.id,
         kind: "new",
-        amount: order.total - order.tax,
-        currency: order.currency,
+        amount: money.amount ?? order.total - order.tax,
+        currency: money.currency ?? order.currency,
+        money: s.paymentMoneyColumns ? money : null,
         paidAt: isoOf(order.created_at),
         importedAt: s.importedAt,
       },
@@ -246,7 +253,7 @@ export function orderRecords(s: Scope, order: LsOrder): Statement[] {
 
 // An initial invoice is the order's own money; its refund is the order's refund.
 export function invoiceRecords(
-  s: Scope,
+  s: PaymentScope,
   invoice: LsInvoice,
   orderIdOfInitial: string | null,
 ): Statement[] {
@@ -261,6 +268,7 @@ export function invoiceRecords(
   }
   const mail = email(invoice.user_email);
   const license = licenseOfSubscription(s.connectionId, subscriptionId);
+  const money = lemonSqueezyPaymentMoney(invoice);
   return [
     insertPayment(
       s.d1,
@@ -274,8 +282,9 @@ export function invoiceRecords(
         externalSubscriptionId: subscriptionId,
         externalOrderId: null,
         kind: invoice.billing_reason === "renewal" ? "renewal" : "upgrade",
-        amount: invoice.total - invoice.tax,
-        currency: invoice.currency,
+        amount: money.amount ?? invoice.total - invoice.tax,
+        currency: money.currency ?? invoice.currency,
+        money: s.paymentMoneyColumns ? money : null,
         paidAt: isoOf(invoice.created_at),
         importedAt: s.importedAt,
       },

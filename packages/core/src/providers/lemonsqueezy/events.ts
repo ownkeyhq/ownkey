@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { type connections, payments, plans, providerPrices, subscriptions } from "../../db/schema";
 import { toHex } from "../../encoding";
-import type { Statement } from "../../licenses/ledger";
+import { hasPaymentMoneyColumns, type Statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
 import type { LemonSqueezy } from "./client";
 import {
@@ -189,7 +189,8 @@ export async function applyWebhook(
     return parsed.data;
   };
   if (name === "order_created" || name === "order_refunded") {
-    return orderRecords(s, parse(lsOrder));
+    const order = parse(lsOrder);
+    return orderRecords({ ...s, paymentMoneyColumns: await hasPaymentMoneyColumns(s.d1) }, order);
   }
   if (subscriptionEvents.has(name)) {
     if (event.data.type !== "subscriptions") {
@@ -203,7 +204,9 @@ export async function applyWebhook(
       invoice.billing_reason === "initial" && invoice.refunded_amount > 0
         ? await orderOfSubscription(ctx, connection.id, String(invoice.subscription_id))
         : null;
-    return invoiceRecords(s, invoice, orderId);
+    const paymentMoneyColumns =
+      invoice.billing_reason !== "initial" && (await hasPaymentMoneyColumns(s.d1));
+    return invoiceRecords({ ...s, paymentMoneyColumns }, invoice, orderId);
   }
   if (name === "subscription_payment_failed") {
     return pastDueRecords(s, parse(lsInvoice));
