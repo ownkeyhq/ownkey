@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { accountUrlOf } from "../account/brand";
 import {
   brands,
   checkouts,
@@ -114,13 +115,6 @@ async function productMapping(ctx: OpContext, connectionId: string, planId: stri
   return { productId: price.externalProductId, amount: price.amount, currency: price.currency };
 }
 
-export function accountUrlOf(
-  ctx: OpContext,
-  brand: { slug: string; accountUrl: string | null },
-): string {
-  return brand.accountUrl ?? `${ctx.apiOrigin}/account/${brand.slug}`;
-}
-
 async function openCheckout(ctx: OpContext, licenseId: string): Promise<CheckoutRow | null> {
   const [row] = await ctx.db
     .select()
@@ -187,7 +181,7 @@ export async function createRenewalCheckout(
     name: row.customer.name,
     externalCustomerId: row.customer.id,
     ownkeyCheckoutId: id,
-    successUrl: accountUrlOf(ctx, brand),
+    successUrl: await accountUrlOf(ctx, brand),
   });
   try {
     await ctx.db.insert(checkouts).values({
@@ -275,7 +269,7 @@ export async function createPlanCheckout(
     name: customer.name ?? buyer.name,
     externalCustomerId: customer.id,
     ownkeyCheckoutId: id,
-    successUrl: accountUrlOf(ctx, brand),
+    successUrl: await accountUrlOf(ctx, brand),
   });
   await ctx.db.insert(checkouts).values({
     id,

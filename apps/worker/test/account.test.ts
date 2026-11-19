@@ -1,7 +1,7 @@
 import { createExecutionContext, createMessageBatch, env, SELF } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { api, clientIp, type Json, origin } from "./helpers";
+import { api, clientIp, type Json, origin, seedCatalog, seedSeller } from "./helpers";
 import {
   brandSite,
   deliverPolar,
@@ -91,17 +91,24 @@ async function forgetLinks(email: string) {
     .run();
 }
 
-async function linkFor(email: string, returnUrl?: string): Promise<string> {
+async function linkFor(
+  email: string,
+  returnUrl?: string,
+  brand = world.brand.slug,
+): Promise<string> {
   await forgetLinks(email);
   const before = queued.length;
   const res = await post("/v1/account/sign-in-links", {
-    brand: world.brand.slug,
+    brand,
     email,
     ...(returnUrl ? { return_url: returnUrl } : {}),
   });
   expect(res).toMatchObject({ status: 200, body: { sent: true } });
   await vi.waitFor(() => expect(queued.length).toBe(before + 1));
-  const message = queued[before];
+  return (await deliveredLink(queued[before])).href;
+}
+
+async function deliveredLink(message: Json): Promise<URL> {
   const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "x" });
   const batch = createMessageBatch("ownkey-email-staging", [
     { id: "m", timestamp: new Date(), attempts: 1, body: message },
@@ -111,7 +118,7 @@ async function linkFor(email: string, returnUrl?: string): Promise<string> {
   send.mockRestore();
   const link = /https:\/\/\S+/.exec(text)?.[0];
   if (!link) throw new Error("no link in the email");
-  return link;
+  return new URL(link);
 }
 
 const codeOf = (link: string) => new URL(link).hash.replace("#ownkey_code=", "");
@@ -247,7 +254,13 @@ describe("rule-15: embed tokens and the account iframe", () => {
         "null",
     );
     expect(config).toEqual({
-      brand: { slug: world.brand.slug, name: "Lazy Blocks", logo_url: null, colors: {} },
+      brand: {
+        id: world.brand.id,
+        slug: world.brand.slug,
+        name: "Lazy Blocks",
+        logo_url: null,
+        colors: {},
+      },
       embed_origins: [brandSite],
       api_origin: origin,
     });
@@ -525,5 +538,121 @@ describe("review round 1", () => {
     await post("/v1/account/sign-in-links", { brand: world.brand.slug, email: buyer });
     await new Promise((r) => setTimeout(r, 500));
     expect(queued.length).toBe(before);
+  });
+});
+
+describe("customer accounts for brands with the same slug", () => {
+  it("keeps the original slug and signs each buyer into the matching seller's account", async () => {
+    const suffix = `-${"a".repeat(48)}`;
+    const firstSeller = await seedSeller("First storefront");
+    const first = await seedCatalog(firstSeller, suffix);
+    const { slug } = first.brand;
+    const email = "shared-buyer@example.test";
+    await env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)")
+      .bind("cus_firststorefront", firstSeller.sellerId, email)
+      .run();
+    const originalLink = await linkFor(email, undefined, slug);
+    const hosted = `${origin}/account`;
+    expect(new URL(originalLink).pathname).toBe(`/account/${slug}`);
+    expect((await SELF.fetch(`${hosted}/${slug}`)).status).toBe(200);
+
+    const secondSeller = await seedSeller("Second storefront");
+    const second = await seedCatalog(secondSeller, suffix);
+    const secondOrigin = "https://second-storefront.example.test";
+    await api(secondSeller.admin, "PATCH", `/v1/brands/${second.brand.id}`, {
+      name: "Second storefront",
+      embed_origins: [secondOrigin],
+    });
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)").bind(
+        "cus_secondstorefront",
+        secondSeller.sellerId,
+        email,
+      ),
+      ...[first, second].map(({ product, plan }, i) => {
+        const seller = i === 0 ? firstSeller : secondSeller;
+        const customer = i === 0 ? "cus_firststorefront" : "cus_secondstorefront";
+        return env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')`,
+        ).bind(
+          `lic_storefront${i}`,
+          seller.sellerId,
+          `FIXTURE-${i}`,
+          `FIXTURE-${i}`,
+          product.id,
+          plan.id,
+          customer,
+        );
+      }),
+    ]);
+
+    for (const [ref, catalog, index] of [
+      [slug, first, 0],
+      [second.brand.id, second, 1],
+    ] as const) {
+      const page = await SELF.fetch(`${hosted}/${ref}`);
+      expect(page.status, `account page for storefront ${index}`).toBe(200);
+      expect(page.headers.get("content-security-policy")).toContain(
+        `frame-ancestors ${index === 0 ? "'none'" : secondOrigin}`,
+      );
+      const html = await page.text();
+      const config = JSON.parse(
+        /<script id="ownkey-config" type="application\/json">(.*?)<\/script>/.exec(html)?.[1] ??
+          "null",
+      );
+      expect(config.brand).toMatchObject({ id: catalog.brand.id, slug });
+      const link = await linkFor(email, undefined, ref);
+      expect(new URL(link).pathname).toBe(`/account/${ref}`);
+      const session = await post("/v1/account/sessions", { code: codeOf(link) });
+      expect(session.status).toBe(200);
+      const account = await api(session.body.token, "GET", `/v1/account?brand=${config.brand.id}`);
+      expect(account.status).toBe(200);
+      expect(account.body.licenses.map(({ id }: Json) => id)).toEqual([`lic_storefront${index}`]);
+    }
+
+    const oldSession = await post("/v1/account/sessions", { code: codeOf(originalLink) });
+    expect(oldSession.status).toBe(200);
+    const oldAccount = await api(oldSession.body.token, "GET", `/v1/account?brand=${slug}`);
+    expect(oldAccount.status).toBe(200);
+    expect(oldAccount.body.licenses.map(({ id }: Json) => id)).toEqual(["lic_storefront0"]);
+
+    const secondId = second.brand.id;
+    const inline = await linkFor(email, `${secondOrigin}/account?tab=keys#old`, secondId);
+    expect(inline).toMatch(`${secondOrigin}/account?tab=keys#ownkey_code=`);
+    const hostedFallback = await linkFor(email, `${hosted}/${slug}`, secondId);
+    expect(new URL(hostedFallback).pathname).toBe(`/account/${secondId}`);
+
+    const before = queued.length;
+    const admin = await api(
+      secondSeller.admin,
+      "POST",
+      "/v1/customers/cus_secondstorefront/sign-in-link",
+      { brand: slug },
+    );
+    expect(admin).toMatchObject({ status: 200, body: { sent: true } });
+    expect(queued).toHaveLength(before + 1);
+    expect((await deliveredLink(queued[before])).pathname).toBe(`/account/${secondId}`);
+
+    const resend = async () => {
+      const resent = await api(
+        secondSeller.admin,
+        "POST",
+        "/v1/licenses/lic_storefront1/resend-email",
+      );
+      expect(resent.status).toBe(200);
+      return (await deliveredLink({ emailId: resent.body.id })).href;
+    };
+    expect(await resend()).toBe(`${hosted}/${secondId}`);
+    for (const [configured, expected] of [
+      [`${hosted}/${slug}?tab=keys`, `${hosted}/${secondId}?tab=keys`],
+      [`${secondOrigin}/account`, `${secondOrigin}/account`],
+    ]) {
+      const updated = await api(secondSeller.admin, "PATCH", `/v1/brands/${secondId}`, {
+        account_url: configured,
+      });
+      expect(updated.status).toBe(200);
+      expect(await resend()).toBe(expected);
+    }
   });
 });

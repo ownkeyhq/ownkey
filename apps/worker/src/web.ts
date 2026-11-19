@@ -129,6 +129,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
       "/account.html",
       {
         brand: {
+          id: brand.id,
           slug: brand.slug,
           name: brand.name,
           logo_url: brand.logoUrl,

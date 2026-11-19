@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
+import { publicBrand, signInTarget } from "../account/brand";
 import {
   claimSignInCode,
   customerSessionMs,
@@ -33,36 +34,6 @@ import { latestFor } from "./releases";
 import { id, timestamps } from "./shared";
 
 type BrandRow = typeof brands.$inferSelect;
-
-export async function publicBrand(ctx: OpContext, ref: string): Promise<BrandRow | null> {
-  if (!/^[a-z0-9_-]{1,80}$/.test(ref)) return null;
-  const rows = await ctx.db
-    .select()
-    .from(brands)
-    .where(or(eq(brands.id, ref), eq(brands.slug, ref)))
-    .limit(2);
-  return rows.length === 1 ? (rows[0] as BrandRow) : null;
-}
-
-export function signInTarget(
-  ctx: OpContext,
-  brand: BrandRow,
-  returnUrl: string | undefined,
-): string {
-  const hosted = `${ctx.apiOrigin}/account/${brand.slug}`;
-  if (returnUrl === undefined) return hosted;
-  let url: URL;
-  try {
-    url = new URL(returnUrl);
-  } catch {
-    return hosted;
-  }
-  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return hosted;
-  if (url.origin === ctx.apiOrigin && url.pathname === `/account/${brand.slug}`) return hosted;
-  if (!brand.embedOrigins.includes(url.origin)) return hosted;
-  url.hash = "";
-  return url.toString();
-}
 
 const email = z
   .email()
@@ -185,6 +156,7 @@ export const accountOps = [
           .where(and(eq(customers.sellerId, brand.sellerId), eq(customers.email, input.email)))
           .limit(1);
         if (!customer) return;
+        const target = await signInTarget(ctx, brand, input.return_url);
         const { token } = await issueSession(
           ctx.d1,
           "signin_code",
@@ -200,7 +172,7 @@ export const accountOps = [
             customerId: customer.id,
             brandId: brand.id,
             to: customer.email,
-            link: `${signInTarget(ctx, brand, input.return_url)}#ownkey_code=${token}`,
+            link: `${target}#ownkey_code=${token}`,
           },
           true,
         );
@@ -434,7 +406,7 @@ export const accountOps = [
         .limit(1);
       const back =
         brand && input.return_url !== undefined
-          ? signInTarget(ctx, brand.brands, input.return_url)
+          ? await signInTarget(ctx, brand.brands, input.return_url)
           : null;
       const url = await customerPortalUrl(await polarFor(ctx, connection), account.external, back);
       return { url };
@@ -471,6 +443,7 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const customer = await findCustomer(ctx, input.customer);
       const brand = await brandOrRefuse(ctx, input.brand);
+      const target = await signInTarget(ctx, brand, undefined);
       const { token } = await issueSession(
         ctx.d1,
         "signin_code",
@@ -486,7 +459,7 @@ export const accountOps = [
           customerId: customer.id,
           brandId: brand.id,
           to: customer.email,
-          link: `${signInTarget(ctx, brand, undefined)}#ownkey_code=${token}`,
+          link: `${target}#ownkey_code=${token}`,
         },
         false,
       );

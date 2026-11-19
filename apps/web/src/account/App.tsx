@@ -98,7 +98,7 @@ function SignInForm({ page, notice }: { page: Page; notice: Notice }) {
     setState("sending");
     setError(null);
     const input: { brand: string; email: string; return_url?: string } = {
-      brand: page.brand.slug,
+      brand: page.brand.id,
       email: email.trim(),
     };
     if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
@@ -190,7 +190,7 @@ function SignedIn({
   const refresh = useCallback(
     (quiet: boolean) => {
       if (!quiet) setLoad({ kind: "loading" });
-      api.get(token, page.brand.slug).then(
+      api.get(token, page.brand.id).then(
         (account) => setLoad({ kind: "ok", account }),
         (error: unknown) => {
           fail(error);
@@ -198,7 +198,7 @@ function SignedIn({
         },
       );
     },
-    [token, page.brand.slug, fail],
+    [token, page.brand.id, fail],
   );
 
   useEffect(() => refresh(false), [refresh]);
