@@ -254,7 +254,13 @@ describe("rule-15: embed tokens and the account iframe", () => {
         "null",
     );
     expect(config).toEqual({
-      brand: { slug: world.brand.slug, name: "Lazy Blocks", logo_url: null, colors: {} },
+      brand: {
+        id: world.brand.id,
+        slug: world.brand.slug,
+        name: "Lazy Blocks",
+        logo_url: null,
+        colors: {},
+      },
       embed_origins: [brandSite],
       api_origin: origin,
     });

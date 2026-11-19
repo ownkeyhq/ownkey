@@ -1,3 +1,4 @@
+export { publicBrand } from "./account/brand";
 export { authenticate, bearerKey, generateApiKey, hashApiKey, keyModeFor } from "./auth/api-keys";
 export { endSession, findSession } from "./auth/sessions";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
@@ -19,7 +20,6 @@ export { newLicenseKey } from "./licenses/keys";
 export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
-export { publicBrand } from "./ops/account";
 export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { registry } from "./ops/index";

@@ -2,7 +2,7 @@ import { allowedParent, type ParentMessage, readParentMessage, takeCode } from "
 import { readConfig } from "../shared/config.ts";
 
 export interface Brand {
-  slug: string;
+  id: string;
   name: string;
   logoUrl: string | null;
   primary: unknown;
@@ -34,7 +34,7 @@ export function readPage(): Page {
   const back = embedded ? search.get("return") : location.href;
   return {
     brand: {
-      slug: text(brand.slug),
+      id: text(brand.id),
       name: text(brand.name),
       logoUrl: text(brand.logo_url) || null,
       primary: colors.primary,

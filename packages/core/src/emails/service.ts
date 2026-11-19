@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { accountUrlOf } from "../billing/checkouts";
+import { accountUrlOf } from "../account/brand";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, products } from "../db/schema";
 import { newId } from "../ids";
@@ -115,7 +115,7 @@ async function render(
         brandName,
         productName: license.productName,
         key: license.key,
-        accountUrl: accountUrlOf(ctx, brand),
+        accountUrl: await accountUrlOf(ctx, brand),
       }),
       fromName,
       replyTo,
