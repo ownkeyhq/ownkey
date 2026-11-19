@@ -22,7 +22,13 @@ async function hostedAccountUrl(ctx: OpContext, brand: Brand): Promise<string> {
 }
 
 export async function accountUrlOf(ctx: OpContext, brand: Brand): Promise<string> {
-  return brand.accountUrl ?? hostedAccountUrl(ctx, brand);
+  if (brand.accountUrl === null) return hostedAccountUrl(ctx, brand);
+  const url = URL.parse(brand.accountUrl);
+  if (url?.origin === ctx.apiOrigin && url.pathname === `/account/${brand.slug}`) {
+    const hosted = await hostedAccountUrl(ctx, brand);
+    if (hosted !== `${url.origin}${url.pathname}`) return `${hosted}${url.search}${url.hash}`;
+  }
+  return brand.accountUrl;
 }
 
 export async function signInTarget(

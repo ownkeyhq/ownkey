@@ -634,12 +634,25 @@ describe("customer accounts for brands with the same slug", () => {
     expect(queued).toHaveLength(before + 1);
     expect((await deliveredLink(queued[before])).pathname).toBe(`/account/${secondId}`);
 
-    const resent = await api(
-      secondSeller.admin,
-      "POST",
-      "/v1/licenses/lic_storefront1/resend-email",
-    );
-    expect(resent.status).toBe(200);
-    expect((await deliveredLink({ emailId: resent.body.id })).href).toBe(`${hosted}/${secondId}`);
+    const resend = async () => {
+      const resent = await api(
+        secondSeller.admin,
+        "POST",
+        "/v1/licenses/lic_storefront1/resend-email",
+      );
+      expect(resent.status).toBe(200);
+      return (await deliveredLink({ emailId: resent.body.id })).href;
+    };
+    expect(await resend()).toBe(`${hosted}/${secondId}`);
+    for (const [configured, expected] of [
+      [`${hosted}/${slug}?tab=keys`, `${hosted}/${secondId}?tab=keys`],
+      [`${secondOrigin}/account`, `${secondOrigin}/account`],
+    ]) {
+      const updated = await api(secondSeller.admin, "PATCH", `/v1/brands/${secondId}`, {
+        account_url: configured,
+      });
+      expect(updated.status).toBe(200);
+      expect(await resend()).toBe(expected);
+    }
   });
 });

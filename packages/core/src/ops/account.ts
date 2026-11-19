@@ -156,6 +156,7 @@ export const accountOps = [
           .where(and(eq(customers.sellerId, brand.sellerId), eq(customers.email, input.email)))
           .limit(1);
         if (!customer) return;
+        const target = await signInTarget(ctx, brand, input.return_url);
         const { token } = await issueSession(
           ctx.d1,
           "signin_code",
@@ -171,7 +172,7 @@ export const accountOps = [
             customerId: customer.id,
             brandId: brand.id,
             to: customer.email,
-            link: `${await signInTarget(ctx, brand, input.return_url)}#ownkey_code=${token}`,
+            link: `${target}#ownkey_code=${token}`,
           },
           true,
         );
@@ -442,6 +443,7 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const customer = await findCustomer(ctx, input.customer);
       const brand = await brandOrRefuse(ctx, input.brand);
+      const target = await signInTarget(ctx, brand, undefined);
       const { token } = await issueSession(
         ctx.d1,
         "signin_code",
@@ -457,7 +459,7 @@ export const accountOps = [
           customerId: customer.id,
           brandId: brand.id,
           to: customer.email,
-          link: `${await signInTarget(ctx, brand, undefined)}#ownkey_code=${token}`,
+          link: `${target}#ownkey_code=${token}`,
         },
         false,
       );
