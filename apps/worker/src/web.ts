@@ -7,11 +7,12 @@ import {
   registry,
   runOp,
   sendUserSignIn,
+  signupRegistry,
   userAuth,
 } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
-import { type AppEnv, opContext, refusal } from "./context";
+import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
 
 const cookieName = "ownkey_session";
 const maxJsonBytes = 1_000_000;
@@ -98,6 +99,14 @@ function sameOrigin(c: Context<AppEnv>): boolean {
   return c.req.header("origin") === c.env.APP_ORIGIN;
 }
 
+function setSessionCookie(c: Context<AppEnv>, issued: { token: string; expiresAt: string }): void {
+  const maxAge = Math.floor((Date.parse(issued.expiresAt) - Date.now()) / 1000);
+  c.header(
+    "Set-Cookie",
+    `${cookieName}=${issued.token}; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=${maxAge}`,
+  );
+}
+
 const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
 const dashboardRefuses = new Set(["apiKeys.create"]);
@@ -142,10 +151,52 @@ export function mountWeb(app: Hono<AppEnv>): void {
     );
   });
 
-  app.get("/", async (c) => {
-    if (!onApp(c)) return notFound(c);
-    return page(c, "/dashboard.html", { api_origin: c.env.API_ORIGIN }, "'none'");
-  });
+  const dashboard = async (c: Context<AppEnv>) => {
+    const enabled = signupEnabled(c.env);
+    if (!onApp(c) || (c.req.path !== "/" && !enabled)) return notFound(c);
+    return page(
+      c,
+      "/dashboard.html",
+      { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
+      "'none'",
+    );
+  };
+  app.get("/", dashboard);
+  app.get("/signup", dashboard);
+  app.get("/signup/confirm", dashboard);
+
+  for (const op of signupRegistry.values()) {
+    app.post(op.http.path, async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!onApp(c) || !sameOrigin(c) || !signupEnabled(c.env)) return notFound(c);
+      try {
+        const result = await runOp(
+          signupRegistry,
+          {
+            ...mailOf(c.env),
+            auth: publicAuth,
+            d1: c.env.DB,
+            now: () => new Date(),
+            waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+            clientIp: c.req.header("cf-connecting-ip") ?? null,
+            rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+            linkKey: c.env.CREDENTIALS_KEY ?? "",
+          },
+          op.name,
+          await body(c),
+        );
+        if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+        if (op.name === "signup.createSession") {
+          setSessionCookie(c, result.data as { token: string; expiresAt: string });
+          return c.json({ signed_in: true });
+        }
+        return c.json(result.data as object);
+      } catch (error) {
+        if (error instanceof Refusal) return refusal(c, error);
+        throw error;
+      }
+    });
+  }
 
   app.get("/embed-test/:brand", async (c) => {
     if (!onApp(c) || c.env.ENVIRONMENT !== "staging") return notFound(c);
@@ -204,11 +255,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
           401,
         );
       }
-      const maxAge = Math.floor((Date.parse(issued.expiresAt) - Date.now()) / 1000);
-      c.header(
-        "Set-Cookie",
-        `${cookieName}=${issued.token}; HttpOnly; Secure; SameSite=Lax; Path=/app; Max-Age=${maxAge}`,
-      );
+      setSessionCookie(c, issued);
       return c.json({ signed_in: true });
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);

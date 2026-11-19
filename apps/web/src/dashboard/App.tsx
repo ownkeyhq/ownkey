@@ -1,5 +1,6 @@
 import { takeCode } from "@ownkey/embed";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { readConfig } from "../shared/config.ts";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { type Me, me, onSignedOut, session } from "./api.ts";
 import { ApiKeys } from "./pages/ApiKeys.tsx";
@@ -21,6 +22,7 @@ const notices: Record<Exclude<Notice, null>, string> = {
   expired: "This sign-in link is used or expired. Ask for a new one.",
   ended: "Your session ended. Sign in again.",
 };
+const signupEnabled = readConfig().signup_enabled === true;
 
 const sections = [
   ["customers", "Customers"],
@@ -33,24 +35,32 @@ const sections = [
 
 export function App() {
   const [state, setState] = useState<State>({ kind: "checking" });
+  const signingUp =
+    signupEnabled && (location.pathname === "/signup" || location.pathname === "/signup/confirm");
 
   const check = useCallback(async () => {
     const taken = takeCode(location.href);
     if (taken !== null) {
-      history.replaceState(history.state, "", taken.href);
+      if (!signingUp) history.replaceState(history.state, "", taken.href);
       try {
-        await session.exchange(taken.code);
+        await (signingUp ? session.exchangeSignup(taken.code) : session.exchange(taken.code));
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || (signingUp && error.status === 400))
+        ) {
+          if (signingUp) history.replaceState(history.state, "", "/signup");
           setState({ kind: "signedOut", notice: "expired" });
           return;
         }
         throw error;
       }
+      if (signingUp) history.replaceState(history.state, "", "/");
     }
     const user = await me();
+    if (signingUp && taken === null && user !== null) history.replaceState(history.state, "", "/");
     setState(user === null ? { kind: "signedOut", notice: null } : { kind: "signedIn", me: user });
-  }, []);
+  }, [signingUp]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -75,7 +85,7 @@ export function App() {
       </main>
     );
   }
-  if (state.kind === "signedOut") return <SignIn notice={state.notice} />;
+  if (state.kind === "signedOut") return <SignIn notice={state.notice} signingUp={signingUp} />;
   return (
     <Shell
       me={state.me}
@@ -86,16 +96,21 @@ export function App() {
   );
 }
 
-function SignIn({ notice }: { notice: Notice }) {
+function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boolean }) {
   const [email, setEmail] = useState("");
+  const [sellerName, setSellerName] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (state !== "idle") return;
     setState("sending");
     setError(null);
-    session.requestLink(email.trim()).then(
+    const request = signingUp
+      ? session.requestSignupLink(email.trim(), sellerName.trim())
+      : session.requestLink(email.trim());
+    request.then(
       () => setState("sent"),
       (failure: unknown) => {
         setState("idle");
@@ -111,8 +126,9 @@ function SignIn({ notice }: { notice: Notice }) {
         <section className="stack" aria-live="polite">
           <h1>Check your email</h1>
           <p className="wrap">
-            If {email.trim()} has a dashboard account, a sign-in link is on its way. It works once,
-            for 15 minutes.
+            {signingUp
+              ? `If ${email.trim()} can start a trial, a confirmation link is on its way. It works once, for 15 minutes.`
+              : `If ${email.trim()} has a dashboard account, a sign-in link is on its way. It works once, for 15 minutes.`}
           </p>
           <p>
             <button type="button" className="btn-link muted" onClick={() => setState("idle")}>
@@ -122,11 +138,28 @@ function SignIn({ notice }: { notice: Notice }) {
         </section>
       ) : (
         <form className="stack" onSubmit={submit}>
-          <h1>Sign in</h1>
+          <h1>{signingUp ? "Start your Ownkey trial" : "Sign in"}</h1>
+          {signingUp && <p>14 days free. No card required.</p>}
           {notice !== null && (
             <p className="notice" role="status">
-              {notices[notice]}
+              {signingUp && notice === "expired"
+                ? "This signup link is invalid or expired. Request a new one."
+                : notices[notice]}
             </p>
+          )}
+          {signingUp && (
+            <label className="field">
+              <span>Business name</span>
+              <input
+                className="input"
+                name="seller_name"
+                autoComplete="organization"
+                required
+                maxLength={120}
+                value={sellerName}
+                onChange={(event) => setSellerName(event.target.value)}
+              />
+            </label>
           )}
           <label className="field">
             <span>Email</span>
@@ -148,10 +181,17 @@ function SignIn({ notice }: { notice: Notice }) {
           )}
           <div>
             <button type="submit" className="btn btn-primary" disabled={state === "sending"}>
-              {state === "sending" ? "Sending…" : "Email me a sign-in link"}
+              {state === "sending"
+                ? "Sending…"
+                : signingUp
+                  ? "Email me a signup link"
+                  : "Email me a sign-in link"}
             </button>
           </div>
         </form>
+      )}
+      {signupEnabled && (
+        <p>{signingUp ? <a href="/">Sign in</a> : <a href="/signup">Start a free trial</a>}</p>
       )}
     </main>
   );

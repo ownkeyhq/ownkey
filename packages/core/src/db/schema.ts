@@ -65,6 +65,27 @@ export const sellerUsers = sqliteTable("seller_users", {
   role: text("role", { enum: ["owner", "admin", "support"] }).notNull(),
 });
 
+export const sellerSignupLinks = sqliteTable(
+  "seller_signup_links",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => newId("sgn")),
+    email: text("email").notNull(),
+    sellerName: text("seller_name").notNull(),
+    hash: text("hash").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    usedAt: text("used_at"),
+    sendingAt: text("sending_at"),
+    sentAt: text("sent_at"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("seller_signup_links_hash_unique").on(t.hash),
+    index("seller_signup_links_expires_idx").on(t.expiresAt),
+  ],
+);
+
 export const brands = sqliteTable(
   "brands",
   {

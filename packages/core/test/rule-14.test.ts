@@ -43,6 +43,8 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     "0d9a6e0e-1b2c-4d5e-8f90-123456789abc",
     "9f86d081884c7d659a2feaa0c55ad015",
     secretKey,
+    "okr_0123456789abcdefghjkmnpqrstvwxyz0",
+    "oku_0123456789abcdefghjkmnpqrstvwxyz0",
     "Bearer abc.def.ghi",
     `https://api.ownkey.dev/download/${token}`,
     `/download/${token}`,

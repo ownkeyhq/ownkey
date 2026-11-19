@@ -9,6 +9,7 @@ const secretFieldName =
 
 const secretPatterns: RegExp[] = [
   /\bok_(?:live|test)_[A-Za-z0-9]+/g,
+  /\bok[crsue]_[A-Za-z0-9]+/g,
   /\b[A-Z0-9]{2,8}(?:-[0-9A-Z]{4}){4}\b/gi,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   /\b[0-9a-f]{32}\b/gi,

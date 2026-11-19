@@ -4,6 +4,7 @@ const idPrefixes = [
   "sel",
   "usr",
   "sus",
+  "sgn",
   "brd",
   "con",
   "prd",

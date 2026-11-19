@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { exchangeSignupCode, type SignupContext, sendSignupLink } from "../auth/signup";
+import { isCredentialsKey } from "../crypto/secretbox";
+import { log } from "../log";
+import { createRegistry, defineOp, Refusal } from "./registry";
+
+async function limitSignup(ctx: SignupContext, key?: string) {
+  if (
+    !(await ctx.rateLimit("ip", `signup:${ctx.clientIp ?? "unknown"}`)) ||
+    (key !== undefined && !(await ctx.rateLimit("key", `signup:${key}`)))
+  ) {
+    throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+  }
+}
+
+export const signupRegistry = createRegistry<SignupContext>([
+  defineOp({
+    name: "signup.requestLink",
+    summary: "Request a seller signup link",
+    scope: "public",
+    http: { method: "POST", path: "/app/sign-up" },
+    input: z.object({
+      email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+      seller_name: z.string().trim().min(1).max(120),
+    }),
+    output: z.object({ sent: z.literal(true) }),
+    handler: async (ctx: SignupContext, input) => {
+      await limitSignup(ctx, input.email);
+      if (ctx.mailQueue === null || !isCredentialsKey(ctx.linkKey)) {
+        throw new Refusal("misconfigured", "Sign-up email is unavailable", 500);
+      }
+      ctx.waitUntil(
+        sendSignupLink(ctx, input.email, input.seller_name).catch(() =>
+          log("error", "signup link enqueue failed"),
+        ),
+      );
+      return { sent: true } as const;
+    },
+  }),
+  defineOp({
+    name: "signup.createSession",
+    summary: "Confirm a seller signup and start a trial",
+    scope: "public",
+    http: { method: "POST", path: "/app/sign-up/session" },
+    input: z.object({ code: z.string().max(36) }),
+    output: z.object({ token: z.string(), expiresAt: z.string() }),
+    handler: async (ctx: SignupContext, input) => {
+      await limitSignup(ctx);
+      const issued = await exchangeSignupCode(ctx, input.code);
+      if (issued === null) {
+        throw new Refusal(
+          "invalid_code",
+          "This signup link is invalid or expired. Request a new one.",
+          401,
+        );
+      }
+      return issued;
+    },
+  }),
+]);

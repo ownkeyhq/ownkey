@@ -50,17 +50,18 @@ The Worker also serves the transitional `/wp/v1` routes until their removal in M
 
 ### One operation, three entry points
 
-Every action is defined once: name, Zod input and output schemas, permission check, handler. The REST API (`/v1`), the OpenAPI document, the MCP tools and the CLI commands (through the SDK) are all generated from that registry. REST, MCP and CLI hold no logic of their own.
+Every action is defined once: name, Zod input and output schemas, permission check, handler. The REST API (`/v1`), the OpenAPI document, the MCP tools and the CLI commands (through the SDK) are all generated from that registry. REST, MCP and CLI hold no logic of their own. Seller signup operations use the same registry machinery on the dashboard origin.
 
 ## 3. Data
 
-Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). Two exceptions have no `seller_id`: `sellers`, and `users`, since one person can work for several sellers through `seller_users`. Money is an integer in minor units (cents) with a currency, always the recurring amount before tax.
+Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). The global tables are `sellers`, `users`, and `seller_signup_links`. A user can work for several sellers through `seller_users`. A signup link exists before the seller. Money is an integer in minor units (cents) with a currency, always the recurring amount before tax.
 
 | Table | Columns |
 |---|---|
 | `sellers` | name, plan, trial_ends_at |
 | `users` | email, name |
 | `seller_users` | seller_id, user_id, role (`owner`, `admin`, `support`) |
+| `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
 | `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id |
 | `products` | brand_id, slug, name, kind (`plugin`, `theme`, `app`), key_prefix, wp_slug |
@@ -230,6 +231,7 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 ## 7. Access
 
 * **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
+* **Seller signup (OWNKEY-140):** the dashboard requests a signup link with the seller name and email. The response is the same for a new or existing email. The link follows rule 17. Confirming the link creates the seller, its first owner and a dashboard session in one D1 batch. The 14-day trial starts at confirmation. Existing users sign in with their usual link. The dashboard owner can call the existing seller operations to set up the catalog. Dashboard API key issuance follows OWNKEY-177.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
 * **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless `plugins-api` sends `X-Ownkey-Client-IP` with a valid `proxy` key. Proxied requests stay subject to the per-license-key limit and a separate proxy limit (OWNKEY-178).
@@ -371,7 +373,7 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 * Cloudflare Email Service sends through the `send_email` binding. In the beta, external sellers send from a shared Ownkey domain, with the brand name in `From` and the seller's configured support address in `Reply-To` (OWNKEY-195). Our brands continue using their own sender domains. Custom sender domains for external sellers follow after the beta, once Cloudflare domain onboarding works with external DNS providers.
 * Templates: `license_issued` (key, product, link to the brand's account page), `login_link`, `renew_reminder` (a subscription that will not renew, for example after a provider closed, 30 days before `paid_until`), `license_expired` (licenses without automatic renewal, second phase).
-* Every email is logged in `emails`. A failed send retries through a Queue. The key is always visible in the account page if an email does not arrive.
+* Seller emails are logged in `emails`. The signup link uses the same Queue and the Ownkey sender. Its delivery status is recorded in `seller_signup_links` until the expired link is pruned. A failed send retries through a Queue. The key is always visible in the account page if an email does not arrive.
 * Renewal reminders for active subscriptions and failed-payment emails are the provider's job, not Ownkey's.
 
 ## 13. Customer account and embedding

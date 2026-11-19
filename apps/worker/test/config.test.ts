@@ -16,6 +16,12 @@ function withoutDatabaseIds(block: Block): Record<string, unknown> {
 }
 
 describe("wrangler config", () => {
+  it("ships with seller signup disabled in both named environments", () => {
+    for (const name of ["staging", "production"]) {
+      expect(config.env[name]?.vars).toMatchObject({ SELLER_SIGNUP_ENABLED: "false" });
+    }
+  });
+
   it.each([
     ["top level", config],
     ["staging", config.env.staging],

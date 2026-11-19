@@ -57,6 +57,9 @@ export async function me(): Promise<Me | null> {
 
 export const session = {
   requestLink: (email: string) => send("POST", "/app/sign-in", { email }),
+  requestSignupLink: (email: string, sellerName: string) =>
+    send("POST", "/app/sign-up", { email, seller_name: sellerName }),
   exchange: (code: string) => send("POST", "/app/session", { code }),
+  exchangeSignup: (code: string) => send("POST", "/app/sign-up/session", { code }),
   end: () => send("DELETE", "/app/session"),
 };
