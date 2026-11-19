@@ -11,7 +11,7 @@ export interface Upload {
 
 export interface OpHttp {
   method: HttpMethod;
-  path: `/v1/${string}`;
+  path: `/v1/${string}` | `/app/${string}`;
 }
 
 interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
@@ -24,15 +24,16 @@ interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
   upload?: boolean;
 }
 
-export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType> extends OpShape<I, O> {
-  handler: (ctx: OpContext, input: z.output<I>, upload: Upload | null) => Promise<z.input<O>>;
+export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType, C = OpContext>
+  extends OpShape<I, O> {
+  handler: (ctx: C, input: z.output<I>, upload: Upload | null) => Promise<z.input<O>>;
 }
 
-export interface Op extends OpShape<z.ZodObject, z.ZodType> {
-  handler: (ctx: OpContext, input: unknown, upload: Upload | null) => Promise<unknown>;
+export interface Op<C = OpContext> extends OpShape<z.ZodObject, z.ZodType> {
+  handler: (ctx: C, input: unknown, upload: Upload | null) => Promise<unknown>;
 }
 
-export type Registry = ReadonlyMap<string, Op>;
+export type Registry<C = OpContext> = ReadonlyMap<string, Op<C>>;
 
 export class Refusal extends Error {
   constructor(
@@ -51,18 +52,18 @@ export type OpResult =
 
 const opName = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z]*)+$/;
 
-export function defineOp<I extends z.ZodObject, O extends z.ZodType>(
-  definition: OpDefinition<I, O>,
-): Op {
-  return definition as unknown as Op;
+export function defineOp<I extends z.ZodObject, O extends z.ZodType, C = OpContext>(
+  definition: OpDefinition<I, O, C>,
+): Op<C> {
+  return definition as unknown as Op<C>;
 }
 
 export function pathParams(path: string): string[] {
   return [...path.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1] as string);
 }
 
-export function createRegistry(ops: readonly Op[]): Registry {
-  const registry = new Map<string, Op>();
+export function createRegistry<C>(ops: readonly Op<C>[]): Registry<C> {
+  const registry = new Map<string, Op<C>>();
   const routes = new Set<string>();
   for (const op of ops) {
     if (!opName.test(op.name)) throw new Error(`Operation name "${op.name}" is not group.verb`);
@@ -90,9 +91,9 @@ export function refused(error: Refusal): OpResult {
   return { ok: false, status: error.status, error: { code: error.code, message: error.message } };
 }
 
-export async function runOp(
-  registry: Registry,
-  ctx: OpContext,
+export async function runOp<C extends Pick<OpContext, "auth">>(
+  registry: Registry<C>,
+  ctx: C,
   name: string,
   rawInput: unknown,
   upload: Upload | null = null,

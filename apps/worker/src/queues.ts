@@ -3,6 +3,7 @@ import {
   applyPolarEvent,
   applyWebhook,
   deliverEmail,
+  deliverSignupLink,
   lemonSqueezyFor,
   log,
   type MailMessage,
@@ -11,12 +12,14 @@ import {
   PermanentMailError,
   parsePolarWebhook,
   parseWebhook,
+  pruneSignupLinks,
   requeueStaleEmails,
 } from "@ownkey/core";
 import { connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { backgroundContext } from "./background";
+import { mailOf, signupEnabled } from "./context";
 
 type EventMessage = { eventId: string };
 
@@ -135,11 +138,14 @@ async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
 }
 
 function isMailMessage(body: unknown): body is MailMessage {
+  if (typeof body !== "object" || body === null) return false;
+  const message = body as Record<string, unknown>;
+  if ("signupId" in message) {
+    return typeof message.signupId === "string" && typeof message.sealedLink === "string";
+  }
   return (
-    typeof body === "object" &&
-    body !== null &&
-    typeof (body as { emailId?: unknown }).emailId === "string" &&
-    ["string", "undefined"].includes(typeof (body as { sealedLink?: unknown }).sealedLink)
+    typeof message.emailId === "string" &&
+    (message.sealedLink === undefined || typeof message.sealedLink === "string")
   );
 }
 
@@ -151,9 +157,25 @@ async function consumeEmails(batch: MessageBatch, env: Env, ctx: ExecutionContex
       continue;
     }
     const mail = message.body;
-    const sellerless = backgroundContext(env, "", (p) => ctx.waitUntil(p));
     try {
-      await deliverEmail(sellerless, mail);
+      if ("signupId" in mail) {
+        if (signupEnabled(env)) {
+          await deliverSignupLink(
+            {
+              d1: env.DB,
+              now: () => new Date(),
+              linkKey: env.CREDENTIALS_KEY ?? "",
+              ...mailOf(env),
+            },
+            mail,
+          );
+        }
+      } else {
+        await deliverEmail(
+          backgroundContext(env, "", (p) => ctx.waitUntil(p)),
+          mail,
+        );
+      }
       message.ack();
     } catch (error) {
       if (error instanceof PermanentMailError) {
@@ -166,7 +188,9 @@ async function consumeEmails(batch: MessageBatch, env: Env, ctx: ExecutionContex
 }
 
 async function consumeDeadEmails(batch: MessageBatch, env: Env, ctx: ExecutionContext) {
-  const ids = batch.messages.flatMap((m) => (isMailMessage(m.body) ? [m.body.emailId] : []));
+  const ids = batch.messages.flatMap((m) =>
+    isMailMessage(m.body) && "emailId" in m.body ? [m.body.emailId] : [],
+  );
   await markDeadEmails(
     backgroundContext(env, "", (p) => ctx.waitUntil(p)),
     ids,
@@ -226,4 +250,5 @@ export async function scheduled(
         sql`${providerEvents.body} IS NOT NULL`,
       ),
     );
+  await pruneSignupLinks(env.DB, new Date(now));
 }

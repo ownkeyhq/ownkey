@@ -7,10 +7,12 @@ import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { licenseIssued, loginLink, type Rendered } from "./templates";
 
-export interface MailMessage {
+interface SellerMailMessage {
   emailId: string;
   sealedLink?: string;
 }
+
+export type MailMessage = SellerMailMessage | { signupId: string; sealedLink: string };
 
 const claimStaleMs = 5 * 60 * 1000;
 
@@ -91,7 +93,7 @@ export async function queueLoginLink(
 async function render(
   ctx: OpContext,
   row: typeof emails.$inferSelect,
-  message: MailMessage,
+  message: SellerMailMessage,
 ): Promise<{ rendered: Rendered; fromName: string; replyTo: string | null }> {
   const [brand] =
     row.brandId === null
@@ -131,7 +133,7 @@ async function render(
 
 export class PermanentMailError extends Error {}
 
-export async function deliverEmail(ctx: OpContext, message: MailMessage): Promise<void> {
+export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): Promise<void> {
   const now = ctx.now();
   const claim = await ctx.d1
     .prepare(

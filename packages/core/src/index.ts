@@ -1,6 +1,7 @@
 export { publicBrand } from "./account/brand";
 export { authenticate, bearerKey, generateApiKey, hashApiKey, keyModeFor } from "./auth/api-keys";
 export { endSession, findSession } from "./auth/sessions";
+export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
 export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload } from "./downloads/access";
@@ -34,6 +35,7 @@ export {
   type Upload,
 } from "./ops/registry";
 export { contentTypeOf } from "./ops/releases";
+export { signupRegistry } from "./ops/signup";
 export {
   applyWebhook,
   eventIdOf,

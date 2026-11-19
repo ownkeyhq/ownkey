@@ -41,12 +41,17 @@ export function licenseIssued(input: {
   };
 }
 
-export function loginLink(input: { brandName: string; link: string }): Rendered {
-  const { brandName, link } = input;
+export function loginLink(input: { brandName: string; link: string; signup?: boolean }): Rendered {
+  const { brandName, link, signup } = input;
+  const subject = signup ? "Start your Ownkey trial" : `Sign in to ${brandName}`;
+  const action = signup ? "Start trial" : "Sign in";
+  const intro = signup
+    ? "Open this link to confirm your email and start your 14-day trial."
+    : `Open this link to sign in to your ${brandName} account.`;
   return {
-    subject: `Sign in to ${brandName}`,
+    subject,
     text: [
-      `Open this link to sign in to your ${brandName} account. It works once, for 15 minutes.`,
+      `${intro} It works once, for 15 minutes.`,
       "",
       link,
       "",
@@ -54,7 +59,7 @@ export function loginLink(input: { brandName: string; link: string }): Rendered 
     ].join("\n"),
     html: layout(
       brandName,
-      `<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">Sign in to ${escapeHtml(brandName)}</h1><p style="margin:0 0 24px;font-size:15px;line-height:1.5">This link works once, for 15 minutes.</p><p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;border-radius:8px;text-decoration:none;font-size:15px">Sign in</a></p><p style="margin:0;font-size:13px;color:#71717a">If you did not ask for it, ignore this email.</p>`,
+      `<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${escapeHtml(subject)}</h1><p style="margin:0 0 24px;font-size:15px;line-height:1.5">This link works once, for 15 minutes.</p><p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;border-radius:8px;text-decoration:none;font-size:15px">${action}</a></p><p style="margin:0;font-size:13px;color:#71717a">If you did not ask for it, ignore this email.</p>`,
     ),
   };
 }

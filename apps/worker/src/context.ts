@@ -14,6 +14,10 @@ import type { Context, MiddlewareHandler } from "hono";
 
 export type AppEnv = { Bindings: Env; Variables: { auth: Auth } };
 
+export function signupEnabled(env: Env): boolean {
+  return env.SELLER_SIGNUP_ENABLED === "true";
+}
+
 export function secretsOf(env: Env): OpContext["secrets"] {
   const credentialsKey = env.CREDENTIALS_KEY ?? "";
   const downloadHmacKey = env.DOWNLOAD_HMAC_KEY ?? "";
@@ -52,7 +56,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
   };
 }
 
-async function rateLimit(env: Env, bucket: "ip" | "key", key: string): Promise<boolean> {
+export async function rateLimit(env: Env, bucket: "ip" | "key", key: string): Promise<boolean> {
   const limiter = bucket === "ip" ? env.PUBLIC_IP_LIMIT : env.PUBLIC_KEY_LIMIT;
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${bucket}:${key}`)),
