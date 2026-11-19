@@ -85,6 +85,13 @@
       "when": 1795118096481,
       "tag": "0011_connection_tax_behavior",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795129637640,
+      "tag": "0012_machine_activations",
+      "breakpoints": true
     }
   ]
 }

@@ -7330,6 +7330,447 @@
         }
       }
     },
+    "/v1/products/{product_id}/licenses/machines/activate": {
+      "post": {
+        "operationId": "licenses.activateMachine",
+        "summary": "Activate a license key on a machine by fingerprint. A repeat or reactivation keeps the same instance_id. Machines share paid slots with production sites.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "an opaque, case-sensitive device identifier"
+                  }
+                },
+                "required": [
+                  "key",
+                  "fingerprint"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "machine"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instance_id",
+                    "kind",
+                    "created"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/licenses/machines/validate": {
+      "post": {
+        "operationId": "licenses.validateMachine",
+        "summary": "Check a license and look up an active machine by instance_id, fingerprint, or both. If both are supplied, both must match.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "instance_id": {
+                    "description": "the machine's instance_id",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "an opaque, case-sensitive device identifier"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "allOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "instance_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "instance_id"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fingerprint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fingerprint"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "valid",
+                        "expired",
+                        "disabled",
+                        "not_found"
+                      ]
+                    },
+                    "paid_until": {
+                      "description": "null = lifetime, or when not found",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activation_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = unlimited, or when not found"
+                    },
+                    "activation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "instance_id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "const": "machine"
+                            }
+                          },
+                          "required": [
+                            "instance_id",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "valid",
+                    "status",
+                    "paid_until",
+                    "activation_limit",
+                    "activation"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/licenses/machines/deactivate": {
+      "post": {
+        "operationId": "licenses.deactivateMachine",
+        "summary": "Deactivate a machine by instance_id, fingerprint, or both. If both are supplied, both must match.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "public",
+        "security": [],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the license key"
+                  },
+                  "instance_id": {
+                    "description": "the machine's instance_id",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "an opaque, case-sensitive device identifier"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "allOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "instance_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "instance_id"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fingerprint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fingerprint"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deactivated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "deactivated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/provider-events": {
       "get": {
         "operationId": "providerEvents.list",

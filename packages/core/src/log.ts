@@ -5,7 +5,7 @@ const REDACTED = "[redacted]";
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 const secretFieldName =
-  /key|token|secret|password|passwd|authorization|cookie|signature|credential|license|session/i;
+  /key|token|secret|password|passwd|authorization|cookie|signature|credential|license|session|fingerprint/i;
 
 const secretPatterns: RegExp[] = [
   /\bok_(?:live|test)_[A-Za-z0-9]+/g,

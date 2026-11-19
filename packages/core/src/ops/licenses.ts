@@ -3,7 +3,7 @@ import { z } from "zod";
 import { activations, licensePeriods, licenses, subscriptions } from "../db/schema";
 import { newId } from "../ids";
 import { normalizeKey } from "../licenses/access";
-import { siteActivation } from "../licenses/activations";
+import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
 import { settle, statement } from "../licenses/ledger";
 import type { OpContext } from "./context";
@@ -103,7 +103,7 @@ function toLicense(row: LicenseRow): z.input<typeof licenseOut> {
   };
 }
 
-function toActivation(row: typeof activations.$inferSelect): z.input<typeof activationOut> {
+function toActivation(row: SiteActivationRow): z.input<typeof activationOut> {
   return {
     id: row.id,
     product_id: row.productId,
@@ -132,7 +132,7 @@ async function findLicense(ctx: OpContext, licenseId: string): Promise<LicenseRo
 
 async function activationsOf(ctx: OpContext, licenseId: string) {
   const rows = await ctx.db
-    .select()
+    .select(siteColumns)
     .from(activations)
     .where(
       and(
@@ -402,7 +402,7 @@ export const licenseOps = [
         .update(activations)
         .set({ deactivatedAt: now, updatedAt: now })
         .where(and(where, isNull(activations.deactivatedAt)));
-      const [row] = await ctx.db.select().from(activations).where(where).limit(1);
+      const [row] = await ctx.db.select(siteColumns).from(activations).where(where).limit(1);
       if (!row) throw new Refusal("not_found", `No activation "${input.activation}"`, 404);
       return toActivation(row);
     },

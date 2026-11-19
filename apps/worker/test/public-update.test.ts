@@ -262,6 +262,12 @@ describe("public update API", () => {
         return SELF.fetch(request);
       },
     });
+    const activated = await client.call("licenses.activateMachine", {
+      product_id: desktop,
+      key: paid.key,
+      fingerprint: "synthetic-linux-device",
+    });
+    expect(activated).toEqual({ instance_id: expect.any(String), kind: "machine", created: true });
     const result = await client.call("releases.checkUpdate", {
       product_id: desktop,
       key: paid.key,

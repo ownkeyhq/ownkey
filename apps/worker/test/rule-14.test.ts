@@ -1,4 +1,5 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import { log } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { api, seedSeller, upload } from "./helpers";
@@ -149,6 +150,54 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     } finally {
       await env.DB.prepare("ALTER TABLE licenses_unavailable RENAME TO licenses").run();
     }
+  });
+
+  it("scrubs nested fingerprint fields and keeps machine fingerprints and hashes out of HTTP exchanges", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    const fingerprint = "Synthetic Device Fingerprint • 123";
+    const path = `https://api.ownkey.dev/v1/products/${world.product.id}/licenses/machines`;
+    const activate = await captureExchange(
+      new Request(`${path}/activate?fingerprint=${encodeURIComponent(fingerprint)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: license.key, fingerprint }),
+      }),
+    );
+    expect(JSON.parse(activate.body)).toEqual({
+      instance_id: expect.any(String),
+      kind: "machine",
+      created: true,
+    });
+    const hash = await env.DB.prepare(
+      "SELECT fingerprint_hash FROM activations WHERE license_id = ?",
+    )
+      .bind(license.id)
+      .first<string>("fingerprint_hash");
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(activate.logs).toContain("fingerprint=[redacted]");
+    const validate = await captureExchange(
+      new Request(`${path}/validate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: license.key, fingerprint }),
+      }),
+    );
+    for (const { body, logs } of [activate, validate]) {
+      expect(body + logs).not.toContain(fingerprint);
+      expect(body + logs).not.toContain(hash);
+      expect(body).not.toContain("fingerprint");
+    }
+
+    const sink = vi.spyOn(console, "log");
+    log("info", "synthetic machine diagnostic", {
+      device: { fingerprint, fingerprintHash: hash, fingerprint_hash: hash },
+    });
+    expect(JSON.parse(String(sink.mock.lastCall?.[0])).device).toEqual({
+      fingerprint: "[redacted]",
+      fingerprintHash: "[redacted]",
+      fingerprint_hash: "[redacted]",
+    });
   });
 
   it("keeps a webhook's signature and secret out of logs", async () => {

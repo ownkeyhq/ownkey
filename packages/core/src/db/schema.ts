@@ -454,7 +454,8 @@ export const activations = sqliteTable(
     instanceId: text("instance_id").notNull(),
     siteUrl: text("site_url").notNull(),
     siteUrlNormalized: text("site_url_normalized").notNull(),
-    kind: text("kind", { enum: ["production", "staging", "local"] }).notNull(),
+    kind: text("kind", { enum: ["production", "staging", "local", "machine"] }).notNull(),
+    fingerprintHash: text("fingerprint_hash"),
     reportedEnvironment: text("reported_environment"),
     firstSeenAt: text("first_seen_at").notNull(),
     lastSeenAt: text("last_seen_at").notNull(),
@@ -464,6 +465,11 @@ export const activations = sqliteTable(
     uniqueIndex("activations_active_site_unique")
       .on(t.licenseId, t.productId, t.siteUrlNormalized)
       .where(sql`${t.deactivatedAt} IS NULL`),
+    uniqueIndex("activations_active_machine_unique")
+      .on(t.licenseId, t.productId, t.fingerprintHash)
+      .where(
+        sql`${t.kind} = 'machine' AND ${t.deactivatedAt} IS NULL AND ${t.fingerprintHash} IS NOT NULL`,
+      ),
     uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
   ],
 );

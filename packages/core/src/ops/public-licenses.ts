@@ -1,7 +1,18 @@
 import { z } from "zod";
 import { stateOf } from "../licenses/access";
-import { activate, deactivate, findActivation, touch } from "../licenses/activations";
+import {
+  type ActivateResult,
+  activate,
+  activateMachine,
+  deactivate,
+  deactivateMachine,
+  findActivation,
+  findMachine,
+  hasMachineActivationColumn,
+  touch,
+} from "../licenses/activations";
 import { admit, publicUpdateInfo, resolve } from "../licenses/service";
+import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 
 const key = z.string().min(1).max(200).describe("the license key");
@@ -17,6 +28,71 @@ const activationOut = z.object({
   site_url: z.string(),
   kind,
 });
+
+const machineInput = z.object({ product_id: productId, key });
+const fingerprint = z
+  .string()
+  .min(1)
+  .max(500)
+  .describe("an opaque, case-sensitive device identifier");
+const machineLookup = machineInput
+  .extend({
+    instance_id: z.string().min(1).max(100).optional().describe("the machine's instance_id"),
+    fingerprint: fingerprint.optional(),
+  })
+  .refine((input) => input.instance_id !== undefined || input.fingerprint !== undefined, {
+    message: "give instance_id or fingerprint",
+  })
+  .meta({
+    allOf: [
+      {
+        anyOf: [
+          {
+            type: "object",
+            properties: { instance_id: { type: "string" } },
+            required: ["instance_id"],
+          },
+          {
+            type: "object",
+            properties: { fingerprint: { type: "string" } },
+            required: ["fingerprint"],
+          },
+        ],
+      },
+    ],
+  });
+const machineOut = z.object({ instance_id: z.string(), kind: z.literal("machine") });
+
+async function resolveMachine(ctx: OpContext, input: z.output<typeof machineInput>) {
+  await admit(ctx, input.key);
+  if (!(await hasMachineActivationColumn(ctx.d1))) {
+    throw new Refusal(
+      "machine_activations_unavailable",
+      "Machine activations are temporarily unavailable",
+      503,
+    );
+  }
+  return resolve(ctx, input.product_id, input.key);
+}
+
+function machineTarget(input: z.output<typeof machineLookup>) {
+  return input.instance_id === undefined
+    ? { fingerprint: input.fingerprint as string }
+    : { instanceId: input.instance_id, fingerprint: input.fingerprint };
+}
+
+function activationRefusal(reason: Extract<ActivateResult, { ok: false }>["reason"]) {
+  switch (reason) {
+    case "disabled":
+      return new Refusal("license_disabled", "This license is disabled", 403);
+    case "expired":
+      return new Refusal("license_expired", "This license has expired", 403);
+    case "limit":
+      return new Refusal("activation_limit", "This license has no free activation left", 409);
+    case "invalid_url":
+      return new Refusal("invalid_input", "site_url: not a site address", 400);
+  }
+}
 
 export const publicLicenseOps = [
   defineOp({
@@ -134,16 +210,7 @@ export const publicLicenseOps = [
           created: result.created,
         };
       }
-      switch (result.reason) {
-        case "disabled":
-          throw new Refusal("license_disabled", "This license is disabled", 403);
-        case "expired":
-          throw new Refusal("license_expired", "This license has expired", 403);
-        case "limit":
-          throw new Refusal("activation_limit", "This license has no free activation left", 409);
-        case "invalid_url":
-          throw new Refusal("invalid_input", "site_url: not a site address", 400);
-      }
+      throw activationRefusal(result.reason);
     },
   }),
   defineOp({
@@ -172,6 +239,87 @@ export const publicLicenseOps = [
           ? { instanceId: input.instance_id }
           : { siteUrl: input.site_url as string };
       return { deactivated: await deactivate(ctx.d1, license, product.id, target, ctx.now()) };
+    },
+  }),
+  defineOp({
+    name: "licenses.activateMachine",
+    summary:
+      "Activate a license key on a machine by fingerprint. A repeat or reactivation keeps the same instance_id. Machines share paid slots with production sites.",
+    scope: "public",
+    input: machineInput.extend({ fingerprint }),
+    output: machineOut.extend({ created: z.boolean() }),
+    http: { method: "POST", path: "/v1/products/{product_id}/licenses/machines/activate" },
+    handler: async (ctx, input) => {
+      const { product, license } = await resolveMachine(ctx, input);
+      if (product === null || license === null) throw notFound();
+      const result = await activateMachine(
+        ctx.d1,
+        license,
+        product.id,
+        input.fingerprint,
+        ctx.now(),
+      );
+      if (!result.ok) throw activationRefusal(result.reason);
+      return { ...result.activation, kind: "machine" as const, created: result.created };
+    },
+  }),
+  defineOp({
+    name: "licenses.validateMachine",
+    summary:
+      "Check a license and look up an active machine by instance_id, fingerprint, or both. If both are supplied, both must match.",
+    scope: "public",
+    input: machineLookup,
+    output: z.object({
+      valid: z.boolean(),
+      status: z.enum(["valid", "expired", "disabled", "not_found"]),
+      paid_until: z.string().nullable().describe("null = lifetime, or when not found"),
+      activation_limit: z.int().nullable().describe("null = unlimited, or when not found"),
+      activation: machineOut.nullable(),
+    }),
+    http: { method: "POST", path: "/v1/products/{product_id}/licenses/machines/validate" },
+    handler: async (ctx, input) => {
+      const { product, license } = await resolveMachine(ctx, input);
+      if (product === null || license === null) {
+        return {
+          valid: false,
+          status: "not_found" as const,
+          paid_until: null,
+          activation_limit: null,
+          activation: null,
+        };
+      }
+      const now = ctx.now();
+      const status = stateOf(license, now);
+      const row = await findMachine(ctx.d1, license, product.id, machineTarget(input), now);
+      return {
+        valid: status === "valid",
+        status,
+        paid_until: license.paidUntil,
+        activation_limit: license.activationLimit,
+        activation: row ? { ...row, kind: "machine" as const } : null,
+      };
+    },
+  }),
+  defineOp({
+    name: "licenses.deactivateMachine",
+    summary:
+      "Deactivate a machine by instance_id, fingerprint, or both. If both are supplied, both must match.",
+    scope: "public",
+    input: machineLookup,
+    output: z.object({ deactivated: z.boolean() }),
+    http: { method: "POST", path: "/v1/products/{product_id}/licenses/machines/deactivate" },
+    handler: async (ctx, input) => {
+      const { product, license } = await resolveMachine(ctx, input);
+      if (product === null || license === null) throw notFound();
+      return {
+        deactivated: await deactivateMachine(
+          ctx.d1,
+          license,
+          product.id,
+          machineTarget(input),
+          ctx.now(),
+        ),
+      };
     },
   }),
 ];

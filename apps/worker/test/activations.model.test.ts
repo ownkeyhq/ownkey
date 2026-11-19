@@ -106,4 +106,86 @@ describe("model: activation slots", () => {
     expect(verdict).toEqual({ ok: true, states: expect.any(Number), paths: expect.any(Number) });
     expect(verdict.ok && verdict.states).toBeGreaterThan(60);
   }, 600_000);
+
+  it("preserves one paid slot, a separate free slot, and machine identity through four events", async () => {
+    const world = await seedWorld();
+    const base = `/v1/products/${world.product.id}/licenses`;
+    const verify = await explore(async () => {
+      const license = await seedLicense(world, { limit: 1, freeSites: 1 });
+      const identity = new Map<string, string>();
+      let rows: Json[] = [];
+      const site = (action: string, site_url: string) =>
+        api(null, "POST", `${base}/${action}`, { key: license.key, site_url });
+      const machine = (action: string, fingerprint: string) =>
+        api(null, "POST", `${base}/machines/${action}`, { key: license.key, fingerprint });
+      const active = () => rows.filter((row) => row.deactivated_at === null);
+      const paid = (row: Json) => row.kind === "production" || row.kind === "machine";
+      const product = "paid.example.com";
+      const activateMachine = async (label: string) => {
+        const res = await machine("activate", label);
+        if (res.status === 200) {
+          const previous = identity.get(label);
+          if (previous !== undefined) expect(res.body.instance_id).toBe(previous);
+          identity.set(label, res.body.instance_id);
+        } else {
+          expect(res.status).toBe(409);
+        }
+        return res.status;
+      };
+      const events = {
+        "activate machine A": () => activateMachine("A"),
+        "activate machine B": () => activateMachine("B"),
+        "deactivate machine A": () => machine("deactivate", "A"),
+        "activate paid site": () => site("activate", product),
+        "deactivate paid site": () => site("deactivate", product),
+        "activate local site": () => site("activate", "localhost"),
+        "activate staging site": () => site("activate", "staging.example.com"),
+        "race paid site and machine A": async () => {
+          const occupied = active().filter(paid);
+          const [machineStatus, siteResult] = await Promise.all([
+            activateMachine("A"),
+            site("activate", product),
+          ]);
+          if (occupied.length === 0) {
+            expect([machineStatus, siteResult.status].sort()).toEqual([200, 409]);
+          } else {
+            expect(machineStatus).toBe(occupied[0]?.instance_id === identity.get("A") ? 200 : 409);
+            expect(siteResult.status).toBe(occupied[0]?.kind === "production" ? 200 : 409);
+          }
+        },
+      };
+      const steps = Object.fromEntries(
+        Object.entries(events).map(([name, run]) => [
+          name,
+          async () => {
+            await run();
+            rows = await activations(license.id);
+          },
+        ]),
+      );
+      return {
+        steps,
+        checks: {
+          "one slot for paid sites and machines": () => active().filter(paid).length <= 1,
+          "one separate slot for local and staging sites": () =>
+            active().filter((row) => !paid(row)).length <= 1,
+          "one row per machine across reactivation": () =>
+            rows.filter((row) => row.kind === "machine").length === identity.size,
+        },
+        fingerprint: () =>
+          rows
+            .map((row) => {
+              const label =
+                row.kind === "machine"
+                  ? [...identity].find(([, id]) => id === row.instance_id)?.[0]
+                  : row.site_url_normalized;
+              return `${label}:${row.deactivated_at === null}`;
+            })
+            .sort()
+            .join(","),
+      };
+    }, 4);
+    expect(verify).toEqual({ ok: true, states: expect.any(Number), paths: expect.any(Number) });
+    expect(verify.ok && verify.states).toBeGreaterThan(20);
+  });
 });

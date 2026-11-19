@@ -28,6 +28,7 @@ describe("migrations", () => {
     );
     const shapes = indexes.map((i) => i.sql.replace(/[`"]/g, "").replace(/\s+/g, " "));
     expect(shapes).toEqual([
+      "CREATE UNIQUE INDEX activations_active_machine_unique ON activations (license_id,product_id,fingerprint_hash) WHERE activations.kind = 'machine' AND activations.deactivated_at IS NULL AND activations.fingerprint_hash IS NOT NULL",
       "CREATE UNIQUE INDEX activations_active_site_unique ON activations (license_id,product_id,site_url_normalized) WHERE activations.deactivated_at IS NULL",
       "CREATE UNIQUE INDEX activations_license_instance_unique ON activations (license_id,instance_id)",
       "CREATE UNIQUE INDEX api_keys_hash_unique ON api_keys (hash)",
@@ -82,5 +83,16 @@ describe("migrations", () => {
     await activation("act_1", "2026-01-01T00:00:00.000Z").run();
     await activation("act_2", null).run();
     await expect(activation("act_3", null).run()).rejects.toThrow(/UNIQUE constraint failed/);
+
+    const machine = (id: string, deactivatedAt: string | null) =>
+      env.DB.prepare(
+        "INSERT INTO activations (id, seller_id, license_id, product_id, instance_id, site_url, site_url_normalized, kind, fingerprint_hash, first_seen_at, last_seen_at, deactivated_at) VALUES (?, 'sel_1', 'lic_1', 'prd_1', ?, '', ?, 'machine', 'fixture-hash', 'now', 'now', ?)",
+      ).bind(id, id, `MACHINE:${id}`, deactivatedAt);
+
+    await machine("act_4", "2026-01-01T00:00:00.000Z").run();
+    await machine("act_5", null).run();
+    await expect(machine("act_6", null).run()).rejects.toThrow(
+      /UNIQUE constraint failed: activations.license_id, activations.product_id, activations.fingerprint_hash/,
+    );
   });
 });

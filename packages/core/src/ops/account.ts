@@ -25,7 +25,7 @@ import {
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
-import { siteActivation } from "../licenses/activations";
+import { siteActivation, siteColumns } from "../licenses/activations";
 import { log } from "../log";
 import { customerPortalUrl } from "../providers/polar/adapter";
 import { lemonSqueezyFor, polarFor } from "./connections";
@@ -257,7 +257,15 @@ export const accountOps = [
         ids.length === 0
           ? []
           : await ctx.db
-              .select()
+              .select({
+                id: activations.id,
+                licenseId: activations.licenseId,
+                productId: activations.productId,
+                siteUrl: activations.siteUrl,
+                kind: siteColumns.kind,
+                firstSeenAt: activations.firstSeenAt,
+                lastSeenAt: activations.lastSeenAt,
+              })
               .from(activations)
               .where(
                 and(
