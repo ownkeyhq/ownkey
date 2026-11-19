@@ -507,11 +507,13 @@ describe("renewal eligibility in the customer account", () => {
     });
     expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
       renewable: false,
-      subscription: { status: "past_due", manageable: false },
+      renew_blocked_by: "past_due",
+      subscription: { status: "active", manageable: true },
     });
-    const beforeClosed = provider.mock.calls.length;
-    expect(await api(token, "POST", managePath)).toMatchObject({ status: 404 });
-    expect(provider.mock.calls).toHaveLength(beforeClosed);
+    expect(await api(token, "POST", managePath)).toMatchObject({
+      status: 200,
+      body: { url: "https://sandbox.polar.sh/portal/session_1" },
+    });
   });
 });
 

@@ -119,7 +119,9 @@ async function liveSubscription(ctx: OpContext, licenseId: string) {
       and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
     )
     .orderBy(asc(subscriptions.createdAt));
-  const rank = { past_due: 0, active: 1, canceled: 2, ended: 3 } as const;
+  const retrying = rows.find((row) => row.sub.status === "past_due" && row.state !== "closed");
+  if (retrying) return retrying;
+  const rank = { active: 0, past_due: 1, canceled: 2, ended: 3 } as const;
   return rows.sort((a, b) => rank[a.sub.status] - rank[b.sub.status])[0] ?? null;
 }
 

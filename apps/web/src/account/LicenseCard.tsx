@@ -189,7 +189,10 @@ export function LicenseCard({
           )}
           {pastDue && (
             <p className="warn small">
-              The last payment failed. Update the payment method to keep updates.
+              The last payment failed.
+              {updatePayment &&
+                license.subscription?.manageable &&
+                " Update the payment method to keep updates."}
             </p>
           )}
         </div>
