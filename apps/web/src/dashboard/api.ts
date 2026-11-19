@@ -37,11 +37,28 @@ async function send(method: "GET" | "POST" | "DELETE", path: string, body?: obje
   return parseResponse(await fetch(path, init));
 }
 
-type DashboardOpName = OpName | "payments.listByCustomerWithMoney";
-type DashboardInput<N extends DashboardOpName> = N extends OpName ? Input<N> : { customer: string };
-export type DashboardOutput<N extends DashboardOpName> = N extends OpName
-  ? Output<N>
-  : { payments: (Output<"payments.listByCustomer">["payments"][number] & PaymentMoney)[] };
+interface DashboardOps {
+  "connections.listPriceWarnings": {
+    input: Record<string, never>;
+    output: { connection_ids: string[] };
+  };
+  "payments.listByCustomerWithMoney": {
+    input: { customer: string };
+    output: { payments: (Output<"payments.listByCustomer">["payments"][number] & PaymentMoney)[] };
+  };
+}
+
+type DashboardOpName = OpName | keyof DashboardOps;
+type DashboardInput<N extends DashboardOpName> = N extends keyof DashboardOps
+  ? DashboardOps[N]["input"]
+  : N extends OpName
+    ? Input<N>
+    : never;
+export type DashboardOutput<N extends DashboardOpName> = N extends keyof DashboardOps
+  ? DashboardOps[N]["output"]
+  : N extends OpName
+    ? Output<N>
+    : never;
 
 interface PaymentMoney {
   tax_amount: number | null;

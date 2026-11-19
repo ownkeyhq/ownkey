@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, type Seller, seedSeller } from "./helpers";
 
 const organizationId = "00000000-0000-4000-8000-000000000001";
@@ -16,6 +17,61 @@ beforeEach(async () => {
     name: "Tax fixture",
   });
   brandId = brand.body.id;
+});
+
+describe("dashboard price warnings", () => {
+  const path = "/app/ops/connections.listPriceWarnings";
+
+  it("returns only the seller's active Polar connections with a recorded inclusive policy", async () => {
+    const support = await seedDashboardUser("support");
+    const cookie = await signIn(support);
+    await env.DB.prepare(
+      "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_warning', ?, 'warning-fixture', 'Warning fixture')",
+    )
+      .bind(support.sellerId)
+      .run();
+    await env.DB.batch([
+      ...[
+        ["con_inclusive", "polar", "active", "inclusive"],
+        ["con_exclusive", "polar", "active", "exclusive"],
+        ["con_location", "polar", "active", "location"],
+        ["con_unknown", "polar", "active", null],
+        ["con_inactive", "polar", "legacy", "inclusive"],
+        ["con_other_provider", "lemonsqueezy", "active", "inclusive"],
+      ].map(([id, provider, state, behavior]) =>
+        env.DB.prepare(
+          "INSERT INTO connections (id, seller_id, brand_id, provider, mode, state, credentials, tax_behavior) VALUES (?, ?, 'brd_warning', ?, 'sandbox', ?, 'unused', ?)",
+        ).bind(id, support.sellerId, provider, state, behavior),
+      ),
+      env.DB.prepare(
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials, tax_behavior) VALUES ('con_foreign', ?, ?, 'polar', 'sandbox', 'unused', 'inclusive')",
+      ).bind(seller.sellerId, brandId),
+    ]);
+
+    const response = await dashboard(path, { cookie });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ connection_ids: ["con_inclusive"] });
+    expect(
+      (await api(seller.read, "GET", "/v1/connections")).body.connections[0],
+    ).not.toHaveProperty("tax_behavior");
+  });
+
+  it("requires a seller session on the dashboard origin", async () => {
+    const cookie = await signIn(await seedDashboardUser());
+    expect((await dashboard(path)).status).toBe(401);
+    expect(
+      (await dashboard(path, { headers: { Authorization: `Bearer ${seller.admin}` } })).status,
+    ).toBe(401);
+    expect(
+      (await dashboard(path, { cookie, headers: { Origin: "https://other.example" } })).status,
+    ).toBe(404);
+    expect((await dashboard(path, { cookie, host: env.API_ORIGIN })).status).toBe(404);
+    expect((await dashboard(path, { cookie, body: "{" })).status).toBe(400);
+    const response = await dashboard(path, { cookie });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ connection_ids: [] });
+  });
 });
 afterEach(() => vi.restoreAllMocks());
 
