@@ -1,0 +1,528 @@
+{
+  "/v1/files?filter[variant_id]=200005&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-05-12T08:20:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300007",
+          "extension": "zip",
+          "name": "thesis.zip",
+          "size": 23,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:41:00.000000Z",
+          "variant_id": 200005,
+          "version": "2.1.4"
+        },
+        "id": "300007",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2026-03-30T13:05:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300008",
+          "extension": "zip",
+          "name": "thesis.zip",
+          "size": 23,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:41:00.000000Z",
+          "variant_id": 200005,
+          "version": "2.1.3"
+        },
+        "id": "300008",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2025-02-17T09:45:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300009",
+          "extension": "zip",
+          "name": "thesis.zip",
+          "size": 24,
+          "sort": 2,
+          "status": "draft",
+          "updatedAt": "2026-05-12T08:41:00.000000Z",
+          "variant_id": 200005,
+          "version": "1.13.0"
+        },
+        "id": "300009",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200002&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-04-21T10:01:05.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300001",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:01:12.000000Z",
+          "variant_id": 200002,
+          "version": "3.8.1"
+        },
+        "id": "300001",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": "https://api.lemonsqueezy.com/v1/files?filter[variant_id]=200002&page[size]=100&page[number]=2"
+    }
+  },
+  "/v1/files?filter[variant_id]=200002&page[size]=100&page[number]=2": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-02-09T15:01:40.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300002",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:01:12.000000Z",
+          "variant_id": 200002,
+          "version": "3.8.0"
+        },
+        "id": "300002",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200003&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-04-21T10:03:05.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300003",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:03:12.000000Z",
+          "variant_id": 200003,
+          "version": "3.8.1"
+        },
+        "id": "300003",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2026-02-09T15:03:40.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300004",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:03:12.000000Z",
+          "variant_id": 200003,
+          "version": "3.8.0"
+        },
+        "id": "300004",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200004&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-04-21T10:05:05.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300005",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:05:12.000000Z",
+          "variant_id": 200004,
+          "version": "3.8.1"
+        },
+        "id": "300005",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2026-02-09T15:05:40.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300006",
+          "extension": "zip",
+          "name": "ghostkit-pro.zip",
+          "size": 29,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-04-21T10:05:12.000000Z",
+          "variant_id": 200004,
+          "version": "3.8.0"
+        },
+        "id": "300006",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200001&page[size]=100": {
+    "data": [],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200006&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-05-12T08:30:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300010",
+          "extension": "zip",
+          "name": "aspect.zip",
+          "size": 22,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:30:04.000000Z",
+          "variant_id": 200006,
+          "version": null
+        },
+        "id": "300010",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2026-05-12T08:30:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300011",
+          "extension": "zip",
+          "name": "thesis.zip",
+          "size": 22,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:30:04.000000Z",
+          "variant_id": 200006,
+          "version": null
+        },
+        "id": "300011",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200007&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "createdAt": "2026-05-12T08:10:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300012",
+          "extension": "zip",
+          "name": "aspect.zip",
+          "size": 23,
+          "sort": 0,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:39:00.000000Z",
+          "variant_id": 200007,
+          "version": "2.1.4"
+        },
+        "id": "300012",
+        "type": "files"
+      },
+      {
+        "attributes": {
+          "createdAt": "2026-03-30T12:50:00.000000Z",
+          "download_url": "https://app.lemonsqueezy.com/download/fixture/300013",
+          "extension": "zip",
+          "name": "aspect.zip",
+          "size": 23,
+          "sort": 1,
+          "status": "published",
+          "updatedAt": "2026-05-12T08:39:00.000000Z",
+          "variant_id": 200007,
+          "version": "2.1.3"
+        },
+        "id": "300013",
+        "type": "files"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/files?filter[variant_id]=200008&page[size]=100": {
+    "data": [],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/products?filter[store_id]=11111&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "name": "Ghost Kit Pro",
+          "slug": "ghost-kit-pro-1",
+          "status": "published",
+          "store_id": 11111
+        },
+        "id": "100001",
+        "type": "products"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/products?filter[store_id]=44444&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "name": "Aspect — Magazine & Co-Author Blog Ghost Theme",
+          "slug": "aspect-magazine-co-author-blog-ghost-theme",
+          "status": "published",
+          "store_id": 44444
+        },
+        "id": "100002",
+        "type": "products"
+      },
+      {
+        "attributes": {
+          "name": "Ghost Themes Bundle — Lifetime Access",
+          "slug": "ghost-themes-bundle-lifetime-access",
+          "status": "published",
+          "store_id": 44444
+        },
+        "id": "100003",
+        "type": "products"
+      },
+      {
+        "attributes": {
+          "name": "Support Package",
+          "slug": "support-package",
+          "status": "published",
+          "store_id": 44444
+        },
+        "id": "100004",
+        "type": "products"
+      },
+      {
+        "attributes": {
+          "name": "Thesis — Personal Blog & Writing Ghost Theme",
+          "slug": "thesis-personal-blog-writing-ghost-theme",
+          "status": "published",
+          "store_id": 44444
+        },
+        "id": "100005",
+        "type": "products"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/stores/11111": {
+    "data": {
+      "attributes": {
+        "currency": "USD",
+        "name": "Ghost Kit",
+        "url": null
+      },
+      "id": "11111",
+      "type": "stores"
+    }
+  },
+  "/v1/stores/44444": {
+    "data": {
+      "attributes": {
+        "currency": "USD",
+        "name": "Priority Vision",
+        "url": null
+      },
+      "id": "44444",
+      "type": "stores"
+    }
+  },
+  "/v1/variants?filter[product_id]=100005&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": false,
+          "license_activation_limit": 1,
+          "name": "Default",
+          "price": 8900,
+          "product_id": 100005,
+          "sort": 1,
+          "status": "pending"
+        },
+        "id": "200005",
+        "type": "variants"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/variants?filter[product_id]=100001&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": true,
+          "license_activation_limit": 1,
+          "name": "Default",
+          "price": 4700,
+          "product_id": 100001,
+          "sort": 1,
+          "status": "pending"
+        },
+        "id": "200001",
+        "type": "variants"
+      },
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": true,
+          "license_activation_limit": 1,
+          "name": "Personal",
+          "price": 4700,
+          "product_id": 100001,
+          "sort": 2,
+          "status": "published"
+        },
+        "id": "200002",
+        "type": "variants"
+      },
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": true,
+          "license_activation_limit": 5,
+          "name": "Freelancer",
+          "price": 9700,
+          "product_id": 100001,
+          "sort": 3,
+          "status": "published"
+        },
+        "id": "200003",
+        "type": "variants"
+      },
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": true,
+          "is_subscription": true,
+          "license_activation_limit": 1,
+          "name": "Agency",
+          "price": 14700,
+          "product_id": 100001,
+          "sort": 4,
+          "status": "published"
+        },
+        "id": "200004",
+        "type": "variants"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/variants?filter[product_id]=100003&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": true,
+          "is_subscription": false,
+          "license_activation_limit": 5,
+          "name": "Default",
+          "price": 29900,
+          "product_id": 100003,
+          "sort": 1,
+          "status": "pending"
+        },
+        "id": "200006",
+        "type": "variants"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/variants?filter[product_id]=100002&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": false,
+          "license_activation_limit": 1,
+          "name": "Default",
+          "price": 8900,
+          "product_id": 100002,
+          "sort": 1,
+          "status": "pending"
+        },
+        "id": "200007",
+        "type": "variants"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  },
+  "/v1/variants?filter[product_id]=100004&page[size]=100": {
+    "data": [
+      {
+        "attributes": {
+          "has_license_keys": true,
+          "interval": "year",
+          "interval_count": 1,
+          "is_license_limit_unlimited": false,
+          "is_subscription": false,
+          "license_activation_limit": 1,
+          "name": "Default",
+          "price": 4900,
+          "product_id": 100004,
+          "sort": 1,
+          "status": "pending"
+        },
+        "id": "200008",
+        "type": "variants"
+      }
+    ],
+    "links": {
+      "next": null
+    }
+  }
+}
