@@ -1,10 +1,10 @@
 # Ownkey product spec
 
-Ownkey keeps a seller's license keys, site activations, customers, orders, releases and update delivery. A payment provider (merchant of record) only takes the money and sends events. When the seller changes provider, only the adapter changes: keys, sites and files stay where they are.
+Ownkey keeps a seller's license keys, activations, customers, orders, releases and update delivery. A payment provider takes the money and sends events. When the seller changes provider, only the adapter changes: keys, activations and files stay where they are.
 
 The first seller is nK, the team building Ownkey: brands Ghost Kit, Lazy Blocks, Visual Portfolio and Priority Vision. We move our own products and files into Ownkey the way a future customer would: through the CLI, the MCP server and the Lemon Squeezy importer, never by copying files into R2 by hand.
 
-Ownkey does not do checkout, tax, invoices, recurring charges, marketing email, revenue analytics, affiliates, offline licenses or machine binding. Those stay with the provider.
+Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email or revenue analytics. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
 
 The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Until then the repository is private.
 
@@ -20,12 +20,12 @@ The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Unt
 | customer | a buyer of the seller: name, email, country |
 | license | a key: product, plan, customer, paid-until date, locked renewal price, disabled flag |
 | period | one paid stretch of a license: start, end, the payment that paid for it |
-| activation | a site or install where the key is active |
+| activation | a site or machine where the key is active |
 | subscription | a subscription at a provider that pays for a license |
 | payment | a ledger entry for money received: new purchase, renewal, upgrade. Refunds and chargebacks are separate entries that point at a payment |
 | checkout | an Ownkey-side request to pay for something (new purchase, renewal, upgrade) at a provider |
 | release | a version of a product: zip in R2, sha256, channel |
-| connection | a brand's link to one provider account (Lemon Squeezy, Polar, Paddle Classic, later Paddle Billing, Stripe, Dodo, Creem) |
+| connection | a brand's link to one provider account (Lemon Squeezy, Polar, Paddle Classic, Paddle Billing, Stripe, later Dodo and Creem) |
 
 ## 2. Stack and layout
 
@@ -34,15 +34,19 @@ The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Unt
 * D1 through Drizzle ORM, migrations with Drizzle Kit. R2 for zips, exports and backups. Queues for incoming provider events and outgoing webhooks. Cron Triggers for reconciliation, backups and usage counts. Email through the Email Service `send_email` binding.
 * Web apps (seller dashboard and customer account) in React with Vite, built into the Worker's static assets.
 * Environments: `staging` and `production`, each with its own D1 and R2. API at `api.ownkey.dev`, dashboard at `app.ownkey.dev`.
+* The marketing site at `ownkey.dev` lives in a separate repository.
+* The CLI (`@ownkey/cli`) and TypeScript SDK (`@ownkey/sdk`) are published to npm from version tags in CI, with a changelog. The SDK covers the seller API and the public license and update operations. A clean machine can start with `npx @ownkey/cli login`.
 
 ```
-apps/worker      Hono: /v1, /wp, /download, /webhooks, /mcp, /account, cron, queues
+apps/worker      Hono: /v1, /download, /webhooks, /mcp, /account, cron, queues
 apps/web         React: seller dashboard and customer account
 packages/core    operations, D1 schema, license rules, provider adapters
 packages/embed   ownkey.js: overlay and <ownkey-account>
 packages/sdk     TypeScript client generated from OpenAPI
 packages/cli     the ownkey command
 ```
+
+The Worker also serves the transitional `/wp/v1` routes until their removal in M9b (section 8).
 
 ### One operation, three entry points
 
@@ -72,18 +76,20 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `subscriptions` | license_id, connection_id, external_subscription_id, migrated_from_id (an older `subscriptions` row), status (`active`, `past_due`, `canceled`, `ended`), cancel_at_period_end, amount, currency, current_period_end, provider_updated_at |
 | `checkouts` | brand_id, connection_id, customer_id, license_id (null for a new purchase), plan_id, kind (`new`, `renewal`, `upgrade`), amount, currency, external_checkout_id, url, status (`open`, `paid`, `expired`), expires_at |
 | `match_queue` | connection_id, external_subscription_id, payload, reason, candidates, resolved_license_id, resolved_at |
-| `activations` | license_id, product_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`), reported_environment, first_seen_at, last_seen_at, deactivated_at |
+| `activations` | license_id, product_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`, and `machine` in the beta), reported_environment, first_seen_at, last_seen_at, deactivated_at |
 | `releases` | product_id, version, channel (`stable`, `beta`), notes, released_at, yanked_at |
 | `release_assets` | release_id, filename, r2_key, sha256, size, plan_ids (null = every plan that grants the product), platform, arch |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
 | `emails` | customer_id, template, to, status, error, sent_at |
-| `api_keys` | name, prefix, hash (SHA-256), scope (`admin`, `read`), last_used_at |
+| `api_keys` | name, prefix, hash (SHA-256), scope (`admin`, `read`, and `proxy` from M2), last_used_at |
 | `sessions` | kind (`user`, `customer`, `embed`, `signin_code`), subject_id, hash, expires_at, used_at |
 | `webhook_endpoints` | url, secret, events |
 | `webhook_deliveries` | endpoint_id, event, status, attempts, next_attempt_at |
 | `usage_daily` | date, valid_licenses |
 
-Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_url_normalized)` among activations that are not deactivated; `(connection_id, external_event_id)`; `(connection_id, external_payment_id)`; `(connection_id, external_refund_id)`; `(license_periods.payment_id)`; `(connection_id, external_subscription_id)`; `(seller_id, email)` on customers; one `open` checkout per license.
+Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_url_normalized)` among active site activations; `(connection_id, external_event_id)`; `(connection_id, external_payment_id)`; `(connection_id, external_refund_id)`; `(license_periods.payment_id)`; `(connection_id, external_subscription_id)`; `(seller_id, email)` on customers; one `open` checkout per license.
+
+In the beta, machine activations use the same table with `kind = machine` and a fingerprint in place of the site URL. Site URLs and machine fingerprints identify distinct activation types. A unique index enforces one active machine activation per license, granted product and fingerprint.
 
 `licenses.paid_until` is the latest `ends_at` among periods that are not voided (null when a lifetime period exists). It is written in the same D1 batch that adds or voids a period, with one SQL expression, never computed in JavaScript from an earlier read.
 
@@ -106,7 +112,7 @@ Lemon Squeezy made us upload the same zip to every variant (Personal, Freelancer
 * **Files belong to the product.** A release is one version of a product with one or more assets. An asset with `plan_ids` null goes to every plan that grants the product. Uploading a version once is enough.
 * **Plan-specific files are optional.** An asset can be limited to some plans (for example an extra add-on zip only for Agency). A plan sees every unrestricted asset plus the assets restricted to it.
 * **Plans grant products.** `plan_grants` lists the products a plan gives access to. A normal plan grants its own product. A bundle plan grants several, so one bundle key downloads, activates and updates every product in it, and a product added to the bundle later is granted at once.
-* **One key for a bundle.** The public endpoints accept a key for product P when the key's plan grants P. Activations are counted per product: a bundle key with a limit of 1 can be active on one site for each granted product.
+* **One key for a bundle.** The public endpoints accept a key for product P when the key's plan grants P. A bundle key with a limit of 1 has one counted slot for each granted product (rule 2).
 * **Access and support are separate.** `downloads = while_paid`: downloads and updates stop at `paid_until` (the plugins). `downloads = lifetime`: downloads and updates never stop (the Ghost themes and their lifetime bundle). `support_interval` sets `support_until` from the purchase date, shown in the account page and the dashboard (the themes sell one year of support).
 * **Imports dedupe files.** The Lemon Squeezy importer groups the files of all variants of a product by version and sha256 into one release. A file that exists in only some variants with a different checksum becomes a plan-specific asset.
 * **Our catalog decisions:** Ghost Kit Pro Freelancer allows 10 sites (Lemon Squeezy said 5 by mistake): an imported license gets the larger of its source limit and its plan's limit. Priority Vision themes and the Ghost Themes Bundle have lifetime downloads and one year of support.
@@ -154,7 +160,7 @@ The account page shows Renew, and the API accepts a renewal checkout, only when 
 * its subscription is `canceled`, `ended`, or set to cancel at period end, or
 * its subscription's connection has a `closes_at` before the subscription's `current_period_end`.
 
-A `past_due` subscription is not renewable: the provider is still retrying the card. The account page shows the provider's "update payment method" link instead.
+A `past_due` subscription is not renewable: the provider is still retrying the card. The account page shows the provider's "update payment method" link instead. For an imported license with a subscription Ownkey does not track, confirm the external subscription will not charge again before offering renewal. An import on its own does not confirm this.
 
 ### Renewing from the account page
 
@@ -183,8 +189,8 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 
 ## 6. Rules, each one a test
 
-1. Activating the same site again returns the same `instance_id` and takes no extra slot. A deactivated site that comes back gets its old row reactivated.
-2. Two concurrent requests for the last slot: exactly one succeeds. The count covers rows with `deactivated_at` null and `kind = production` only. A license with `activation_limit` null skips the count. The check and the insert are one statement, backed by the unique index.
+1. Activating the same site or machine again returns the same `instance_id` and takes no extra slot. A deactivated site or machine that comes back gets its old row reactivated.
+2. Two concurrent requests for the last slot: exactly one succeeds. The count per granted product covers active `production` sites and, in the beta, active `machine` rows. A license with `activation_limit` null skips the count. The check and the insert are one statement, backed by the unique index.
 3. Local and staging sites take no slot, by the host rules in section 6.1, up to the license's free-site cap.
 4. Site URL normalization: drop the scheme and `www.`, lower-case the host, keep the path (multisite subdirectories), drop a trailing `/`.
 5. A refund voids only the period its payment paid for. A chargeback or a refund of the first payment disables the license. Cancelling a subscription keeps the license valid until `paid_until`.
@@ -194,8 +200,8 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 9. A provider change never changes a key, its activations or its `paid_until`.
 10. A license never has two subscriptions that will both charge for the same period.
 11. Update checks and license checks do not write to the database on every request. `last_seen_at` is updated at most once a day.
-12. `/update` returns `download_link` only when the license grants the product, is not disabled, and either is valid (`paid_until` null or in the future) or its plan has `downloads = lifetime`; and only for a release that is not yanked. `/download` checks the same again before it streams. A download link lives 1 hour.
-13. `/wp/v1/*` keeps the exact request and response shapes of the current `plugins-api`, recorded as contract fixtures (section 8).
+12. The public update operation returns `download_link` only for a release that is not yanked and a license that grants the product, is not disabled, and either is valid (`paid_until` null or in the future) or has a plan with `downloads = lifetime`. `/download` checks the same conditions again for a license-bound link before it streams. A download link lives 1 hour.
+13. `plugins-api` preserves the exact requests, responses and error text used by existing Pro WordPress plugins. It translates Ownkey `/v1` responses after the compatibility cutover. The `rule-13` test and its contract fixtures move to `plugins-api` with the compatibility layer (section 8).
 14. Keys, tokens and secrets never reach logs, including request URLs.
 15. A seller's secret key never reaches a browser. An embed token lives 1 hour, is issued for one customer, and is held in memory by the iframe, not in a cookie. The account iframe loads only on the brand's `embed_origins` (`Content-Security-Policy: frame-ancestors`), and `postMessage` is accepted only from those origins.
 16. Overlay: Esc closes it, focus is trapped inside and returns to the element that opened it, and below 640 px it fills the screen.
@@ -205,9 +211,9 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 
 ### 6.1 Site kinds
 
-Every activation is stored with `kind` = `local`, `staging` or `production`, shown in the customer's account, and only `production` counts toward the limit. This matches what EDD Software Licensing, ACF PRO, Freemius, Elementor, Gravity Forms and WP Rocket customers already expect. Lemon Squeezy has no exemption, so Lemon Squeezy customers gain from it.
+Every site activation is stored with `kind` = `local`, `staging` or `production` and shown in the customer's account. Of these site kinds, `production` counts toward the limit. This matches what EDD Software Licensing, ACF PRO, Freemius, Elementor, Gravity Forms and WP Rocket customers already expect. Lemon Squeezy has no exemption, so Lemon Squeezy customers gain from it.
 
-`kind` is decided by the host only, recomputed from the stored host on every check, never from the path (so `example.com/staging` is production):
+A site's `kind` is decided by the host only, recomputed from the stored host on every check, never from the path (so `example.com/staging` is production):
 
 1. Normalize: lower case, strip the port and a trailing dot, convert IDN to punycode.
 2. **local:** a single-label host; `localhost`, `*.localhost`; IPv4 `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`; IPv6 `::1`, `fc00::/7`, `fe80::/10`; TLDs `.test`, `.local`, `.localhost`, `.example`, `.invalid`, `.loc`; `*.ddev.site`, `*.lndo.site`.
@@ -226,26 +232,28 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 * **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
-* **Public license endpoints** (`/wp/v1/{product_id}/*`, `/v1/products/{product_id}/licenses/*`) work with the license key, without a seller key. Rate-limited per key and per IP.
+* **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless `plugins-api` sends `X-Ownkey-Client-IP` with a valid `proxy` key. Proxied requests stay subject to the per-license-key limit and a separate proxy limit (OWNKEY-178).
 
 ## 8. Public endpoints
 
-### WordPress, compatible with `plugins-api`
+### Common API
 
-Shapes come from `plugins-api` (`packages/routes/src/activateLicense.ts`, `deactivateLicense.ts`, `update.ts`):
+Ownkey's public API for software clients is `/v1`. The `product_id` identifies the seller and product. The operation registry defines the public license and update operations exposed through REST, OpenAPI and the TypeScript SDK.
 
-* `POST /wp/v1/{product_id}/activate` `{license, url}` → `{success, error?, instance_id?}`
-* `POST /wp/v1/{product_id}/deactivate` `{license, url, instance_id?}` → `{success, error?}`. EDD-era clients send no `instance_id`: deactivate by key and normalized URL.
-* `POST /wp/v1/{product_id}/update` `{license, version, slug, url, php_version?, wp_version?}` → `{success, name, version, download_link, …}`. `plugins-api` keeps taking the description and changelog from the free plugin on wordpress.org.
+* `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: check a license or manage an activation. Site activations use a URL. In the beta the same operations support machine activations identified by fingerprint (rules 1 and 2).
+* The public update operation accepts a `product_id` and an optional license key for any product. It returns the latest stable version and release notes from a release that has not been yanked. Asset selection takes `platform` and `arch` into account. It returns `download_link` only for an eligible license and matching asset under rule 12. Missing or ineligible keys receive version metadata without a link. The operation uses the public rate limits in section 7.
+* `GET /download/{token}`: verifies the HMAC signature and expiry, rechecks the release and the license for license-bound links under rule 12, and streams the R2 object with `Content-Disposition`. Section 11 describes the transitional links for legacy keys.
 
-`product_id` in the path identifies the seller and the product. A key whose plan does not grant that product is rejected. A request without a key, or with an invalid key, gets the version without `download_link`.
+### WordPress compatibility for existing Pro plugins
 
-Before M2, record the real requests and responses of the current `plugins-api` for each endpoint and each key type (Lemon Squeezy, EDD, none), including every error message the plugins show, and commit them as contract fixtures. `/wp/v1/*` must reproduce them exactly; the `…` above is filled from the fixtures, not invented.
+Existing builds keep their `plugins-api` addresses, request and response shapes, and Lemon Squeezy and EDD error text. `plugins-api` keeps its WordPress.org description and changelog lookup. For EDD-era deactivation requests that omit `instance_id`, it uses the key and normalized site URL.
 
-### General
+In M2, `plugins-api` keeps checking Lemon Squeezy and EDD keys with the existing backends and gets the download link from Ownkey. In M5 it sends new Ownkey keys to the common license and update operations, translates the responses, and can roll back that routing with an environment flag. Existing Lemon Squeezy key checks stay on their current backend until the M3 switch. EDD key checks stay on their current backend until the EDD cutover in M7.
 
-* `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: the same for non-WordPress products, shapes in OpenAPI.
-* `GET /download/{token}`: checks the HMAC signature and expiry, then that the license is still valid and the release not yanked, and streams the R2 object through the binding with `Content-Disposition`.
+The contract fixtures follow the compatibility logic to `plugins-api` and must pass there with the same expectations and synthetic data. Remove Ownkey's transitional `/wp/v1` routes before opening the repository, after the `plugins-api` cutover and seven days without production requests to those routes.
+
+### Service endpoints
+
 * `POST /webhooks/{provider}/{connection_id}`: provider events.
 * `GET /account/*`: customer account. `GET /embed.js`: embed script.
 * `/mcp`: MCP server (Streamable HTTP), authorized with a secret key.
@@ -257,8 +265,8 @@ Before M2, record the real requests and responses of the current `plugins-api` f
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
 | plans | list, create, update, set granted products, map provider price |
-| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank |
-| connections | list, create (Lemon Squeezy: API key and store id; Polar: organization token and webhook secret; Paddle Classic: vendor id, auth code, public key), test, set state, delete |
+| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
+| connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` plan and run; status |
 | customers | list, get, find by email, update, export |
 | licenses | find by key, list by customer, create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
@@ -340,28 +348,28 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * `external_event_id` = `alert_id`. A payment is keyed by `subscription_payment_id` (renewals) or `order_id` (first payment). A `subscription_payment_succeeded` with `initial_payment = 1` that the import already holds adds nothing.
 * Today the alerts go to EDD's gateway. Check in the Paddle Classic dashboard exactly which URL receives subscription alerts. On cutover day exactly one receiver is set: import, switch the URL to Ownkey, then run the EDD import again to catch alerts that arrived in between. Until then, Ownkey reads EDD as an import source.
 
-### EDD import
+### EDD import for any store
 
-* Source: the WordPress database of the EDD store (export script or a read-only REST endpoint on that site).
-* Licenses with their keys, status, expiration, activation limit, the customer, and the Paddle Classic subscription id that EDD stores for each subscription.
-* Activations (EDD Software Licensing sites) → `activations`. `plugins-api` returns no `instance_id` for EDD keys (`activateLicense.ts` sets it for Lemon Squeezy keys only), so Ownkey generates one per imported site and matches deactivation by key and URL when the request carries no `instance_id`.
-* Locked price: the subscription's current recurring amount at Paddle Classic.
+* Any EDD seller can run the beta import through the CLI or MCP. The importer reads the store's WordPress database through an export script or a read-only REST endpoint on that site. Importing data leaves recurring billing with its current provider. M7 covers the separate cutover of our Paddle Classic alerts.
+* Import licenses with their keys, status, expiration, activation limit, customer, and the Paddle Classic subscription id where EDD has one. Write one period ending on the EDD expiration date and import past orders as payments without new periods (section 5). Re-running the import reaches the same state.
+* Import EDD Software Licensing sites as activations and generate an `instance_id` for each imported site. The public deactivation operation also accepts a key and site URL for clients without an `instance_id`.
+* For a Paddle Classic subscription, the locked price is its current recurring amount.
 
-### Later
+### Public beta and later providers
 
-Paddle Billing, Stripe, Dodo, Creem, Gumroad. The adapter interface stays the same.
+Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe and Paddle Billing use the common adapter interface with provider-specific connection inputs and event mappings (OWNKEY-98 and OWNKEY-99). Dodo, Creem and Gumroad follow later.
 
 ## 11. Releases and downloads
 
 * Assets live in R2 at `{seller}/{product}/{version}/{filename}` and are never overwritten. The server computes sha256 on upload.
 * The asset a license gets for a release: its plan's own build of the unrestricted file if there is one (an asset restricted to the plan that names the file it `replaces`; the importer marks a per-variant build this way), otherwise the unrestricted one. Any other asset restricted to the plan is an extra the plan can download, never its update.
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
-* `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. In M2, before keys are imported, `plugins-api` has already checked the key with the old provider and asks for a link with no `license_id`; from M3 on the link carries the license.
+* `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. For a key checked by Ownkey, the link carries the license. Starting in M2, `plugins-api` checks the key with the existing backend, then uses the authenticated seller-scoped `releases.downloadLink` operation (`POST /v1/assets/{asset}/download-link`) to request a link with no `license_id` (OWNKEY-179). That path covers Lemon Squeezy keys until the M3 switch and EDD keys until M7.
 * The latest-release metadata is cached in the Cache API for 5 minutes and purged on a new release.
 
 ## 12. Email
 
-* Cloudflare Email Service, binding `send_email`, `env.EMAIL.send({to, from, subject, html, text})`. Each brand's sender domain is onboarded with `wrangler email sending enable <domain>`.
+* Cloudflare Email Service sends through the `send_email` binding. In the beta, external sellers send from a shared Ownkey domain, with the brand name in `From` and the seller's configured support address in `Reply-To` (OWNKEY-195). Our brands continue using their own sender domains. Custom sender domains for external sellers follow after the beta, once Cloudflare domain onboarding works with external DNS providers.
 * Templates: `license_issued` (key, product, link to the brand's account page), `login_link`, `renew_reminder` (a subscription that will not renew, for example after a provider closed, 30 days before `paid_until`), `license_expired` (licenses without automatic renewal, second phase).
 * Every email is logged in `emails`. A failed send retries through a Queue. The key is always visible in the account page if an email does not arrive.
 * Renewal reminders for active subscriptions and failed-payment emails are the provider's job, not Ownkey's.
@@ -377,7 +385,7 @@ One UI, shown four ways:
 | hosted | `https://api.ownkey.dev/account/{brand}` | email sign-in link |
 | headless | customer API with a token | embed token |
 
-Inside: purchased products with plan and `paid_until`, the key with a copy button, sites with a Deactivate button, a download of the latest version, Renew for keys without an active subscription, Upgrade, and a link to manage the subscription at the provider. The iframe reports its height and close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). The look comes from `brands`.
+Inside: purchased products with plan and `paid_until`, the key with a copy button, sites with a Deactivate button, a download of the latest version, Renew for keys that meet the conditions in section 5, Upgrade, and a link to manage the subscription at the provider. The iframe reports its height and close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). The look comes from `brands`.
 
 ## 14. Seller dashboard
 
@@ -389,6 +397,7 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 
 ## 16. Usage and Ownkey's own billing (for other sellers)
 
+* Hosted Ownkey launches as a paid service with a 14-day trial that requires no card. There is no free hosted tier. Sellers can self-host Ownkey in their own Cloudflare account under AGPL-3.0 without paying Ownkey.
 * A daily Cron writes the count of valid licenses (`active`, with `paid_until` in the future or null) to `usage_daily`.
 * Tiers: Start up to 500, Grow up to 2,500, Pro up to 10,000, Scale up to 40,000 valid keys. Prices are tracked in Linear GEN-41.
 * The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier.
@@ -403,54 +412,53 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 
 ## 18. Milestones and checks
 
-Dates follow the Lemon Squeezy shutdown on 2027-03-31 (Linear GEN-40).
+The public beta opens before our provider migration is complete. The November 19 work order (Linear OWNKEY-170) puts M9a and M2 first, then M5, then M9b. The Lemon Squeezy importer used for beta acceptance comes from M3. The remaining M3 work on our own stores and M6 follow the beta and finish by the Lemon Squeezy shutdown on 2027-03-31 (Linear GEN-40). M7 and M8 follow.
 
 | Milestone | Done when | Check |
 |---|---|---|
 | M0. Skeleton | monorepo, Worker on `staging` and `production`, D1, R2, Queues with a dead-letter queue, migrations, `GET /health`, invocation logs off | deploy passes, migrations apply to an empty database |
 | M1. Catalog, releases, CLI, MCP | operation registry, API keys, brands, products, plans with grants and bundles, releases with product-level and plan-specific assets, `/download`, CLI, `/mcp`, Lemon Squeezy connection and `import lemonsqueezy --only files,catalog` | our 4 brands and products created through the CLI; every zip version from Lemon Squeezy in R2 with a matching sha256; download by token works |
-| M2. Updates from Ownkey | contract fixtures recorded from the current `plugins-api`; `plugins-api` takes `download_link` from Ownkey (token without a license) for Lemon Squeezy and EDD keys; key checks unchanged | a built Pro plugin on staging updates from an R2 zip; no requests to Lemon Squeezy files |
-| M3. Lemon Squeezy keys in Ownkey | full import with periods, payments and locked prices; Lemon Squeezy webhooks with the pending/queue flow; reconciliation; `/wp/v1/*` passing the fixtures; shadow mode in `plugins-api` | every Lemon Squeezy key and activation in D1; every imported `paid_until` equals the source's date; a week without differences; then `plugins-api` checks Lemon Squeezy keys through Ownkey |
 | M4. Polar | Polar connections for 4 brands, `ensurePrice`, checkouts with metadata, license issue, key email, inline account on the brands' `/account` pages with Renew, minimal dashboard | in the Polar sandbox: purchase → email → activate → update → renewal of an imported key at its locked price, and the second charge repeats that price → next charge moved to `paid_until` → refund voids only its period |
-| M5. Sales live, by 2027-01-15 | buy buttons go to Polar, Lemon Squeezy sales off | unchanged builds of the 3 Pro plugins, through their old API addresses, activate, deactivate and update with a Lemon Squeezy key, an EDD key and a new Ownkey key; the first live purchase passes the M4 chain |
+| M9a. Beta scope, by 2026-12-01 | seller sign-up, API keys, isolation and abuse limits, hosted billing and daily usage counts, daily D1 backup and error alerts, shared sender domain, renewal reminders, Stripe and Paddle Billing adapters alongside Polar, PHP updater for WordPress plugins and themes, EDD import for any store, seller export to JSON and CSV, machine activations, public update operation, CLI and TypeScript SDK on npm. Marketing site, legal pages and docs ready | beta features pass their tests and staging checks. Public licensing and updates work for sites and machines. A clean machine runs the published CLI |
+| M2. Updates from Ownkey, by 2026-12-01 | requests proxied by `plugins-api` are rate-limited by the end client's IP; `plugins-api` takes `download_link` from Ownkey (token without a license) for Lemon Squeezy and EDD keys and keeps existing key checks | a built Pro plugin on staging updates from an R2 zip; no requests to Lemon Squeezy files |
+| M5. Sales live, 2026-12-08 | `plugins-api` owns the WordPress compatibility layer and uses `/v1` for new Ownkey keys; buy buttons go to Polar and Lemon Squeezy sales are off | unchanged builds of the 3 Pro plugins use their existing API addresses to activate, deactivate and update with a Lemon Squeezy key, an EDD key and a new Ownkey key; the first live purchase passes the M4 chain |
+| M9b. Public beta, 2026-12-15 | M9a and M5 complete. Ownkey removes the transitional `/wp/v1` routes after the compatibility checks in section 8 and publishes the code under AGPL-3.0 with a CLA. The public beta opens after the outside-seller import check passes | an outside seller signs up and imports a Lemon Squeezy store through the CLI or MCP without help |
+| M3. Lemon Squeezy keys in Ownkey | the full importer with periods, payments and locked prices is available for M9b acceptance. Lemon Squeezy webhooks use the pending/queue flow. After the beta, finish reconciliation and shadow mode in `plugins-api` for our stores | every Lemon Squeezy key and activation in D1; every imported `paid_until` equals the source's date; a week without differences; then `plugins-api` checks Lemon Squeezy keys through Ownkey `/v1` |
 | M6. Lemon Squeezy subscriptions, decision by 2027-02-01 | Lemon Squeezy connection `closes_at` = 2027-03-31; `subscription.migrated` handling and the match queue, or `renew_reminder` emails with Renew | every Lemon Squeezy subscription that would renew after 2027-03-31 (and every PayPal one) is linked to a Polar subscription, or is renewable with a reminder sent; one such renewal tested end to end in live mode; on 2027-03-31 no request goes to Lemon Squeezy |
-| M7. EDD retired | EDD import, Paddle Classic adapter, Paddle Classic alerts point to Ownkey | every EDD license imported with its expiration date; a Paddle Classic renewal adds a period to the same key |
-| M8. Embedding and API | overlay with embed tokens, outgoing webhooks, export | a test app opens the account overlay with a token |
-| M9. Other sellers | sign-up, usage count, Ownkey subscription through Polar, open source (AGPL-3.0, CLA), docs, landing page | an outside seller connects through the CLI or MCP and imports a Lemon Squeezy store |
+| M7. EDD retired | our EDD data imported with the beta importer, Paddle Classic adapter, Paddle Classic alerts point to Ownkey | every EDD license imported with its expiration date; a Paddle Classic renewal adds a period to the same key |
+| M8. Embedding and API | overlay with embed tokens, outgoing webhooks | a test app opens the account overlay with a token |
 
 ## 19. Roadmap beyond the migration
 
-Milestones M0 to M9 cover what we need to leave Lemon Squeezy and to open Ownkey to other sellers. The rest of the market's features, grouped and ordered by value for small software sellers, are the backlog. Each item names who already has it (K Keygen, F Freemius, E EDD, P Polar, C Cryptlex, L LicenseSpring, M Moonbase). Market research of 2026-11-18.
+Section 18 covers the public beta for sellers of any software and our move off Lemon Squeezy. The public beta includes online machine activations and the public update operation for any product. The tables below cover later work. Each item names who already has it (K Keygen, F Freemius, E EDD, P Polar, C Cryptlex, L LicenseSpring, M Moonbase). Market research of 2026-11-18.
 
-### R1. WordPress sellers (right after M9)
+### R1. WordPress sellers
 
 | Feature | Who has it | Note |
 |---|---|---|
-| PHP updater library for plugins and themes (Composer), drop-in for the WordPress update UI | E, F | New sellers need it; our plugins keep their own updater |
 | `readme.txt` parsing from the zip into the update dialog | E, F | Removes the wordpress.org lookup in `plugins-api` |
 | Beta channel opt-in per site | E, F | `channel` already exists on releases |
 | Staged rollouts by percentage or installed version | E, F | Limits damage from a bad release |
 | GitHub Action and release ingest from GitHub Releases | E, K, M | Replaces manual uploads |
 | Install analytics from update checks: active sites, plugin, WordPress and PHP versions | F, Appsero | We already receive this data on every check |
-| Renewal reminders and expired-license win-back emails with the locked price | E, F | Main recurring revenue lever |
+| Expired-license win-back emails with the locked price | E, F | Beta renewal reminders cover subscriptions that will not renew (section 12) |
 | Upgrade paths with proration between plans and products | E, F | Section 5 covers the basics |
 | License transfer to another customer from the account page | F, P, K | Fewer support tickets |
 | Deactivation reason survey (plugin side) | F, Appsero | Churn insight |
 
-### R2. Desktop and native apps
+### R2. Desktop and native apps (first after the beta)
 
 | Feature | Who has it | Note |
 |---|---|---|
-| Machine activations with fingerprints (`activations.kind = machine`) | K, C, L | Same table as sites, a fingerprint instead of a URL |
 | Signed license files and machine files (Ed25519), optional encryption, TTL | K, M, C, L | Offline validation; table stakes for desktop |
 | Signed API responses with a request nonce | K | Stops spoofed "valid" replies, useful for WordPress too |
 | Offline activation by request file or QR | K, L, M | Air-gapped customers |
 | Trials (time-limited keys, with or without a card at the provider) | F, C, L | Growth |
 | Feature entitlements (flags per plan or license) checked by the app | K, C, L, P | Tiers without separate builds |
 | Floating seats with heartbeats and leases | K, C, L | Teams and labs |
-| Update feeds: Tauri updater JSON, Sparkle appcast, electron-updater generic provider, raw download with platform and arch | K | Uses `release_assets.platform` and `arch` |
+| Update feeds: Tauri updater JSON, Sparkle appcast, electron-updater generic provider | K | Builds on the public update operation |
 | Usage metering (credits, consumption) | K, P, L, C | AI and API features |
-| Client SDKs: TypeScript, Swift, Go, Rust, C# | K, C, L, M | Start with TypeScript |
+| App SDKs for desktop and native apps: TypeScript, Swift, Go, Rust, C# | K, C, L, M | Start with TypeScript app integration on top of the API SDK |
 | Clock-tamper checks, VM detection, air-gap relay server | C, L, K | Premium, only on demand |
 
 ### R3. Customer experience
@@ -472,10 +480,10 @@ Milestones M0 to M9 cover what we need to leave Lemon Squeezy and to open Ownkey
 | Seller sandbox environments | K, F | Safe testing |
 | Coupons and renewal discounts at checkout through the provider | F, E | Only where the provider supports them |
 | Zapier, Make, Slack notifications | K, F | Through outgoing webhooks |
-| More provider adapters: Paddle Billing, Stripe, Dodo, Creem, Gumroad | | Section 10 |
+| More provider adapters: Dodo, Creem, Gumroad | | Section 10 |
 | Package registries (npm, PyPI, OCI) behind a license | K | Developer tools sellers |
 
-Not planned: checkout, tax, invoicing, affiliates, cart abandonment, dunning. Those belong to the provider.
+Outside Ownkey's scope: checkout, tax, invoicing, affiliates, cart abandonment and dunning.
 
 ## Sources
 
