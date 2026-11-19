@@ -221,7 +221,7 @@ function Shell({ me: user, onSignOut }: { me: Me; onSignOut: () => void }) {
   else if (section === "connections") content = <Connections canWrite={canWrite} />;
   else if (section === "events") content = <Events canWrite={canWrite} />;
   else if (section === "match-queue") content = <MatchQueue />;
-  else if (section === "api-keys" && canWrite) content = <ApiKeys />;
+  else if (section === "api-keys" && canWrite) content = <ApiKeys email={user.email} />;
   else content = <Customers query={new URLSearchParams(query).get("q") ?? ""} />;
 
   return (

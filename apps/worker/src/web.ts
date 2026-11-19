@@ -109,7 +109,7 @@ function setSessionCookie(c: Context<AppEnv>, issued: { token: string; expiresAt
 
 const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
-const dashboardRefuses = new Set(["apiKeys.create"]);
+const apiKeySessionFreshnessMs = 15 * 60 * 1000;
 
 export function mountWeb(app: Hono<AppEnv>): void {
   app.get("/embed.js", async (c) => {
@@ -283,26 +283,33 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.post("/app/ops/:name", async (c) => {
+    c.header("Cache-Control", "no-store");
     if (!onApp(c) || !sameOrigin(c)) return notFound(c);
-    const user = await userAuth(
-      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-      sessionCookie(c),
-    );
-    if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
     try {
       const name = c.req.param("name");
+      const creatingKey = name === "apiKeys.create";
+      const keyInput = creatingKey ? await body(c) : null;
+      const user = await userAuth(
+        { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+        sessionCookie(c),
+      );
+      if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
       const op = registry.get(name);
-      if (
-        !op ||
-        op.scope === "customer" ||
-        op.scope === "public" ||
-        op.upload ||
-        dashboardRefuses.has(name)
-      ) {
+      if (!op || op.scope === "customer" || op.scope === "public" || op.upload) {
         throw new Refusal("unknown_op", `No operation "${name}" for the dashboard`, 404);
       }
-      const result = await runOp(registry, opContext(c, user.auth), name, await body(c));
-      c.header("Cache-Control", "no-store");
+      if (creatingKey && user.auth.scope === "admin") {
+        const age = Date.now() - Date.parse(user.sessionCreatedAt);
+        if (!(age >= 0 && age < apiKeySessionFreshnessMs)) {
+          throw new Refusal("fresh_session_required", "Sign in again to create an API key.", 403);
+        }
+      }
+      const result = await runOp(
+        registry,
+        opContext(c, user.auth),
+        name,
+        keyInput ?? (await body(c)),
+      );
       if (!result.ok) return c.json({ error: result.error }, result.status as 400);
       return c.json(result.data as object);
     } catch (error) {

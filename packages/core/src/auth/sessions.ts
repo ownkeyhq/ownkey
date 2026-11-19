@@ -92,6 +92,7 @@ export interface SessionRow {
   subjectId: string;
   kind: SessionKind;
   expiresAt: string;
+  createdAt: string;
 }
 
 export async function findSession(
@@ -107,16 +108,23 @@ export async function findSession(
   if (kind === undefined || kind === "signin_code" || !kinds.includes(kind)) return null;
   const row = await d1
     .prepare(
-      "SELECT seller_id, subject_id, kind, expires_at FROM sessions WHERE hash = ? AND kind = ? AND expires_at > ? AND used_at IS NULL",
+      "SELECT seller_id, subject_id, kind, expires_at, created_at FROM sessions WHERE hash = ? AND kind = ? AND expires_at > ? AND used_at IS NULL",
     )
     .bind(await sha256Hex(token), kind, now.toISOString())
-    .first<{ seller_id: string; subject_id: string; kind: SessionKind; expires_at: string }>();
+    .first<{
+      seller_id: string;
+      subject_id: string;
+      kind: SessionKind;
+      expires_at: string;
+      created_at: string;
+    }>();
   return row
     ? {
         sellerId: row.seller_id,
         subjectId: row.subject_id,
         kind: row.kind,
         expiresAt: row.expires_at,
+        createdAt: row.created_at,
       }
     : null;
 }

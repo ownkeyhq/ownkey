@@ -57,7 +57,7 @@ export async function exchangeUserCode(ctx: OpContext, code: string) {
 export async function userAuth(
   ctx: Pick<OpContext, "d1" | "db" | "now">,
   token: string | null,
-): Promise<{ auth: Auth; email: string; role: string } | null> {
+): Promise<{ auth: Auth; email: string; role: string; sessionCreatedAt: string } | null> {
   const session = await findSession(ctx.d1, token, ["user"], ctx.now());
   if (session === null) return null;
   const [row] = await ctx.db
@@ -77,5 +77,6 @@ export async function userAuth(
     },
     email: row.email,
     role: row.role,
+    sessionCreatedAt: session.createdAt,
   };
 }

@@ -382,8 +382,13 @@ describe("dashboard sessions", () => {
       { Origin: app, Cookie: cookie },
       app,
     );
-    expect(createKey.status).toBe(404);
-    expect(JSON.stringify(createKey.body)).not.toMatch(/ok_test_/);
+    expect(createKey.status).toBe(200);
+    expect(createKey.headers.get("cache-control")).toBe("no-store");
+    expect(createKey.body).toMatchObject({
+      name: "browser",
+      scope: "read",
+      key: expect.stringMatching(/^ok_test_/),
+    });
   });
 
   it("gives a support user read operations only", async () => {
