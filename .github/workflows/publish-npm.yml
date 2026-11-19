@@ -1,0 +1,93 @@
+name: Publish npm packages
+
+on:
+  push:
+    tags: ["npm-v*"]
+
+permissions: {}
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pack:
+    if: github.repository == 'ownkeyhq/ownkey' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Validate the release tag
+        id: release
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          version=$(node -p 'require("./packages/sdk/package.json").version')
+          cli_version=$(node -p 'require("./packages/cli/package.json").version')
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ||
+                "$GITHUB_REF_NAME" != "npm-v$version" || "$cli_version" != "$version" ]]; then
+            echo 'The tag must be npm-v<version> and match both package versions.' >&2
+            exit 1
+          fi
+          for package in sdk cli; do
+            grep -Fx "## $version" "packages/$package/CHANGELOG.md"
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile
+      - name: Pack and install the release artifacts
+        run: bash scripts/check-npm-packages.sh "$RUNNER_TEMP/npm-packages"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm-packages/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org/
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: npm-packages
+          path: npm-packages
+      - name: Publish SDK, then CLI
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          for package in sdk cli; do
+            archive="npm-packages/ownkey-$package-$VERSION.tgz"
+            expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+            integrity=$(npm view "@ownkey/$package@$VERSION" dist.integrity --prefer-online 2>/dev/null) || integrity=
+            if [[ "$integrity" == "$expected" ]]; then
+              echo "@ownkey/$package@$VERSION is already published with matching integrity."
+            elif [[ -n "$integrity" ]]; then
+              echo "@ownkey/$package@$VERSION is already published with different integrity." >&2
+              exit 1
+            else
+              npm publish "$archive" --access public --ignore-scripts --provenance=false --logs-max=0
+            fi
+          done

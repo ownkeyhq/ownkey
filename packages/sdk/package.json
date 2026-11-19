@@ -1,12 +1,37 @@
 {
   "name": "@ownkey/sdk",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ownkeyhq/ownkey.git",
+    "directory": "packages/sdk"
+  },
+  "files": [
+    "dist/src/index.js",
+    "dist/src/client.js",
+    "dist/src/*.d.ts",
+    "dist/openapi.json",
+    "CHANGELOG.md"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./openapi.json": "./openapi.json"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "exports": {
+      ".": "./dist/src/index.js",
+      "./openapi.json": "./dist/openapi.json"
+    }
+  },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
     "typecheck": "tsc -p tsconfig.json",
     "types": "openapi-typescript openapi.json -o src/openapi.ts"
   },
