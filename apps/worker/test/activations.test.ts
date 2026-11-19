@@ -39,6 +39,19 @@ describe("rule-01: the same site again returns the same instance_id and takes no
     expect(await activations(license.id)).toHaveLength(1);
   });
 
+  it("keeps the stored site's kind when a repeat uses a www alias", async () => {
+    const license = await seedLicense(world, { limit: 1, freeSites: 1 });
+    const first = await activate(license.key, "https://playground.wordpress.net");
+    expect(first.status).toBe(200);
+    expect(first.body.kind).toBe("staging");
+    expect((await activate(license.key, "https://example.com")).status).toBe(200);
+    const alias = await activate(license.key, "https://www.playground.wordpress.net");
+    expect(alias.body).toEqual({ ...first.body, created: false });
+    expect((await activations(license.id)).filter((row) => row.kind === "production")).toHaveLength(
+      1,
+    );
+  });
+
   it("reactivates a deactivated site's old row", async () => {
     const license = await seedLicense(world, { limit: 1 });
     const first = await activate(license.key, "https://a.example.com");
@@ -243,6 +256,26 @@ describe("public license operations", () => {
       deactivated: false,
     });
     expect((await deactivate(license.key, {})).status).toBe(400);
+  });
+
+  it("gives the supplied instance_id precedence over site_url", async () => {
+    const license = await seedLicense(world, { limit: 1 });
+    const site_url = "https://instance.example.com";
+    const first = await activate(license.key, site_url);
+    expect(first.status).toBe(200);
+    const missing = { instance_id: "missing", site_url };
+    expect((await validate(license.key, missing)).body.activation).toBeNull();
+    expect((await deactivate(license.key, missing)).body).toEqual({ deactivated: false });
+
+    const instance_id = first.body.instance_id;
+    const target = { instance_id, site_url: "https://other.example.com" };
+    expect((await validate(license.key, target)).body.activation).toEqual({
+      instance_id,
+      site_url,
+      kind: "production",
+    });
+    expect((await deactivate(license.key, target)).body).toEqual({ deactivated: true });
+    expect((await validate(license.key, { instance_id })).body.activation).toBeNull();
   });
 
   it("is in /openapi.json without security, and answers without a key", async () => {
