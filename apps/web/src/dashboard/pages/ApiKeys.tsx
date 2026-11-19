@@ -221,7 +221,14 @@ function RefreshSession({ email }: { email: string }) {
     <section className="panel brand-panel stack" aria-labelledby="key-session-heading">
       <h2 id="key-session-heading">Sign in again to create an API key</h2>
       {state === "sent" ? (
-        <p role="status">Check your email for a sign-in link, then return to API keys.</p>
+        <>
+          <p role="status">Check your email for a sign-in link.</p>
+          <div>
+            <button type="button" className="btn btn-primary" onClick={() => location.reload()}>
+              Return to key creation
+            </button>
+          </div>
+        </>
       ) : (
         <div>
           <button
