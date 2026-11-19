@@ -26,6 +26,27 @@ export type Renewability =
       reason: "disabled" | "lifetime" | "subscription_active" | "past_due";
     };
 
+type RenewalSubscription = Pick<
+  typeof subscriptions.$inferSelect,
+  "status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "paymentMethod"
+> &
+  Pick<typeof connections.$inferSelect, "provider" | "closesAt">;
+
+export function subscriptionRenewability(subs: RenewalSubscription[]): Renewability {
+  if (subs.some((s) => s.status === "past_due")) return { renewable: false, reason: "past_due" };
+  const charging = subs.some((s) => {
+    if (s.status !== "active" || s.cancelAtPeriodEnd) return false;
+    if (s.closesAt === null) return true;
+    if (s.provider === "lemonsqueezy" && s.paymentMethod === "paypal") return false;
+    return !(
+      s.currentPeriodEnd !== null && Date.parse(s.closesAt) < Date.parse(s.currentPeriodEnd)
+    );
+  });
+  return charging
+    ? { renewable: false, reason: "subscription_active" }
+    : { renewable: true, reason: null };
+}
+
 export async function renewability(ctx: OpContext, licenseId: string): Promise<Renewability> {
   const [license] = await ctx.db
     .select({ disabledAt: licenses.disabledAt, interval: plans.interval })
@@ -41,6 +62,8 @@ export async function renewability(ctx: OpContext, licenseId: string): Promise<R
       status: subscriptions.status,
       cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
+      paymentMethod: subscriptions.paymentMethod,
+      provider: connections.provider,
       closesAt: connections.closesAt,
     })
     .from(subscriptions)
@@ -48,16 +71,7 @@ export async function renewability(ctx: OpContext, licenseId: string): Promise<R
     .where(
       and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
     );
-  const charging = subs.filter(
-    (s) =>
-      (s.status === "active" || s.status === "past_due") &&
-      !s.cancelAtPeriodEnd &&
-      !(s.closesAt !== null && s.currentPeriodEnd !== null && s.closesAt < s.currentPeriodEnd),
-  );
-  if (charging.some((s) => s.status === "past_due"))
-    return { renewable: false, reason: "past_due" };
-  if (charging.length > 0) return { renewable: false, reason: "subscription_active" };
-  return { renewable: true, reason: null };
+  return subscriptionRenewability(subs);
 }
 
 const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {

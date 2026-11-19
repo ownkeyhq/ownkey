@@ -137,6 +137,77 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
     expect(res).toEqual({ status: 200, body: { received: true, duplicate: true } });
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("records explicit PayPal from a signed subscription without retaining account URLs", async () => {
+    const signedLink =
+      "https://billing.example.com/subscription/900/payment-details?signature=fixture";
+    const row = () =>
+      env.DB.prepare(
+        "SELECT status, payment_method FROM subscriptions WHERE connection_id = ? AND external_subscription_id = '900'",
+      )
+        .bind(world.connection)
+        .first<Json>();
+    const attrs = {
+      ...subscription("900", { processor: "paypal" }),
+      urls: { update_payment_method: signedLink, customer_portal: signedLink },
+    };
+    const raw = webhookBody("subscription_created", "subscriptions", "900", attrs);
+    expect((await post(world.connection, raw, "0".repeat(64))).status).toBe(401);
+    expect(await row()).toBeNull();
+    await deliver("subscription_created", "orders", "900", attrs);
+    expect(await row()).toBeNull();
+    expect((await post(world.connection, raw)).status).toBe(200);
+    await drain(world.connection);
+    expect(await row()).toEqual({ status: "active", payment_method: "paypal" });
+    expect(await post(world.connection, raw)).toEqual({
+      status: 200,
+      body: { received: true, duplicate: true },
+    });
+    const stored = await env.DB.prepare(
+      "SELECT body FROM provider_events WHERE connection_id = ? AND status = 'processed'",
+    )
+      .bind(world.connection)
+      .first<{ body: string }>();
+    expect(JSON.parse(stored?.body ?? "").data.attributes).toMatchObject({
+      payment_processor: "paypal",
+      urls: {},
+    });
+    expect(stored?.body).not.toContain(signedLink);
+
+    await buy();
+    await issue();
+    const { customer_id } = await license();
+    const session = await api(world.seller.admin, "POST", `/v1/customers/${customer_id}/sessions`);
+    expect(session.status).toBe(200);
+    const getAccount = () => api(session.body.token, "GET", "/v1/account?brand=lazy-blocks");
+    expect((await getAccount()).body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "subscription_active",
+    });
+    expect(
+      await api(world.seller.admin, "PUT", `/v1/connections/${world.connection}/state`, {
+        state: "legacy",
+        closes_at: "2027-03-31T00:00:00Z",
+      }),
+    ).toMatchObject({ status: 200 });
+    expect((await getAccount()).body.licenses[0]).toMatchObject({
+      renewable: true,
+      renew_blocked_by: null,
+    });
+
+    const update = subscription("900", {
+      status: "past_due",
+      updatedAt: "2027-03-01T00:00:00.000Z",
+    });
+    delete update.payment_processor;
+    await deliver("subscription_updated", "subscriptions", "900", update);
+    expect(await row()).toEqual({ status: "past_due", payment_method: "paypal" });
+    expect((await getAccount()).body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "past_due",
+      subscription: { manageable: true },
+    });
+  });
 });
 
 describe("a purchase, in any order of its events", () => {

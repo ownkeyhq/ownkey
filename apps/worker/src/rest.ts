@@ -94,6 +94,7 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
     app.on(op.http.method, honoPath, async (c) => {
       try {
         if (which === "customer") {
+          c.header("Cache-Control", "no-store");
           const refused = await customerAuth(c);
           if (refused) return refusal(c, refused);
         }

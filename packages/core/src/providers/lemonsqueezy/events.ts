@@ -192,6 +192,9 @@ export async function applyWebhook(
     return orderRecords(s, parse(lsOrder));
   }
   if (subscriptionEvents.has(name)) {
+    if (event.data.type !== "subscriptions") {
+      throw new PermanentError(`${name}: expected a subscription object`);
+    }
     return subscriptionRecords(s, parse(lsSubscription), null);
   }
   if (invoiceEvents.has(name)) {

@@ -59,7 +59,12 @@ export const lsSubscription = z.object({
   variant_id: int,
   status: z.string(),
   cancelled: z.boolean(),
-  payment_processor: z.string().nullable(),
+  payment_processor: z
+    .unknown()
+    .optional()
+    .transform((processor) =>
+      processor === "paypal" || processor === "stripe" ? processor : null,
+    ),
   renews_at: time.nullable(),
   ends_at: time.nullable(),
   first_subscription_item: z.object({ price_id: int, quantity: int }).nullable().optional(),
@@ -324,7 +329,7 @@ export function subscriptionRecords(
           currency = coalesce(excluded.currency, subscriptions.currency),
           current_period_end = excluded.current_period_end,
           provider_updated_at = excluded.provider_updated_at,
-          payment_method = excluded.payment_method,
+          payment_method = coalesce(excluded.payment_method, subscriptions.payment_method),
           external_order_id = coalesce(subscriptions.external_order_id, excluded.external_order_id),
           license_id = coalesce(subscriptions.license_id, excluded.license_id),
           updated_at = excluded.updated_at
