@@ -1,17 +1,16 @@
 import { useCallback, useState } from "react";
 import { CopyButton } from "../../shared/CopyButton.tsx";
 import { formatDate, formatDateTime, formatMoney, fractionDigits } from "../../shared/format.ts";
-import { type Output, op } from "../api.ts";
+import { type DashboardOutput, type Output, op } from "../api.ts";
 import { Action, Empty, LoadError, Loading, Table, useLoad } from "../ui.tsx";
 
 type Detail = Output<"licenses.get">;
-type Payment = Output<"payments.listByCustomer">["payments"][number];
 type Brand = Output<"brands.list">["brands"][number];
 
 interface Card {
   customer: Output<"customers.get">;
   licenses: Detail[];
-  payments: Payment[];
+  payments: DashboardOutput<"payments.listByCustomerWithMoney">["payments"];
   emails: Output<"emails.list">["emails"];
   products: Map<string, string>;
   plans: Map<string, string>;
@@ -23,7 +22,7 @@ async function loadCard(id: string): Promise<Card> {
     await Promise.all([
       op("customers.get", { customer: id }),
       op("licenses.listByCustomer", { customer: id }),
-      op("payments.listByCustomer", { customer: id }),
+      op("payments.listByCustomerWithMoney", { customer: id }),
       op("emails.list", { customer: id }),
       op("products.list", {}),
       op("plans.list", {}),
@@ -153,7 +152,10 @@ function CardView({
               <tr>
                 <th>Paid</th>
                 <th>Kind</th>
-                <th className="num">Amount</th>
+                <th className="num">Pre-tax amount</th>
+                <th className="num">Tax</th>
+                <th className="num">Fee</th>
+                <th className="num">Net</th>
                 <th>Refunds</th>
                 <th>License</th>
                 <th>Provider id</th>
@@ -164,7 +166,18 @@ function CardView({
                 <tr key={payment.id}>
                   <td className="nowrap">{formatDate(payment.paid_at)}</td>
                   <td className="capitalize">{payment.kind}</td>
-                  <td className="num nowrap">{formatMoney(payment.amount, payment.currency)}</td>
+                  <td className="num nowrap">
+                    {formatMoney(payment.amount, payment.currency, "code")}
+                  </td>
+                  {(["tax_amount", "fee_amount", "net_amount"] as const).map((field) => (
+                    <td key={field} className="num nowrap">
+                      {payment[field] === null ? (
+                        <span className="muted">Unavailable</span>
+                      ) : (
+                        formatMoney(payment[field], payment.currency, "code")
+                      )}
+                    </td>
+                  ))}
                   <td>
                     {payment.refunds.length === 0 ? (
                       <span className="muted">—</span>

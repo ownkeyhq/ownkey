@@ -37,9 +37,24 @@ async function send(method: "GET" | "POST" | "DELETE", path: string, body?: obje
   return parseResponse(await fetch(path, init));
 }
 
-export async function op<N extends OpName>(name: N, input: Input<N>): Promise<Output<N>> {
+type DashboardOpName = OpName | "payments.listByCustomerWithMoney";
+type DashboardInput<N extends DashboardOpName> = N extends OpName ? Input<N> : { customer: string };
+export type DashboardOutput<N extends DashboardOpName> = N extends OpName
+  ? Output<N>
+  : { payments: (Output<"payments.listByCustomer">["payments"][number] & PaymentMoney)[] };
+
+interface PaymentMoney {
+  tax_amount: number | null;
+  fee_amount: number | null;
+  net_amount: number | null;
+}
+
+export async function op<N extends DashboardOpName>(
+  name: N,
+  input: DashboardInput<N>,
+): Promise<DashboardOutput<N>> {
   try {
-    return (await send("POST", `/app/ops/${name}`, input)) as Output<N>;
+    return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) signedOut?.();
     throw error;

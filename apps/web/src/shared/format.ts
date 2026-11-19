@@ -21,8 +21,13 @@ export function fractionDigits(currency: string): number {
   );
 }
 
-export function formatMoney(amount: number, currency: string): string {
-  return new Intl.NumberFormat("en", { style: "currency", currency }).format(
-    amount / 10 ** fractionDigits(currency),
-  );
+export function formatMoney(
+  amount: number,
+  currency: string,
+  currencyDisplay: "symbol" | "code" = "symbol",
+): string {
+  const formatter = new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  const decimal = `${amount}e-${digits}` as Intl.StringNumericLiteral;
+  return formatter.format(currencyDisplay === "code" ? decimal : amount / 10 ** digits);
 }

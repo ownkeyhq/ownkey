@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { matchQueue, payments, refunds } from "../db/schema";
+import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
 import { id, timestamps } from "./shared";
@@ -47,12 +48,24 @@ const matchOut = z.object({
 });
 
 const {
-  taxAmount: _paymentTax,
-  feeAmount: _paymentFee,
-  netAmount: _paymentNet,
+  taxAmount,
+  feeAmount,
+  netAmount,
   taxBehavior: _paymentTaxBehavior,
   ...paymentColumns
 } = getTableColumns(payments);
+const paymentMoneyColumns = { ...paymentColumns, taxAmount, feeAmount, netAmount };
+const paymentMoneyOut = z.object({
+  payments: z.array(
+    paymentOut.extend({
+      tax_amount: z.int().nullable(),
+      fee_amount: z.int().nullable(),
+      net_amount: z.int().nullable(),
+    }),
+  ),
+});
+type PaymentRow = Pick<typeof payments.$inferSelect, keyof typeof paymentColumns> &
+  Partial<Pick<typeof payments.$inferSelect, "taxAmount" | "feeAmount" | "netAmount">>;
 const {
   taxAmount: _refundTax,
   feeAmount: _refundFee,
@@ -78,6 +91,71 @@ function toRefund(
   };
 }
 
+async function listCustomerPayments(
+  ctx: OpContext,
+  customerId: string,
+  includeMoney = false,
+): Promise<z.output<typeof paymentMoneyOut>> {
+  const customer = await findCustomer(ctx, customerId);
+  const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customer.id));
+  const [rows, refundRows] = await Promise.all([
+    (includeMoney
+      ? ctx.db.select(paymentMoneyColumns).from(payments)
+      : ctx.db.select(paymentColumns).from(payments)
+    )
+      .where(mine)
+      .orderBy(desc(payments.paidAt), desc(payments.id)),
+    ctx.db
+      .select(refundColumns)
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.sellerId, ctx.auth.sellerId),
+          inArray(refunds.paymentId, ctx.db.select({ id: payments.id }).from(payments).where(mine)),
+        ),
+      )
+      .orderBy(asc(refunds.refundedAt), asc(refunds.id)),
+  ]);
+  const byPayment = new Map<string, z.input<typeof refundOut>[]>();
+  for (const r of refundRows) {
+    byPayment.set(r.paymentId, [...(byPayment.get(r.paymentId) ?? []), toRefund(r)]);
+  }
+  return {
+    payments: rows.map((p: PaymentRow) => ({
+      id: p.id,
+      customer_id: p.customerId,
+      license_id: p.licenseId,
+      connection_id: p.connectionId,
+      external_payment_id: p.externalPaymentId,
+      external_subscription_id: p.externalSubscriptionId,
+      external_order_id: p.externalOrderId,
+      kind: p.kind,
+      amount: p.amount,
+      currency: p.currency,
+      tax_amount: p.taxAmount ?? null,
+      fee_amount: p.feeAmount ?? null,
+      net_amount: p.netAmount ?? null,
+      paid_at: p.paidAt,
+      imported_at: p.importedAt,
+      refunds: byPayment.get(p.id) ?? [],
+      created_at: p.createdAt,
+      updated_at: p.updatedAt,
+    })),
+  };
+}
+
+export const dashboardPaymentOps = [
+  defineOp({
+    name: "payments.listByCustomerWithMoney",
+    summary: "List a customer's payments and their recorded tax, fee, and net amounts.",
+    scope: "read",
+    input: z.object({ customer: id("customer") }),
+    output: paymentMoneyOut,
+    http: { method: "POST", path: "/app/ops/payments.listByCustomerWithMoney" },
+    handler: (ctx, input) => listCustomerPayments(ctx, input.customer, true),
+  }),
+];
+
 export const paymentOps = [
   defineOp({
     name: "payments.listByCustomer",
@@ -86,56 +164,7 @@ export const paymentOps = [
     input: z.object({ customer: id("customer") }),
     output: z.object({ payments: z.array(paymentOut) }),
     http: { method: "GET", path: "/v1/customers/{customer}/payments" },
-    handler: async (ctx, input) => {
-      const customer = await findCustomer(ctx, input.customer);
-      const mine = and(
-        eq(payments.sellerId, ctx.auth.sellerId),
-        eq(payments.customerId, customer.id),
-      );
-      const [rows, refundRows] = await Promise.all([
-        ctx.db
-          .select(paymentColumns)
-          .from(payments)
-          .where(mine)
-          .orderBy(desc(payments.paidAt), desc(payments.id)),
-        ctx.db
-          .select(refundColumns)
-          .from(refunds)
-          .where(
-            and(
-              eq(refunds.sellerId, ctx.auth.sellerId),
-              inArray(
-                refunds.paymentId,
-                ctx.db.select({ id: payments.id }).from(payments).where(mine),
-              ),
-            ),
-          )
-          .orderBy(asc(refunds.refundedAt), asc(refunds.id)),
-      ]);
-      const byPayment = new Map<string, z.input<typeof refundOut>[]>();
-      for (const r of refundRows) {
-        byPayment.set(r.paymentId, [...(byPayment.get(r.paymentId) ?? []), toRefund(r)]);
-      }
-      return {
-        payments: rows.map((p) => ({
-          id: p.id,
-          customer_id: p.customerId,
-          license_id: p.licenseId,
-          connection_id: p.connectionId,
-          external_payment_id: p.externalPaymentId,
-          external_subscription_id: p.externalSubscriptionId,
-          external_order_id: p.externalOrderId,
-          kind: p.kind,
-          amount: p.amount,
-          currency: p.currency,
-          paid_at: p.paidAt,
-          imported_at: p.importedAt,
-          refunds: byPayment.get(p.id) ?? [],
-          created_at: p.createdAt,
-          updated_at: p.updatedAt,
-        })),
-      };
-    },
+    handler: (ctx, input) => listCustomerPayments(ctx, input.customer),
   }),
   defineOp({
     name: "payments.listRefunds",

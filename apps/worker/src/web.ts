@@ -1,10 +1,10 @@
 import {
+  dashboardRegistry,
   endSession,
   exchangeUserCode,
   log,
   publicBrand,
   Refusal,
-  registry,
   runOp,
   sendUserSignIn,
   signupRegistry,
@@ -294,7 +294,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         sessionCookie(c),
       );
       if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
-      const op = registry.get(name);
+      const op = dashboardRegistry.get(name);
       if (!op || op.scope === "customer" || op.scope === "public" || op.upload) {
         throw new Refusal("unknown_op", `No operation "${name}" for the dashboard`, 404);
       }
@@ -305,7 +305,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         }
       }
       const result = await runOp(
-        registry,
+        dashboardRegistry,
         opContext(c, user.auth),
         name,
         keyInput ?? (await body(c)),
