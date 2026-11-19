@@ -1,10 +1,12 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { activations } from "../db/schema";
 import { newId } from "../ids";
 import { normalizeSiteUrl, type SiteKind, siteKind } from "../sites/patterns";
 import { type LicenseForProduct, mayDownload, stateOf } from "./access";
 import { statement } from "./ledger";
 
 const dayMs = 24 * 60 * 60 * 1000;
+export const siteActivation = sql`${activations.kind} <> 'machine'`;
 
 export interface Activation {
   instanceId: string;
@@ -20,6 +22,7 @@ interface ActiveRow {
   id: string;
   instance_id: string;
   site_url: string;
+  site_url_normalized: string;
   kind: SiteKind;
   last_seen_at: string;
 }
@@ -28,24 +31,24 @@ async function activeRow(
   d1: D1Database,
   license: LicenseForProduct,
   productId: string,
-  normalized: string,
+  match: SQL,
 ): Promise<ActiveRow | null> {
-  return d1
-    .prepare(
-      "SELECT id, instance_id, site_url, kind, last_seen_at FROM activations WHERE license_id = ? AND product_id = ? AND site_url_normalized = ? AND deactivated_at IS NULL",
-    )
-    .bind(license.id, productId, normalized)
-    .first<ActiveRow>();
+  return statement(
+    d1,
+    sql`SELECT id, instance_id, site_url, site_url_normalized, kind, last_seen_at FROM activations
+      WHERE license_id = ${license.id} AND product_id = ${productId} AND deactivated_at IS NULL
+        AND ${siteActivation} AND ${match}`,
+  ).first<ActiveRow>();
 }
 
 export async function touch(d1: D1Database, activationId: string, now: Date): Promise<void> {
   const dayAgo = new Date(now.getTime() - dayMs).toISOString();
-  await d1
-    .prepare(
-      "UPDATE activations SET last_seen_at = ?, updated_at = ? WHERE id = ? AND last_seen_at < ?",
-    )
-    .bind(now.toISOString(), now.toISOString(), activationId, dayAgo)
-    .run();
+  const at = now.toISOString();
+  await statement(
+    d1,
+    sql`UPDATE activations SET last_seen_at = ${at}, updated_at = ${at}
+      WHERE id = ${activationId} AND last_seen_at < ${dayAgo} AND ${siteActivation}`,
+  ).run();
 }
 
 function slotFree(license: LicenseForProduct, productId: string, kind: SiteKind) {
@@ -53,8 +56,8 @@ function slotFree(license: LicenseForProduct, productId: string, kind: SiteKind)
   const counted = kind === "production" || !license.siteExemption;
   const others = license.siteExemption
     ? counted
-      ? sql`kind = 'production'`
-      : sql`kind <> 'production'`
+      ? sql`kind IN ('production', 'machine')`
+      : sql`kind IN ('local', 'staging')`
     : sql`1`;
   const cap = counted ? license.activationLimit : license.freeSites;
   const product = counted ? sql`AND product_id = ${productId}` : sql``;
@@ -73,35 +76,49 @@ export async function activate(
   if (normalized === "" || normalized.length > 500) return { ok: false, reason: "invalid_url" };
   if (stateOf(license, now) === "disabled") return { ok: false, reason: "disabled" };
   if (!mayDownload(license, now)) return { ok: false, reason: "expired" };
-  const kind = siteKind(siteUrl);
-  const existing = await activeRow(d1, license, productId, normalized);
+  const match = sql`site_url_normalized = ${normalized}`;
+  const existing = await activeRow(d1, license, productId, match);
   if (existing) {
+    const kind = siteKind(existing.site_url);
+    let activeKind = existing.kind;
     if (existing.kind !== kind) {
-      await d1
-        .prepare("UPDATE activations SET kind = ?, updated_at = ? WHERE id = ?")
-        .bind(kind, now.toISOString(), existing.id)
-        .run();
+      const changesSlot =
+        license.siteExemption && (existing.kind === "production") !== (kind === "production");
+      const free = changesSlot ? slotFree(license, productId, kind) : sql`1`;
+      const updated = await statement(
+        d1,
+        sql`UPDATE activations SET kind = ${kind}, updated_at = ${now.toISOString()}
+          WHERE id = ${existing.id} AND ${siteActivation} AND deactivated_at IS NULL
+            AND site_url = ${existing.site_url} AND (kind = ${kind} OR ${free})
+          RETURNING kind`,
+      ).first<{ kind: SiteKind }>();
+      activeKind = updated?.kind ?? activeKind;
     }
     await touch(d1, existing.id, now);
     return {
       ok: true,
       created: false,
-      activation: { instanceId: existing.instance_id, siteUrl: existing.site_url, kind },
+      activation: {
+        instanceId: existing.instance_id,
+        siteUrl: existing.site_url,
+        kind: activeKind,
+      },
     };
   }
 
   const at = now.toISOString();
+  const kind = siteKind(siteUrl);
   const free = slotFree(license, productId, kind);
   const reactivated = await statement(
     d1,
     sql`UPDATE activations SET deactivated_at = NULL, kind = ${kind}, site_url = ${siteUrl.trim()},
       reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at}
     WHERE id = (SELECT id FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
-        AND site_url_normalized = ${normalized} AND deactivated_at IS NOT NULL
+        AND ${siteActivation} AND ${match} AND deactivated_at IS NOT NULL
         ORDER BY deactivated_at DESC, id LIMIT 1)
       AND ${free}
       AND NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
-        AND site_url_normalized = ${normalized} AND deactivated_at IS NULL)`,
+        AND ${match} AND deactivated_at IS NULL)`,
   ).run();
   let created = reactivated.meta.changes > 0;
   if (!created) {
@@ -113,12 +130,12 @@ export async function activate(
         ${siteUrl.trim()}, ${normalized}, ${kind}, ${reportedEnvironment}, ${at}, ${at}, ${at}, ${at}
       WHERE ${free}
         AND NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
-          AND site_url_normalized = ${normalized} AND deactivated_at IS NOT NULL)
+          AND ${siteActivation} AND ${match} AND deactivated_at IS NOT NULL)
       ON CONFLICT DO NOTHING`,
     ).run();
     created = inserted.meta.changes > 0;
   }
-  const row = await activeRow(d1, license, productId, normalized);
+  const row = await activeRow(d1, license, productId, match);
   if (row) {
     return {
       ok: true,
@@ -144,24 +161,21 @@ export async function deactivate(
   const result = await statement(
     d1,
     sql`UPDATE activations SET deactivated_at = ${at}, updated_at = ${at}
-      WHERE license_id = ${license.id} AND product_id = ${productId} AND deactivated_at IS NULL AND ${match}`,
+      WHERE license_id = ${license.id} AND product_id = ${productId} AND deactivated_at IS NULL
+        AND ${siteActivation} AND ${match}`,
   ).run();
   return result.meta.changes > 0;
 }
 
-export async function findActivation(
+export function findActivation(
   d1: D1Database,
   license: LicenseForProduct,
   productId: string,
   target: { instanceId: string } | { siteUrl: string },
-): Promise<(ActiveRow & { site_url_normalized: string }) | null> {
+): Promise<ActiveRow | null> {
   const match =
     "instanceId" in target
       ? sql`instance_id = ${target.instanceId}`
       : sql`site_url_normalized = ${normalizeSiteUrl(target.siteUrl)}`;
-  return statement(
-    d1,
-    sql`SELECT id, instance_id, site_url, site_url_normalized, kind, last_seen_at FROM activations
-      WHERE license_id = ${license.id} AND product_id = ${productId} AND deactivated_at IS NULL AND ${match}`,
-  ).first();
+  return activeRow(d1, license, productId, match);
 }

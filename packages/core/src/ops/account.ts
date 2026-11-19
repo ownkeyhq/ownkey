@@ -25,6 +25,7 @@ import {
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
+import { siteActivation } from "../licenses/activations";
 import { log } from "../log";
 import { customerPortalUrl } from "../providers/polar/adapter";
 import { lemonSqueezyFor, polarFor } from "./connections";
@@ -258,7 +259,13 @@ export const accountOps = [
           : await ctx.db
               .select()
               .from(activations)
-              .where(and(inArray(activations.licenseId, ids), isNull(activations.deactivatedAt)))
+              .where(
+                and(
+                  inArray(activations.licenseId, ids),
+                  isNull(activations.deactivatedAt),
+                  siteActivation,
+                ),
+              )
               .orderBy(asc(activations.firstSeenAt));
       const now = ctx.now();
       const out = [];
@@ -320,12 +327,13 @@ export const accountOps = [
     http: { method: "POST", path: "/v1/account/activations/{activation}/deactivate" },
     handler: async (ctx, input) => {
       const [row] = await ctx.db
-        .select({ id: activations.id, deactivatedAt: activations.deactivatedAt })
+        .select({ id: activations.id })
         .from(activations)
         .innerJoin(licenses, eq(licenses.id, activations.licenseId))
         .where(
           and(
             eq(activations.id, input.activation),
+            siteActivation,
             eq(licenses.sellerId, ctx.auth.sellerId),
             eq(licenses.customerId, customerId(ctx)),
           ),
@@ -336,7 +344,7 @@ export const accountOps = [
       await ctx.db
         .update(activations)
         .set({ deactivatedAt: at, updatedAt: at })
-        .where(and(eq(activations.id, row.id), isNull(activations.deactivatedAt)));
+        .where(and(eq(activations.id, row.id), isNull(activations.deactivatedAt), siteActivation));
       return { deactivated: true };
     },
   }),

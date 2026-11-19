@@ -3,6 +3,7 @@ import { z } from "zod";
 import { activations, licensePeriods, licenses, subscriptions } from "../db/schema";
 import { newId } from "../ids";
 import { normalizeKey } from "../licenses/access";
+import { siteActivation } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
 import { settle, statement } from "../licenses/ledger";
 import type { OpContext } from "./context";
@@ -133,7 +134,13 @@ async function activationsOf(ctx: OpContext, licenseId: string) {
   const rows = await ctx.db
     .select()
     .from(activations)
-    .where(and(eq(activations.sellerId, ctx.auth.sellerId), eq(activations.licenseId, licenseId)))
+    .where(
+      and(
+        eq(activations.sellerId, ctx.auth.sellerId),
+        eq(activations.licenseId, licenseId),
+        siteActivation,
+      ),
+    )
     .orderBy(asc(activations.firstSeenAt), asc(activations.id));
   return rows.map(toActivation);
 }
@@ -388,6 +395,7 @@ export const licenseOps = [
       const where = and(
         eq(activations.sellerId, ctx.auth.sellerId),
         eq(activations.id, input.activation),
+        siteActivation,
       );
       const now = nowIso(ctx);
       await ctx.db
