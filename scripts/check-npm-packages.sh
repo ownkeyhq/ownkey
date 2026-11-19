@@ -64,39 +64,119 @@ assert.equal(spec.paths[publicUpdate].post.operationId, 'releases.checkUpdate');
 assert.deepEqual(spec.paths[publicUpdate].post.security, []);
 const update = { version: '1.2.3', notes: 'Synthetic release', download_link: null };
 const license = { valid: false, status: 'not_found', paid_until: null, activation_limit: null, activation: null };
+const product = { product_id: 'prd_fixture' };
+const key = { key: 'SYNTHETIC-LICENSE' };
+const site = { site_url: 'https://site.example.com' };
+const instance = { instance_id: 'synthetic-instance' };
+const device = { fingerprint: 'synthetic-fingerprint' };
+const siteActivation = { ...site, ...instance, kind: 'production' };
+const deviceActivation = { ...instance, kind: 'machine' };
+const found = { valid: true, status: 'valid', paid_until: null, activation_limit: 1 };
+const cases = [
+  ['licenses.validate', '/licenses/validate', key, license],
+  ['licenses.validate', '/licenses/validate', { ...key, ...site }, { ...found, activation: siteActivation }],
+  ['licenses.validate', '/licenses/validate', { ...key, ...instance }, { ...found, activation: siteActivation }],
+  ['licenses.activate', '/licenses/activate', { ...key, ...site, environment: 'production' }, { ...siteActivation, created: true }],
+  ['licenses.deactivate', '/licenses/deactivate', { ...key, ...site }, { deactivated: true }],
+  ['licenses.deactivate', '/licenses/deactivate', { ...key, ...instance }, { deactivated: true }],
+  ['licenses.activateMachine', '/licenses/machines/activate', { ...key, ...device }, { ...deviceActivation, created: true }],
+  ['licenses.validateMachine', '/licenses/machines/validate', { ...key, ...instance }, { ...found, activation: deviceActivation }],
+  ['licenses.validateMachine', '/licenses/machines/validate', { ...key, ...device }, { ...found, activation: deviceActivation }],
+  ['licenses.deactivateMachine', '/licenses/machines/deactivate', { ...key, ...instance, ...device }, { deactivated: true }],
+  ['releases.checkUpdate', '/update', { platform: 'linux', arch: 'arm64' }, update],
+];
+const requests = cases.values();
 const publicClient = createClient({
   baseUrl,
   fetch: async (url, init) => {
+    const [, path, input, output] = requests.next().value;
     const request = new Request(url, init);
+    assert.equal(request.url, `${baseUrl}/v1/products/${product.product_id}${path}`);
     assert.equal(request.method, 'POST');
     assert.equal(request.headers.get('authorization'), null);
     assert.equal(request.headers.get('content-type'), 'application/json');
-    if (request.url === `${baseUrl}/v1/products/prd_fixture/licenses/validate`) {
-      assert.deepEqual(await request.json(), { key: 'SYNTHETIC-LICENSE' });
-      return Response.json(license);
-    }
-    assert.equal(request.url, `${baseUrl}/v1/products/prd_fixture/update`);
-    assert.deepEqual(await request.json(), { platform: 'linux', arch: 'arm64' });
-    return Response.json(update);
+    assert.deepEqual(await request.json(), input);
+    return Response.json(output);
   },
 });
-assert.deepEqual(await publicClient.call('licenses.validate', {
-  product_id: 'prd_fixture', key: 'SYNTHETIC-LICENSE',
-}), license);
-assert.deepEqual(await publicClient.call('releases.checkUpdate', {
-  product_id: 'prd_fixture', platform: 'linux', arch: 'arm64',
-}), update);
-process.stdout.write('Installed SDK passed brands.list, licenses.validate and releases.checkUpdate.\n');
+for (const [name, path, input, output] of cases) {
+  const operation = spec.paths[`/v1/products/{product_id}${path}`].post;
+  assert.equal(operation.operationId, name);
+  assert.deepEqual(operation.security, []);
+  assert.deepEqual(await publicClient.call(name, { ...product, ...input }), output);
+}
+assert.equal(requests.next().done, true);
+process.stdout.write('Installed SDK passed brands.list, six public license operations and releases.checkUpdate.\n');
 JS
 
 cat > types.mts <<'TS'
 import { run, type Io } from '@ownkey/cli';
-import { createClient, type Output } from '@ownkey/sdk';
+import { createClient, type Input, type Output } from '@ownkey/sdk';
+import type { operations, paths } from './node_modules/@ownkey/sdk/dist/src/openapi.js';
 
 declare const io: Io;
 const exitCode: Promise<number> = run(['login', '--help'], io);
-const update: Output<'releases.checkUpdate'> = await createClient({ baseUrl: 'https://example.invalid' })
-  .call('releases.checkUpdate', { product_id: 'prd_fixture' });
+const client = createClient({ baseUrl: 'https://example.invalid' });
+const product = { product_id: 'prd_fixture' };
+const license = { ...product, key: 'SYNTHETIC-LICENSE' };
+const site = { site_url: 'https://example.invalid' };
+const instance = { instance_id: 'synthetic-instance' };
+const device = { fingerprint: 'synthetic-fingerprint' };
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)
+  ? true : false;
+type Assert<T extends true> = T;
+type OldValidate = { key: string; site_url?: string; instance_id?: string };
+type RawValidate = operations['licenses.validate']['requestBody']['content']['application/json'];
+type PathValidate = paths['/v1/products/{product_id}/licenses/validate']['post']['requestBody']['content']['application/json'];
+type OriginalValidateOperation = Assert<Equal<RawValidate, OldValidate>>;
+type OriginalValidatePath = Assert<Equal<PathValidate, OldValidate>>;
+type Properties<T> = { [K in keyof T]: T[K] };
+type OriginalValidateInput = Assert<Equal<
+  Properties<Input<'licenses.validate'>>,
+  Properties<typeof product & OldValidate>
+>>;
+type SiteKind = 'production' | 'staging' | 'local';
+type OriginalSiteActivation = Assert<Equal<
+  NonNullable<Output<'licenses.validate'>['activation']>,
+  { instance_id: string; site_url: string; kind: SiteKind }
+>>;
+type MachineActivation = Assert<Equal<
+  NonNullable<Output<'licenses.validateMachine'>['activation']>,
+  { instance_id: string; kind: 'machine' }
+>>;
+type MachineCreated = Assert<Equal<
+  Output<'licenses.activateMachine'>,
+  { instance_id: string; kind: 'machine'; created: boolean }
+>>;
+const keyOnly: Output<'licenses.validate'> = await client.call('licenses.validate', license);
+const bySite: typeof keyOnly = await client.call('licenses.validate', { ...license, ...site });
+const byInstance: typeof keyOnly = await client.call('licenses.validate', { ...license, ...instance });
+const byBoth: typeof keyOnly = await client.call('licenses.validate', { ...license, ...site, ...instance });
+const siteOn: Output<'licenses.activate'> = await client.call('licenses.activate', {
+  ...license, ...site, environment: 'production',
+});
+const removedSite: Output<'licenses.deactivate'> = await client.call('licenses.deactivate', { ...license, ...site });
+const removedInstance: typeof removedSite = await client.call('licenses.deactivate', { ...license, ...instance });
+const machineOn: Output<'licenses.activateMachine'> = await client.call('licenses.activateMachine', {
+  ...license, ...device,
+});
+const machineByInstance: Output<'licenses.validateMachine'> = await client.call('licenses.validateMachine', {
+  ...license, ...instance,
+});
+const machineByFingerprint: typeof machineByInstance = await client.call('licenses.validateMachine', {
+  ...license, ...device,
+});
+const machineOff: Output<'licenses.deactivateMachine'> = await client.call('licenses.deactivateMachine', {
+  ...license, ...instance, ...device,
+});
+// @ts-expect-error A machine lookup needs a target.
+await client.call('licenses.validateMachine', license);
+// @ts-expect-error The machine activation response has no fingerprint.
+machineOn.fingerprint;
+const update: Output<'releases.checkUpdate'> = await client.call('releases.checkUpdate', product);
+const targeted: typeof update = await client.call('releases.checkUpdate', {
+  ...license, platform: 'linux', arch: 'arm64',
+});
 TS
 "$root/packages/sdk/node_modules/.bin/tsc" --noEmit --strict --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable types.mts
 echo 'TypeScript resolved installed CLI and SDK declarations.'

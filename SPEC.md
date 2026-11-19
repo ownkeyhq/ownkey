@@ -77,7 +77,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `subscriptions` | license_id, connection_id, external_subscription_id, migrated_from_id (an older `subscriptions` row), status (`active`, `past_due`, `canceled`, `ended`), cancel_at_period_end, amount, currency, current_period_end, provider_updated_at |
 | `checkouts` | brand_id, connection_id, customer_id, license_id (null for a new purchase), plan_id, kind (`new`, `renewal`, `upgrade`), amount, currency, external_checkout_id, url, status (`open`, `paid`, `expired`), expires_at |
 | `match_queue` | connection_id, external_subscription_id, payload, reason, candidates, resolved_license_id, resolved_at |
-| `activations` | license_id, product_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`, and `machine` in the beta), reported_environment, first_seen_at, last_seen_at, deactivated_at |
+| `activations` | license_id, product_id, instance_id, site_url, site_url_normalized, kind (`production`, `staging`, `local`, `machine`), fingerprint_hash (nullable), reported_environment, first_seen_at, last_seen_at, deactivated_at |
 | `releases` | product_id, version, channel (`stable`, `beta`), notes, released_at, yanked_at |
 | `release_assets` | release_id, filename, r2_key, sha256, size, plan_ids (null = every plan that grants the product), platform, arch |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
@@ -90,7 +90,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 
 Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_url_normalized)` among active site activations; `(connection_id, external_event_id)`; `(connection_id, external_payment_id)`; `(connection_id, external_refund_id)`; `(license_periods.payment_id)`; `(connection_id, external_subscription_id)`; `(seller_id, email)` on customers; one `open` checkout per license.
 
-In the beta, machine activations use the same table with `kind = machine` and a fingerprint in place of the site URL. Site URLs and machine fingerprints identify distinct activation types. A unique index enforces one active machine activation per license, granted product and fingerprint.
+Machine activations use the same table with `kind = machine` and a SHA-256 hash scoped to the license and granted product. Site rows have a null `fingerprint_hash`. Machine rows have a blank `site_url` and a reserved value based on `instance_id` in `site_url_normalized` for the legacy unique index. The partial machine index enforces one active row per license, granted product and fingerprint hash.
 
 `licenses.paid_until` is the latest `ends_at` among periods that are not voided (null when a lifetime period exists). It is written in the same D1 batch that adds or voids a period, with one SQL expression, never computed in JavaScript from an earlier read.
 
@@ -206,7 +206,7 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 11. Update checks and license checks do not write to the database on every request. `last_seen_at` is updated at most once a day.
 12. The public update operation returns `download_link` only for a release that is not yanked and a license that grants the product, is not disabled, and either is valid (`paid_until` null or in the future) or has a plan with `downloads = lifetime`. `/download` checks the same conditions again for a license-bound link before it streams. A download link lives 1 hour.
 13. `plugins-api` preserves the exact requests, responses and error text used by existing Pro WordPress plugins. It translates Ownkey `/v1` responses after the compatibility cutover. The `rule-13` test and its contract fixtures move to `plugins-api` with the compatibility layer (section 8).
-14. Keys, tokens and secrets never reach logs, including request URLs.
+14. Keys, tokens, secrets, machine fingerprints and their hashes never reach logs, including request URLs.
 15. A seller's secret key never reaches the customer browser or the embedded account. The seller dashboard shows it once, in the creation response with `Cache-Control: no-store`. Dashboard creation requires an owner or admin session less than 15 minutes old. Lists contain only key metadata, and logs never contain the full key. An embed token lives 1 hour, is issued for one customer, and is held in memory by the iframe, not in a cookie. The account iframe loads only on the brand's `embed_origins` (`Content-Security-Policy: frame-ancestors`), and `postMessage` is accepted only from those origins.
 16. Overlay: Esc closes it, focus is trapped inside and returns to the element that opened it, and below 640 px it fills the screen.
 17. A sign-in link is single-use, lives 15 minutes, carries its code in the URL fragment, and the response is the same whether the email exists or not.
@@ -245,7 +245,8 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 
 Ownkey's public API for software clients is `/v1`. The `product_id` identifies the seller and product. The operation registry defines the public license and update operations exposed through REST, OpenAPI and the TypeScript SDK.
 
-* `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: check a license or manage an activation. Site activations use a URL. In the beta the same operations support machine activations identified by fingerprint (rules 1 and 2).
+* `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: check a license or manage a site activation. Site activation uses a URL.
+* `POST /v1/products/{product_id}/licenses/machines/activate`, `/machines/validate`, `/machines/deactivate`: manage online machine activations (rules 1 and 2). Activation requires a case-sensitive, opaque `fingerprint` of 1 to 500 characters and returns `instance_id`, `kind: machine` and `created`. Validation reports the license state in `valid` and `status`. The client checks `activation` for a matching active machine. Validation and deactivation require a fingerprint or machine `instance_id`. Both must match when supplied together. Responses and logs omit the fingerprint and its hash. A Worker awaiting the machine migration returns `503 machine_activations_unavailable` from these operations. The existing seller and signed-in customer activation lists and removal operations cover sites. A license key holder can release a machine using the dedicated deactivation operation.
 * The public update operation accepts a `product_id` and an optional license key for any product. It returns the latest stable version and release notes from a release that has not been yanked. Asset selection takes `platform` and `arch` into account. It returns `download_link` only for an eligible license and matching asset under rule 12. Missing or ineligible keys receive version metadata without a link. The operation uses the public rate limits in section 7.
 * `GET /download/{token}`: verifies the HMAC signature and expiry, rechecks the release and the license for license-bound links under rule 12, and streams the R2 object with `Content-Disposition`. Section 11 describes the transitional links for legacy keys.
 

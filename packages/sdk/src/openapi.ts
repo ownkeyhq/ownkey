@@ -505,6 +505,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/products/{product_id}/licenses/machines/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate a license key on a machine by fingerprint. A repeat or reactivation keeps the same instance_id. Machines share paid slots with production sites. */
+        post: operations["licenses.activateMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/licenses/machines/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a license and look up an active machine by instance_id, fingerprint, or both. If both are supplied, both must match. */
+        post: operations["licenses.validateMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/products/{product_id}/licenses/machines/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a machine by instance_id, fingerprint, or both. If both are supplied, both must match. */
+        post: operations["licenses.deactivateMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/provider-events": {
         parameters: {
             query?: never;
@@ -3287,6 +3338,173 @@ export interface operations {
                     /** @description the site's home URL */
                     site_url?: string;
                 };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deactivated: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.activateMachine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    /** @description an opaque, case-sensitive device identifier */
+                    fingerprint: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        instance_id: string;
+                        /** @constant */
+                        kind: "machine";
+                        created: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.validateMachine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    /** @description the machine's instance_id */
+                    instance_id?: string;
+                    /** @description an opaque, case-sensitive device identifier */
+                    fingerprint?: string;
+                } & ({
+                    instance_id: string;
+                } | {
+                    fingerprint: string;
+                });
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                        /** @enum {string} */
+                        status: "valid" | "expired" | "disabled" | "not_found";
+                        /** @description null = lifetime, or when not found */
+                        paid_until: string | null;
+                        /** @description null = unlimited, or when not found */
+                        activation_limit: number | null;
+                        activation: {
+                            instance_id: string;
+                            /** @constant */
+                            kind: "machine";
+                        } | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.deactivateMachine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the license key */
+                    key: string;
+                    /** @description the machine's instance_id */
+                    instance_id?: string;
+                    /** @description an opaque, case-sensitive device identifier */
+                    fingerprint?: string;
+                } & ({
+                    instance_id: string;
+                } | {
+                    fingerprint: string;
+                });
             };
         };
         responses: {

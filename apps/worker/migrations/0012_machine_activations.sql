@@ -1,0 +1,2 @@
+ALTER TABLE `activations` ADD `fingerprint_hash` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `activations_active_machine_unique` ON `activations` (`license_id`,`product_id`,`fingerprint_hash`) WHERE "activations"."kind" = 'machine' AND "activations"."deactivated_at" IS NULL AND "activations"."fingerprint_hash" IS NOT NULL;
