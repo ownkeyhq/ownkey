@@ -54,6 +54,7 @@ export function LicenseCard({
   const [status, statusClass] = statusWord[license.status];
   const production = license.sites.filter((site) => site.kind === "production").length;
   const pastDue = license.renew_blocked_by === "past_due";
+  const updatePayment = license.subscription?.status === "past_due";
   const hasActions =
     license.latest_version !== null ||
     license.renewable ||
@@ -172,16 +173,26 @@ export function LicenseCard({
               onClick={() =>
                 run("manage", async () => {
                   const { url } = await api.manage(token, license.id, page.returnUrl);
-                  openTab(url, "Open the subscription page");
+                  openTab(
+                    url,
+                    updatePayment ? "Open the payment method page" : "Open the subscription page",
+                  );
                 })
               }
             >
-              {busy === "manage" ? "Opening…" : "Manage subscription"}
+              {busy === "manage"
+                ? "Opening…"
+                : updatePayment
+                  ? "Update payment method"
+                  : "Manage subscription"}
             </button>
           )}
           {pastDue && (
             <p className="warn small">
-              The last payment failed. Update the payment method to keep updates.
+              The last payment failed.
+              {updatePayment &&
+                license.subscription?.manageable &&
+                " Update the payment method to keep updates."}
             </p>
           )}
         </div>

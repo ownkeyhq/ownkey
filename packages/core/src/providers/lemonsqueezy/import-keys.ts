@@ -263,7 +263,7 @@ export async function runSubscriptions(s: Session, counts: Counts, report: Repor
         const out: Statement[][] = [];
         for (const row of rows) {
           const parsed = lsSubscription.safeParse(attrs(row));
-          if (!parsed.success) {
+          if (row.type !== "subscriptions" || !parsed.success) {
             note(report, "subscription", row.id, "unexpected shape");
             bump(counts, "subscriptions_skipped");
             continue;

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Refusal } from "../../ops/registry";
 
 const apiBase = "https://api.lemonsqueezy.com";
@@ -12,6 +13,16 @@ interface LsPage<A> {
   data: LsResource<A>[];
   links?: { next?: string | null };
 }
+
+const paymentMethodResponse = z.object({
+  data: z.object({
+    type: z.literal("subscriptions"),
+    id: z.string(),
+    attributes: z.object({
+      urls: z.object({ update_payment_method: z.url({ protocol: /^https$/ }) }),
+    }),
+  }),
+});
 
 export class LemonSqueezy {
   constructor(
@@ -48,6 +59,21 @@ export class LemonSqueezy {
         502,
       );
     }
+  }
+
+  async paymentMethodUrl(id: string): Promise<string> {
+    const unavailable = () =>
+      new Refusal("provider_error", "Could not get the Lemon Squeezy payment method link", 502);
+    let response: unknown;
+    try {
+      response = await this.get<unknown>(`/v1/subscriptions/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      throw unavailable();
+    }
+    const parsed = paymentMethodResponse.safeParse(response);
+    if (!parsed.success || parsed.data.data.id !== id) throw unavailable();
+    return parsed.data.data.attributes.urls.update_payment_method;
   }
 
   // DELETE /v1/subscriptions/{id} cancels at the end of the period; Lemon Squeezy keeps it active

@@ -3,7 +3,15 @@ import { addInterval } from "@ownkey/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/licenses.json";
 import { api, type Json } from "./helpers";
-import { drain, invoice, post, seedWorld, type World, webhookBody } from "./lemonsqueezy";
+import {
+  drain,
+  invoice,
+  post,
+  seedWorld,
+  subscription,
+  type World,
+  webhookBody,
+} from "./lemonsqueezy";
 
 const lsApiKey = "lsq_fixture_api_key_0123456789";
 const parts = ["customers", "payments", "subscriptions", "licenses"];
@@ -137,6 +145,72 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts customers, payments, subscriptions and licenses", () => {
+  it("uses the API subscription processor and preserves unknown legacy values", async () => {
+    const path = `/v1/subscriptions?filter[store_id]=${store}&page[size]=100`;
+    all["/v1/prices/42"] = { data: { attributes: { unit_price: 4900 } } };
+    all[path] = {
+      data: [
+        {
+          type: "subscriptions",
+          id: "900",
+          attributes: subscription("900", { processor: "paypal" }),
+        },
+        {
+          type: "subscriptions",
+          id: "901",
+          attributes: {
+            ...subscription("901"),
+            payment_processor: undefined,
+            card_brand: "paypal",
+          },
+        },
+        {
+          type: "subscriptions",
+          id: "902",
+          attributes: subscription("902", { processor: "PayPal" }),
+        },
+        { type: "orders", id: "903", attributes: subscription("903", { processor: "paypal" }) },
+      ],
+    };
+    const request = { connection: world.connection, parts: ["subscriptions"] };
+    const rows = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT external_subscription_id, payment_method FROM subscriptions WHERE connection_id = ? ORDER BY external_subscription_id",
+        )
+          .bind(world.connection)
+          .all()
+      ).results;
+    expect(
+      await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", request),
+    ).toMatchObject({ status: 200, body: { done: true } });
+    expect(await rows()).toEqual([
+      { external_subscription_id: "900", payment_method: "paypal" },
+      { external_subscription_id: "901", payment_method: null },
+      { external_subscription_id: "902", payment_method: null },
+    ]);
+    await env.DB.prepare(
+      "UPDATE subscriptions SET payment_method = 'legacy_wallet' WHERE connection_id = ? AND external_subscription_id = '902'",
+    )
+      .bind(world.connection)
+      .run();
+    for (const row of all[path].data) {
+      row.attributes.updated_at = "2027-03-01T00:00:00Z";
+      row.attributes.payment_processor = null;
+    }
+    expect(
+      await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+        ...request,
+        rerun: true,
+      }),
+    ).toMatchObject({ status: 200, body: { done: true } });
+    expect(await rows()).toEqual([
+      { external_subscription_id: "900", payment_method: "paypal" },
+      { external_subscription_id: "901", payment_method: null },
+      { external_subscription_id: "902", payment_method: "legacy_wallet" },
+    ]);
+  });
+
   it("imports every key with one period ending at the source's date", async () => {
     const result = await runUntilDone();
     const byPart = Object.fromEntries(result.runs.map((r: Json) => [r.part, r.counts]));

@@ -1,5 +1,5 @@
 import { createExecutionContext, createMessageBatch, env, SELF } from "cloudflare:test";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { api, clientIp, type Json, origin, seedCatalog, seedSeller } from "./helpers";
 import {
@@ -21,6 +21,13 @@ let license: Json;
 let other: Json;
 const buyer = "reader@example.com";
 const queued: Json[] = [];
+const cutoff = "2027-03-31T00:00:00.000Z";
+
+async function embedToken(customer: string): Promise<string> {
+  const result = await api(world.seller.admin, "POST", `/v1/customers/${customer}/sessions`);
+  expect(result.status).toBe(200);
+  return result.body.token;
+}
 
 beforeAll(async () => {
   world = await seedPolarWorld();
@@ -334,6 +341,203 @@ describe("the customer account", () => {
     expect(manage.body).toEqual({ url: "https://sandbox.polar.sh/portal/session_1" });
     const renew = await api(token, "POST", `/v1/account/licenses/${license.id}/renew`);
     expect(renew.status).toBe(409);
+  });
+});
+
+describe("renewal eligibility in the customer account", () => {
+  afterEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE subscriptions SET status = 'active', current_period_end = ? WHERE external_subscription_id = 'sub_acc1' AND license_id = ?",
+      ).bind(new Date(subscription("sub_acc1", {}).current_period_end).toISOString(), license.id),
+      env.DB.prepare("UPDATE connections SET state = 'active', closes_at = NULL WHERE id = ?").bind(
+        world.connection,
+      ),
+      env.DB.prepare("DELETE FROM subscriptions WHERE id = 'sub_paymentmethod'"),
+    ]);
+  });
+
+  it("blocks both account and seller renewals while the closing provider retries", async () => {
+    const token = await embedToken(license.customer_id);
+    const connection = await api(
+      world.seller.admin,
+      "PUT",
+      `/v1/connections/${world.connection}/state`,
+      { state: "legacy", closes_at: cutoff },
+    );
+    expect(connection).toMatchObject({ status: 200, body: { closes_at: cutoff } });
+    await env.DB.prepare(
+      "UPDATE subscriptions SET status = 'past_due', current_period_end = ? WHERE license_id = ?",
+    )
+      .bind("2027-04-01T00:00:00.000Z", license.id)
+      .run();
+    const account = await api(token, "GET", `/v1/account?brand=${world.brand.slug}`);
+    expect(account.body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "past_due",
+    });
+    for (const [key, path] of [
+      [token, `/v1/account/licenses/${license.id}/renew`],
+      [world.seller.admin, `/v1/licenses/${license.id}/renewal-checkout`],
+    ] as const) {
+      expect(await api(key, "POST", path)).toMatchObject({
+        status: 409,
+        body: {
+          error: { code: "not_renewable", message: expect.stringContaining("still retrying") },
+        },
+      });
+    }
+  });
+
+  it("only allows renewal after the strict cutoff, even with equivalent timestamp formats", async () => {
+    const token = await embedToken(license.customer_id);
+    const path = `/v1/account/licenses/${license.id}/renew`;
+    const connection = await api(
+      world.seller.admin,
+      "PUT",
+      `/v1/connections/${world.connection}/state`,
+      { state: "active", closes_at: "2027-03-31T00:00:00.000000Z" },
+    );
+    expect(connection.status).toBe(200);
+    for (const [end, renewable] of [
+      ["2027-03-30T23:59:59.999Z", false],
+      [cutoff, false],
+      ["2027-03-31T00:00:00.001Z", true],
+    ] as const) {
+      await env.DB.prepare("UPDATE subscriptions SET current_period_end = ? WHERE license_id = ?")
+        .bind(end, license.id)
+        .run();
+      const account = await api(token, "GET", `/v1/account?brand=${world.brand.slug}`);
+      expect(account.body.licenses[0]).toMatchObject({
+        renewable,
+        renew_blocked_by: renewable ? null : "subscription_active",
+      });
+      const renewal = await api(token, "POST", path);
+      expect(renewal.status, end).toBe(renewable ? 200 : 409);
+      if (renewable) expect(renewal.body.url).toMatch(/^https:\/\/sandbox\.polar\.sh\/checkout\//);
+      else expect(renewal.body.error.code).toBe("not_renewable");
+    }
+  });
+
+  it("offers a fresh payment-method link for the Lemon Squeezy subscription that blocks renewal", async () => {
+    const token = await embedToken(license.customer_id);
+    const result = await api(world.seller.admin, "POST", "/v1/connections", {
+      brand: world.brand.id,
+      provider: "lemonsqueezy",
+      mode: "sandbox",
+      api_key: "lsq_synthetic_payment_method",
+      store_id: "123",
+    });
+    expect(result.status).toBe(200);
+    const connectionId = result.body.id as string;
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+        status, cancel_at_period_end, payment_method, current_period_end)
+       VALUES ('sub_paymentmethod', ?, ?, ?, '321', 'past_due', 1, 'paypal', ?)`,
+    )
+      .bind(world.seller.sellerId, license.id, connectionId, cutoff)
+      .run();
+    const accountPath = `/v1/account?brand=${world.brand.slug}`;
+    const managePath = `/v1/account/licenses/${license.id}/manage`;
+    const provider = vi.mocked(fetch);
+    const updateUrl =
+      "https://billing.example.com/subscription/321/payment-details?signature=fixture";
+    const response = (url: string, id = "321") =>
+      Response.json({
+        data: { id, type: "subscriptions", attributes: { urls: { update_payment_method: url } } },
+      });
+    const initialCalls = provider.mock.calls.length;
+    const account = await api(token, "GET", accountPath);
+    expect(account.body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "past_due",
+      subscription: { status: "past_due", manageable: true },
+    });
+    expect(account.text).not.toContain(updateUrl);
+    expect(await api(null, "POST", managePath)).toMatchObject({ status: 401 });
+    expect(await api(await embedToken(other.customer_id), "POST", managePath)).toMatchObject({
+      status: 404,
+    });
+    expect(provider.mock.calls).toHaveLength(initialCalls);
+
+    const log = vi.spyOn(console, "log");
+    const errorLog = vi.spyOn(console, "error");
+    try {
+      for (const link of [updateUrl, `${updateUrl}-new`]) {
+        provider.mockImplementationOnce(async () => response(link));
+        const managed = await api(token, "POST", managePath);
+        expect(managed).toMatchObject({ status: 200, body: { url: link } });
+        expect(managed.headers.get("Cache-Control")).toBe("no-store");
+        expect(provider).toHaveBeenLastCalledWith(
+          "https://api.lemonsqueezy.com/v1/subscriptions/321",
+          expect.objectContaining({
+            headers: expect.objectContaining({
+              Authorization: "Bearer lsq_synthetic_payment_method",
+            }),
+          }),
+        );
+      }
+      for (const badResponse of [
+        () => new Response("{}", { status: 404 }),
+        () => Response.json({ data: null }),
+        () => response(updateUrl, "other"),
+        () => response("javascript:void(0)"),
+        () => new Response(`not-json ${updateUrl}`),
+      ]) {
+        provider.mockImplementationOnce(async () => badResponse());
+        const failed = await api(token, "POST", managePath);
+        expect(failed).toMatchObject({ status: 502, body: { error: { code: "provider_error" } } });
+        expect(failed.text).not.toContain(updateUrl);
+      }
+      provider.mockRejectedValueOnce(new Error(`network error ${updateUrl}`));
+      expect(await api(token, "POST", managePath)).toMatchObject({
+        status: 502,
+        body: { error: { code: "provider_error" } },
+      });
+      expect(JSON.stringify([log.mock.calls, errorLog.mock.calls])).not.toContain(
+        "signature=fixture",
+      );
+    } finally {
+      log.mockRestore();
+      errorLog.mockRestore();
+    }
+
+    await api(world.seller.admin, "PUT", `/v1/connections/${connectionId}/state`, {
+      state: "closed",
+    });
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "past_due",
+      subscription: { status: "active", manageable: true },
+    });
+    expect(await api(token, "POST", managePath)).toMatchObject({
+      status: 200,
+      body: { url: "https://sandbox.polar.sh/portal/session_1" },
+    });
+
+    expect(
+      await api(world.seller.admin, "PUT", `/v1/connections/${connectionId}/state`, {
+        state: "closed",
+        closes_at: "2020-01-01T00:00:00Z",
+      }),
+    ).toMatchObject({ status: 200 });
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "subscription_active",
+    });
+    await env.DB.prepare(
+      "UPDATE subscriptions SET status = 'ended' WHERE external_subscription_id = 'sub_acc1' AND license_id = ?",
+    )
+      .bind(license.id)
+      .run();
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      renewable: true,
+      renew_blocked_by: null,
+    });
+    expect(await api(token, "POST", `/v1/account/licenses/${license.id}/renew`)).toMatchObject({
+      status: 200,
+      body: { url: expect.stringMatching(/^https:\/\/sandbox\.polar\.sh\/checkout\//) },
+    });
   });
 });
 

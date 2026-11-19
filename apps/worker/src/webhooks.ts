@@ -15,6 +15,12 @@ import type { Context } from "hono";
 import { type AppEnv, secretsOf } from "./context";
 
 const maxBodyBytes = 1_000_000;
+const lemonSqueezyAccountLinks = new Set([
+  "update_payment_method",
+  "customer_portal",
+  "update_customer_portal",
+  "customer_portal_update_subscription",
+]);
 
 function refuse(c: Context<AppEnv>, status: 400 | 401 | 404 | 413, code: string, message: string) {
   return c.json({ error: { code, message } }, status);
@@ -50,7 +56,10 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
   const event = parseWebhook(raw);
   if (event === null) return refuse(c, 400, "invalid_body", "Not a Lemon Squeezy webhook body");
 
-  return recordEvent(c, connection, await eventIdOf(raw), event.meta.event_name, raw);
+  const body = JSON.stringify(event, (key, value) =>
+    lemonSqueezyAccountLinks.has(key) ? undefined : value,
+  );
+  return recordEvent(c, connection, await eventIdOf(raw), event.meta.event_name, body);
 }
 
 type Connection = typeof connections.$inferSelect;

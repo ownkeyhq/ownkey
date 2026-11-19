@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import { subscriptionRenewability } from "../src/billing/checkouts";
+
+const cutoff = "2027-03-31T00:00:00.000Z";
+const before = "2027-03-30T23:59:59.999Z";
+const after = "2027-03-31T00:00:00.001Z";
+const equivalent = "2027-03-31T00:00:00.000000Z";
+type Subscription = Parameters<typeof subscriptionRenewability>[0][number];
+const preCutoff = new Date(before);
+const renewability = (subs: Subscription[]) => subscriptionRenewability(subs, preCutoff);
+const active: Subscription = {
+  status: "active",
+  cancelAtPeriodEnd: false,
+  provider: "lemonsqueezy",
+  state: "legacy",
+  paymentMethod: null,
+  closesAt: cutoff,
+  currentPeriodEnd: cutoff,
+};
+
+describe("subscription renewal eligibility", () => {
+  it("allows renewal without a subscription", () => {
+    expect(renewability([])).toEqual({ renewable: true, reason: null });
+  });
+
+  it.each([
+    ["canceled subscription", { status: "canceled" }],
+    ["ended subscription", { status: "ended" }],
+    ["cancellation at period end", { cancelAtPeriodEnd: true }],
+    ["period end after the cutoff", { currentPeriodEnd: after }],
+    ["closing Lemon Squeezy PayPal subscription", { paymentMethod: "paypal" }],
+  ] satisfies [string, Partial<Subscription>][])("allows renewal for %s", (_, changes) => {
+    expect(renewability([{ ...active, ...changes }])).toEqual({ renewable: true, reason: null });
+  });
+
+  it.each([
+    ["no cutoff", { closesAt: null, currentPeriodEnd: after }],
+    ["no period end", { currentPeriodEnd: null }],
+    ["period end before the cutoff", { currentPeriodEnd: before }],
+    ["period end at the cutoff", {}],
+    ["equivalent ISO timestamps", { closesAt: equivalent }],
+    ["PayPal without a cutoff", { closesAt: null, paymentMethod: "paypal" }],
+    ["PayPal on another provider", { provider: "polar", paymentMethod: "paypal" }],
+    ["unrecognized processor", { paymentMethod: "PayPal" }],
+  ] satisfies [string, Partial<Subscription>][])("blocks renewal for %s", (_, changes) => {
+    expect(renewability([{ ...active, ...changes }])).toEqual({
+      renewable: false,
+      reason: "subscription_active",
+    });
+  });
+
+  it.each([
+    ["after the cutoff", { currentPeriodEnd: after }],
+    ["with PayPal", { paymentMethod: "paypal" }],
+    ["with cancellation scheduled", { cancelAtPeriodEnd: true }],
+  ] satisfies [string, Partial<Subscription>][])("blocks a provider retry %s", (_, changes) => {
+    expect(renewability([{ ...active, ...changes, status: "past_due" }])).toEqual({
+      renewable: false,
+      reason: "past_due",
+    });
+  });
+
+  it.each([
+    ["the cutoff instant", {}, cutoff, false],
+    ["a future cutoff", {}, before, false],
+    ["an elapsed cutoff", {}, after, true],
+    [
+      "an elapsed cutoff for PayPal",
+      { paymentMethod: "paypal", currentPeriodEnd: before },
+      after,
+      true,
+    ],
+    ["an elapsed cutoff with equal period end", { currentPeriodEnd: cutoff }, after, false],
+    ["an elapsed cutoff on a legacy connection", { state: "legacy" }, after, false],
+    ["an elapsed cutoff on another provider", { provider: "polar" }, after, false],
+    ["a closed connection without a cutoff", { closesAt: null }, after, false],
+  ] satisfies [string, Partial<Subscription>, string, boolean][])(
+    "handles a past-due snapshot at %s",
+    (_, changes, now, renewable) => {
+      const sub = {
+        ...active,
+        status: "past_due",
+        state: "closed",
+        currentPeriodEnd: after,
+        ...changes,
+      } as const;
+      expect(subscriptionRenewability([sub], new Date(now))).toEqual({
+        renewable,
+        reason: renewable ? null : "past_due",
+      });
+    },
+  );
+
+  it("rule-10: a retry or a charging subscription blocks any order of two snapshots", () => {
+    const states: { sub: Subscription; retry: boolean; charges: boolean }[] = [];
+    for (const status of ["active", "past_due", "canceled", "ended"] as const) {
+      for (const cancelAtPeriodEnd of [false, true]) {
+        for (const provider of ["lemonsqueezy", "polar"] as const) {
+          for (const paymentMethod of [null, "paypal", "stripe", "legacy"]) {
+            for (const closesAt of [null, cutoff, equivalent]) {
+              for (const [currentPeriodEnd, afterCutoff] of [
+                [null, false],
+                [before, false],
+                [cutoff, false],
+                [equivalent, false],
+                [after, true],
+              ] as const) {
+                const sub = {
+                  status,
+                  cancelAtPeriodEnd,
+                  provider,
+                  state: "legacy" as const,
+                  paymentMethod,
+                  closesAt,
+                  currentPeriodEnd,
+                };
+                const stops =
+                  closesAt !== null &&
+                  (afterCutoff || (provider === "lemonsqueezy" && paymentMethod === "paypal"));
+                states.push({
+                  sub,
+                  retry: status === "past_due",
+                  charges: status === "active" && !cancelAtPeriodEnd && !stops,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+    const reason = (a: (typeof states)[number], b = a) =>
+      a.retry || b.retry ? "past_due" : a.charges || b.charges ? "subscription_active" : null;
+    for (const a of states) {
+      expect(renewability([a.sub]).reason, JSON.stringify([a.sub])).toBe(reason(a));
+      for (const b of states) {
+        const subs = [a.sub, b.sub];
+        const expected = reason(a, b);
+        const actual = renewability(subs);
+        if (actual.reason !== expected || actual.renewable !== (expected === null)) {
+          expect(actual, JSON.stringify(subs)).toEqual({
+            renewable: expected === null,
+            reason: expected,
+          });
+        }
+      }
+    }
+  });
+});

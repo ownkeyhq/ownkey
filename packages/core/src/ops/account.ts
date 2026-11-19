@@ -26,7 +26,7 @@ import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
 import { log } from "../log";
 import { customerPortalUrl } from "../providers/polar/adapter";
-import { polarFor } from "./connections";
+import { lemonSqueezyFor, polarFor } from "./connections";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -112,13 +112,24 @@ async function ownLicense(ctx: OpContext, licenseId: string) {
 
 async function liveSubscription(ctx: OpContext, licenseId: string) {
   const rows = await ctx.db
-    .select({ sub: subscriptions, provider: connections.provider })
+    .select({ sub: subscriptions, provider: connections.provider, state: connections.state })
     .from(subscriptions)
     .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
-    .where(eq(subscriptions.licenseId, licenseId))
+    .where(
+      and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
+    )
     .orderBy(asc(subscriptions.createdAt));
+  const retrying = rows.find((row) => row.sub.status === "past_due" && row.state !== "closed");
+  if (retrying) return retrying;
   const rank = { active: 0, past_due: 1, canceled: 2, ended: 3 } as const;
   return rows.sort((a, b) => rank[a.sub.status] - rank[b.sub.status])[0] ?? null;
+}
+
+function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
+  return (
+    (live.provider === "polar" && live.sub.status !== "ended") ||
+    (live.provider === "lemonsqueezy" && live.state !== "closed" && live.sub.status === "past_due")
+  );
 }
 
 export const accountOps = [
@@ -290,7 +301,7 @@ export const accountOps = [
                 status: live.sub.status,
                 cancel_at_period_end: live.sub.cancelAtPeriodEnd,
                 current_period_end: live.sub.currentPeriodEnd,
-                manageable: live.provider === "polar" && live.sub.status !== "ended",
+                manageable: canManageSubscription(live),
               }
             : null,
           latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
@@ -380,13 +391,26 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const { license } = await ownLicense(ctx, input.license);
       const live = await liveSubscription(ctx, input.license);
-      if (live?.provider !== "polar" || live.sub.status === "ended") {
+      if (!live || !canManageSubscription(live)) {
         throw new Refusal("not_found", "No subscription to manage", 404);
       }
       const [connection] = await ctx.db
         .select()
         .from(connections)
-        .where(eq(connections.id, live.sub.connectionId));
+        .where(
+          and(
+            eq(connections.sellerId, ctx.auth.sellerId),
+            eq(connections.id, live.sub.connectionId),
+          ),
+        );
+      if (!connection) throw new Refusal("not_found", "No subscription to manage", 404);
+      if (connection.provider === "lemonsqueezy") {
+        if (connection.state === "closed") {
+          throw new Refusal("not_found", "No subscription to manage", 404);
+        }
+        const client = await lemonSqueezyFor(ctx, connection);
+        return { url: await client.paymentMethodUrl(live.sub.externalSubscriptionId) };
+      }
       const [account] = await ctx.db
         .select({ external: customerAccounts.externalCustomerId })
         .from(customerAccounts)
@@ -397,7 +421,7 @@ export const accountOps = [
           ),
         )
         .limit(1);
-      if (!connection || !account) throw new Refusal("not_found", "No subscription to manage", 404);
+      if (!account) throw new Refusal("not_found", "No subscription to manage", 404);
       const [brand] = await ctx.db
         .select()
         .from(brands)
