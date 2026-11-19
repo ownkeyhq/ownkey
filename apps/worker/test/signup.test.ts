@@ -165,6 +165,19 @@ describe("rule-17: seller signup links", () => {
         .bind(row?.seller_id)
         .first(),
     ).toBeNull();
+    const firstKey = await request(
+      "/app/ops/apiKeys.create",
+      JSON.stringify({ name: "First key", scope: "read" }),
+      env,
+      { Cookie: cookie },
+    );
+    expect(firstKey.status).toBe(200);
+    expect(firstKey.headers.get("cache-control")).toBe("no-store");
+    expect(await firstKey.json()).toMatchObject({
+      name: "First key",
+      scope: "read",
+      key: expect.stringMatching(/^ok_test_/),
+    });
     expect((await exchange(code)).status).toBe(401);
   });
 
