@@ -111,47 +111,44 @@ describe("connection tax behavior", () => {
     const created = await create("lemonsqueezy");
     expect(created.status, created.text).toBe(200);
     expect(await policy(created.body.id)).toMatchObject({ tax_behavior: null });
+    expect(provider).not.toHaveBeenCalled();
     expect((await testConnection(created.body.id)).body).toEqual({
       ok: true,
       store: { id: "12345", name: "Fixture store", url: null },
       error: null,
     });
     expect(await policy(created.body.id)).toMatchObject({ tax_behavior: null });
-    expect(provider.mock.calls).toHaveLength(2);
+    expect(provider.mock.calls).toHaveLength(1);
   });
 
   it.each([
-    ["refused token", () => new Response(null, { status: 401 }), "provider_unauthorized"],
-    ["missing account", () => new Response(token, { status: 404 }), "provider_error"],
-    ["invalid JSON", () => new Response("not json"), "provider_error"],
+    ["refused token", () => new Response(null, { status: 401 })],
+    ["missing account", () => new Response(token, { status: 404 })],
+    ["invalid JSON", () => new Response("not json")],
     [
       "wrong account",
       () => Response.json({ id: "other", name: "Other", default_tax_behavior: "inclusive" }),
-      "provider_error",
     ],
     [
       "partial account",
       () => Response.json({ id: organizationId, default_tax_behavior: "inclusive" }),
-      "provider_error",
     ],
     [
       "transport failure",
       () => {
         throw new TypeError("network failure");
       },
-      "provider_error",
     ],
-  ] as const)("leaves no partial write on %s", async (_name, fail, code) => {
+  ] as const)("keeps creation available and leaves policy unset on %s", async (_name, fail) => {
     const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async () => fail());
-    const rejected = await create();
-    expect(rejected.status).toBe(502);
-    expect(rejected.body.error.code).toBe(code);
-    expect(rejected.text).not.toContain(token);
-    expect((await api(seller.read, "GET", "/v1/connections")).body.connections).toEqual([]);
-
-    provider.mockImplementationOnce(async () => organization("exclusive"));
     const created = await create();
     expect(created.status, created.text).toBe(200);
+    expect(created.text).not.toContain(token);
+    expect(await policy(created.body.id)).toMatchObject({ tax_behavior: null });
+    expect((await api(seller.read, "GET", "/v1/connections")).body.connections).toHaveLength(1);
+
+    provider.mockImplementationOnce(async () => organization("exclusive"));
+    expect((await testConnection(created.body.id)).body.ok).toBe(true);
     const before = await policy(created.body.id);
     expect(before).toMatchObject({ tax_behavior: "exclusive" });
     const tested = await testConnection(created.body.id);

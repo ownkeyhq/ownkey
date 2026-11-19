@@ -96,7 +96,7 @@ In the beta, machine activations use the same table with `kind = machine` and a 
 
 A license is **valid** when `disabled_at` is null and `paid_until` is null or in the future. "Expired" is not stored, it is `paid_until` in the past.
 
-Connection creation and testing read the provider account. A successful read records the organization or store tax behavior when the provider exposes it. Missing or unrecognized settings are null.
+Connection creation records the tax behavior when Polar supplies a recognized setting. A failed read or an unknown setting leaves the policy null. `connections.test` verifies the provider account and refreshes the policy after a successful read. Lemon Squeezy does not expose a store tax policy through its API.
 
 Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax behavior are nullable and use evidence for the specific payment. Refund evidence fields are reserved for individual refunds. Cumulative provider snapshots still inform entitlement changes. Addresses, tax identifiers, cards and invoices stay with the provider.
 

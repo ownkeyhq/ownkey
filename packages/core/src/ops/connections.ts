@@ -121,6 +121,7 @@ const lemonSqueezyStore = z.object({
 async function readProviderStore(
   client: Polar | LemonSqueezy,
   storeId: string | null,
+  signal?: AbortSignal,
 ): Promise<{
   store: z.output<typeof storeOut>;
   taxBehavior: z.output<typeof taxBehavior> | null;
@@ -131,7 +132,12 @@ async function readProviderStore(
   try {
     if (client instanceof Polar) {
       const org = polarOrganization.safeParse(
-        await client.request<unknown>("GET", `/v1/organizations/${encodeURIComponent(storeId)}`),
+        await client.request<unknown>(
+          "GET",
+          `/v1/organizations/${encodeURIComponent(storeId)}`,
+          undefined,
+          signal,
+        ),
       );
       if (!org.success || org.data.id !== storeId) throw unavailable();
       return {
@@ -224,11 +230,15 @@ export const connectionOps = [
         .limit(1);
       if (existing) throw new Refusal("conflict", duplicate, 409);
 
-      const client =
-        input.provider === "polar"
-          ? new Polar(input.api_key, input.mode, ctx.fetch)
-          : new LemonSqueezy(input.api_key, ctx.fetch);
-      const checked = await readProviderStore(client, input.store_id);
+      const hasTaxBehavior = await hasConnectionTaxBehavior(ctx);
+      const checked =
+        hasTaxBehavior && input.provider === "polar"
+          ? await readProviderStore(
+              new Polar(input.api_key, input.mode, ctx.fetch),
+              input.store_id,
+              AbortSignal.timeout(2000),
+            ).catch(() => null)
+          : null;
       const credentials: LemonSqueezyCredentials = { api_key: input.api_key };
       const encryptedCredentials = await seal(
         ctx.secrets.credentialsKey,
@@ -243,9 +253,8 @@ export const connectionOps = [
               input.webhook_secret,
               sealContext(row, "webhook_secret"),
             );
-      const hasTaxBehavior = await hasConnectionTaxBehavior(ctx);
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
-      const policyValue = hasTaxBehavior ? sql`, ${checked.taxBehavior}` : sql``;
+      const policyValue = hasTaxBehavior ? sql`, ${checked?.taxBehavior ?? null}` : sql``;
       await unique(
         ctx.db.run(sql`
           INSERT INTO connections
