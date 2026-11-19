@@ -54,7 +54,7 @@ Every action is defined once: name, Zod input and output schemas, permission che
 
 ## 3. Data
 
-Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). The global tables are `sellers`, `users`, and `seller_signup_links`. A user can work for several sellers through `seller_users`. A signup link exists before the seller. Money is an integer in minor units (cents) with a currency, always the recurring amount before tax.
+Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). The global tables are `sellers`, `users`, and `seller_signup_links`. A user can work for several sellers through `seller_users`. A signup link exists before the seller. Money is an integer in minor units with a currency. Prices and payment amounts are before tax.
 
 | Table | Columns |
 |---|---|
@@ -72,8 +72,8 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `customer_accounts` | customer_id, connection_id, external_customer_id |
 | `licenses` | key, key_normalized (unique per seller), product_id, plan_id, customer_id, disabled_at, disabled_reason (`chargeback`, `refund`, `manual`), paid_until (null = lifetime), support_until, activation_limit (null = unlimited), locked_renewal_amount, locked_renewal_currency, source (`lemonsqueezy`, `edd`, `polar`, `manual`, …), external_license_id |
 | `license_periods` | license_id, payment_id, starts_at, ends_at, interval, interval_count, voided_at |
-| `payments` | customer_id, license_id, connection_id, checkout_id, external_payment_id (unique per connection: Lemon Squeezy order or subscription invoice id, Polar order id, Paddle Classic `subscription_payment_id` or order id), kind (`new`, `renewal`, `upgrade`), amount, currency, paid_at (the provider's payment time) |
-| `refunds` | payment_id, connection_id, external_refund_id (unique per connection), kind (`refund`, `chargeback`), amount, currency, refunded_at |
+| `payments` | customer_id, license_id, connection_id, checkout_id, external_payment_id (unique per connection: Lemon Squeezy order or subscription invoice id, Polar order id, Paddle Classic `subscription_payment_id` or order id), kind (`new`, `renewal`, `upgrade`), amount, currency, tax_amount, fee_amount, net_amount, tax_behavior (`exclusive`, `inclusive`), paid_at (the provider's payment time) |
+| `refunds` | payment_id, connection_id, external_refund_id (unique per connection), kind (`refund`, `chargeback`), amount, currency, tax_amount, fee_amount, net_amount, tax_behavior (`exclusive`, `inclusive`), refunded_at |
 | `subscriptions` | license_id, connection_id, external_subscription_id, migrated_from_id (an older `subscriptions` row), status (`active`, `past_due`, `canceled`, `ended`), cancel_at_period_end, amount, currency, current_period_end, provider_updated_at |
 | `checkouts` | brand_id, connection_id, customer_id, license_id (null for a new purchase), plan_id, kind (`new`, `renewal`, `upgrade`), amount, currency, external_checkout_id, url, status (`open`, `paid`, `expired`), expires_at |
 | `match_queue` | connection_id, external_subscription_id, payload, reason, candidates, resolved_license_id, resolved_at |
@@ -96,7 +96,7 @@ In the beta, machine activations use the same table with `kind = machine` and a 
 
 A license is **valid** when `disabled_at` is null and `paid_until` is null or in the future. "Expired" is not stored, it is `paid_until` in the past.
 
-Not stored: addresses, tax data, cards, invoices.
+Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax behavior are nullable and use evidence for the specific payment. Refund evidence fields are reserved for individual refunds. Cumulative provider snapshots still inform entitlement changes. Addresses, tax identifiers, cards and invoices stay with the provider.
 
 ## 4. Keys
 

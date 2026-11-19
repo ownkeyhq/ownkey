@@ -103,13 +103,18 @@ function events(n: number, checkoutId: string) {
     modified_at: cycleAt,
     current_period_end: addInterval(cycleAt, "year", 1),
   };
-  const cycle = order(`ord_model${n}_c`, {
-    subscription: cycleSub,
-    reason: "subscription_cycle",
-    createdAt: cycleAt,
-    net: 3277,
-    customerId: `pcus_model${n}`,
-  });
+  const cycle = {
+    ...order(`ord_model${n}_c`, {
+      subscription: cycleSub,
+      reason: "subscription_cycle",
+      createdAt: cycleAt,
+      net: 3277,
+      customerId: `pcus_model${n}`,
+    }),
+    platform_fee_amount: 200,
+    platform_fee_currency: "usd",
+    applied_balance_amount: 0,
+  };
   const list: Record<string, { id: string; raw: string }> = {
     "renewal paid": event("order.paid", renewal),
     "cycle paid": event("order.paid", cycle),
@@ -154,14 +159,14 @@ async function snapshot(
     .sort();
   const payments = (
     await env.DB.prepare(
-      "SELECT external_payment_id AS pay, kind, license_id IS NOT NULL AS linked, (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = payments.id) AS refunded FROM payments WHERE connection_id = ? AND external_payment_id LIKE ?",
+      "SELECT external_payment_id AS pay, kind, license_id IS NOT NULL AS linked, tax_amount, fee_amount, net_amount, (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = payments.id) AS refunded FROM payments WHERE connection_id = ? AND external_payment_id LIKE ?",
     )
       .bind(world.connection, `ord_model${n}_%`)
       .all<Json>()
   ).results
     .map(
       (p) =>
-        `${name(p.pay)} ${p.kind}${p.linked ? "" : " unlinked"}${p.refunded ? ` refunded ${p.refunded}` : ""}`,
+        `${name(p.pay)} ${p.kind}${p.linked ? "" : " unlinked"}${p.refunded ? ` refunded ${p.refunded}` : ""} tax=${p.tax_amount} fee=${p.fee_amount} net=${p.net_amount}`,
     )
     .sort();
   const s = await env.DB.prepare(
@@ -218,7 +223,10 @@ describe("model: Polar webhooks in any order, any number of times", () => {
         `imported 2026-03-20T00:00:00.000Z ${importedEnd}`,
         `renewal ${importedEnd} 2028-03-20T00:00:00.000Z`,
       ],
-      payments: ["cycle renewal refunded 3277", "renewal renewal"],
+      payments: [
+        "cycle renewal refunded 3277 tax=1623 fee=200 net=3077",
+        "renewal renewal tax=1623 fee=null net=null",
+      ],
       subscription: "ended",
       checkout: "paid",
     });
@@ -286,10 +294,14 @@ describe("model: Polar webhooks in any order, any number of times", () => {
               (p) => !p.startsWith("renewal ") || p.startsWith(`renewal ${importedEnd} `),
             ),
           "a refund removes exactly its own period": () =>
-            !state.payments.includes("cycle renewal refunded 3277") ||
+            !state.payments.some((p) => p.startsWith("cycle renewal refunded 3277 ")) ||
             (state.periods.every((p) => !p.startsWith("cycle ")) &&
-              (!state.payments.includes("renewal renewal") ||
+              (!state.payments.some((p) => p.startsWith("renewal renewal tax=")) ||
                 state.periods.some((p) => p.startsWith("renewal ")))),
+          "refund or retry leaves the cycle's payment money intact": () =>
+            state.payments
+              .filter((p) => p.startsWith("cycle "))
+              .every((p) => p.endsWith("tax=1623 fee=200 net=3077")),
         },
         fingerprint: () => `${[...delivered].sort().join(",")}|${fingerprint(state)}`,
       };

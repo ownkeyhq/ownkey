@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { externalRefs, importRuns, licenses, providerPrices, subscriptions } from "../../db/schema";
 import { newId } from "../../ids";
 import { isoOf } from "../../licenses/dates";
-import { type Statement, statement } from "../../licenses/ledger";
+import { hasPaymentMoneyColumns, type Statement, statement } from "../../licenses/ledger";
 import { Refusal } from "../../ops/registry";
 import { chunks } from "../../ops/shared";
 import { normalizeSiteUrl, siteKind } from "../../sites/patterns";
@@ -175,12 +175,13 @@ async function planOfItem(
 }
 
 export async function runPayments(s: Session, counts: Counts, report: Report, run: Run) {
+  const paymentMoneyColumns = await hasPaymentMoneyColumns(s.ctx.d1);
   return paged(s, run, [
     {
       name: "orders",
       first: storeFilter(s, "orders"),
       page: async (rows) => {
-        const scope = scopeOf(s);
+        const scope = { ...scopeOf(s), paymentMoneyColumns };
         const out: Statement[][] = [];
         const refs: (typeof externalRefs.$inferInsert)[] = [];
         for (const row of rows) {
@@ -218,7 +219,7 @@ export async function runPayments(s: Session, counts: Counts, report: Report, ru
       name: "invoices",
       first: storeFilter(s, "subscription-invoices"),
       page: async (rows) => {
-        const scope = scopeOf(s);
+        const scope = { ...scopeOf(s), paymentMoneyColumns };
         const out: Statement[][] = [];
         for (const row of rows) {
           const parsed = lsInvoice.safeParse(attrs(row));

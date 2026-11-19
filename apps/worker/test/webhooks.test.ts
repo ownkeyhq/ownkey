@@ -211,6 +211,53 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
 });
 
 describe("a purchase, in any order of its events", () => {
+  it("records payment evidence from the order and a renewal invoice", async () => {
+    await deliver("order_created", "orders", "100", { ...order("100"), tax_inclusive: true });
+    await deliver("subscription_payment_success", "subscription-invoices", "5001", {
+      ...invoice({ tax: 0, total: 4900 }),
+      tax_inclusive: false,
+    });
+    await deliver("subscription_payment_success", "subscription-invoices", "5002", {
+      ...invoice(),
+      tax_inclusive: "false",
+    });
+    const { results } = await env.DB.prepare(
+      `SELECT external_payment_id, amount, currency, tax_amount, fee_amount, net_amount, tax_behavior
+       FROM payments WHERE connection_id = ? ORDER BY external_payment_id`,
+    )
+      .bind(world.connection)
+      .all<Json>();
+    expect(results).toEqual([
+      {
+        external_payment_id: "100",
+        amount: 4900,
+        currency: "USD",
+        tax_amount: 270,
+        fee_amount: null,
+        net_amount: null,
+        tax_behavior: "inclusive",
+      },
+      {
+        external_payment_id: "invoice:5001",
+        amount: 4900,
+        currency: "USD",
+        tax_amount: 0,
+        fee_amount: null,
+        net_amount: null,
+        tax_behavior: "exclusive",
+      },
+      {
+        external_payment_id: "invoice:5002",
+        amount: 4900,
+        currency: "USD",
+        tax_amount: 270,
+        fee_amount: null,
+        net_amount: null,
+        tax_behavior: null,
+      },
+    ]);
+  });
+
   const orders = [
     ["order, key, subscription", ["order", "key", "sub"]],
     ["key, order, subscription", ["key", "order", "sub"]],
@@ -328,10 +375,19 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
       invoice({ refunded: 1000 }),
     );
     expect((await license()).paid_until).toBe("2028-01-31T10:00:00.000Z");
-    const refund = await env.DB.prepare("SELECT amount, kind FROM refunds WHERE connection_id = ?")
+    const refund = await env.DB.prepare(
+      "SELECT amount, kind, tax_amount, fee_amount, net_amount, tax_behavior FROM refunds WHERE connection_id = ?",
+    )
       .bind(world.connection)
       .first<Json>();
-    expect(refund).toEqual({ amount: 948, kind: "refund" });
+    expect(refund).toEqual({
+      amount: 948,
+      kind: "refund",
+      tax_amount: null,
+      fee_amount: null,
+      net_amount: null,
+      tax_behavior: null,
+    });
   });
 
   it("disables the license when the first payment is refunded", async () => {

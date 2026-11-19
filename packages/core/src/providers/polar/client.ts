@@ -14,11 +14,18 @@ export class Polar {
     private readonly fetcher: typeof fetch,
   ) {}
 
-  async request<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
+  async request<T>(
+    method: "GET" | "POST" | "PATCH",
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const url = `${bases[this.mode]}${path}`;
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
       const res = await this.fetcher(url, {
         method,
+        ...(signal === undefined ? {} : { signal }),
         headers: {
           Authorization: `Bearer ${this.token}`,
           Accept: "application/json",

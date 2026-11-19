@@ -103,6 +103,7 @@ export interface PolarCall {
 export function fakeProviders() {
   const calls: PolarCall[] = [];
   const subs = new Map<string, Json>();
+  const checkoutDetails = new Map<string, Json>();
   let checkouts = 0;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
@@ -121,6 +122,10 @@ export function fakeProviders() {
         url: `https://sandbox.polar.sh/checkout/polar_c_${checkouts}`,
         expires_at: new Date(Date.now() + 86_400_000).toISOString(),
       });
+    }
+    const checkout = /^\/v1\/checkouts\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && checkout && checkoutDetails.has(checkout)) {
+      return Response.json(checkoutDetails.get(checkout));
     }
     const sub = /^\/v1\/subscriptions\/([^/]+)$/.exec(url.pathname)?.[1];
     if (method === "PATCH" && sub) {
@@ -146,7 +151,7 @@ export function fakeProviders() {
     }
     return new Response("{}", { status: 404 });
   });
-  return { calls, subs, spy };
+  return { calls, subs, checkoutDetails, spy };
 }
 
 export interface SubOptions {

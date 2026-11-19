@@ -6,6 +6,7 @@ import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
 import { newLicenseKey } from "../../licenses/keys";
 import {
+  hasPaymentMoneyColumns,
   insertPayment,
   insertRefund,
   licenseOfSubscription,
@@ -13,9 +14,12 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { PermanentError } from "../lemonsqueezy/events";
 import { email } from "../lemonsqueezy/records";
+import { currencyCode, minorUnits, type TaxBehavior } from "../money";
+import { polarPaymentMoney } from "./money";
 
 type Connection = typeof connections.$inferSelect;
 
@@ -53,6 +57,10 @@ export const polarOrder = z.object({
   status: z.string().max(40),
   paid: z.boolean(),
   net_amount: z.number().int(),
+  tax_amount: z.unknown().optional(),
+  platform_fee_amount: z.unknown().optional(),
+  platform_fee_currency: z.unknown().optional(),
+  applied_balance_amount: z.unknown().optional(),
   refunded_amount: z.number().int(),
   currency: z.string().min(3).max(3),
   billing_reason: z.string().max(60),
@@ -330,6 +338,45 @@ export interface AppliedEvent {
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
+const checkoutTax = z.object({
+  id: z.uuid(),
+  status: z.literal("succeeded"),
+  tax_behavior: z.enum(["exclusive", "inclusive"]),
+  net_amount: z.int().nonnegative(),
+  tax_amount: z.int().nonnegative(),
+  currency: z.string().regex(/^[A-Za-z]{3}$/),
+});
+
+async function checkoutTaxBehavior(
+  ctx: OpContext,
+  connection: Connection,
+  order: PolarOrder,
+): Promise<TaxBehavior | null> {
+  if (order.billing_reason !== "purchase" && order.billing_reason !== "subscription_create") {
+    return null;
+  }
+  const id = checkoutTax.shape.id.safeParse(order.checkout_id);
+  if (!id.success || minorUnits(order.tax_amount) === null) return null;
+
+  try {
+    const polar = await polarFor(ctx, connection);
+    const checkout = checkoutTax.safeParse(
+      await polar.request("GET", `/v1/checkouts/${id.data}`, undefined, AbortSignal.timeout(2000)),
+    );
+    if (
+      checkout.success &&
+      checkout.data.id === id.data &&
+      checkout.data.net_amount === order.net_amount &&
+      checkout.data.tax_amount === order.tax_amount &&
+      currencyCode(checkout.data.currency) === currencyCode(order.currency)
+    ) {
+      return checkout.data.tax_behavior;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 async function orderPaid(ctx: OpContext, connection: Connection, s: Scope, order: PolarOrder) {
   if (!order.paid) return { statements: [], followUp: null };
@@ -362,6 +409,11 @@ async function orderPaid(ctx: OpContext, connection: Connection, s: Scope, order
     license = licenseOfPolarOrder(s.sellerId, order.id);
   }
 
+  const moneyColumns = await hasPaymentMoneyColumns(s.d1);
+  const money = polarPaymentMoney(
+    order,
+    moneyColumns ? await checkoutTaxBehavior(ctx, connection, order) : null,
+  );
   out.push(
     insertPayment(
       s.d1,
@@ -376,8 +428,9 @@ async function orderPaid(ctx: OpContext, connection: Connection, s: Scope, order
         externalSubscriptionId: order.subscription_id,
         externalOrderId: order.id,
         kind: upgrade ? "upgrade" : renewalCheckout || cycle ? "renewal" : "new",
-        amount: order.net_amount,
-        currency: order.currency.toUpperCase(),
+        amount: money.amount ?? order.net_amount,
+        currency: money.currency ?? order.currency.toUpperCase(),
+        money: moneyColumns ? money : null,
         paidAt,
         importedAt: null,
       },

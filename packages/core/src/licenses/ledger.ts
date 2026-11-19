@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
+import type { ProviderMoney } from "../providers/money";
 import { addIntervalSql } from "./dates";
 
 export type Statement = D1PreparedStatement;
@@ -150,21 +151,34 @@ export interface NewPayment {
   kind: "new" | "renewal" | "upgrade";
   amount: number;
   currency: string;
+  money: ProviderMoney | null;
   paidAt: string;
   importedAt: string | null;
 }
 
+// The Worker can run before the payment money migration has reached its database.
+export async function hasPaymentMoneyColumns(d1: D1Database): Promise<boolean> {
+  const { results } = await d1.prepare("PRAGMA table_info(payments)").all<{ name: string }>();
+  return results.some((column) => column.name === "tax_behavior");
+}
+
 export function insertPayment(d1: D1Database, p: NewPayment, now: string): Statement {
+  const moneyColumns =
+    p.money === null ? sql`` : sql`, tax_amount, fee_amount, net_amount, tax_behavior`;
+  const moneyValues =
+    p.money === null
+      ? sql``
+      : sql`, ${p.money.taxAmount}, ${p.money.feeAmount}, ${p.money.netAmount}, ${p.money.taxBehavior}`;
   return statement(
     d1,
     sql`
     INSERT INTO payments
       (id, seller_id, customer_id, license_id, connection_id, checkout_id, external_payment_id,
        external_subscription_id, external_order_id, kind, amount, currency, paid_at, imported_at,
-       created_at, updated_at)
+       created_at, updated_at${moneyColumns})
     VALUES (${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
        ${p.checkoutId ?? null}, ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
-       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now})
+       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now}${moneyValues})
     ON CONFLICT (connection_id, external_payment_id) DO UPDATE SET
       license_id = coalesce(payments.license_id, excluded.license_id),
       customer_id = coalesce(payments.customer_id, excluded.customer_id),

@@ -121,6 +121,120 @@ describe("Polar webhook endpoint", () => {
 });
 
 describe("a new purchase on Polar", () => {
+  it.each([
+    { mode: "exclusive", amount: 3900, tax: 623, fee: 175, net: 3725 },
+    { mode: "inclusive", amount: 3277, tax: 623, fee: 0, net: 3277 },
+  ])("records pretax, tax, fee and net for a verified $mode checkout", async (money) => {
+    const checkout = crypto.randomUUID();
+    const orderId = `ord_money_${checkout}`;
+    providers.checkoutDetails.set(checkout, {
+      id: checkout,
+      status: "succeeded",
+      net_amount: money.amount,
+      tax_amount: money.tax,
+      tax_behavior: money.mode,
+      currency: "usd",
+    });
+    const paid = {
+      ...order(orderId, {
+        reason: "purchase",
+        email: `${checkout}@example.com`,
+        customerId: `pcus_${checkout}`,
+        net: money.amount,
+      }),
+      checkout_id: checkout,
+      tax_amount: money.tax,
+      total_amount: money.amount + money.tax,
+      platform_fee_amount: money.fee,
+      platform_fee_currency: "usd",
+      applied_balance_amount: 0,
+    };
+    await deliverPolar(world.connection, event("order.paid", paid));
+    await deliverPolar(world.connection, event("order.paid", { ...paid, platform_fee_amount: 99 }));
+    expect(
+      await rows(
+        "SELECT amount, tax_amount, fee_amount, net_amount, currency, tax_behavior FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+        world.connection,
+        orderId,
+      ),
+    ).toEqual([
+      {
+        amount: money.amount,
+        tax_amount: money.tax,
+        fee_amount: money.fee,
+        net_amount: money.net,
+        currency: "USD",
+        tax_behavior: money.mode,
+      },
+    ]);
+  });
+
+  it.each(["missing", "mismatched", "timed out"])(
+    "records a payment with a %s checkout and a foreign-currency fee",
+    async (checkoutState) => {
+      const checkout = crypto.randomUUID();
+      const orderId = `ord_money_${checkout}`;
+      let aborted = false;
+      if (checkoutState === "mismatched") {
+        providers.checkoutDetails.set(checkout, {
+          id: checkout,
+          status: "succeeded",
+          net_amount: 4000,
+          tax_amount: 0,
+          tax_behavior: "inclusive",
+          currency: "eur",
+        });
+      }
+      if (checkoutState === "timed out") {
+        providers.spy.mockImplementationOnce(async (_input, init) => {
+          const signal = init?.signal;
+          if (!signal) throw new Error("checkout request has no deadline");
+          return new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener("abort", () => {
+              aborted = true;
+              reject(signal.reason);
+            });
+          });
+        });
+      }
+      await deliverPolar(
+        world.connection,
+        event("order.paid", {
+          ...order(orderId, {
+            reason: "purchase",
+            email: `${checkout}@example.com`,
+            customerId: `pcus_${checkout}`,
+            net: 3900,
+          }),
+          checkout_id: checkout,
+          currency: "eur",
+          tax_amount: 0,
+          total_amount: 3900,
+          platform_fee_amount: 175,
+          platform_fee_currency: "usd",
+          applied_balance_amount: 0,
+        }),
+      );
+      expect(
+        await rows(
+          "SELECT amount, tax_amount, fee_amount, net_amount, currency, tax_behavior FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+          world.connection,
+          orderId,
+        ),
+      ).toEqual([
+        {
+          amount: 3900,
+          tax_amount: 0,
+          fee_amount: null,
+          net_amount: null,
+          currency: "EUR",
+          tax_behavior: null,
+        },
+      ]);
+      if (checkoutState === "timed out") expect(aborted).toBe(true);
+    },
+  );
+
   it("issues a key {PREFIX}-XXXX-XXXX-XXXX-XXXX for the buyer and queues its email", async () => {
     const p = await purchase();
     expect(p.license.key).toMatch(/^LZB(-[0-9A-HJKMNP-TV-Z]{4}){4}$/);
@@ -329,18 +443,30 @@ describe("renewals on Polar", () => {
     );
     await deliverPolar(
       world.connection,
-      event("order.refunded", { ...cycle, refunded_amount: 1000 }),
+      event("order.refunded", { ...cycle, refunded_amount: 1000, refunded_tax_amount: 50 }),
     );
     expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBe(
       "2028-11-18T10:00:00.000Z",
     );
     await deliverPolar(
       world.connection,
-      event("order.refunded", { ...cycle, refunded_amount: 4118 }),
+      event("order.refunded", { ...cycle, refunded_amount: 4118, refunded_tax_amount: 782 }),
     );
     const license = await licenseOfOrder(world.seller.sellerId, p.order);
     expect(license.paid_until).toBe("2027-11-18T10:00:00.000Z");
     expect(license.disabled_at).toBeNull();
+    expect(
+      await rows(
+        `SELECT r.amount, r.tax_amount, r.fee_amount, r.net_amount, r.tax_behavior
+         FROM refunds r JOIN payments p ON p.id = r.payment_id
+         WHERE p.connection_id = ? AND p.external_payment_id = ? ORDER BY r.amount`,
+        world.connection,
+        `${p.order}_r1`,
+      ),
+    ).toEqual([
+      { amount: 1000, tax_amount: null, fee_amount: null, net_amount: null, tax_behavior: null },
+      { amount: 3118, tax_amount: null, fee_amount: null, net_amount: null, tax_behavior: null },
+    ]);
     const periods = await rows(
       "SELECT ends_at, voided_at IS NOT NULL AS voided FROM license_periods WHERE license_id = ? ORDER BY starts_at",
       license.id,

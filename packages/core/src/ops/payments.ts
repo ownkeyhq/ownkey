@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { matchQueue, payments, refunds } from "../db/schema";
 import { findCustomer } from "./customers";
@@ -46,7 +46,24 @@ const matchOut = z.object({
   ...timestamps,
 });
 
-function toRefund(row: typeof refunds.$inferSelect): z.input<typeof refundOut> {
+const {
+  taxAmount: _paymentTax,
+  feeAmount: _paymentFee,
+  netAmount: _paymentNet,
+  taxBehavior: _paymentTaxBehavior,
+  ...paymentColumns
+} = getTableColumns(payments);
+const {
+  taxAmount: _refundTax,
+  feeAmount: _refundFee,
+  netAmount: _refundNet,
+  taxBehavior: _refundTaxBehavior,
+  ...refundColumns
+} = getTableColumns(refunds);
+
+function toRefund(
+  row: Pick<typeof refunds.$inferSelect, keyof typeof refundColumns>,
+): z.input<typeof refundOut> {
   return {
     id: row.id,
     payment_id: row.paymentId,
@@ -77,12 +94,12 @@ export const paymentOps = [
       );
       const [rows, refundRows] = await Promise.all([
         ctx.db
-          .select()
+          .select(paymentColumns)
           .from(payments)
           .where(mine)
           .orderBy(desc(payments.paidAt), desc(payments.id)),
         ctx.db
-          .select()
+          .select(refundColumns)
           .from(refunds)
           .where(
             and(
@@ -135,7 +152,7 @@ export const paymentOps = [
         .limit(1);
       if (!payment) throw new Refusal("not_found", `No payment "${input.payment}"`, 404);
       const rows = await ctx.db
-        .select()
+        .select(refundColumns)
         .from(refunds)
         .where(and(eq(refunds.sellerId, ctx.auth.sellerId), eq(refunds.paymentId, payment.id)))
         .orderBy(asc(refunds.refundedAt), asc(refunds.id));
