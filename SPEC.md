@@ -161,7 +161,7 @@ The account page shows Renew, and the API accepts a renewal checkout, only when 
 * its subscription is `canceled`, `ended`, or set to cancel at period end, or
 * its subscription's connection has a `closes_at` before the subscription's `current_period_end`.
 
-A `past_due` subscription is not renewable: the provider is still retrying the card. The account page shows the provider's "update payment method" link instead. For an imported license with a subscription Ownkey does not track, confirm the external subscription will not charge again before offering renewal. An import on its own does not confirm this.
+A `past_due` subscription is not renewable while the provider may still retry the payment. The account page shows the provider's "update payment method" link when available. After the Lemon Squeezy cutoff has passed and the seller has closed the connection, a last `past_due` snapshot no longer blocks a subscription that otherwise qualifies under the cutoff rule. For an imported license with a subscription Ownkey does not track, confirm the external subscription will not charge again before offering renewal. An import on its own does not confirm this.
 
 ### Renewing from the account page
 

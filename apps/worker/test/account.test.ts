@@ -514,6 +514,30 @@ describe("renewal eligibility in the customer account", () => {
       status: 200,
       body: { url: "https://sandbox.polar.sh/portal/session_1" },
     });
+
+    expect(
+      await api(world.seller.admin, "PUT", `/v1/connections/${connectionId}/state`, {
+        state: "closed",
+        closes_at: "2020-01-01T00:00:00Z",
+      }),
+    ).toMatchObject({ status: 200 });
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      renewable: false,
+      renew_blocked_by: "subscription_active",
+    });
+    await env.DB.prepare(
+      "UPDATE subscriptions SET status = 'ended' WHERE external_subscription_id = 'sub_acc1' AND license_id = ?",
+    )
+      .bind(license.id)
+      .run();
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      renewable: true,
+      renew_blocked_by: null,
+    });
+    expect(await api(token, "POST", `/v1/account/licenses/${license.id}/renew`)).toMatchObject({
+      status: 200,
+      body: { url: expect.stringMatching(/^https:\/\/sandbox\.polar\.sh\/checkout\//) },
+    });
   });
 });
 

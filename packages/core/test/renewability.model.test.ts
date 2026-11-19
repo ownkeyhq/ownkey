@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { subscriptionRenewability as renewability } from "../src/billing/checkouts";
+import { subscriptionRenewability } from "../src/billing/checkouts";
 
 const cutoff = "2027-03-31T00:00:00.000Z";
 const before = "2027-03-30T23:59:59.999Z";
 const after = "2027-03-31T00:00:00.001Z";
 const equivalent = "2027-03-31T00:00:00.000000Z";
-type Subscription = Parameters<typeof renewability>[0][number];
+type Subscription = Parameters<typeof subscriptionRenewability>[0][number];
+const preCutoff = new Date(before);
+const renewability = (subs: Subscription[]) => subscriptionRenewability(subs, preCutoff);
 const active: Subscription = {
   status: "active",
   cancelAtPeriodEnd: false,
   provider: "lemonsqueezy",
+  state: "legacy",
   paymentMethod: null,
   closesAt: cutoff,
   currentPeriodEnd: cutoff,
@@ -57,6 +60,37 @@ describe("subscription renewal eligibility", () => {
     });
   });
 
+  it.each([
+    ["the cutoff instant", {}, cutoff, false],
+    ["a future cutoff", {}, before, false],
+    ["an elapsed cutoff", {}, after, true],
+    [
+      "an elapsed cutoff for PayPal",
+      { paymentMethod: "paypal", currentPeriodEnd: before },
+      after,
+      true,
+    ],
+    ["an elapsed cutoff with equal period end", { currentPeriodEnd: cutoff }, after, false],
+    ["an elapsed cutoff on a legacy connection", { state: "legacy" }, after, false],
+    ["an elapsed cutoff on another provider", { provider: "polar" }, after, false],
+    ["a closed connection without a cutoff", { closesAt: null }, after, false],
+  ] satisfies [string, Partial<Subscription>, string, boolean][])(
+    "handles a past-due snapshot at %s",
+    (_, changes, now, renewable) => {
+      const sub = {
+        ...active,
+        status: "past_due",
+        state: "closed",
+        currentPeriodEnd: after,
+        ...changes,
+      } as const;
+      expect(subscriptionRenewability([sub], new Date(now))).toEqual({
+        renewable,
+        reason: renewable ? null : "past_due",
+      });
+    },
+  );
+
   it("rule-10: a retry or a charging subscription blocks any order of two snapshots", () => {
     const states: { sub: Subscription; retry: boolean; charges: boolean }[] = [];
     for (const status of ["active", "past_due", "canceled", "ended"] as const) {
@@ -75,6 +109,7 @@ describe("subscription renewal eligibility", () => {
                   status,
                   cancelAtPeriodEnd,
                   provider,
+                  state: "legacy" as const,
                   paymentMethod,
                   closesAt,
                   currentPeriodEnd,

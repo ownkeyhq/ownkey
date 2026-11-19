@@ -30,18 +30,32 @@ type RenewalSubscription = Pick<
   typeof subscriptions.$inferSelect,
   "status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "paymentMethod"
 > &
-  Pick<typeof connections.$inferSelect, "provider" | "closesAt">;
+  Pick<typeof connections.$inferSelect, "provider" | "closesAt" | "state">;
 
-export function subscriptionRenewability(subs: RenewalSubscription[]): Renewability {
-  if (subs.some((s) => s.status === "past_due")) return { renewable: false, reason: "past_due" };
-  const charging = subs.some((s) => {
-    if (s.status !== "active" || s.cancelAtPeriodEnd) return false;
-    if (s.closesAt === null) return true;
-    if (s.provider === "lemonsqueezy" && s.paymentMethod === "paypal") return false;
-    return !(
-      s.currentPeriodEnd !== null && Date.parse(s.closesAt) < Date.parse(s.currentPeriodEnd)
-    );
-  });
+function eligibleAtCutoff(s: RenewalSubscription): boolean {
+  if (s.closesAt === null) return false;
+  return (
+    (s.provider === "lemonsqueezy" && s.paymentMethod === "paypal") ||
+    (s.currentPeriodEnd !== null && Date.parse(s.closesAt) < Date.parse(s.currentPeriodEnd))
+  );
+}
+
+export function subscriptionRenewability(subs: RenewalSubscription[], now: Date): Renewability {
+  const retrying = subs.some(
+    (s) =>
+      s.status === "past_due" &&
+      !(
+        s.provider === "lemonsqueezy" &&
+        s.state === "closed" &&
+        s.closesAt !== null &&
+        Date.parse(s.closesAt) < now.getTime() &&
+        eligibleAtCutoff(s)
+      ),
+  );
+  if (retrying) return { renewable: false, reason: "past_due" };
+  const charging = subs.some(
+    (s) => s.status === "active" && !s.cancelAtPeriodEnd && !eligibleAtCutoff(s),
+  );
   return charging
     ? { renewable: false, reason: "subscription_active" }
     : { renewable: true, reason: null };
@@ -65,13 +79,14 @@ export async function renewability(ctx: OpContext, licenseId: string): Promise<R
       paymentMethod: subscriptions.paymentMethod,
       provider: connections.provider,
       closesAt: connections.closesAt,
+      state: connections.state,
     })
     .from(subscriptions)
     .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
     .where(
       and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
     );
-  return subscriptionRenewability(subs);
+  return subscriptionRenewability(subs, ctx.now());
 }
 
 const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
