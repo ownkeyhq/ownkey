@@ -14,6 +14,7 @@ import {
   polarSecret,
   postPolar,
   seedPolarWorld,
+  sharedEmailFrom,
   subscription,
 } from "./polar";
 
@@ -167,7 +168,7 @@ describe("a new purchase on Polar", () => {
     expect(mailQueue).toEqual([emails[0].id]);
   });
 
-  it("sends the key email once through the binding and logs it as sent", async () => {
+  it("sends the key email once from the shared mailbox with the brand name and support reply address", async () => {
     const p = await purchase();
     const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "m1" });
     const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
@@ -176,7 +177,7 @@ describe("a new purchase on Polar", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const message = send.mock.calls[0]?.[0] as Json;
     expect(message.to).toBe(p.email);
-    expect(message.from).toEqual({ email: "noreply@ownkey.dev", name: "Lazy Blocks" });
+    expect(message.from).toEqual({ email: sharedEmailFrom, name: "Lazy Blocks" });
     expect(message.replyTo).toBe("support@lazyblocks.example");
     expect(message.subject).toBe("Your Lazy Blocks Pro license key");
     expect(message.text).toContain(p.license.key);
@@ -186,17 +187,52 @@ describe("a new purchase on Polar", () => {
     send.mockRestore();
   });
 
-  it("retries a failed send through the queue and records the error", async () => {
+  it("retries missing sender configuration and a Cloudflare rejection through the queue", async () => {
     const p = await purchase();
-    const send = vi.spyOn(env.EMAIL, "send").mockRejectedValue(new Error("sending_not_ready"));
+    const send = vi
+      .spyOn(env.EMAIL, "send")
+      .mockRejectedValueOnce(new Error("E_SENDER_DOMAIN_NOT_AVAILABLE"))
+      .mockResolvedValue({ messageId: "m2" });
     const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
-    const result = await consumeEmails([email.id]);
-    expect(result.retryMessages).toHaveLength(1);
-    const [row] = await rows("SELECT status, error FROM emails WHERE id = ?", email.id);
-    expect(row).toEqual({ status: "failed", error: "sending_not_ready" });
-    send.mockResolvedValue({ messageId: "m2" });
-    await consumeEmails([email.id]);
-    expect((await rows("SELECT status FROM emails WHERE id = ?", email.id))[0].status).toBe("sent");
+    const state = () => rows("SELECT status, attempts, error FROM emails WHERE id = ?", email.id);
+    expect((await consumeEmails([email.id], "")).retryMessages).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(await state()).toEqual([
+      { status: "failed", attempts: 1, error: "email sending is not set up" },
+    ]);
+    expect((await consumeEmails([email.id])).retryMessages).toHaveLength(1);
+    expect(await state()).toEqual([
+      { status: "failed", attempts: 2, error: "E_SENDER_DOMAIN_NOT_AVAILABLE" },
+    ]);
+    expect((await consumeEmails([email.id])).retryMessages).toHaveLength(0);
+    expect(await state()).toEqual([{ status: "sent", attempts: 3, error: null }]);
+    expect(send.mock.calls.map(([message]) => (message as Json).from)).toEqual([
+      { email: sharedEmailFrom, name: "Lazy Blocks" },
+      { email: sharedEmailFrom, name: "Lazy Blocks" },
+    ]);
+    send.mockRestore();
+  });
+
+  it.each([
+    { reference: "brand", moveSeller: false, error: "email brand does not belong to the seller" },
+    { reference: "license", moveSeller: true, error: "the license is gone" },
+  ])("fails a queued key email with a foreign $reference before sending", async (test) => {
+    const p = await purchase();
+    const other = await seedPolarWorld();
+    const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
+    await env.DB.prepare("UPDATE emails SET seller_id = ?, brand_id = ? WHERE id = ?")
+      .bind(
+        test.moveSeller ? other.seller.sellerId : world.seller.sellerId,
+        other.brand.id,
+        email.id,
+      )
+      .run();
+    const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "m3" });
+    expect((await consumeEmails([email.id])).retryMessages).toHaveLength(0);
+    expect(await rows("SELECT status, attempts, error FROM emails WHERE id = ?", email.id)).toEqual(
+      [{ status: "failed", attempts: 1, error: test.error }],
+    );
+    expect(send).not.toHaveBeenCalled();
     send.mockRestore();
   });
 

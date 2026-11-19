@@ -15,7 +15,12 @@ const app = "https://app-staging.ownkey.dev";
 const requestPath = "/app/sign-up";
 const exchangePath = "/app/sign-up/session";
 const dayMs = 24 * 60 * 60 * 1000;
-const enabled = { ...env, SELLER_SIGNUP_ENABLED: "true", DOWNLOAD_HMAC_KEY: "" };
+const enabled = {
+  ...env,
+  SELLER_SIGNUP_ENABLED: "true",
+  DOWNLOAD_HMAC_KEY: "",
+  EMAIL_FROM: "shared@mailer.example",
+};
 const queued: MailMessage[] = [];
 
 beforeEach(() => {
@@ -78,6 +83,8 @@ async function linkFor(email: string, name?: string) {
   await deliver(message);
   const mail = vi.mocked(env.EMAIL.send).mock.calls.at(-1)?.[0];
   if (!mail || !("text" in mail)) throw new Error("Expected rendered signup mail");
+  expect(mail.from).toEqual({ email: enabled.EMAIL_FROM, name: "Ownkey" });
+  expect(mail.replyTo).toBeUndefined();
   const url = new URL(/https:\/\/\S+/.exec(mail.text ?? "")?.[0] ?? "");
   const code = new URLSearchParams(url.hash.slice(1)).get("ownkey_code") ?? "";
   return { url, code, id: message.signupId, message };

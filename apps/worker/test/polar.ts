@@ -13,6 +13,7 @@ import { api, type Json, origin, type Seller, seedSeller } from "./helpers";
 export const polarSecret = "polar_whs_test_0123456789abcdef";
 export const polarToken = "polar_oat_test_0123456789abcdefghij";
 export const brandSite = "https://lazyblocks.example";
+export const sharedEmailFrom = "shared@mailer.example";
 
 export interface PolarWorld {
   seller: Seller;
@@ -32,8 +33,9 @@ export async function seedPolarWorld(): Promise<PolarWorld> {
     await api(seller.admin, "POST", "/v1/brands", {
       slug: `lazy-blocks-p${worlds}`,
       name: "Lazy Blocks",
+      domain: "storefront.example",
       embed_origins: [brandSite],
-      from_name: "Lazy Blocks",
+      from_name: "Custom sender name",
       from_email: "support@lazyblocks.example",
     })
   ).body;
@@ -288,7 +290,7 @@ export async function deliverPolar(connection: string, e: { id: string; raw: str
   return null;
 }
 
-export async function consumeEmails(emailIds: string[]) {
+export async function consumeEmails(emailIds: string[], emailFrom = sharedEmailFrom) {
   const batch = createMessageBatch(
     "ownkey-email-staging",
     emailIds.map((emailId, i) => ({
@@ -299,7 +301,7 @@ export async function consumeEmails(emailIds: string[]) {
     })),
   );
   const ctx = createExecutionContext();
-  await worker.queue(batch, env, ctx);
+  await worker.queue(batch, { ...env, EMAIL_FROM: emailFrom }, ctx);
   return getQueueResult(batch, ctx);
 }
 

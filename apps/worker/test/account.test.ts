@@ -11,6 +11,7 @@ import {
   order,
   type PolarWorld,
   seedPolarWorld,
+  sharedEmailFrom,
   subscription,
 } from "./polar";
 
@@ -108,15 +109,24 @@ async function linkFor(
   return (await deliveredLink(queued[before])).href;
 }
 
-async function deliveredLink(message: Json): Promise<URL> {
+async function deliveredMail(message: Json) {
   const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "x" });
   const batch = createMessageBatch("ownkey-email-staging", [
     { id: "m", timestamp: new Date(), attempts: 1, body: message },
   ]);
-  await worker.queue(batch, env, createExecutionContext());
-  const text = (send.mock.calls[0]?.[0] as unknown as Json)?.text as string;
-  send.mockRestore();
-  const link = /https:\/\/\S+/.exec(text)?.[0];
+  try {
+    await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, createExecutionContext());
+    const mail = send.mock.calls[0]?.[0];
+    if (!mail || !("text" in mail)) throw new Error("no mail delivered");
+    return mail;
+  } finally {
+    send.mockRestore();
+  }
+}
+
+async function deliveredLink(message: Json): Promise<URL> {
+  const { text } = await deliveredMail(message);
+  const link = /https:\/\/\S+/.exec(text ?? "")?.[0];
   if (!link) throw new Error("no link in the email");
   return new URL(link);
 }
@@ -130,6 +140,21 @@ async function signIn(): Promise<string> {
 }
 
 describe("rule-17: a sign-in link", () => {
+  it("sends a customer login link from the shared mailbox with the seller's reply address", async () => {
+    await forgetLinks(buyer);
+    const before = queued.length;
+    expect(
+      await post("/v1/account/sign-in-links", { brand: world.brand.slug, email: buyer }),
+    ).toMatchObject({ status: 200, body: { sent: true } });
+    await vi.waitFor(() => expect(queued.length).toBe(before + 1));
+    expect(await deliveredMail(queued[before])).toMatchObject({
+      from: { email: sharedEmailFrom, name: "Lazy Blocks" },
+      replyTo: "support@lazyblocks.example",
+      to: buyer,
+      subject: "Sign in to Lazy Blocks",
+    });
+  });
+
   it("answers the same whether the email exists or not", async () => {
     const known = await post("/v1/account/sign-in-links", {
       brand: world.brand.slug,
@@ -329,18 +354,10 @@ describe("dashboard sessions", () => {
     const res = await post("/app/sign-in", { email }, { Origin: app }, app);
     expect(res.body).toEqual({ sent: true });
     await vi.waitFor(() => expect(queued.length).toBe(before + 1));
-    const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "x" });
-    await worker.queue(
-      createMessageBatch("ownkey-email-staging", [
-        { id: "m", timestamp: new Date(), attempts: 1, body: queued[before] },
-      ]),
-      env,
-      createExecutionContext(),
-    );
-    const link = /https:\/\/\S+/.exec(
-      (send.mock.calls[0]?.[0] as unknown as Json)?.text,
-    )?.[0] as string;
-    send.mockRestore();
+    const mail = await deliveredMail(queued[before]);
+    expect(mail.from).toEqual({ email: sharedEmailFrom, name: "Ownkey" });
+    expect(mail.replyTo).toBeUndefined();
+    const link = /https:\/\/\S+/.exec(mail.text ?? "")?.[0] as string;
     expect(new URL(link).origin).toBe(app);
     const session = await post("/app/session", { code: codeOf(link) }, { Origin: app }, app);
     const cookie = session.headers.get("set-cookie") ?? "";
