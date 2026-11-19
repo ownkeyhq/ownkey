@@ -94,14 +94,8 @@ async function render(
   ctx: OpContext,
   row: typeof emails.$inferSelect,
   message: SellerMailMessage,
-): Promise<{ rendered: Rendered; fromName: string; replyTo: string | null }> {
-  const [brand] =
-    row.brandId === null
-      ? []
-      : await ctx.db.select().from(brands).where(eq(brands.id, row.brandId)).limit(1);
-  const brandName = brand?.name ?? "Ownkey";
-  const fromName = brand?.fromName ?? brandName;
-  const replyTo = brand?.fromEmail ?? null;
+  brand: typeof brands.$inferSelect | undefined,
+): Promise<Rendered> {
   if (row.template === "license_issued") {
     if (row.licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
@@ -109,24 +103,27 @@ async function render(
       .select({ key: licenses.key, productName: products.name })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
-      .where(eq(licenses.id, row.licenseId))
+      .where(
+        and(
+          eq(licenses.id, row.licenseId),
+          eq(licenses.sellerId, row.sellerId),
+          eq(products.sellerId, row.sellerId),
+          eq(products.brandId, brand.id),
+        ),
+      )
       .limit(1);
     if (!license) throw new PermanentMailError("the license is gone");
-    return {
-      rendered: licenseIssued({
-        brandName,
-        productName: license.productName,
-        key: license.key,
-        accountUrl: await accountUrlOf(ctx, brand),
-      }),
-      fromName,
-      replyTo,
-    };
+    return licenseIssued({
+      brandName: brand.name,
+      productName: license.productName,
+      key: license.key,
+      accountUrl: await accountUrlOf(ctx, brand),
+    });
   }
   if (row.template === "login_link") {
     if (message.sealedLink === undefined) throw new PermanentMailError("the sign-in link is gone");
     const link = await open(ctx.secrets.credentialsKey, message.sealedLink, sealContext(row.id));
-    return { rendered: loginLink({ brandName, link }), fromName, replyTo };
+    return loginLink({ brandName: brand?.name ?? "Ownkey", link });
   }
   throw new PermanentMailError(`unknown template ${row.template}`);
 }
@@ -155,13 +152,23 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
   const [row] = await ctx.db.select().from(emails).where(eq(emails.id, message.emailId)).limit(1);
   if (!row) return;
   try {
-    const { rendered, fromName, replyTo } = await render(ctx, row, message);
+    const [brand] =
+      row.brandId === null
+        ? []
+        : await ctx.db
+            .select()
+            .from(brands)
+            .where(and(eq(brands.sellerId, row.sellerId), eq(brands.id, row.brandId)))
+            .limit(1);
+    if (row.brandId !== null && !brand)
+      throw new PermanentMailError("email brand does not belong to the seller");
+    const rendered = await render(ctx, row, message, brand);
     if (ctx.mailer === null || ctx.emailFrom === null)
       throw new Error("email sending is not set up");
     await ctx.mailer.send({
-      from: { email: ctx.emailFrom, name: fromName },
+      from: { email: ctx.emailFrom, name: brand?.name ?? "Ownkey" },
       to: row.to,
-      ...(replyTo ? { replyTo } : {}),
+      ...(brand?.fromEmail ? { replyTo: brand.fromEmail } : {}),
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
