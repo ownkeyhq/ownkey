@@ -1,14 +1,40 @@
 {
   "name": "@ownkey/cli",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ownkeyhq/ownkey.git",
+    "directory": "packages/cli"
+  },
+  "files": [
+    "dist/bin/ownkey.mjs",
+    "dist/src/*.js",
+    "dist/src/*.d.ts",
+    "CHANGELOG.md"
+  ],
   "bin": {
     "ownkey": "./bin/ownkey.mjs"
   },
   "exports": {
     ".": "./src/main.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "bin": {
+      "ownkey": "./dist/bin/ownkey.mjs"
+    },
+    "exports": {
+      ".": "./dist/src/main.js"
+    }
+  },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
