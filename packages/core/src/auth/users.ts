@@ -68,7 +68,9 @@ export async function userAuth(
       and(eq(sellerUsers.sellerId, session.sellerId), eq(sellerUsers.userId, session.subjectId)),
     )
     .limit(1);
-  if (!row) return null;
+  if (!row || (row.role !== "owner" && row.role !== "admin" && row.role !== "support")) {
+    return null;
+  }
   return {
     auth: {
       sellerId: session.sellerId,

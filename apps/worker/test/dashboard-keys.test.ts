@@ -117,6 +117,16 @@ it("keeps support sessions from listing, issuing or revoking, and scopes owner w
   expect(await keyRows(support.sellerId)).toEqual([]);
 });
 
+it("does not grant write access to an unrecognized dashboard membership role", async () => {
+  const owner = await seedDashboardUser();
+  const cookie = await signIn(owner);
+  await env.DB.prepare("UPDATE seller_users SET role = 'unknown' WHERE id = ?")
+    .bind(owner.membershipId)
+    .run();
+  expect((await dashboard(`${keyPath}create`, { cookie, body: keyInput })).status).toBe(401);
+  expect(await keyRows(owner.sellerId)).toEqual([]);
+});
+
 it("retains a revoked key's metadata and rejects the revoked key without touching its row", async () => {
   const owner = await seedDashboardUser();
   const cookie = await signIn(owner);
