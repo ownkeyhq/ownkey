@@ -8,7 +8,14 @@ import {
 import { signStandardWebhook } from "@ownkey/core";
 import { vi } from "vitest";
 import worker from "../src/index";
-import { api, type Json, origin, type Seller, seedSeller } from "./helpers";
+import {
+  api,
+  createFixtureConnection,
+  type Json,
+  origin,
+  type Seller,
+  seedSeller,
+} from "./helpers";
 
 export const polarSecret = "polar_whs_test_0123456789abcdef";
 export const polarToken = "polar_oat_test_0123456789abcdefghij";
@@ -59,7 +66,7 @@ export async function seedPolarWorld(): Promise<PolarWorld> {
       currency: "USD",
     })
   ).body;
-  const created = await api(seller.admin, "POST", "/v1/connections", {
+  const created = await createFixtureConnection(seller.admin, {
     brand: brand.id,
     provider: "polar",
     mode: "sandbox",
@@ -69,7 +76,7 @@ export async function seedPolarWorld(): Promise<PolarWorld> {
   });
   if (created.status !== 200) throw new Error(`polar connection: ${created.text}`);
   const connection = created.body.id as string;
-  const ls = await api(seller.admin, "POST", "/v1/connections", {
+  const ls = await createFixtureConnection(seller.admin, {
     brand: brand.id,
     provider: "lemonsqueezy",
     mode: "live",

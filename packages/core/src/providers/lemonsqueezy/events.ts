@@ -1,6 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
-import { type connections, payments, plans, providerPrices, subscriptions } from "../../db/schema";
+import {
+  type ConnectionRow,
+  payments,
+  plans,
+  providerPrices,
+  subscriptions,
+} from "../../db/schema";
 import { toHex } from "../../encoding";
 import { hasPaymentMoneyColumns, type Statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
@@ -19,8 +25,6 @@ import {
   type Scope,
   subscriptionRecords,
 } from "./records";
-
-type Connection = typeof connections.$inferSelect;
 
 export class PermanentError extends Error {}
 
@@ -169,7 +173,7 @@ const invoiceEvents = new Set([
 
 export async function applyWebhook(
   ctx: OpContext,
-  connection: Connection,
+  connection: ConnectionRow,
   client: () => Promise<LemonSqueezy>,
   event: LsWebhook,
 ): Promise<Statement[]> {

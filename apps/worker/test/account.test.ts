@@ -1,7 +1,15 @@
 import { createExecutionContext, createMessageBatch, env, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { api, clientIp, type Json, origin, seedCatalog, seedSeller } from "./helpers";
+import {
+  api,
+  clientIp,
+  createFixtureConnection,
+  type Json,
+  origin,
+  seedCatalog,
+  seedSeller,
+} from "./helpers";
 import {
   brandSite,
   deliverPolar,
@@ -421,7 +429,7 @@ describe("renewal eligibility in the customer account", () => {
 
   it("offers a fresh payment-method link for the Lemon Squeezy subscription that blocks renewal", async () => {
     const token = await embedToken(license.customer_id);
-    const result = await api(world.seller.admin, "POST", "/v1/connections", {
+    const result = await createFixtureConnection(world.seller.admin, {
       brand: world.brand.id,
       provider: "lemonsqueezy",
       mode: "sandbox",

@@ -12,6 +12,7 @@ import { createRenewalCheckout, renewability } from "../billing/checkouts";
 import {
   activations,
   brands,
+  connectionColumns,
   connections,
   customerAccounts,
   customers,
@@ -395,7 +396,7 @@ export const accountOps = [
         throw new Refusal("not_found", "No subscription to manage", 404);
       }
       const [connection] = await ctx.db
-        .select()
+        .select(connectionColumns)
         .from(connections)
         .where(
           and(

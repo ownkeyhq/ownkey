@@ -1,5 +1,12 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { connections, licenses, payments, subscriptions } from "../../db/schema";
+import {
+  type ConnectionRow,
+  connectionColumns,
+  connections,
+  licenses,
+  payments,
+  subscriptions,
+} from "../../db/schema";
 import { enqueueEmails, queuedEmailsOfLicense } from "../../emails/service";
 import { log } from "../../log";
 import { lemonSqueezyFor, polarFor } from "../../ops/connections";
@@ -7,13 +14,11 @@ import type { OpContext } from "../../ops/context";
 import { cancelAtPeriodEnd, setNextCharge } from "./adapter";
 import { type OrderFollowUp, subscriptionRecords } from "./events";
 
-type Connection = typeof connections.$inferSelect;
-
 const sameMomentMs = 60 * 1000;
 
 export async function afterPolarOrder(
   ctx: OpContext,
-  connection: Connection,
+  connection: ConnectionRow,
   followUp: OrderFollowUp,
 ): Promise<void> {
   const [row] = await ctx.db
@@ -109,7 +114,7 @@ export async function cancelOtherSubscriptions(
   keep: string,
 ): Promise<void> {
   const others = await ctx.db
-    .select({ sub: subscriptions, connection: connections })
+    .select({ sub: subscriptions, connection: connectionColumns })
     .from(subscriptions)
     .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
     .where(

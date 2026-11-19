@@ -78,6 +78,13 @@
       "when": 1795107153310,
       "tag": "0010_payment_money",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795118096481,
+      "tag": "0011_connection_tax_behavior",
+      "breakpoints": true
     }
   ]
 }

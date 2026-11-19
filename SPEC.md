@@ -63,7 +63,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `seller_users` | seller_id, user_id, role (`owner`, `admin`, `support`) |
 | `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
-| `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id |
+| `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null) |
 | `products` | brand_id, slug, name, kind (`plugin`, `theme`, `app`), key_prefix, wp_slug |
 | `plans` | product_id, name, kind (`single`, `bundle`), activation_limit (null = unlimited, applied per granted product), free_sites (default 10), interval (`month`, `year`, null = lifetime), interval_count, downloads (`while_paid`, `lifetime`), support_interval, support_interval_count (null = no support period), price_amount, renewal_amount, currency |
 | `plan_grants` | plan_id, product_id. Every plan grants its own product; a bundle plan grants several |
@@ -95,6 +95,8 @@ In the beta, machine activations use the same table with `kind = machine` and a 
 `licenses.paid_until` is the latest `ends_at` among periods that are not voided (null when a lifetime period exists). It is written in the same D1 batch that adds or voids a period, with one SQL expression, never computed in JavaScript from an earlier read.
 
 A license is **valid** when `disabled_at` is null and `paid_until` is null or in the future. "Expired" is not stored, it is `paid_until` in the past.
+
+Connection creation and testing read the provider account. A successful read records the organization or store tax behavior when the provider exposes it. Missing or unrecognized settings are null.
 
 Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax behavior are nullable and use evidence for the specific payment. Refund evidence fields are reserved for individual refunds. Cumulative provider snapshots still inform entitlement changes. Addresses, tax identifiers, cards and invoices stay with the provider.
 

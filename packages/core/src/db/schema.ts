@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
   index,
@@ -109,6 +109,8 @@ export const brands = sqliteTable(
   (t) => [uniqueIndex("brands_seller_slug_unique").on(t.sellerId, t.slug)],
 );
 
+export const connectionTaxBehaviors = ["location", "inclusive", "exclusive"] as const;
+
 export const connections = sqliteTable(
   "connections",
   {
@@ -125,11 +127,17 @@ export const connections = sqliteTable(
     credentials: text("credentials").notNull(),
     webhookSecret: text("webhook_secret"),
     externalStoreId: text("external_store_id"),
+    taxBehavior: text("tax_behavior", { enum: connectionTaxBehaviors }),
   },
   (t) => [
     uniqueIndex("connections_store_unique").on(t.sellerId, t.provider, t.mode, t.externalStoreId),
   ],
 );
+
+// Existing connection queries also run before the tax behavior migration.
+export const { taxBehavior: _connectionTaxBehavior, ...connectionColumns } =
+  getTableColumns(connections);
+export type ConnectionRow = Omit<typeof connections.$inferSelect, "taxBehavior">;
 
 export const products = sqliteTable(
   "products",

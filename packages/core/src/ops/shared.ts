@@ -1,6 +1,6 @@
 import { and, eq, or } from "drizzle-orm";
 import { z } from "zod";
-import { brands, connections, plans, products } from "../db/schema";
+import { brands, connectionColumns, connections, plans, products } from "../db/schema";
 import type { OpContext } from "./context";
 import { Refusal } from "./registry";
 
@@ -91,7 +91,7 @@ export async function findPlan(ctx: OpContext, planId: string) {
 
 export async function findConnection(ctx: OpContext, connectionId: string) {
   const [row] = await ctx.db
-    .select()
+    .select(connectionColumns)
     .from(connections)
     .where(and(eq(connections.sellerId, ctx.auth.sellerId), eq(connections.id, connectionId)))
     .limit(1);

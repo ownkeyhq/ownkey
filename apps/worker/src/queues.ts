@@ -15,7 +15,7 @@ import {
   pruneSignupLinks,
   requeueStaleEmails,
 } from "@ownkey/core";
-import { connections, providerEvents } from "@ownkey/core/db/schema";
+import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { backgroundContext } from "./background";
@@ -48,7 +48,7 @@ async function markFailed(env: Env, eventId: string, error: string, now: string)
 async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unknown>) => void) {
   const db = drizzle(env.DB);
   const [row] = await db
-    .select({ event: providerEvents, connection: connections })
+    .select({ event: providerEvents, connection: connectionColumns })
     .from(providerEvents)
     .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
     .where(eq(providerEvents.id, eventId))

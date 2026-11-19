@@ -1,0 +1,1 @@
+ALTER TABLE `connections` ADD `tax_behavior` text;

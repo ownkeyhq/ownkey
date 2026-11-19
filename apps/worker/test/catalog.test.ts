@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { api, type Seller, seedSeller } from "./helpers";
+import { api, createFixtureConnection, type Seller, seedSeller } from "./helpers";
 
 let seller: Seller;
 beforeAll(async () => {
@@ -53,7 +53,7 @@ describe("brands", () => {
   it("refuses a checkout connection of another brand", async () => {
     const a = await api(seller.admin, "POST", "/v1/brands", { slug: "brand-a", name: "A" });
     await api(seller.admin, "POST", "/v1/brands", { slug: "brand-b", name: "B" });
-    const connection = await api(seller.admin, "POST", "/v1/connections", {
+    const connection = await createFixtureConnection(seller.admin, {
       brand: a.body.id,
       provider: "lemonsqueezy",
       mode: "live",
@@ -170,7 +170,7 @@ describe("products and plans", () => {
     const plans = await api(seller.read, "GET", `/v1/plans?product=${product.body.id}`);
     const planId = plans.body.plans[0].id;
     const brand = await api(seller.read, "GET", "/v1/brands/ghost-kit");
-    const connection = await api(seller.admin, "POST", "/v1/connections", {
+    const connection = await createFixtureConnection(seller.admin, {
       brand: brand.body.id,
       provider: "lemonsqueezy",
       mode: "live",
@@ -204,7 +204,7 @@ describe("connections", () => {
       slug: "lazy-blocks",
       name: "Lazy Blocks",
     });
-    const connection = await api(seller.admin, "POST", "/v1/connections", {
+    const connection = await createFixtureConnection(seller.admin, {
       brand: brand.body.id,
       provider: "lemonsqueezy",
       mode: "live",
@@ -215,7 +215,11 @@ describe("connections", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       seen.push(`${String(input)} ${new Headers(init?.headers).get("authorization")}`);
       return Response.json({
-        data: { id: "22222", attributes: { name: "Lazy Blocks", url: "https://lazyblocks.com" } },
+        data: {
+          type: "stores",
+          id: "22222",
+          attributes: { name: "Lazy Blocks", url: "https://lazyblocks.com" },
+        },
       });
     });
     const ok = await api(seller.admin, "POST", `/v1/connections/${connection.body.id}/test`);
@@ -237,7 +241,7 @@ describe("connections", () => {
   it("deletes an unused connection and refuses one in use", async () => {
     const brand = await api(seller.read, "GET", "/v1/brands/lazy-blocks");
     const make = () =>
-      api(seller.admin, "POST", "/v1/connections", {
+      createFixtureConnection(seller.admin, {
         brand: brand.body.id,
         provider: "lemonsqueezy",
         mode: "sandbox",

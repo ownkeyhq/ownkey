@@ -1,7 +1,12 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { open, seal } from "../crypto/secretbox";
-import { connections } from "../db/schema";
+import {
+  type ConnectionRow,
+  connectionColumns,
+  connections,
+  connectionTaxBehaviors,
+} from "../db/schema";
 import { newId } from "../ids";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
 import { Polar } from "../providers/polar/client";
@@ -37,8 +42,6 @@ const connectionOut = z.object({
   has_webhook_secret: z.boolean(),
   ...timestamps,
 });
-
-type ConnectionRow = typeof connections.$inferSelect;
 
 function toConnection(row: ConnectionRow): z.input<typeof connectionOut> {
   return {
@@ -98,6 +101,68 @@ export async function polarFor(ctx: OpContext, row: ConnectionRow): Promise<Pola
   return new Polar((await connectionCredentials(ctx, row)).api_key, row.mode, ctx.fetch);
 }
 
+const storeOut = z.object({ id: z.string(), name: z.string(), url: z.string().nullable() });
+const storeDetails = storeOut.omit({ id: true }).partial({ url: true });
+const taxBehavior = z.enum(connectionTaxBehaviors);
+const polarOrganization = z.object({
+  id: z.string(),
+  name: z.string(),
+  website: storeDetails.shape.url,
+  default_tax_behavior: taxBehavior.nullish().catch(null),
+});
+const lemonSqueezyStore = z.object({
+  data: z.object({
+    type: z.literal("stores"),
+    id: z.string().regex(storeShape.lemonsqueezy),
+    attributes: storeDetails,
+  }),
+});
+
+async function readProviderStore(
+  client: Polar | LemonSqueezy,
+  storeId: string | null,
+): Promise<{
+  store: z.output<typeof storeOut>;
+  taxBehavior: z.output<typeof taxBehavior> | null;
+}> {
+  const unavailable = () =>
+    new Refusal("provider_error", "Could not verify the provider account", 502);
+  if (storeId === null) throw unavailable();
+  try {
+    if (client instanceof Polar) {
+      const org = polarOrganization.safeParse(
+        await client.request<unknown>("GET", `/v1/organizations/${encodeURIComponent(storeId)}`),
+      );
+      if (!org.success || org.data.id !== storeId) throw unavailable();
+      return {
+        store: { id: org.data.id, name: org.data.name, url: org.data.website ?? null },
+        taxBehavior: org.data.default_tax_behavior ?? null,
+      };
+    }
+    const result = lemonSqueezyStore.safeParse(
+      await client.get<unknown>(`/v1/stores/${encodeURIComponent(storeId)}`),
+    );
+    if (!result.success || Number(result.data.data.id) !== Number(storeId)) throw unavailable();
+    const { id, attributes } = result.data.data;
+    return { store: { id, name: attributes.name, url: attributes.url ?? null }, taxBehavior: null };
+  } catch (error) {
+    if (
+      error instanceof Refusal &&
+      (!(client instanceof Polar) || error.code === "provider_unauthorized")
+    ) {
+      throw error;
+    }
+    throw unavailable();
+  }
+}
+
+async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+  const { results } = await ctx.d1
+    .prepare("PRAGMA table_info(connections)")
+    .all<{ name: string }>();
+  return results.some(({ name }) => name === "tax_behavior");
+}
+
 export const connectionOps = [
   defineOp({
     name: "connections.list",
@@ -109,7 +174,7 @@ export const connectionOps = [
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
       const rows = await ctx.db
-        .select()
+        .select(connectionColumns)
         .from(connections)
         .where(
           and(
@@ -144,29 +209,51 @@ export const connectionOps = [
     handler: async (ctx, input) => {
       const brand = await findBrand(ctx, input.brand);
       const row = { id: newId("con"), sellerId: ctx.auth.sellerId };
-      const credentials: LemonSqueezyCredentials = { api_key: input.api_key };
-      await unique(
-        ctx.db.insert(connections).values({
-          ...row,
-          brandId: brand.id,
-          provider: input.provider,
-          mode: input.mode,
-          credentials: await seal(
-            ctx.secrets.credentialsKey,
-            JSON.stringify(credentials),
-            sealContext(row, "credentials"),
+      const duplicate = `Store ${input.store_id} is connected already`;
+      const [existing] = await ctx.db
+        .select({ id: connections.id })
+        .from(connections)
+        .where(
+          and(
+            eq(connections.sellerId, row.sellerId),
+            eq(connections.provider, input.provider),
+            eq(connections.mode, input.mode),
+            eq(connections.externalStoreId, input.store_id),
           ),
-          webhookSecret:
-            input.webhook_secret === undefined
-              ? null
-              : await seal(
-                  ctx.secrets.credentialsKey,
-                  input.webhook_secret,
-                  sealContext(row, "webhook_secret"),
-                ),
-          externalStoreId: input.store_id,
-        }),
-        `Store ${input.store_id} is connected already`,
+        )
+        .limit(1);
+      if (existing) throw new Refusal("conflict", duplicate, 409);
+
+      const client =
+        input.provider === "polar"
+          ? new Polar(input.api_key, input.mode, ctx.fetch)
+          : new LemonSqueezy(input.api_key, ctx.fetch);
+      const checked = await readProviderStore(client, input.store_id);
+      const credentials: LemonSqueezyCredentials = { api_key: input.api_key };
+      const encryptedCredentials = await seal(
+        ctx.secrets.credentialsKey,
+        JSON.stringify(credentials),
+        sealContext(row, "credentials"),
+      );
+      const webhookSecret =
+        input.webhook_secret === undefined
+          ? null
+          : await seal(
+              ctx.secrets.credentialsKey,
+              input.webhook_secret,
+              sealContext(row, "webhook_secret"),
+            );
+      const hasTaxBehavior = await hasConnectionTaxBehavior(ctx);
+      const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
+      const policyValue = hasTaxBehavior ? sql`, ${checked.taxBehavior}` : sql``;
+      await unique(
+        ctx.db.run(sql`
+          INSERT INTO connections
+            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn})
+          VALUES (${row.id}, ${row.sellerId}, ${brand.id}, ${input.provider}, ${input.mode},
+                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue})
+        `),
+        duplicate,
       );
       return toConnection(await findConnection(ctx, row.id));
     },
@@ -225,47 +312,35 @@ export const connectionOps = [
     input: z.object({ connection: id("connection") }),
     output: z.object({
       ok: z.boolean(),
-      store: z.object({ id: z.string(), name: z.string(), url: z.string().nullable() }).nullable(),
+      store: storeOut.nullable(),
       error: z.string().nullable(),
     }),
     http: { method: "POST", path: "/v1/connections/{connection}/test" },
     handler: async (ctx, input) => {
       const row = await findConnection(ctx, input.connection);
-      if (row.provider === "polar") {
-        const polar = await polarFor(ctx, row);
-        try {
-          const org = await polar.request<{ id: string; name: string; website?: string | null }>(
-            "GET",
-            `/v1/organizations/${row.externalStoreId}`,
-          );
-          return {
-            ok: true,
-            store: { id: org.id, name: org.name, url: org.website ?? null },
-            error: null,
-          };
-        } catch (error) {
-          if (error instanceof Refusal) return { ok: false, store: null, error: error.message };
-          throw error;
-        }
-      }
-      const client = await lemonSqueezyFor(ctx, row);
+      const client =
+        row.provider === "polar" ? await polarFor(ctx, row) : await lemonSqueezyFor(ctx, row);
+      let checked: Awaited<ReturnType<typeof readProviderStore>>;
       try {
-        const store = await client.get<{
-          data: { id: string; attributes: { name: string; url?: string | null } };
-        }>(`/v1/stores/${row.externalStoreId}`);
-        return {
-          ok: true,
-          store: {
-            id: store.data.id,
-            name: store.data.attributes.name,
-            url: store.data.attributes.url ?? null,
-          },
-          error: null,
-        };
+        checked = await readProviderStore(client, row.externalStoreId);
       } catch (error) {
         if (error instanceof Refusal) return { ok: false, store: null, error: error.message };
         throw error;
       }
+      if (await hasConnectionTaxBehavior(ctx)) {
+        await ctx.db
+          .update(connections)
+          .set({ taxBehavior: checked.taxBehavior, updatedAt: nowIso(ctx) })
+          .where(
+            and(
+              eq(connections.sellerId, row.sellerId),
+              eq(connections.id, row.id),
+              eq(connections.credentials, row.credentials),
+              sql`${connections.taxBehavior} IS NOT ${checked.taxBehavior}`,
+            ),
+          );
+      }
+      return { ok: true, store: checked.store, error: null };
     },
   }),
   defineOp({

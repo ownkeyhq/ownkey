@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/catalog.json";
-import { api, type Json, type Seller, seedSeller } from "./helpers";
+import { api, createFixtureConnection, type Json, type Seller, seedSeller } from "./helpers";
 
 type Pages = Record<string, { data: Json; links?: { next: string | null } }>;
 
@@ -169,7 +169,7 @@ beforeEach(async () => {
   }
   const connect = async (brand: string, store: string) =>
     (
-      await api(seller.admin, "POST", "/v1/connections", {
+      await createFixtureConnection(seller.admin, {
         brand,
         provider: "lemonsqueezy",
         mode: "live",

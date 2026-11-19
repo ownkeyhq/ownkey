@@ -1,6 +1,6 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { checkouts, type connections, plans, products, providerPrices } from "../../db/schema";
+import { type ConnectionRow, checkouts, plans, products, providerPrices } from "../../db/schema";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
@@ -20,8 +20,6 @@ import { PermanentError } from "../lemonsqueezy/events";
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
 import { polarPaymentMoney } from "./money";
-
-type Connection = typeof connections.$inferSelect;
 
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
 const metadata = z.record(z.string(), z.unknown()).default({});
@@ -164,7 +162,7 @@ type CheckoutRow = typeof checkouts.$inferSelect;
 
 async function checkoutOf(
   ctx: OpContext,
-  connection: Connection,
+  connection: ConnectionRow,
   meta: Record<string, unknown>,
   providerCheckoutId: string | null | undefined,
 ): Promise<CheckoutRow | null> {
@@ -349,7 +347,7 @@ const checkoutTax = z.object({
 
 async function checkoutTaxBehavior(
   ctx: OpContext,
-  connection: Connection,
+  connection: ConnectionRow,
   order: PolarOrder,
 ): Promise<TaxBehavior | null> {
   if (order.billing_reason !== "purchase" && order.billing_reason !== "subscription_create") {
@@ -378,7 +376,7 @@ async function checkoutTaxBehavior(
   return null;
 }
 
-async function orderPaid(ctx: OpContext, connection: Connection, s: Scope, order: PolarOrder) {
+async function orderPaid(ctx: OpContext, connection: ConnectionRow, s: Scope, order: PolarOrder) {
   if (!order.paid) return { statements: [], followUp: null };
   const checkout = await checkoutOf(ctx, connection, order.metadata, order.checkout_id);
   const paidAt = isoOf(order.created_at);
@@ -554,7 +552,7 @@ const subscriptionEvents = new Set([
 
 export async function applyPolarEvent(
   ctx: OpContext,
-  connection: Connection,
+  connection: ConnectionRow,
   event: PolarWebhook,
 ): Promise<AppliedEvent> {
   const s: Scope = {
