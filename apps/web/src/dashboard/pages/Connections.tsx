@@ -1,12 +1,18 @@
 import { useState } from "react";
 import { errorText } from "../../shared/errors.ts";
 import { type Output, op } from "../api.ts";
+import { InclusivePriceWarning } from "../InclusivePriceWarning.tsx";
 import { Action, Empty, LoadError, Loading, Table, useLoad } from "../ui.tsx";
 
 type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 
-const load = () => Promise.all([op("brands.list", {}), op("connections.list", {})]);
+const load = () =>
+  Promise.all([
+    op("brands.list", {}),
+    op("connections.list", {}),
+    op("connections.listPriceWarnings", {}),
+  ]);
 
 export function connectionLabel(connection: Connection): string {
   const provider = connection.provider === "lemonsqueezy" ? "Lemon Squeezy" : "Polar";
@@ -31,6 +37,7 @@ export function Connections({ canWrite }: { canWrite: boolean }) {
               key={brand.id}
               brand={brand}
               connections={state.data[1].connections.filter((c) => c.brand_id === brand.id)}
+              warnedConnections={state.data[2].connection_ids}
               canWrite={canWrite}
               refresh={() => reload(true)}
             />
@@ -43,11 +50,13 @@ export function Connections({ canWrite }: { canWrite: boolean }) {
 function BrandPanel({
   brand,
   connections,
+  warnedConnections,
   canWrite,
   refresh,
 }: {
   brand: Brand;
   connections: Connection[];
+  warnedConnections: string[];
   canWrite: boolean;
   refresh: () => void;
 }) {
@@ -128,6 +137,9 @@ function BrandPanel({
             {current === undefined ? "None" : connectionLabel(current)}
           </p>
         )}
+        {warnedConnections.includes(canWrite ? checkout : (current?.id ?? "")) && (
+          <InclusivePriceWarning />
+        )}
         {error !== null && (
           <p className="error small" role="alert">
             {error}
@@ -150,7 +162,12 @@ function BrandPanel({
           </thead>
           <tbody>
             {connections.map((connection) => (
-              <ConnectionRow key={connection.id} connection={connection} canWrite={canWrite} />
+              <ConnectionRow
+                key={connection.id}
+                connection={connection}
+                canWrite={canWrite}
+                refresh={refresh}
+              />
             ))}
           </tbody>
         </Table>
@@ -161,7 +178,15 @@ function BrandPanel({
 
 const stateClass = { active: "status-ok", legacy: "status-warn", closed: "status-muted" } as const;
 
-function ConnectionRow({ connection, canWrite }: { connection: Connection; canWrite: boolean }) {
+function ConnectionRow({
+  connection,
+  canWrite,
+  refresh,
+}: {
+  connection: Connection;
+  canWrite: boolean;
+  refresh: () => void;
+}) {
   const [result, setResult] = useState<Output<"connections.test"> | null>(null);
   return (
     <tr>
@@ -189,6 +214,7 @@ function ConnectionRow({ connection, canWrite }: { connection: Connection; canWr
               onConfirm={async () =>
                 setResult(await op("connections.test", { connection: connection.id }))
               }
+              onDone={refresh}
             />
             {result !== null &&
               (result.ok ? (

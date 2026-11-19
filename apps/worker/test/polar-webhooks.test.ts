@@ -608,6 +608,75 @@ async function lsSubscription(
 }
 
 describe("renewal checkouts", () => {
+  it.each(["inclusive", "exclusive", "location", null])(
+    "keeps exact checkout prices with a recorded %s tax policy",
+    async (policy) => {
+      const { licenseId } = await importedLicense(3911);
+      await env.DB.prepare("UPDATE licenses SET locked_renewal_currency = 'KWD' WHERE id = ?")
+        .bind(licenseId)
+        .run();
+      const storedPolicy = env.DB.prepare("UPDATE connections SET tax_behavior = ? WHERE id = ?");
+      await storedPolicy.bind(policy, world.connection).run();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const renewal = await api(
+          world.seller.admin,
+          "POST",
+          `/v1/licenses/${licenseId}/renewal-checkout`,
+        );
+        const purchase = await api(
+          world.seller.admin,
+          "POST",
+          `/v1/plans/${world.plan.id}/checkouts`,
+          {
+            email: "price-fixture@example.com",
+          },
+        );
+        expect(renewal.status, renewal.text).toBe(200);
+        expect(purchase.status, purchase.text).toBe(200);
+        expect(renewal.body).toMatchObject({ kind: "renewal", amount: 3911, currency: "KWD" });
+        expect(purchase.body).toMatchObject({ kind: "new", amount: 4900, currency: "USD" });
+        const [{ external_product_id: product }] = await rows(
+          "SELECT external_product_id FROM provider_prices WHERE plan_id = ? AND connection_id = ? AND kind = 'new'",
+          world.plan.id,
+          world.connection,
+        );
+        expect(
+          providers.calls.map(({ path, method, body }) => [path, method, body.prices]),
+        ).toEqual([
+          [
+            "sandbox-api.polar.sh/v1/checkouts/",
+            "POST",
+            { [product]: [{ amount_type: "fixed", price_amount: 3911, price_currency: "kwd" }] },
+          ],
+          [
+            "sandbox-api.polar.sh/v1/checkouts/",
+            "POST",
+            { [product]: [{ amount_type: "fixed", price_amount: 4900, price_currency: "usd" }] },
+          ],
+        ]);
+        expect(providers.calls.every(({ body }) => !("tax_behavior" in body))).toBe(true);
+        expect(
+          await rows(
+            "SELECT locked_renewal_amount, locked_renewal_currency FROM licenses WHERE id = ?",
+            licenseId,
+          ),
+        ).toEqual([{ locked_renewal_amount: 3911, locked_renewal_currency: "KWD" }]);
+        expect(warn).toHaveBeenCalledTimes(policy === "inclusive" ? 2 : 0);
+        for (const [line] of warn.mock.calls) {
+          expect(JSON.parse(String(line))).toMatchObject({
+            level: "warn",
+            msg: "Polar may deduct tax from the checkout price if inclusive tax applies",
+            connectionId: world.connection,
+          });
+        }
+      } finally {
+        warn.mockRestore();
+        await storedPolicy.bind(null, world.connection).run();
+      }
+    },
+  );
+
   it("rule-08: a renewal checkout charges the locked price, whatever the plan's price is now", async () => {
     const { licenseId } = await importedLicense(3900);
     await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {

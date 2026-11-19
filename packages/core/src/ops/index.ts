@@ -2,7 +2,7 @@ import { accountOps } from "./account";
 import { apiKeyOps } from "./api-keys";
 import { brandOps } from "./brands";
 import { checkoutOps } from "./checkouts";
-import { connectionOps } from "./connections";
+import { connectionOps, dashboardConnectionOps } from "./connections";
 import { customerOps } from "./customers";
 import { importOps } from "./imports";
 import { licenseOps } from "./licenses";
@@ -31,4 +31,8 @@ export const registry = createRegistry([
   ...accountOps,
 ]);
 
-export const dashboardRegistry = createRegistry([...registry.values(), ...dashboardPaymentOps]);
+export const dashboardRegistry = createRegistry([
+  ...registry.values(),
+  ...dashboardConnectionOps,
+  ...dashboardPaymentOps,
+]);

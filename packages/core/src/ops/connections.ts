@@ -162,12 +162,38 @@ async function readProviderStore(
   }
 }
 
-async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
   const { results } = await ctx.d1
     .prepare("PRAGMA table_info(connections)")
     .all<{ name: string }>();
   return results.some(({ name }) => name === "tax_behavior");
 }
+
+export const dashboardConnectionOps = [
+  defineOp({
+    name: "connections.listPriceWarnings",
+    summary: "List active checkout connections with a recorded inclusive tax policy.",
+    scope: "read",
+    input: z.object({}),
+    output: z.object({ connection_ids: z.array(z.string()) }),
+    http: { method: "POST", path: "/app/ops/connections.listPriceWarnings" },
+    handler: async (ctx) => {
+      if (!(await hasConnectionTaxBehavior(ctx))) return { connection_ids: [] };
+      const rows = await ctx.db
+        .select({ id: connections.id })
+        .from(connections)
+        .where(
+          and(
+            eq(connections.sellerId, ctx.auth.sellerId),
+            eq(connections.provider, "polar"),
+            eq(connections.state, "active"),
+            eq(connections.taxBehavior, "inclusive"),
+          ),
+        );
+      return { connection_ids: rows.map(({ id }) => id) };
+    },
+  }),
+];
 
 export const connectionOps = [
   defineOp({

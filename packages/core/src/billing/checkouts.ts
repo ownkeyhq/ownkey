@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { accountUrlOf } from "../account/brand";
 import {
   brands,
@@ -12,7 +12,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { newId } from "../ids";
-import { polarFor } from "../ops/connections";
+import { hasConnectionTaxBehavior, polarFor } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { isUniqueViolation } from "../ops/shared";
@@ -109,9 +109,20 @@ async function checkoutConnection(ctx: OpContext, brandId: string) {
     throw new Refusal("no_checkout_connection", "This brand has no checkout connection yet", 409);
   }
   const [connection] = await ctx.db
-    .select(connectionColumns)
+    .select({
+      ...connectionColumns,
+      taxBehavior: (await hasConnectionTaxBehavior(ctx))
+        ? connections.taxBehavior
+        : sql<null>`null`,
+    })
     .from(connections)
-    .where(eq(connections.id, brand.checkoutConnectionId))
+    .where(
+      and(
+        eq(connections.id, brand.checkoutConnectionId),
+        eq(connections.sellerId, ctx.auth.sellerId),
+        eq(connections.brandId, brandId),
+      ),
+    )
     .limit(1);
   if (connection?.state !== "active" || connection.provider !== "polar") {
     throw new Refusal(
@@ -206,7 +217,7 @@ export async function createRenewalCheckout(
   const polar = await polarFor(ctx, connection);
   const created = await createPolarCheckout(polar, {
     productId: mapping.productId,
-    price: ensurePrice(amount, currency),
+    price: ensurePrice(amount, currency, connection),
     email: row.customer.email,
     name: row.customer.name,
     externalCustomerId: row.customer.id,
@@ -294,7 +305,7 @@ export async function createPlanCheckout(
   const id = newId("chk");
   const created = await createPolarCheckout(await polarFor(ctx, connection), {
     productId: mapping.productId,
-    price: ensurePrice(amount, currency),
+    price: ensurePrice(amount, currency, connection),
     email: customer.email,
     name: customer.name ?? buyer.name,
     externalCustomerId: customer.id,

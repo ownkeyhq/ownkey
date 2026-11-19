@@ -1,3 +1,5 @@
+import type { connections } from "../../db/schema";
+import { log } from "../../log";
 import type { Polar } from "./client";
 import { type PolarSubscription, polarSubscription } from "./events";
 
@@ -50,7 +52,13 @@ export async function createPolarCheckout(
 export function ensurePrice(
   amount: number,
   currency: string,
+  connection: Pick<typeof connections.$inferSelect, "id" | "taxBehavior">,
 ): { amount: number; currency: string } {
+  if (connection.taxBehavior === "inclusive") {
+    log("warn", "Polar may deduct tax from the checkout price if inclusive tax applies", {
+      connectionId: connection.id,
+    });
+  }
   return { amount, currency };
 }
 

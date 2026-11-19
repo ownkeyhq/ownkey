@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { CopyButton } from "../../shared/CopyButton.tsx";
 import { formatDate, formatDateTime, formatMoney, fractionDigits } from "../../shared/format.ts";
 import { type DashboardOutput, type Output, op } from "../api.ts";
+import { InclusivePriceWarning } from "../InclusivePriceWarning.tsx";
 import { Action, Empty, LoadError, Loading, Table, useLoad } from "../ui.tsx";
 
 type Detail = Output<"licenses.get">;
@@ -15,19 +16,37 @@ interface Card {
   products: Map<string, string>;
   plans: Map<string, string>;
   brands: Brand[];
+  priceWarningProducts: Set<string>;
 }
 
 async function loadCard(id: string): Promise<Card> {
-  const [customer, { licenses }, { payments }, { emails }, { products }, { plans }, { brands }] =
-    await Promise.all([
-      op("customers.get", { customer: id }),
-      op("licenses.listByCustomer", { customer: id }),
-      op("payments.listByCustomerWithMoney", { customer: id }),
-      op("emails.list", { customer: id }),
-      op("products.list", {}),
-      op("plans.list", {}),
-      op("brands.list", {}),
-    ]);
+  const [
+    customer,
+    { licenses },
+    { payments },
+    { emails },
+    { products },
+    { plans },
+    { brands },
+    { connection_ids },
+  ] = await Promise.all([
+    op("customers.get", { customer: id }),
+    op("licenses.listByCustomer", { customer: id }),
+    op("payments.listByCustomerWithMoney", { customer: id }),
+    op("emails.list", { customer: id }),
+    op("products.list", {}),
+    op("plans.list", {}),
+    op("brands.list", {}),
+    op("connections.listPriceWarnings", {}),
+  ]);
+  const warnedConnections = new Set(connection_ids);
+  const warnedBrands = new Set(
+    brands
+      .filter(
+        (b) => b.checkout_connection_id !== null && warnedConnections.has(b.checkout_connection_id),
+      )
+      .map((b) => b.id),
+  );
   const details = await Promise.all(licenses.map((l) => op("licenses.get", { license: l.id })));
   return {
     customer,
@@ -37,6 +56,9 @@ async function loadCard(id: string): Promise<Card> {
     products: new Map(products.map((p) => [p.id, p.name])),
     plans: new Map(plans.map((p) => [p.id, p.name])),
     brands,
+    priceWarningProducts: new Set(
+      products.filter((p) => warnedBrands.has(p.brand_id)).map((p) => p.id),
+    ),
   };
 }
 
@@ -134,6 +156,7 @@ function CardView({
               license={license}
               product={card.products.get(license.product_id) ?? license.product_id}
               plan={card.plans.get(license.plan_id) ?? license.plan_id}
+              priceWarning={card.priceWarningProducts.has(license.product_id)}
               open={card.licenses.length <= 3}
               canWrite={canWrite}
               refresh={refresh}
@@ -247,6 +270,7 @@ function LicensePanel({
   license,
   product,
   plan,
+  priceWarning,
   open,
   canWrite,
   refresh,
@@ -254,6 +278,7 @@ function LicensePanel({
   license: Detail;
   product: string;
   plan: string;
+  priceWarning: boolean;
   open: boolean;
   canWrite: boolean;
   refresh: () => void;
@@ -405,6 +430,7 @@ function LicensePanel({
               }
               onDone={refresh}
             >
+              {priceWarning && <InclusivePriceWarning />}
               <div className="row">
                 <label className="field narrow">
                   <span>Amount</span>
