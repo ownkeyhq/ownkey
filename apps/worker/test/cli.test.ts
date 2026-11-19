@@ -2,7 +2,15 @@ import { SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Config, type Io, run } from "../../../packages/cli/src/main.ts";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/catalog.json";
-import { api, type Json, origin, type Seller, seedCatalog, seedSeller } from "./helpers";
+import {
+  api,
+  createFixtureConnection,
+  type Json,
+  origin,
+  type Seller,
+  seedCatalog,
+  seedSeller,
+} from "./helpers";
 
 interface Session {
   io: Io;
@@ -354,7 +362,7 @@ describe("ownkey import lemonsqueezy", () => {
       kind: "plugin",
     });
     connection = (
-      await api(seller.admin, "POST", "/v1/connections", {
+      await createFixtureConnection(seller.admin, {
         brand: "ghost-kit",
         provider: "lemonsqueezy",
         mode: "live",

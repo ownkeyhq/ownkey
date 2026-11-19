@@ -6,6 +6,7 @@ import {
   api,
   callTool,
   clientIp,
+  createFixtureConnection,
   type Json,
   origin,
   seedCatalog,
@@ -32,7 +33,7 @@ async function seedTenant(label: "a" | "b") {
   });
   expect(release.status).toBe(200);
   expect((await upload(seller.admin, release.body.id, filename, zip)).status).toBe(200);
-  const connection = await api(seller.admin, "POST", "/v1/connections", {
+  const connection = await createFixtureConnection(seller.admin, {
     brand: brand.id,
     provider: "lemonsqueezy",
     mode: "sandbox",

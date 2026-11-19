@@ -8,7 +8,12 @@ import {
   verifyStandardWebhook,
   webhookSecretOf,
 } from "@ownkey/core";
-import { connections, providerEvents } from "@ownkey/core/db/schema";
+import {
+  type ConnectionRow,
+  connectionColumns,
+  connections,
+  providerEvents,
+} from "@ownkey/core/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -38,7 +43,7 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
   if (raw.length > maxBodyBytes) return refuse(c, 413, "too_large", "The body is over 1 MB");
   const db = drizzle(c.env.DB);
   const [connection] = await db
-    .select()
+    .select(connectionColumns)
     .from(connections)
     .where(
       and(
@@ -62,11 +67,9 @@ export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
   return recordEvent(c, connection, await eventIdOf(raw), event.meta.event_name, body);
 }
 
-type Connection = typeof connections.$inferSelect;
-
 async function recordEvent(
   c: Context<AppEnv>,
-  connection: Connection,
+  connection: ConnectionRow,
   externalEventId: string,
   type: string,
   raw: string,
@@ -110,7 +113,7 @@ async function readConnection(c: Context<AppEnv>, provider: string) {
   const connectionId = c.req.param("connection_id") ?? "";
   if (!/^con_[0-9a-z]{1,40}$/.test(connectionId)) return null;
   const [connection] = await drizzle(c.env.DB)
-    .select()
+    .select(connectionColumns)
     .from(connections)
     .where(
       and(

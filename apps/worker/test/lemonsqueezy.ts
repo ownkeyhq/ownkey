@@ -7,7 +7,14 @@ import {
 } from "cloudflare:test";
 import { vi } from "vitest";
 import worker from "../src/index";
-import { api, type Json, origin, type Seller, seedSeller } from "./helpers";
+import {
+  api,
+  createFixtureConnection,
+  type Json,
+  origin,
+  type Seller,
+  seedSeller,
+} from "./helpers";
 
 export const webhookSecret = "whsec_fixture_0123456789";
 const lsApiKey = "lsq_fixture_api_key_0123456789";
@@ -59,7 +66,7 @@ export async function seedWorld(options: { personalLimit?: number | null } = {})
   );
   const agency = await plan("Agency", null, 9900);
   const connection = (
-    await api(seller.admin, "POST", "/v1/connections", {
+    await createFixtureConnection(seller.admin, {
       brand: brand.body.id,
       provider: "lemonsqueezy",
       mode: "live",

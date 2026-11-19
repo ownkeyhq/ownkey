@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  type connections,
+  type ConnectionRow,
   externalRefs,
   importRuns,
   planGrants,
@@ -46,7 +46,6 @@ const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
 const downloadHosts = /^([a-z0-9-]+\.)*(lemonsqueezy\.com|amazonaws\.com)$/;
 const maxFileBytes = 40_000_000;
 
-type Connection = typeof connections.$inferSelect;
 type ProductRow = typeof products.$inferSelect;
 
 export interface Counts {
@@ -68,7 +67,7 @@ export interface Report {
 
 export interface Session {
   ctx: OpContext;
-  connection: Connection;
+  connection: ConnectionRow;
   client: LemonSqueezy;
   map: Record<string, string>;
   deadline: number;

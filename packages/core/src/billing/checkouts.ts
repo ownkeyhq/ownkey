@@ -3,6 +3,7 @@ import { accountUrlOf } from "../account/brand";
 import {
   brands,
   checkouts,
+  connectionColumns,
   connections,
   customers,
   licenses,
@@ -108,7 +109,7 @@ async function checkoutConnection(ctx: OpContext, brandId: string) {
     throw new Refusal("no_checkout_connection", "This brand has no checkout connection yet", 409);
   }
   const [connection] = await ctx.db
-    .select()
+    .select(connectionColumns)
     .from(connections)
     .where(eq(connections.id, brand.checkoutConnectionId))
     .limit(1);

@@ -172,6 +172,27 @@ describe("a new purchase on Polar", () => {
   it.each(["missing", "mismatched", "timed out"])(
     "records a payment with a %s checkout and a foreign-currency fee",
     async (checkoutState) => {
+      const storeId = await env.DB.prepare("SELECT external_store_id FROM connections WHERE id = ?")
+        .bind(world.connection)
+        .first("external_store_id");
+      providers.spy.mockImplementationOnce(async () =>
+        Response.json({
+          id: storeId,
+          name: "Fixture organization",
+          default_tax_behavior: "exclusive",
+        }),
+      );
+      const verified = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/connections/${world.connection}/test`,
+      );
+      expect(verified.body.ok).toBe(true);
+      expect(
+        await env.DB.prepare("SELECT tax_behavior FROM connections WHERE id = ?")
+          .bind(world.connection)
+          .first(),
+      ).toEqual({ tax_behavior: "exclusive" });
       const checkout = crypto.randomUUID();
       const orderId = `ord_money_${checkout}`;
       let aborted = false;

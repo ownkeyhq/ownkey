@@ -7,7 +7,15 @@ import {
   issueSession,
 } from "../../../packages/core/src/auth/sessions";
 import { dashboard, keyInput, keyPath, keyRows, seedDashboardUser, signIn } from "./dashboard-keys";
-import { api, callTool, type Json, mcp, type Seller, seedSeller } from "./helpers";
+import {
+  api,
+  callTool,
+  createFixtureConnection,
+  type Json,
+  mcp,
+  type Seller,
+  seedSeller,
+} from "./helpers";
 
 const lsKey = `lsq_${"S3CRET".repeat(8)}`;
 const webhookSecret = "whsec-ownkey-test-secret";
@@ -20,7 +28,7 @@ beforeAll(async () => {
     slug: "ghost-kit",
     name: "Ghost Kit",
   });
-  const created = await api(seller.admin, "POST", "/v1/connections", {
+  const created = await createFixtureConnection(seller.admin, {
     brand: brand.body.id,
     provider: "lemonsqueezy",
     mode: "live",

@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { generateApiKey, hashApiKey } from "@ownkey/core";
+import { vi } from "vitest";
 
 export const origin = "https://api-staging.ownkey.dev";
 
@@ -61,6 +62,48 @@ export async function api(
     parsed = JSON.parse(text);
   } catch {}
   return { status: res.status, body: parsed, text, headers: res.headers };
+}
+
+export async function createFixtureConnection(
+  key: string,
+  input: {
+    brand: string;
+    provider: "polar" | "lemonsqueezy";
+    mode: "live" | "sandbox";
+    api_key: string;
+    store_id: string;
+    webhook_secret?: string;
+  },
+) {
+  const polar = input.provider === "polar";
+  const host = polar
+    ? input.mode === "sandbox"
+      ? "sandbox-api.polar.sh"
+      : "api.polar.sh"
+    : "api.lemonsqueezy.com";
+  const path = `https://${host}/v1/${polar ? "organizations" : "stores"}/${input.store_id}`;
+  const previous = vi.isMockFunction(fetch) ? vi.mocked(fetch).getMockImplementation() : undefined;
+  const stub = vi.spyOn(globalThis, "fetch");
+  stub.mockImplementation(async (url, init) => {
+    if (String(url) !== path) {
+      if (previous) return previous(url, init);
+      throw new Error("Unexpected fetch while creating a connection fixture");
+    }
+    if (new Headers(init?.headers).get("authorization") !== `Bearer ${input.api_key}`) {
+      return new Response(null, { status: 401 });
+    }
+    return Response.json(
+      polar
+        ? { id: input.store_id, name: "Fixture organization" }
+        : { data: { type: "stores", id: input.store_id, attributes: { name: "Fixture store" } } },
+    );
+  });
+  try {
+    return await api(key, "POST", "/v1/connections", input);
+  } finally {
+    if (previous) stub.mockImplementation(previous);
+    else stub.mockRestore();
+  }
 }
 
 export async function mcp(
