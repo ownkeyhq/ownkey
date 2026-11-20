@@ -1,7 +1,9 @@
 import {
+  authenticatePaddleClassic,
   eventIdOf,
   log,
   newId,
+  parsePaddleClassicAlert,
   parsePolarWebhook,
   parseWebhook,
   verifySignature,
@@ -149,4 +151,25 @@ export async function polarWebhook(c: Context<AppEnv>) {
   const event = parsePolarWebhook(raw);
   if (event === null) return refuse(c, 400, "invalid_body", "Not a Polar webhook body");
   return recordEvent(c, connection, headers.id, event.type, raw);
+}
+
+export async function paddleClassicWebhook(c: Context<AppEnv>) {
+  const connection = await readConnection(c, "paddle_classic");
+  if (!connection) return refuse(c, 404, "not_found", "No such webhook endpoint");
+  const media = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (media !== "application/x-www-form-urlencoded") {
+    return refuse(c, 400, "invalid_body", "Expected a Paddle Classic form body");
+  }
+  if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) {
+    return refuse(c, 413, "too_large", "The body is over 1 MB");
+  }
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength > maxBodyBytes) return refuse(c, 413, "too_large", "The body is over 1 MB");
+  const raw = new TextDecoder().decode(bytes);
+  const key = await webhookSecretOf(secretsOf(c.env).credentialsKey, connection);
+  const fields = key === null ? null : await authenticatePaddleClassic(raw, key);
+  if (!fields) return refuse(c, 401, "invalid_signature", "The signature does not match");
+  const event = parsePaddleClassicAlert(fields);
+  if (!event) return refuse(c, 400, "invalid_body", "Invalid or unsupported Paddle Classic alert");
+  return recordEvent(c, connection, event.alert_id, event.alert_name, JSON.stringify(event));
 }

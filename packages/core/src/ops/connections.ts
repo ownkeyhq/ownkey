@@ -9,6 +9,7 @@ import {
 } from "../db/schema";
 import { newId } from "../ids";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
+import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
 import { Polar } from "../providers/polar/client";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
@@ -24,8 +25,9 @@ import {
   unique,
 } from "./shared";
 
-const provider = z.enum(["lemonsqueezy", "polar"]);
+const provider = z.enum(["lemonsqueezy", "polar", "paddle_classic"]);
 const storeShape = {
+  paddle_classic: /^[1-9][0-9]{0,19}$/,
   lemonsqueezy: /^\d{1,12}$/,
   polar: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
 };
@@ -99,6 +101,15 @@ export async function polarFor(ctx: OpContext, row: ConnectionRow): Promise<Pola
     throw new Refusal("invalid_input", `Connection ${row.id} is not a Polar connection`, 400);
   }
   return new Polar((await connectionCredentials(ctx, row)).api_key, row.mode, ctx.fetch);
+}
+
+const paddlePublicKey = z.string().min(1).max(8000);
+const connectionApiKey = z.string().min(20).max(4000);
+
+async function validatePaddlePublicKey(publicKey: string | undefined) {
+  if (!publicKey || !(await importPaddleClassicPublicKey(publicKey).catch(() => null))) {
+    throw new Refusal("invalid_input", "Supply a Paddle Classic RSA public key", 400);
+  }
 }
 
 const storeOut = z.object({ id: z.string(), name: z.string(), url: z.string().nullable() });
@@ -222,24 +233,32 @@ export const connectionOps = [
   defineOp({
     name: "connections.create",
     summary:
-      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Credentials are stored encrypted and never returned.",
+      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned.",
     scope: "admin",
     input: z
       .object({
         brand: ref("brand"),
         provider,
         mode: z.enum(["live", "sandbox"]),
-        api_key: z.string().min(20).max(4000),
+        api_key: connectionApiKey,
         store_id: z.string().max(100),
         webhook_secret: z.string().min(6).max(200).optional(),
+        public_key: paddlePublicKey.optional(),
       })
       .refine((i) => storeShape[i.provider].test(i.store_id), {
-        message: "store_id: the Lemon Squeezy store number, or the Polar organization id",
+        message:
+          "store_id: the Lemon Squeezy store number, Polar organization ID or Paddle Classic vendor ID",
         path: ["store_id"],
       }),
     output: connectionOut,
     http: { method: "POST", path: "/v1/connections" },
     handler: async (ctx, input) => {
+      const classic = input.provider === "paddle_classic";
+      if (classic) await validatePaddlePublicKey(input.public_key);
+      if ((classic && input.webhook_secret) || (!classic && input.public_key)) {
+        throw new Refusal("invalid_input", "The verification key must match the provider", 400);
+      }
+      const verificationKey = input.public_key ?? input.webhook_secret;
       const brand = await findBrand(ctx, input.brand);
       const row = { id: newId("con"), sellerId: ctx.auth.sellerId };
       const duplicate = `Store ${input.store_id} is connected already`;
@@ -273,11 +292,11 @@ export const connectionOps = [
         sealContext(row, "credentials"),
       );
       const webhookSecret =
-        input.webhook_secret === undefined
+        verificationKey === undefined
           ? null
           : await seal(
               ctx.secrets.credentialsKey,
-              input.webhook_secret,
+              verificationKey,
               sealContext(row, "webhook_secret"),
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
@@ -302,16 +321,27 @@ export const connectionOps = [
     input: z
       .object({
         connection: id("connection"),
-        api_key: z.string().min(20).max(4000).optional(),
+        api_key: connectionApiKey.optional(),
         webhook_secret: z.string().min(6).max(200).optional(),
+        public_key: paddlePublicKey.optional(),
       })
-      .refine((i) => i.api_key !== undefined || i.webhook_secret !== undefined, {
-        message: "give api_key, webhook_secret or both",
-      }),
+      .refine(
+        (i) =>
+          i.api_key !== undefined || i.webhook_secret !== undefined || i.public_key !== undefined,
+        {
+          message: "give api_key, webhook_secret or public_key",
+        },
+      ),
     output: connectionOut,
     http: { method: "PUT", path: "/v1/connections/{connection}/credentials" },
     handler: async (ctx, input) => {
       const row = await findPaymentConnection(ctx, input.connection);
+      const classic = row.provider === "paddle_classic";
+      if ((classic && input.webhook_secret) || (!classic && input.public_key)) {
+        throw new Refusal("invalid_input", "The verification key must match the provider", 400);
+      }
+      if (input.public_key !== undefined) await validatePaddlePublicKey(input.public_key);
+      const verificationKey = input.public_key ?? input.webhook_secret;
       const credentials: LemonSqueezyCredentials | null =
         input.api_key === undefined ? null : { api_key: input.api_key };
       await ctx.db
@@ -326,12 +356,12 @@ export const connectionOps = [
                   sealContext(row, "credentials"),
                 ),
               }),
-          ...(input.webhook_secret === undefined
+          ...(verificationKey === undefined
             ? {}
             : {
                 webhookSecret: await seal(
                   ctx.secrets.credentialsKey,
-                  input.webhook_secret,
+                  verificationKey,
                   sealContext(row, "webhook_secret"),
                 ),
               }),
@@ -354,6 +384,41 @@ export const connectionOps = [
     http: { method: "POST", path: "/v1/connections/{connection}/test" },
     handler: async (ctx, input) => {
       const row = await findPaymentConnection(ctx, input.connection);
+      if (row.provider === "paddle_classic") {
+        const { api_key } = await connectionCredentials(ctx, row);
+        const vendorId = row.externalStoreId;
+        const host = row.mode === "sandbox" ? "sandbox-vendors.paddle.com" : "vendors.paddle.com";
+        const failure = {
+          ok: false,
+          store: null,
+          error: "Could not verify the Paddle Classic vendor",
+        };
+        if (!vendorId) return failure;
+        try {
+          const response = await ctx.fetch(`https://${host}/api/2.0/subscription/users`, {
+            method: "POST",
+            body: new URLSearchParams({
+              vendor_id: vendorId,
+              vendor_auth_code: api_key,
+              results_per_page: "1",
+              page: "1",
+            }),
+            redirect: "error",
+            signal: AbortSignal.timeout(2000),
+          });
+          const result = z
+            .object({ success: z.literal(true), response: z.array(z.unknown()) })
+            .safeParse(await response.json());
+          if (!response.ok || !result.success) return failure;
+          return {
+            ok: true,
+            store: { id: vendorId, name: "Paddle Classic", url: null },
+            error: null,
+          };
+        } catch {
+          return failure;
+        }
+      }
       const client =
         row.provider === "polar" ? await polarFor(ctx, row) : await lemonSqueezyFor(ctx, row);
       let checked: Awaited<ReturnType<typeof readProviderStore>>;

@@ -1,5 +1,6 @@
 import {
   afterPolarOrder,
+  applyPaddleClassicAlert,
   applyPolarEvent,
   applyWebhook,
   deliverEmail,
@@ -10,6 +11,7 @@ import {
   markDeadEmails,
   PermanentError,
   PermanentMailError,
+  parsePaddleClassicAlert,
   parsePolarWebhook,
   parseWebhook,
   pruneSignupLinks,
@@ -60,6 +62,13 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     "UPDATE provider_events SET status = 'processed', processed_at = ?, attempts = attempts + 1, error = NULL, updated_at = ? WHERE id = ? AND status <> 'processed'",
   ).bind(now, now, eventId);
   const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
+  if (row.connection.provider === "paddle_classic") {
+    const event = parsePaddleClassicAlert(JSON.parse(row.event.body ?? "null"));
+    if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
+    const statements = await applyPaddleClassicAlert(ctx, row.connection, event);
+    await env.DB.batch([...statements, processed]);
+    return;
+  }
   if (row.connection.provider === "polar") {
     const event = parsePolarWebhook(row.event.body ?? "");
     if (event === null) throw new PermanentError("the stored body is not a Polar webhook");

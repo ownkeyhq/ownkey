@@ -5,7 +5,7 @@ import { download } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountWeb } from "./web";
-import { lemonSqueezyWebhook, polarWebhook } from "./webhooks";
+import { lemonSqueezyWebhook, paddleClassicWebhook, polarWebhook } from "./webhooks";
 import { wordpress } from "./wp";
 
 export const app = new Hono<AppEnv>();
@@ -35,6 +35,7 @@ app.get("/download/:token", download);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
 app.post("/webhooks/lemonsqueezy/:connection_id", lemonSqueezyWebhook);
+app.post("/webhooks/paddle-classic/:connection_id", paddleClassicWebhook);
 app.post("/webhooks/polar/:connection_id", polarWebhook);
 
 mountWeb(app);

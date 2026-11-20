@@ -1,0 +1,394 @@
+import { env } from "cloudflare:test";
+import { authenticatePaddleClassic } from "@ownkey/core";
+import {
+  activations,
+  connections,
+  customers,
+  externalRefs,
+  licensePeriods,
+  licenses,
+  payments,
+} from "@ownkey/core/db/schema";
+import { drizzle } from "drizzle-orm/d1";
+import { afterEach, expect, it, vi } from "vitest";
+import { api, seedCatalog, seedSeller } from "./helpers";
+import { consumeEvents } from "./polar";
+
+const db = drizzle(env.DB);
+const fixtureKey = "TEST-EDD-PADDLE-KEY";
+const expiry = "2026-06-01T00:00:00.000Z";
+const imported = "2025-06-01T00:00:00.000Z";
+const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-1" };
+const bytes = new TextEncoder();
+const keys = await crypto.subtle.generateKey(
+  { ...rsa, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) },
+  true,
+  ["sign", "verify"],
+);
+const base64 = (buffer: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+if (!("privateKey" in keys)) throw new Error("Expected an RSA key pair");
+const der = await crypto.subtle.exportKey("spki", keys.publicKey);
+if (!(der instanceof ArrayBuffer)) throw new Error("Expected a DER public key");
+const publicKey = `-----BEGIN PUBLIC KEY-----\n${base64(der)}\n-----END PUBLIC KEY-----`;
+const privateKey = keys.privateKey;
+let sequence = 0;
+
+async function signed(fields: Record<string, string>, payload?: string) {
+  const pairs = Object.entries(fields);
+  const encode = (s: string) => `s:${bytes.encode(s).length}:"${s}";`;
+  const canonical = [...pairs]
+    .sort()
+    .flatMap((pair) => pair.map(encode))
+    .join("");
+  const signature = await crypto.subtle.sign(
+    rsa,
+    privateKey,
+    bytes.encode(payload ?? `a:${pairs.length}:{${canonical}}`),
+  );
+  return new URLSearchParams([...pairs, ["p_signature", base64(signature)]]).toString();
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+async function fixture() {
+  const seller = await seedSeller();
+  const { brand, product, plan } = await seedCatalog(seller);
+  const n = ++sequence;
+  const ids = {
+    customer: `cus_paddle${n}`,
+    license: `lic_paddle${n}`,
+    source: `con_eddpaddle${n}`,
+    payment: `pay_eddpaddle${n}`,
+    subscription: String(100 + n),
+    order: `9000-${n}`,
+  };
+  const sellerId = seller.sellerId;
+  await db.batch([
+    db.insert(customers).values({ id: ids.customer, sellerId, email: "paddle@example.test" }),
+    db.insert(connections).values({
+      id: ids.source,
+      sellerId,
+      brandId: brand.id,
+      provider: "edd",
+      mode: "live",
+      state: "legacy",
+      credentials: "",
+      externalStoreId: "wordpress",
+    }),
+    db.insert(licenses).values({
+      id: ids.license,
+      sellerId,
+      key: fixtureKey,
+      keyNormalized: fixtureKey,
+      source: "edd",
+      externalLicenseId: "10",
+      productId: product.id,
+      planId: plan.id,
+      customerId: ids.customer,
+      activationLimit: 3,
+      paidUntil: expiry,
+    }),
+    db.insert(externalRefs).values({
+      id: `xrf_paddle${n}`,
+      sellerId,
+      connectionId: ids.source,
+      kind: "edd-license",
+      externalId: "10",
+      targetId: ids.license,
+    }),
+    db.insert(licensePeriods).values({
+      id: `per_paddle${n}`,
+      sellerId,
+      licenseId: ids.license,
+      startsAt: imported,
+      endsAt: expiry,
+      createdAt: imported,
+    }),
+    db.insert(payments).values({
+      id: ids.payment,
+      sellerId,
+      customerId: ids.customer,
+      licenseId: ids.license,
+      connectionId: ids.source,
+      externalPaymentId: "edd-order:20",
+      externalOrderId: "20",
+      kind: "new",
+      amount: 1700,
+      currency: "USD",
+      paidAt: imported,
+      importedAt: imported,
+    }),
+    db.insert(activations).values({
+      id: `act_paddle${n}`,
+      sellerId,
+      licenseId: ids.license,
+      productId: product.id,
+      instanceId: "edd-instance",
+      siteUrl: "https://example.test",
+      siteUrlNormalized: "https://example.test",
+      kind: "production",
+      firstSeenAt: imported,
+      lastSeenAt: imported,
+    }),
+  ]);
+  const input = {
+    brand: brand.id,
+    provider: "paddle_classic",
+    mode: "live",
+    api_key: "synthetic-vendor-auth-code",
+    store_id: "789",
+    public_key: publicKey,
+  };
+  const created = await api(seller.admin, "POST", "/v1/connections", input);
+  expect(created.status).toBe(200);
+  expect(created.text).not.toContain(input.api_key);
+  expect(created.text).not.toContain("BEGIN PUBLIC KEY");
+  const connection = created.body.id as string;
+  const path = `/v1/connections/${connection}/paddle-classic/subscriptions`;
+  const binding = {
+    license: ids.license,
+    imported_payment: ids.payment,
+    subscription_id: ids.subscription,
+    order_id: ids.order,
+    recurring_amount: 3900,
+    currency: "USD",
+    status: "active",
+    observed_at: "2026-01-01T00:00:00Z",
+    current_period_end: expiry,
+  };
+
+  function fields(alertId: string, overrides: Record<string, string> = {}) {
+    return {
+      alert_id: alertId,
+      alert_name: "subscription_payment_succeeded",
+      subscription_id: ids.subscription,
+      subscription_payment_id: "302",
+      order_id: "9100-1",
+      event_time: "2026-05-15 00:00:00",
+      status: "active",
+      initial_payment: "0",
+      currency: "USD",
+      sale_gross: "64.80",
+      payment_tax: "10.80",
+      next_bill_date: "2027-05-15",
+      receipt_url: "https://example.test/private-receipt",
+      ...overrides,
+    };
+  }
+  const post = (raw: string) =>
+    api(null, "POST", `/webhooks/paddle-classic/${connection}`, raw, {
+      "Content-Type": "application/x-www-form-urlencoded",
+    });
+  const event = (id: string) =>
+    env.DB.prepare(
+      "SELECT id, status, body FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+    )
+      .bind(connection, id)
+      .first<{ id: string; status: string; body: string }>();
+  async function deliver(alert: ReturnType<typeof fields>) {
+    expect((await post(await signed(alert))).status).toBe(200);
+    const row = await event(alert.alert_id);
+    if (!row) throw new Error("Missing event");
+    return consumeEvents([row.id]);
+  }
+  return { seller, connection, ids, input, binding, path, fields, post, event, deliver };
+}
+
+it("verifies the output of PHP ksort and serialize with blank and UTF-8 form values", async () => {
+  const fields = { passthrough: 'café + "☕"', blank: "", alert_id: "42" };
+  const canonical =
+    'a:3:{s:8:"alert_id";s:2:"42";s:5:"blank";s:0:"";s:11:"passthrough";s:13:"café + "☕"";}';
+  const raw = await signed(fields, canonical);
+  expect(await authenticatePaddleClassic(raw, publicKey)).toEqual(fields);
+  expect(await authenticatePaddleClassic(`${raw}&alert_id=42`, publicKey)).toBeNull();
+});
+
+it("rejects a tampered alert before recording or enqueueing it", async () => {
+  const world = await fixture();
+  const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const raw = (await signed(world.fields("20"))).replace("64.80", "65.80");
+  expect((await world.post(raw)).status).toBe(401);
+  expect(await world.event("20")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  expect(
+    await env.DB.prepare("SELECT id FROM payments WHERE connection_id = ?")
+      .bind(world.connection)
+      .first(),
+  ).toBeNull();
+});
+
+it("retries a missing binding, dedupes an imported first payment and renews the same license once", async () => {
+  const world = await fixture();
+  const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  send.mockRejectedValueOnce(new Error("synthetic queue outage"));
+  const renewal = world.fields("20");
+  expect((await world.post(await signed(renewal))).status).toBe(500);
+  expect(await world.event("20")).toMatchObject({ status: "pending" });
+  await world.deliver(renewal);
+  expect(await world.event("20")).toMatchObject({ status: "pending" });
+
+  const foreign = await seedSeller();
+  expect((await api(foreign.admin, "POST", world.path, world.binding)).status).toBe(404);
+  expect((await api(world.seller.read, "POST", world.path, world.binding)).status).toBe(403);
+  expect(
+    (
+      await api(world.seller.admin, "POST", world.path, {
+        ...world.binding,
+        imported_payment: "pay_unknown",
+      })
+    ).status,
+  ).toBe(409);
+  const bound = await api(world.seller.admin, "POST", world.path, world.binding);
+  expect(bound.status, bound.text).toBe(200);
+  expect(await api(world.seller.admin, "POST", world.path, world.binding)).toMatchObject({
+    status: 200,
+    body: bound.body,
+  });
+
+  await world.deliver(
+    world.fields("21", {
+      initial_payment: "1",
+      order_id: world.ids.order,
+      subscription_payment_id: "301",
+      event_time: "2025-06-01 00:00:00",
+    }),
+  );
+  expect(await world.event("21")).toMatchObject({ status: "processed" });
+  expect(
+    await env.DB.prepare("SELECT count(*) FROM payments WHERE license_id = ?")
+      .bind(world.ids.license)
+      .first("count(*)"),
+  ).toBe(1);
+
+  await world.deliver(renewal);
+  await world.deliver(world.fields("22"));
+  expect((await world.post(await signed(renewal))).body).toEqual({
+    received: true,
+    duplicate: true,
+  });
+  expect(await world.event("20")).toMatchObject({ status: "processed" });
+  expect((await world.event("20"))?.body).not.toContain("receipt_url");
+  expect(
+    await env.DB.prepare(
+      "SELECT key, paid_until, activation_limit, locked_renewal_amount FROM licenses WHERE id = ?",
+    )
+      .bind(world.ids.license)
+      .first(),
+  ).toEqual({
+    key: fixtureKey,
+    paid_until: "2027-06-01T00:00:00.000Z",
+    activation_limit: 3,
+    locked_renewal_amount: 3900,
+  });
+  expect(
+    await env.DB.prepare("SELECT instance_id FROM activations WHERE license_id = ?")
+      .bind(world.ids.license)
+      .first("instance_id"),
+  ).toBe("edd-instance");
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT external_payment_id, amount, tax_amount FROM payments WHERE connection_id = ?",
+      )
+        .bind(world.connection)
+        .all()
+    ).results,
+  ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
+});
+
+it("applies late payment facts without replacing a newer cancellation and retries an early refund", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  await world.deliver(
+    world.fields("30", {
+      alert_name: "subscription_payment_failed",
+      event_time: "2026-05-16 00:00:00",
+    }),
+  );
+  const status = () =>
+    env.DB.prepare("SELECT status, current_period_end FROM subscriptions WHERE connection_id = ?")
+      .bind(world.connection)
+      .first();
+  expect(await status()).toMatchObject({ status: "past_due" });
+  await world.deliver(
+    world.fields("31", {
+      alert_name: "subscription_cancelled",
+      status: "deleted",
+      event_time: "2026-05-18 00:00:00",
+      cancellation_effective_date: "2027-06-01",
+    }),
+  );
+  const refund = world.fields("32", {
+    alert_name: "subscription_payment_refunded",
+    refund_type: "full",
+    event_time: "2026-05-20 00:00:00",
+    gross_refund: "64.80",
+    tax_refund: "10.80",
+  });
+  await world.deliver(refund);
+  expect(await world.event("32")).toMatchObject({ status: "pending" });
+  await world.deliver(world.fields("33"));
+  expect(await status()).toEqual({
+    status: "canceled",
+    current_period_end: "2027-06-01T00:00:00.000Z",
+  });
+  await world.deliver(refund);
+  expect(await world.event("32")).toMatchObject({ status: "processed" });
+  expect(
+    await env.DB.prepare("SELECT paid_until, disabled_at FROM licenses WHERE id = ?")
+      .bind(world.ids.license)
+      .first(),
+  ).toEqual({ paid_until: expiry, disabled_at: null });
+});
+
+it("tests a vendor connection with a bounded read and handles a rejected vendor credential", async () => {
+  const world = await fixture();
+  const fetchStub = vi.spyOn(globalThis, "fetch");
+  fetchStub.mockImplementationOnce(async () => Response.json({ success: true, response: [] }));
+  fetchStub.mockImplementationOnce(async () =>
+    Response.json({ success: false, error: { message: world.input.api_key } }),
+  );
+  const path = `/v1/connections/${world.connection}/test`;
+  expect(await api(world.seller.admin, "POST", path)).toMatchObject({
+    status: 200,
+    body: { ok: true, store: { id: "789", name: "Paddle Classic" } },
+  });
+  const [url, request] = fetchStub.mock.calls[0] ?? [];
+  expect(url).toBe("https://vendors.paddle.com/api/2.0/subscription/users");
+  expect(request?.method).toBe("POST");
+  expect(Object.fromEntries(new URLSearchParams(String(request?.body)))).toEqual({
+    vendor_id: "789",
+    vendor_auth_code: world.input.api_key,
+    results_per_page: "1",
+    page: "1",
+  });
+  expect(await api(world.seller.admin, "POST", path)).toMatchObject({
+    status: 200,
+    body: { ok: false, store: null, error: "Could not verify the Paddle Classic vendor" },
+  });
+});
+
+it("matches a dispute on the initial Paddle order to the historic EDD payment", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const dispute = world.fields("40", {
+    alert_name: "payment_dispute_created",
+    order_id: world.ids.order,
+  });
+  await world.deliver(dispute);
+  await world.deliver(dispute);
+  expect(
+    (
+      await env.DB.prepare("SELECT payment_id, amount, kind FROM refunds WHERE connection_id = ?")
+        .bind(world.connection)
+        .all()
+    ).results,
+  ).toEqual([{ payment_id: world.ids.payment, amount: 1700, kind: "chargeback" }]);
+  expect(
+    await env.DB.prepare("SELECT disabled_reason FROM licenses WHERE id = ?")
+      .bind(world.ids.license)
+      .first("disabled_reason"),
+  ).toBe("chargeback");
+});

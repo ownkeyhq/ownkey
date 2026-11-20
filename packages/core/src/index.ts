@@ -44,6 +44,11 @@ export {
   parseWebhook,
   verifySignature,
 } from "./providers/lemonsqueezy/events";
+export {
+  applyPaddleClassicAlert,
+  parsePaddleClassicAlert,
+} from "./providers/paddle-classic/events";
+export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
 export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
