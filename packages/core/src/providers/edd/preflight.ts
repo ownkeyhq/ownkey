@@ -4,7 +4,7 @@ import { connections, customers, externalRefs, licenses, plans, products } from 
 import type { Auth, Db } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { chunks, id } from "../../ops/shared";
-import { eddSource, selectEddSources } from "./connection";
+import { eddLicenseRef, eddSource, selectEddSources } from "./connection";
 import { type EddPlanIssue, planEddImport } from "./plan";
 import { parseEddExport } from "./source";
 
@@ -37,7 +37,6 @@ const planRequest = z.strictObject({
 });
 
 type PlanningContext = { db: Db; auth: Pick<Auth, "sellerId" | "scope"> };
-const eddLicenseRef = "edd-license";
 
 async function verifyMappings(
   db: Db,
@@ -153,7 +152,11 @@ async function licenseConflicts(
   return issues;
 }
 
-export async function planEddImportForSeller({ db, auth }: PlanningContext, request: unknown) {
+export async function planEddImportForSeller(
+  { db, auth }: PlanningContext,
+  request: unknown,
+  { checkConflicts = true }: { checkConflicts?: boolean } = {},
+) {
   if (auth.scope !== "admin") {
     throw new Refusal("forbidden", "Planning an EDD import needs an admin key", 403);
   }
@@ -165,13 +168,26 @@ export async function planEddImportForSeller({ db, auth }: PlanningContext, requ
     throw new Refusal("not_found", "No such EDD import source", 404);
   }
 
-  const snapshot = parseEddExport(input.snapshot);
+  let snapshot: ReturnType<typeof parseEddExport>;
+  try {
+    snapshot = parseEddExport(input.snapshot);
+  } catch {
+    throw new Refusal("invalid_input", "Invalid EDD export JSON or schema");
+  }
   await verifyMappings(db, sellerId, source.data.brand_id, input);
   const plan = planEddImport(snapshot, {
     customers: input.customers,
     products: input.products,
     ...(input.licenseDates && { licenseDates: input.licenseDates }),
   });
-  const conflicts = await licenseConflicts(db, sellerId, source.data.id, plan.licenses);
-  return { connectionId: source.data.id, ...plan, issues: [...plan.issues, ...conflicts] };
+  const conflicts = checkConflicts
+    ? await licenseConflicts(db, sellerId, source.data.id, plan.licenses)
+    : [];
+  return {
+    connectionId: source.data.id,
+    brandId: source.data.brand_id,
+    storeSlug: source.data.slug,
+    ...plan,
+    issues: [...plan.issues, ...conflicts],
+  };
 }

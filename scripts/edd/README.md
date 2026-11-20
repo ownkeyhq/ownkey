@@ -166,30 +166,38 @@ identities with verified Paddle Classic payment IDs to prevent duplicate credits
 
 ### Hold Ownkey renewals until verified
 
-Import valid entitlements even when recurring price or charging state is unknown. Existing
-provider billing continues. Persist a hold per renewable license, tied to the EDD connection
-and source license reference, in the same batch that makes the entitlement visible. Keep a
-dedicated persisted state for held and verified licenses so replay can distinguish an earlier
-release from missing state. Treat missing state as held for renewal-eligible EDD licenses.
-Require authenticated evidence tied to that source connection, license, and verified billing
-account before releasing the hold. Commit the verified charging state and, where applicable, the
-locked recurring pre-tax amount and currency with the release. Plan prices, historic payments,
-EDD status and recurring amount, and store closure dates cannot release a hold. Verified billing
-that remains active or retrying continues to block renewal through the existing subscription rules.
+The checkout guard returns `409 not_renewable` on both renewal checkout routes for a seller-owned
+`edd` license with an exact `edd-license` reference on an EDD source for the license product's brand.
+It requires the reference to target that license and carry a canonical positive decimal source ID.
+The seller and connection namespace come from the reference, so the guard also covers licenses
+with no `licenses.external_license_id`. Closing the source connection leaves the binding in place.
+Checkout eligibility is separate from the entitlement.
+Existing provider billing, license validation, the paid window and downloads follow their existing rules.
 
-- **Account.** `account.get` uses `renewability` for `renewable` and `renew_blocked_by`.
-  Add a distinct billing verification reason for held renewable licenses when integrating the
-  public account contract. Keep disabled and lifetime outcomes and existing access semantics.
+The local writer uses this binding as the hold. Its initial D1 batch creates the license, binding,
+detached period and unambiguous site activations together. An existing unbound license with the
+same normalized key requires reconciliation. A later billing release needs explicit verified state
+tied to the immutable source reference.
+
+Release requires authenticated evidence of the charging disposition tied to the same seller,
+EDD connection and source license, Ownkey license, and verified billing account. Retain the
+billing connection, provider subscription identity where applicable, and the evidence identifier
+and verification time as provenance. Commit the verified disposition and any corresponding
+subscription update and locked recurring pre-tax amount and currency with the release. A normal
+locked-price edit changes the amount quoted at checkout and supplies no evidence of future
+charges. Plan prices, historical payments, EDD metadata and store closure dates also supply
+insufficient evidence. Active billing and retries continue to block renewal through the current
+subscription rules.
+
+- **Account.** Before enabling the writer, make `account.get` and other renewal status surfaces
+  suppress renewal for held or unresolved bindings and expose the reason with an approved
+  contract change. Keep disabled and lifetime outcomes and existing access semantics.
   Today the lifetime check uses the plan interval. The writer must account for an EDD lifetime
   license explicitly mapped to a recurring plan so that the source lifetime sentinel cannot
   bypass the hold.
-- **Checkout.** Both renewal entry points call `createRenewalCheckout`. Keep the hold check
-  before reading a reusable checkout or creating a provider checkout. The current code falls back
-  to the plan price when the locked price is null and can return an open checkout from the unique
-  constraint retry path. Cover that path too. For any writer that can reinstate a hold on an
-  existing license, coordinate it with in-flight checkout creation and invalidate earlier provider
-  sessions through the checkout provider where supported. A local status cannot revoke a link the
-  provider already issued.
+- **Checkout.** Both renewal entry points call `createRenewalCheckout`. Its first read checks
+  the binding before price fallback, open checkout lookup or provider calls. The unique-conflict
+  lookup runs only after the same entry check and a provider call. Both paths see the new license and its binding together.
 - **Reminders.** The scheduled Worker and email service can enqueue and retry messages. When the
   renewal reminder job is implemented, use the same renewal eligibility at selection and again
   before delivery. Held licenses produce no renewal reminder. After release, the reminder follows
@@ -198,8 +206,13 @@ that remains active or retrying continues to block renewal through the existing 
   safe verification provenance in the seller's portable data. Exclude credentials and raw
   provider evidence. Restore the linkage and hold before enabling renewals. If the binding or
   evidence cannot be verified on restore, keep the license held.
+- **Rollback.** Once bound licenses exist, roll back only to a build that still refuses their
+  renewals, including the pre-writer guard. If a rollback must precede that guard, stop imports and
+  disable both renewal entry points before switching builds. Keep the bindings and entitlement
+  rows so validation and downloads can continue. A local checkout status cannot revoke a URL
+  already issued by a provider.
 
 Before public integration, bound upload and planning work and return a diagnostic summary that
 omits private source rows. Exercise replay under concurrent writes, mid-batch rollback, and hold
 enforcement on both account and seller checkout paths with an otherwise reusable checkout.
-The next stage covers persistence, billing verification and public import operations.
+The next stage covers historical payments, billing verification and public import operations.
