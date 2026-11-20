@@ -149,20 +149,49 @@ read keys. The two operations are available in the local test registry. Before e
 registration or writes, exclude EDD sources from payment connection management, provider prices,
 and webhook replay. Use a separately verified billing connection for provider billing.
 
-## Draft for the writer stage
+## Local import writer
 
-### Write entitlements and history
+### Entitlements
 
-Recheck the connection, targets, source references, and normalized keys when writing. Planning can
-race with catalog changes and another import. Atomically claim the connection's source license
-reference and write the license, its one detached period, and any required renewal hold. Treat a
-retry for that exact reference and normalized key as a replay. Keep the original key and import
-timestamp. Report mismatched customer/catalog bindings, conflicting normalized keys, or an
-already-bound source ID for reconciliation. Scope customers, source orders and activation IDs to
-the selected connection or its licenses. A historic order yields at most one payment with an
-import marker and creates no period. Shared payments, refunds and ambiguous historical links need
-an attribution rule before writing them. Before M7 alert ingestion, reconcile historical order
-identities with verified Paddle Classic payment IDs to prevent duplicate credits.
+The writer rechecks the connection, catalog and customer mappings, source references, and
+normalized keys in D1. It claims a source license reference and creates the license, its detached
+period and its safe activations in one batch. Exact replays preserve the original entitlement.
+Conflicting bindings go to reconciliation.
+
+### Historical sales
+
+After the entitlement phase, the local writer records completed live sales with one provable
+kind, exact positive pre-tax money and a valid EDD UTC completion date. The order's subtotal
+minus discount must agree with its total minus tax. The completed download items must reconcile
+to the order's gross and tax totals. The supported gateway slugs are `paddle`, `paddle_classic`,
+`paypal`, `paypal_commerce`, `square` and `stripe`. The snapshot must contain one completed
+transaction with the same gateway and amount. A transaction ID provides evidence within the
+snapshot. The payment identity is `edd-order:<EDD order ID>` in the selected EDD connection.
+
+Every source license link must resolve to an exact imported entitlement for the mapped buyer
+under that connection, and every order line needs a proven license link. The writer rechecks
+the connection, seller, customer, catalog, license references and detached periods in the same
+D1 batch that records the payment. A single binding sets `payments.license_id`. A shared order
+keeps the full amount with the buyer and leaves
+`license_id` null. In either case, the batch records each association as an `edd-order-license`
+entry in `external_refs`, scoped to the same connection. Its external ID is
+`<EDD order ID>:<EDD license ID>` and its target is the bound Ownkey license. Retain these
+references with the payment for future portability work.
+
+The payment keeps the recorded completion date as `paid_at` and the first import time as
+`imported_at`. The writer leaves the imported period detached and leaves settlement,
+subscriptions, locked prices and renewal eligibility to their existing paths. A repeat verifies
+the payment and its full association set. Changed money, dates or bindings go to reconciliation
+with the original rows intact. An order batch can be retried after an entitlement or another
+order has committed.
+
+Historical payment diagnostics use one-based positions sorted by numeric EDD order ID and
+constant codes. Use the private snapshot to identify a row from its position. Refunds, their linked
+parent sales, adjustments, incomplete sales, legacy or extension data with uncertain evidence,
+and mixed purchase kinds go to review. The source can contain backfilled completion dates with
+no surviving evidence of the original date. Before M7 alert ingestion, reconcile EDD order
+identities with verified Paddle Classic payment IDs to prevent duplicate credits across billing
+connections.
 
 ### Hold Ownkey renewals until verified
 
@@ -191,13 +220,13 @@ subscription rules.
 
 - **Account.** Before enabling the writer, make `account.get` and other renewal status surfaces
   suppress renewal for held or unresolved bindings and expose the reason with an approved
-  contract change. Keep disabled and lifetime outcomes and existing access semantics.
-  Today the lifetime check uses the plan interval. The writer must account for an EDD lifetime
-  license explicitly mapped to a recurring plan so that the source lifetime sentinel cannot
-  bypass the hold.
+  contract change. The current account response can still report bound EDD licenses as renewable.
+  Keep disabled and lifetime outcomes and existing access semantics. The checkout hold also
+  covers an EDD lifetime license mapped to a recurring plan.
 - **Checkout.** Both renewal entry points call `createRenewalCheckout`. Its first read checks
   the binding before price fallback, open checkout lookup or provider calls. The unique-conflict
-  lookup runs only after the same entry check and a provider call. Both paths see the new license and its binding together.
+  lookup runs only after the same entry check and a provider call. Both paths see the new license
+  and its binding together.
 - **Reminders.** The scheduled Worker and email service can enqueue and retry messages. When the
   renewal reminder job is implemented, use the same renewal eligibility at selection and again
   before delivery. Held licenses produce no renewal reminder. After release, the reminder follows
@@ -215,4 +244,4 @@ subscription rules.
 Before public integration, bound upload and planning work and return a diagnostic summary that
 omits private source rows. Exercise replay under concurrent writes, mid-batch rollback, and hold
 enforcement on both account and seller checkout paths with an otherwise reusable checkout.
-The next stage covers historical payments, billing verification and public import operations.
+The next stage covers billing verification and public import operations.

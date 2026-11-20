@@ -11,9 +11,10 @@ import {
   planGrants,
   subscriptions,
 } from "@ownkey/core/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { settle } from "../../../packages/core/src/licenses/ledger";
 import { eddSourceFields } from "../../../packages/core/src/providers/edd/connection";
 import { parseEddExport } from "../../../packages/core/src/providers/edd/source";
 import { writeEddImportForSeller } from "../../../packages/core/src/providers/edd/write";
@@ -31,10 +32,38 @@ function snapshot() {
   const input = parseEddExport(JSON.stringify(fixture));
   input.licenses = input.licenses.filter(({ id }) => id === "10");
   input.license_meta = input.license_meta.filter(({ license_id }) => license_id === "10");
+  for (const order of input.orders) order.mode = "test";
   const [license] = input.licenses;
   if (!license) throw new Error("Missing fixture license");
   license.expiration = String(Date.parse(endsAt) / 1000);
   return { input, license };
+}
+
+const testOrders = [1, 2, 3].map((orderIndex) => ({
+  orderIndex,
+  outcome: "skipped",
+  code: "test_order",
+}));
+
+function saleSnapshot(shared = false) {
+  const { input, license } = snapshot();
+  const [order] = input.orders;
+  const [item] = input.order_items;
+  if (!order || !item) throw new Error("Missing fixture order or item");
+  Object.assign(order, { mode: "live", subtotal: "22", discount: "2", tax: "1" });
+  Object.assign(item, { subtotal: "22", discount: "2", tax: "1", total: "21" });
+  if (shared) {
+    input.licenses.push({
+      ...license,
+      id: "15",
+      download_id: "42",
+      license_key: anotherKey,
+      cart_index: "1",
+    });
+    Object.assign(item, { subtotal: "11", discount: "1", tax: "0.5", total: "10.5" });
+    input.order_items.push({ ...item, id: "405", product_id: "42", cart_index: "1" });
+  }
+  return { input, order, item };
 }
 
 async function register(sellerId: string, brandId: string, slug: string) {
@@ -127,6 +156,7 @@ function skipped(connectionId: string, code: string) {
     connectionId,
     licenses: [{ sourceId: "10", outcome: "skipped", code }],
     activationIssues: [],
+    historicalPayments: testOrders,
   };
 }
 
@@ -188,6 +218,7 @@ describe("EDD entitlement writer", () => {
       connectionId: world.connectionId,
       licenses: [{ sourceId: "10", outcome: "imported", licenseId: id, activationCount: 2 }],
       activationIssues: [],
+      historicalPayments: testOrders,
     });
     expect(license).toMatchObject({
       id,
@@ -430,6 +461,10 @@ describe("EDD entitlement writer", () => {
         { sourceId: "4", code: "invalid_site_url" },
         { sourceId: "5", code: "unsafe_site_url" },
       ],
+      historicalPayments: [
+        { orderIndex: 1, outcome: "skipped", code: "unresolved_order_adjustment" },
+        ...testOrders.slice(1),
+      ],
     });
     const [licenses, periods, , sites, ...billing] = await stored(world.sellerId);
     expect(licenses).toMatchObject([{ paidUntil: endsAt, lockedRenewalAmount: null }]);
@@ -627,5 +662,608 @@ describe("EDD entitlement writer", () => {
         }
       }
     }
+  });
+});
+
+function historyRequest(world: World, payload: ReturnType<typeof saleSnapshot>, shared = false) {
+  return {
+    ...world.request,
+    snapshot: JSON.stringify(payload.input),
+    products: [
+      ...world.request.products,
+      ...(shared ? [{ ...world.request.products[0]!, downloadId: "42" }] : []),
+    ],
+  };
+}
+
+function historyOutcome(outcome: "imported" | "replayed" | "skipped", code?: string) {
+  return {
+    historicalPayments: [{ orderIndex: 1, outcome, ...(code && { code }) }, ...testOrders.slice(1)],
+  };
+}
+
+describe("EDD historical sales writer", () => {
+  it.each([
+    [
+      "missing completion",
+      "unresolved_payment_date",
+      ({ order }) => {
+        order.date_completed = null;
+      },
+    ],
+    [
+      "invalid creation",
+      "unresolved_payment_date",
+      ({ order }) => {
+        order.date_created = "0000-00-00 00:00:00";
+      },
+    ],
+    [
+      "future completion",
+      "unresolved_payment_date",
+      ({ order }) => {
+        order.date_completed = "2027-04-04 15:00:00";
+      },
+    ],
+    [
+      "unpaid order",
+      "order_not_completed",
+      ({ order }) => {
+        order.status = "pending";
+      },
+    ],
+    [
+      "fractional net",
+      "unresolved_payment_amount",
+      ({ order }) => {
+        order.tax = "0.999";
+      },
+    ],
+    [
+      "conflicting tax",
+      "unresolved_payment_amount",
+      ({ item }) => {
+        item.tax = "0";
+      },
+    ],
+    [
+      "unsupported currency",
+      "unresolved_payment_amount",
+      ({ order }) => {
+        order.currency = "XXX";
+      },
+    ],
+    [
+      "missing transaction",
+      "unresolved_payment_gateway",
+      ({ input }) => {
+        input.transactions = input.transactions.slice(1);
+      },
+    ],
+    [
+      "unverified gateway",
+      "unresolved_payment_gateway",
+      ({ order, input }) => {
+        order.gateway = input.transactions[0]!.gateway = "synthetic-private-gateway";
+      },
+    ],
+    [
+      "conflicting gateway",
+      "unresolved_payment_gateway",
+      ({ input }) => {
+        input.transactions[0]!.gateway = "stripe";
+      },
+    ],
+    [
+      "unsettled transaction",
+      "unresolved_payment_evidence",
+      ({ input }) => {
+        input.transactions[0]!.status = "pending";
+      },
+    ],
+    [
+      "missing customer",
+      "missing_customer_mapping",
+      ({ order }) => {
+        order.customer_id = "0";
+      },
+    ],
+    [
+      "suspect license link",
+      "unresolved_order_licenses",
+      ({ item }) => {
+        item.cart_index = "3";
+      },
+    ],
+    [
+      "mixed purchase kinds",
+      "unresolved_payment_kind",
+      ({ input }) => {
+        input.order_item_meta.push({
+          id: "801",
+          order_item_id: "405",
+          meta_key: "_option_is_renewal",
+          meta_value: "1",
+        });
+      },
+    ],
+  ] as const satisfies ReadonlyArray<
+    readonly [string, string, (payload: ReturnType<typeof saleSnapshot>) => void]
+  >)(
+    "leaves %s for review and returns only a safe order diagnostic",
+    async (_case, code, alter) => {
+      const world = await seed();
+      const payload = saleSnapshot(true);
+      alter(payload);
+      const result = await world.write(historyRequest(world, payload, true));
+      expect(result.ok && result.historicalPayments).toEqual(
+        historyOutcome("skipped", code).historicalPayments,
+      );
+      const rows = await stored(world.sellerId);
+      expect(rows[4]).toEqual([]);
+      expect(rows[2].map(({ kind }) => kind)).toEqual(["edd-license", "edd-license"]);
+    },
+  );
+
+  it("leaves a refund and its still-completed parent sale for review", async () => {
+    const world = await seed();
+    const payload = saleSnapshot();
+    payload.input.orders.push({
+      ...payload.order,
+      id: "304",
+      type: "refund",
+      parent: "301",
+      total: "-21",
+    });
+    expect(await world.write(historyRequest(world, payload))).toMatchObject({
+      historicalPayments: [
+        { orderIndex: 1, outcome: "skipped", code: "unresolved_order_adjustment" },
+        ...testOrders.slice(1),
+        { orderIndex: 4, outcome: "skipped", code: "unresolved_order_adjustment" },
+      ],
+    });
+    expect((await stored(world.sellerId))[4]).toEqual([]);
+  });
+
+  it("leaves both orders for review when a transaction ID appears on two live sales", async () => {
+    const world = await seed();
+    const payload = saleSnapshot();
+    payload.input.orders[2]!.mode = "live";
+    payload.input.transactions[1]!.transaction_id = payload.input.transactions[0]!.transaction_id;
+    expect(await world.write(historyRequest(world, payload))).toMatchObject({
+      historicalPayments: [
+        { orderIndex: 1, outcome: "skipped", code: "reused_transaction_id" },
+        testOrders[1],
+        { orderIndex: 3, outcome: "skipped", code: "reused_transaction_id" },
+      ],
+    });
+    expect((await stored(world.sellerId))[4]).toEqual([]);
+  });
+
+  it("records verified purchases, upgrades and renewals as separate orders without creating paid periods", async () => {
+    const world = await seed();
+    const payload = saleSnapshot();
+    const [, upgrade, renewal] = payload.input.orders;
+    if (!upgrade || !renewal) throw new Error("Missing fixture history");
+    upgrade.mode = renewal.mode = "live";
+    payload.input.order_items.push({
+      ...payload.item,
+      id: "403",
+      order_id: upgrade.id,
+      subtotal: "40",
+      discount: "0",
+      tax: "0",
+      total: "40",
+    });
+    payload.input.order_item_meta.push({
+      id: "801",
+      order_item_id: "403",
+      meta_key: "_option_is_upgrade",
+      meta_value: "1",
+    });
+    payload.input.transactions.push({
+      ...payload.input.transactions[0]!,
+      id: "703",
+      order_id: upgrade.id,
+      transaction_id: "upgrade-fixture",
+      total: "40",
+    });
+    expect(await world.write(historyRequest(world, payload))).toMatchObject({
+      historicalPayments: [1, 2, 3].map((orderIndex) => ({ orderIndex, outcome: "imported" })),
+    });
+    const [licenseRows, periods, , , payments, subscriptions] = await stored(world.sellerId);
+    expect(payments.toSorted((a, b) => a.paidAt.localeCompare(b.paidAt))).toMatchObject([
+      {
+        externalOrderId: "301",
+        licenseId: licenseRows[0]?.id,
+        kind: "new",
+        amount: 2000,
+        currency: "USD",
+      },
+      {
+        externalOrderId: "302",
+        licenseId: licenseRows[0]?.id,
+        kind: "upgrade",
+        amount: 4000,
+        currency: "EUR",
+      },
+      {
+        externalOrderId: "303",
+        licenseId: licenseRows[0]?.id,
+        kind: "renewal",
+        amount: 3000,
+        currency: "USD",
+      },
+    ]);
+    expect(periods).toMatchObject([{ paymentId: null, endsAt }]);
+    expect(subscriptions).toEqual([]);
+  });
+
+  it("records the full shared sale once with exact associations and leaves incomplete and foreign mappings out", async () => {
+    const world = await seed();
+    const foreign = await seed();
+    const payload = saleSnapshot(true);
+    const request = historyRequest(world, payload, true);
+
+    expect(await world.write(historyRequest(world, payload))).toMatchObject(
+      historyOutcome("skipped", "unresolved_entitlement_binding"),
+    );
+    expect((await stored(world.sellerId))[4]).toEqual([]);
+    expect(
+      await world.write({
+        ...request,
+        customers: [{ sourceCustomerId: "9", customerId: foreign.customerId }],
+      }),
+    ).toEqual({ ok: false, code: "invalid_input" });
+    expect((await stored(foreign.sellerId))[4]).toEqual([]);
+
+    expect(await world.write(request)).toMatchObject(historyOutcome("imported"));
+    const before = await stored(world.sellerId);
+    const licenseIds = new Map(before[0].map((row) => [row.externalLicenseId, row.id]));
+    expect(before[4]).toMatchObject([
+      {
+        sellerId: world.sellerId,
+        connectionId: world.connectionId,
+        customerId: world.customerId,
+        licenseId: null,
+        checkoutId: null,
+        externalSubscriptionId: null,
+        externalOrderId: "301",
+        externalPaymentId: "edd-order:301",
+        kind: "new",
+        amount: 2000,
+        currency: "USD",
+        paidAt: "2022-04-04T15:00:01.000Z",
+        importedAt: at,
+      },
+    ]);
+    expect(before[2].filter((row) => row.kind === "edd-order-license")).toMatchObject([
+      { connectionId: world.connectionId, externalId: "301:10", targetId: licenseIds.get("10") },
+      { connectionId: world.connectionId, externalId: "301:15", targetId: licenseIds.get("15") },
+    ]);
+    expect(before[1]).toMatchObject([{ paymentId: null }, { paymentId: null }]);
+    expect(before[5]).toEqual([]);
+    payload.input.source.home = "https://moved.example.test";
+    const [txn] = payload.input.transactions;
+    if (!txn) throw new Error("Missing fixture transaction");
+    txn.transaction_id = "changed-gateway-id";
+    expect(
+      await writeEddImportForSeller(
+        { ...world.ctx, now: () => new Date("2026-05-01T00:00:00.000Z") },
+        historyRequest(world, payload, true),
+      ),
+    ).toMatchObject(historyOutcome("replayed"));
+    expect(await stored(world.sellerId)).toEqual(before);
+    const changed = saleSnapshot(true);
+    changed.input.licenses[1]!.id = "16";
+    changed.input.licenses[1]!.license_key = "ab000000000000000000000000000000";
+    expect(await world.write(historyRequest(world, changed, true))).toMatchObject(
+      historyOutcome("skipped", "historical_payment_collision"),
+    );
+    expect((await stored(world.sellerId))[4]).toEqual(before[4]);
+    expect(
+      (await stored(world.sellerId))[2].filter((row) => row.kind === "edd-order-license"),
+    ).toEqual(before[2].filter((row) => row.kind === "edd-order-license"));
+  });
+
+  it("scopes the same order to the selected seller and store and preserves another provider's ledger", async () => {
+    const polar = await seedPolarWorld();
+    const world = await seed(polar);
+    const other = await seed();
+    const anotherStore = await world.otherStore();
+    const payload = saleSnapshot();
+    const [oldPayment] = await db
+      .insert(payments)
+      .values({
+        sellerId: world.sellerId,
+        connectionId: polar.connection,
+        customerId: world.customerId,
+        externalOrderId: "301",
+        externalPaymentId: "edd-order:301",
+        kind: "new",
+        amount: 4700,
+        currency: "EUR",
+        paidAt: at,
+      })
+      .returning();
+    expect(await world.write(historyRequest(world, payload))).toMatchObject(
+      historyOutcome("imported"),
+    );
+    expect(await other.write(historyRequest(other, payload))).toMatchObject(
+      historyOutcome("imported"),
+    );
+    payload.input.licenses[0]!.license_key = anotherKey;
+    expect(
+      await world.write({ ...historyRequest(world, payload), connectionId: anotherStore }),
+    ).toMatchObject(historyOutcome("imported"));
+    const receipts = (await stored(world.sellerId))[4];
+    expect(receipts.filter(({ connectionId }) => connectionId === polar.connection)).toEqual([
+      oldPayment,
+    ]);
+    expect(receipts.filter(({ importedAt }) => importedAt !== null)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          connectionId: world.connectionId,
+          externalPaymentId: "edd-order:301",
+          amount: 2000,
+        }),
+        expect.objectContaining({
+          connectionId: anotherStore,
+          externalPaymentId: "edd-order:301",
+          amount: 2000,
+        }),
+      ]),
+    );
+    expect((await stored(other.sellerId))[4]).toMatchObject([
+      { connectionId: other.connectionId, externalPaymentId: "edd-order:301", amount: 2000 },
+    ]);
+  });
+
+  it.each(["amount", "date", "unmarked payment", "other order key"] as const)(
+    "reports a collision on %s without adopting or updating first-recorded data",
+    async (conflict) => {
+      const world = await seed();
+      const payload = saleSnapshot();
+      const request = historyRequest(world, payload);
+      if (conflict === "unmarked payment" || conflict === "other order key") {
+        await db.insert(payments).values({
+          sellerId: world.sellerId,
+          connectionId: world.connectionId,
+          customerId: world.customerId,
+          externalOrderId: "301",
+          externalPaymentId: conflict === "other order key" ? "different-payment" : "edd-order:301",
+          kind: "new",
+          amount: 2000,
+          currency: "USD",
+          paidAt: "2022-04-04T15:00:01.000Z",
+        });
+      } else {
+        expect(await world.write(request)).toMatchObject(historyOutcome("imported"));
+      }
+      const before = (await stored(world.sellerId)).slice(4);
+      if (conflict === "amount") {
+        payload.order.subtotal = "23";
+        payload.order.total = "22";
+        payload.item.total = "22";
+        payload.item.subtotal = "23";
+        payload.input.transactions[0]!.total = "22";
+      } else if (conflict === "date") {
+        payload.order.date_completed = "2022-04-04 15:00:02";
+      }
+      expect(await world.write(historyRequest(world, payload))).toMatchObject(
+        historyOutcome("skipped", "historical_payment_collision"),
+      );
+      expect((await stored(world.sellerId)).slice(4)).toEqual(before);
+    },
+  );
+
+  it.each(["binding", "store", "customer", "grant"] as const)(
+    "checks the %s again after entitlement writes and before recording the payment",
+    async (changed) => {
+      const world = await seed();
+      const foreign = await seed();
+      let batches = 0;
+      const write = beforeBatch(world, () => {
+        if (++batches !== 2) return Promise.resolve();
+        switch (changed) {
+          case "binding":
+            return db
+              .update(externalRefs)
+              .set({ sellerId: foreign.sellerId })
+              .where(eq(externalRefs.connectionId, world.connectionId))
+              .run();
+          case "store":
+            return db
+              .update(connections)
+              .set({ externalStoreId: "different-store" })
+              .where(eq(connections.id, world.connectionId))
+              .run();
+          case "customer":
+            return db
+              .update(customers)
+              .set({ sellerId: foreign.sellerId, email: "moved-after-entitlement@example.test" })
+              .where(eq(customers.id, world.customerId))
+              .run();
+          case "grant":
+            return db.delete(planGrants).where(eq(planGrants.planId, world.planId)).run();
+        }
+      });
+      expect(await write(historyRequest(world, saleSnapshot()))).toMatchObject(
+        historyOutcome("skipped", "source_or_mapping_changed"),
+      );
+      expect((await stored(world.sellerId))[4]).toEqual([]);
+      expect((await stored(foreign.sellerId))[4]).toEqual([]);
+    },
+  );
+
+  it("rule-18: leaves one unchanged payment and its associations across concurrent attempts", async () => {
+    const world = await seed();
+    const request = historyRequest(world, saleSnapshot());
+    let ready = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => {
+        let batches = 0;
+        return beforeBatch(world, async () => {
+          if (++batches !== 2) return;
+          if (++ready === 4) release();
+          await gate;
+        })(request);
+      }),
+    );
+    expect(
+      results
+        .map((result) => (result.ok ? result.historicalPayments[0]?.outcome : result.code))
+        .sort(),
+    ).toEqual(["imported", "replayed", "replayed", "replayed"]);
+    const before = await stored(world.sellerId);
+    expect(before.map((rows) => rows.length)).toEqual([1, 1, 2, 2, 1, 0]);
+    expect(await world.write(request)).toMatchObject(historyOutcome("replayed"));
+    expect(await stored(world.sellerId)).toEqual(before);
+  });
+
+  it("rule-18: resumes after a payment association fails across all three-attempt success and failure sequences", async () => {
+    const fail = sql`CREATE TRIGGER edd_history_fixture_failure BEFORE INSERT ON external_refs
+      WHEN NEW.kind = 'edd-order-license' AND NEW.external_id = '301:15'
+      BEGIN SELECT RAISE(ABORT, 'synthetic private database failure'); END`;
+    for (let mask = 0; mask < 8; mask++) {
+      const world = await seed();
+      const request = historyRequest(world, saleSnapshot(true), true);
+      let committed: Awaited<ReturnType<typeof stored>> | undefined;
+      for (let step = 0; step < 3; step++) {
+        const failing = Boolean(mask & (1 << step));
+        if (failing) await db.run(fail);
+        const result = await world
+          .write(request)
+          .finally(() => db.run(sql`DROP TRIGGER IF EXISTS edd_history_fixture_failure`));
+        const rows = await stored(world.sellerId);
+        const path = `mask ${mask}, step ${step}`;
+        expect(rows[0], path).toHaveLength(2);
+        if (committed) {
+          expect(result, path).toMatchObject(historyOutcome("replayed"));
+          expect(rows, path).toEqual(committed);
+        } else if (failing) {
+          expect(result, path).toMatchObject(
+            historyOutcome("skipped", "historical_payment_write_failed"),
+          );
+          expect(
+            rows.map((table) => table.length),
+            path,
+          ).toEqual([2, 2, 2, 2, 0, 0]);
+        } else {
+          expect(result, path).toMatchObject(historyOutcome("imported"));
+          expect(
+            rows.map((table) => table.length),
+            path,
+          ).toEqual([2, 2, 4, 2, 1, 0]);
+          committed = rows;
+        }
+      }
+    }
+  });
+
+  it("leaves the paid window, access and both renewal holds intact through later ledger settlement and import replay", async () => {
+    const polar = await seedPolarWorld();
+    const world = await seed(polar);
+    const providers = fakeProviders();
+    await world.write();
+    const payload = saleSnapshot();
+    payload.order.mode = "test";
+    const renewal = payload.input.orders[2]!;
+    Object.assign(renewal, {
+      mode: "live",
+      date_created: "2026-05-01 00:00:00",
+      date_completed: "2026-05-01 00:00:01",
+    });
+    const request = historyRequest(world, payload);
+    const importedAt = "2026-06-01T00:00:00.000Z";
+    const write = () =>
+      writeEddImportForSeller({ ...world.ctx, now: () => new Date(importedAt) }, request);
+    expect(await write()).toMatchObject({
+      historicalPayments: [...testOrders.slice(0, 2), { orderIndex: 3, outcome: "imported" }],
+    });
+    const before = await stored(world.sellerId);
+    const license = before[0][0];
+    if (!license) throw new Error("Missing imported license");
+    expect(before[4]).toMatchObject([
+      {
+        licenseId: license.id,
+        importedAt,
+        paidAt: "2026-05-01T00:00:01.000Z",
+        kind: "renewal",
+      },
+    ]);
+    expect(before[1]).toMatchObject([{ paymentId: null, endsAt, createdAt: at }]);
+
+    const later = "2026-07-01T00:00:00.000Z";
+    await env.DB.batch(settle(env.DB, sql`${license.id}`, later));
+    expect(await stored(world.sellerId)).toEqual(before);
+
+    const [live] = await db
+      .insert(payments)
+      .values({
+        sellerId: world.sellerId,
+        connectionId: polar.connection,
+        customerId: world.customerId,
+        licenseId: license.id,
+        externalPaymentId: "live-renewal-fixture",
+        kind: "renewal",
+        amount: 3000,
+        currency: "USD",
+        paidAt: later,
+        createdAt: later,
+        updatedAt: later,
+      })
+      .returning();
+    await env.DB.batch(settle(env.DB, sql`${license.id}`, later));
+    const settled = await stored(world.sellerId);
+    const livePeriod = settled[1].find((period) => period.paymentId === live?.id);
+    expect(livePeriod).toMatchObject({ startsAt: endsAt, endsAt: "2100-04-05T07:59:59.000Z" });
+    expect(settled[1]).toHaveLength(2);
+    expect(settled[1].find(({ paymentId }) => paymentId === null)).toEqual(before[1][0]);
+    expect(await write()).toMatchObject({
+      historicalPayments: [...testOrders.slice(0, 2), { orderIndex: 3, outcome: "replayed" }],
+    });
+    await env.DB.batch(settle(env.DB, sql`${license.id}`, "2026-07-02T00:00:00.000Z"));
+    expect(await stored(world.sellerId)).toEqual(settled);
+    expect(
+      await api(null, "POST", `/v1/products/${world.productId}/licenses/validate`, {
+        key,
+        site_url: "http://customer.example.test/multisite/Subsite",
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: {
+        valid: true,
+        status: "valid",
+        paid_until: "2100-04-05T07:59:59.000Z",
+        activation_limit: 7,
+      },
+    });
+
+    const session = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/customers/${world.customerId}/sessions`,
+    );
+    for (const [token, path] of [
+      [world.seller.admin, `/v1/licenses/${license.id}/renewal-checkout`],
+      [String(session.body.token), `/v1/account/licenses/${license.id}/renew`],
+    ] as const) {
+      expect(await api(token, "POST", path)).toMatchObject({
+        status: 409,
+        body: { error: { code: "not_renewable" } },
+      });
+    }
+    expect(providers.calls).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(checkouts)
+        .where(and(eq(checkouts.sellerId, world.sellerId), eq(checkouts.licenseId, license.id))),
+    ).toEqual([]);
   });
 });

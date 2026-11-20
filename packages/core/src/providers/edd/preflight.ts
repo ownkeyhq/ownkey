@@ -5,6 +5,7 @@ import type { Auth, Db } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { chunks, id } from "../../ops/shared";
 import { eddLicenseRef, eddSource, selectEddSources } from "./connection";
+import { projectEddHistoricalSales } from "./history";
 import { type EddPlanIssue, planEddImport } from "./plan";
 import { parseEddExport } from "./source";
 
@@ -188,6 +189,7 @@ export async function planEddImportForSeller(
     brandId: source.data.brand_id,
     storeSlug: source.data.slug,
     ...plan,
+    historicalSales: projectEddHistoricalSales(snapshot, plan),
     issues: [...plan.issues, ...conflicts],
   };
 }

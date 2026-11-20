@@ -7,6 +7,7 @@ import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { eddLicenseRef, selectEddSources } from "./connection";
 import { planEddImportForSeller } from "./preflight";
+import { type EddEntitlementBinding, writeEddHistoricalSale } from "./write-history";
 
 type Context = Pick<OpContext, "db" | "d1" | "auth" | "now">;
 type Plan = Awaited<ReturnType<typeof planEddImportForSeller>>;
@@ -202,6 +203,7 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
   const issues = issuesById(plan, "license");
   const { sites, issues: siteIssues } = importSites(plan);
   const results: (WriteResult & { sourceId: string })[] = [];
+  const bindings = new Map<string, EddEntitlementBinding>();
   for (const row of plan.licenses) {
     const sourceId = row.source.id;
     const code = issues.get(sourceId);
@@ -211,11 +213,41 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
         ? { outcome: "skipped", code: code ?? "inconsistent_entitlement" }
         : await writeLicense(ctx, plan, row, facts, sites.get(sourceId) ?? [], at);
     results.push({ sourceId, ...result });
+    if (facts && result.outcome !== "skipped") {
+      bindings.set(sourceId, {
+        sourceId,
+        licenseId: result.licenseId,
+        keyNormalized: row.keyNormalized,
+        productId: facts.productId,
+        planId: facts.planId,
+      });
+    }
+  }
+  const historicalPayments = [];
+  for (const projected of plan.historicalSales) {
+    const { orderIndex } = projected;
+    if ("code" in projected) {
+      historicalPayments.push({ orderIndex, outcome: "skipped" as const, code: projected.code });
+      continue;
+    }
+    const { sale } = projected;
+    const matched = sale.sourceLicenseIds.flatMap((id) => bindings.get(id) ?? []);
+    const code =
+      sale.paidAt > at
+        ? "unresolved_payment_date"
+        : matched.length !== sale.sourceLicenseIds.length
+          ? "unresolved_entitlement_binding"
+          : null;
+    const result = code
+      ? { outcome: "skipped" as const, code }
+      : await writeEddHistoricalSale(ctx, plan, sale, matched, at);
+    historicalPayments.push({ orderIndex, ...result });
   }
   return {
     ok: true as const,
     connectionId: plan.connectionId,
     licenses: results,
     activationIssues: [...siteIssues].map(([sourceId, code]) => ({ sourceId, code })),
+    historicalPayments,
   };
 }

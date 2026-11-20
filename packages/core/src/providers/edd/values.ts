@@ -36,6 +36,22 @@ export function eddAmountBeforeTax(total: string, tax: string, currency: string)
   return { amount, currency: code };
 }
 
+export function eddOrderTotalsMatch(
+  order: { total: string; tax: string },
+  items: { total: string; tax: string }[],
+): boolean {
+  let gross = 0n;
+  let tax = 0n;
+  for (const item of items) {
+    const itemGross = decimal(item.total);
+    const itemTax = decimal(item.tax);
+    if (itemGross === null || itemTax === null || itemTax < 0n || itemGross < itemTax) return false;
+    gross += itemGross;
+    tax += itemTax;
+  }
+  return gross === decimal(order.total) && tax === decimal(order.tax);
+}
+
 const utcDatePattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T/;
 const dayMs = 86_400_000;
 
