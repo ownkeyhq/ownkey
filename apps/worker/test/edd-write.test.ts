@@ -5,6 +5,7 @@ import {
   connections,
   customers,
   externalRefs,
+  importRuns,
   licensePeriods,
   licenses,
   payments,
@@ -21,8 +22,10 @@ import {
   advanceEddJob,
   reserveEddJob,
   statusOfEddJob,
+  sweepEddSnapshots,
   uploadEddJob,
 } from "../../../packages/core/src/providers/edd/jobs";
+import { readEddSnapshot } from "../../../packages/core/src/providers/edd/snapshot";
 import { parseEddExport } from "../../../packages/core/src/providers/edd/source";
 import {
   type EddWriteCheckpoint,
@@ -30,6 +33,7 @@ import {
   writeEddImportSliceForSeller,
 } from "../../../packages/core/src/providers/edd/write";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
+import worker from "../src/index";
 import { api, type Seller, seedCatalog, seedSeller, upload } from "./helpers";
 import { fakeProviders, seedPolarWorld } from "./polar";
 
@@ -1324,7 +1328,11 @@ function checkpoint(result: Awaited<ReturnType<typeof writeEddImportSliceForSell
   return result.checkpoint;
 }
 
-type D1Fault = { beforeBatch: number } | { afterBatch: number } | { bindingLookup: true };
+type D1Fault =
+  | { beforeBatch: number }
+  | { afterBatch: number }
+  | { bindingLookup: true }
+  | { loseFirstSnapshotClaim: true };
 
 function meteredD1(fault?: D1Fault) {
   const stats = {
@@ -1339,6 +1347,7 @@ function meteredD1(fault?: D1Fault) {
   };
   const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
   const bytes = new TextEncoder();
+  let lostSnapshotClaim = false;
   function record(result: D1Result) {
     stats.rowsRead += result.meta.rows_read;
     stats.rowsWritten += result.meta.rows_written;
@@ -1370,7 +1379,17 @@ function meteredD1(fault?: D1Fault) {
               record(result);
               return result;
             }
-            return Reflect.apply(target.raw, target, args);
+            const result = await Reflect.apply(target.raw, target, args);
+            if (
+              fault &&
+              "loseFirstSnapshotClaim" in fault &&
+              !lostSnapshotClaim &&
+              query.startsWith('update "import_runs"')
+            ) {
+              lostSnapshotClaim = true;
+              throw new Error("Synthetic lost snapshot claim response");
+            }
+            return result;
           };
         }
         const value = Reflect.get(target, property, target);
@@ -1706,10 +1725,11 @@ describe("EDD import job persistence", () => {
     });
     await expect(advanceEddJob({ ...ctx, files }, job.id)).rejects.toThrow("Lost cleanup");
     expect(await env.FILES.head(key)).not.toBeNull();
-    const completed = await advanceEddJob(ctx, job.id);
+    await sweepEddSnapshots(ctx, new Date(Date.parse(at) + 1));
+    const completed = await statusOfEddJob(ctx, job.id);
     expect(completed).toMatchObject({ status: "done", counts: { entitlements: 1, history: 1 } });
-    expect(await statusOfEddJob(ctx, job.id)).toEqual(completed);
     expect(await env.FILES.head(key)).toBeNull();
+    expect(await advanceEddJob(ctx, job.id)).toEqual(completed);
     const [licenses, periods, , , payments] = await stored(world.sellerId);
     expect(licenses).toHaveLength(1);
     expect(licenses[0]?.paidUntil).toBe(endsAt);
@@ -1757,5 +1777,221 @@ describe("EDD import job persistence", () => {
     expect(await env.FILES.head(key)).toBeNull();
     expect(await (await env.FILES.get(other))?.text()).toBe("synthetic");
     expect((await stored(world.sellerId))[0]).toEqual([]);
+  });
+
+  it("sweeps abandoned jobs at the exact deadline without touching other namespaces", async () => {
+    const world = await seed();
+    const foreign = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, world.connectionId);
+    await uploadEddJob(ctx, job.id, jobFile(world));
+    const abandoned = await reserveEddJob(ctx, world.connectionId);
+    const prefix = `edd-snapshots/${world.sellerId}/${world.connectionId}`;
+    const key = `${prefix}/${job.id}`;
+    const abandonedKey = `${prefix}/${abandoned.id}`;
+    await env.FILES.put(abandonedKey, "synthetic upload before its D1 update");
+    const otherSource = await world.otherStore();
+    const later = {
+      ...foreign.ctx,
+      files: env.FILES,
+      now: () => new Date(Date.parse(at) + 1),
+    };
+    const active = await reserveEddJob(later, foreign.connectionId);
+    await uploadEddJob(later, active.id, jobFile(foreign));
+    await db.insert(importRuns).values([
+      {
+        id: "imp_other_part",
+        sellerId: world.sellerId,
+        connectionId: world.connectionId,
+        source: "edd",
+        part: "catalog",
+        status: "ready",
+        startedAt: at,
+      },
+      {
+        id: "imp_other_provider",
+        sellerId: world.sellerId,
+        connectionId: world.connectionId,
+        source: "lemonsqueezy",
+        part: "snapshot",
+        status: "ready",
+        startedAt: at,
+      },
+    ]);
+    const protectedKeys = [
+      `edd-snapshots/${foreign.sellerId}/${world.connectionId}/${job.id}`,
+      `edd-snapshots/${world.sellerId}/${otherSource}/${job.id}`,
+      `${prefix}/imp_other_job`,
+      `${prefix}/imp_other_part`,
+      `${prefix}/imp_other_provider`,
+      `${key}/receipt.json`,
+      `${world.sellerId}/${world.productId}/1.0.0/release.zip`,
+    ];
+    for (const other of protectedKeys) await env.FILES.put(other, "untouched");
+
+    const tick = async (time: number) => {
+      vi.setSystemTime(time);
+      await worker.scheduled({ cron: "*/10 * * * *", scheduledTime: time, noRetry() {} }, env);
+    };
+    const expiry = Date.parse(job.expiresAt);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await tick(expiry - 1);
+      expect(await env.FILES.head(key)).not.toBeNull();
+      expect(await env.FILES.head(abandonedKey)).not.toBeNull();
+      await tick(expiry);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await env.FILES.head(key)).toBeNull();
+    expect(await env.FILES.head(abandonedKey)).toBeNull();
+    expect(
+      await db
+        .select({ status: importRuns.status })
+        .from(importRuns)
+        .where(
+          and(
+            eq(importRuns.sellerId, world.sellerId),
+            eq(importRuns.part, "snapshot"),
+            eq(importRuns.source, "edd"),
+          ),
+        ),
+    ).toEqual([{ status: "expired" }, { status: "expired" }]);
+    const activeKey = `edd-snapshots/${foreign.sellerId}/${foreign.connectionId}/${active.id}`;
+    expect(await env.FILES.head(activeKey)).not.toBeNull();
+    for (const other of protectedKeys) {
+      expect(await (await env.FILES.get(other))?.text()).toBe("untouched");
+    }
+  });
+
+  it.each(["before", "after"] as const)(
+    "cleans an abandoned PUT that commits %s the first sweep without an upload response",
+    async (commit) => {
+      const world = await seed();
+      const ctx = { ...world.ctx, files: env.FILES };
+      const job = await reserveEddJob(ctx, world.connectionId);
+      const ref = { ...job, sellerId: world.sellerId, connectionId: world.connectionId };
+      const key = `edd-snapshots/${ref.sellerId}/${ref.connectionId}/${ref.id}`;
+      const expiry = Date.parse(job.expiresAt);
+      let time = expiry - 1;
+      const now = () => new Date(time);
+      let signal = () => {};
+      const entered = new Promise<void>((resolve) => {
+        signal = resolve;
+      });
+      let proceed = () => {};
+      const resume = new Promise<void>((resolve) => {
+        proceed = resolve;
+      });
+      const files = new Proxy(env.FILES, {
+        get(target, property) {
+          if (property === "put") {
+            return async (key: string, bytes: ArrayBuffer, options: R2PutOptions) => {
+              signal();
+              await resume;
+              await target.put(key, bytes, options);
+              throw new Error("Synthetic lost PUT response");
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const upload = uploadEddJob({ ...ctx, files, now }, job.id, jobFile(world));
+      const lost = expect(upload).rejects.toThrow("Synthetic lost PUT response");
+      await entered;
+      time = expiry;
+      if (commit === "before") {
+        proceed();
+        await lost;
+      }
+      await sweepEddSnapshots(ctx, now());
+      expect(await env.FILES.head(key)).toBeNull();
+      if (commit === "after") {
+        proceed();
+        await lost;
+        const object = await env.FILES.head(key);
+        expect(object).not.toBeNull();
+        await expect(
+          readEddSnapshot({ ...ctx, now }, ref, {
+            size: object?.size ?? 0,
+            sha256: await sha256Hex(await new Response(jobFile(world).stream).text()),
+          }),
+        ).rejects.toMatchObject({ status: 404 });
+      }
+      expect(await statusOfEddJob({ ...ctx, now }, job.id)).toMatchObject({ status: "expired" });
+      time += 1;
+      await sweepEddSnapshots(ctx, now());
+      expect(await env.FILES.head(key)).toBeNull();
+      expect(await statusOfEddJob(ctx, job.id)).toMatchObject({ status: "expired", counts: {} });
+    },
+  );
+
+  it("bounds the sweep and rotates jobs after failed deletes and lost D1 or R2 responses", async () => {
+    const world = await seed();
+    const jobs = Array.from({ length: 34 }, (_, index) => ({
+      id: `imp_sweep_${String(index).padStart(2, "0")}`,
+      sellerId: world.sellerId,
+      connectionId: world.connectionId,
+      part: "snapshot",
+      source: "edd",
+      status: "uploading",
+      startedAt: at,
+      updatedAt: at,
+    }));
+    for (let offset = 0; offset < jobs.length; offset += 10) {
+      await db.insert(importRuns).values(jobs.slice(offset, offset + 10));
+    }
+    const keys = jobs.map(
+      ({ id }) => `edd-snapshots/${world.sellerId}/${world.connectionId}/${id}`,
+    );
+    const [lostClaim, failedDelete, lostDelete, cleared] = keys;
+    if (!lostClaim || !failedDelete || !lostDelete || !cleared) throw new Error("Missing jobs");
+    for (const key of keys) await env.FILES.put(key, "synthetic");
+    const files = new Proxy(env.FILES, {
+      get(target, property) {
+        if (property === "delete") {
+          return async (key: string) => {
+            if (key === failedDelete) throw new Error("Synthetic failed delete");
+            await target.delete(key);
+            if (key === lostDelete) throw new Error("Synthetic lost delete response");
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const deadline = new Date(Date.parse(at) + 24 * 60 * 60 * 1000);
+    const fault = meteredD1({ loseFirstSnapshotClaim: true });
+    const rows = () =>
+      db
+        .select({ id: importRuns.id, status: importRuns.status, finishedAt: importRuns.finishedAt })
+        .from(importRuns)
+        .where(eq(importRuns.sellerId, world.sellerId))
+        .orderBy(importRuns.id);
+
+    await sweepEddSnapshots({ db: drizzle(fault.d1), files }, deadline);
+    const first = await rows();
+    expect(first.map((row) => row.status)).toEqual([
+      ...Array.from({ length: 32 }, () => "expired"),
+      "uploading",
+      "uploading",
+    ]);
+    expect(await env.FILES.head(lostClaim)).not.toBeNull();
+    expect(await env.FILES.head(failedDelete)).not.toBeNull();
+    expect(await env.FILES.head(lostDelete)).toBeNull();
+    expect(await env.FILES.head(cleared)).toBeNull();
+    await env.FILES.put(lostDelete, "synthetic late upload");
+
+    const next = new Date(deadline.getTime() + 10 * 60 * 1000);
+    await sweepEddSnapshots({ db, files: env.FILES }, next);
+    expect(await rows()).toEqual(
+      jobs.map(({ id }, index) => ({
+        id,
+        status: "expired",
+        finishedAt: (index < 32 ? deadline : next).toISOString(),
+      })),
+    );
+    for (const key of keys) expect(await env.FILES.head(key)).toBeNull();
   });
 });

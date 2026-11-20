@@ -67,6 +67,67 @@ describe("Private EDD snapshot storage", () => {
     expect(await readEddSnapshot(context, owned, content)).toBe(snapshot);
   });
 
+  it("rejects a read started before expiry whose R2 request sees a late PUT", async () => {
+    const owned = { ...ref, id: "imp_late_read" };
+    const key = `edd-snapshots/${owned.sellerId}/${owned.connectionId}/${owned.id}`;
+    let signal = () => {};
+    const entered = new Promise<void>((resolve) => {
+      signal = resolve;
+    });
+    let proceed = () => {};
+    const resume = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
+    const files = new Proxy(env.FILES, {
+      get(target, property) {
+        if (property === "get") {
+          return async (key: string) => {
+            signal();
+            await resume;
+            return target.get(key);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const deadline = Date.parse(owned.expiresAt);
+    let time = deadline - 1;
+    const pending = readEddSnapshot({ ...context, files, now: () => new Date(time) }, owned, {
+      size: file(snapshot).length,
+      sha256: await sha256Hex(snapshot),
+    });
+    const denied = expect(pending).rejects.toMatchObject({ status: 404 });
+    await entered;
+    time = deadline;
+    await env.FILES.put(key, snapshot);
+    proceed();
+    await denied;
+  });
+
+  it("does not send a PUT when the upload body finishes at the deadline", async () => {
+    const owned = { ...ref, id: "imp_late_body" };
+    const deadline = Date.parse(owned.expiresAt);
+    let time = deadline - 1;
+    const bytes = new TextEncoder().encode(snapshot);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        time = deadline;
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+    await expect(
+      storeEddSnapshot({ ...context, now: () => new Date(time) }, owned, {
+        length: bytes.length,
+        stream,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await env.FILES.head(`edd-snapshots/${owned.sellerId}/${owned.connectionId}/${owned.id}`),
+    ).toBeNull();
+  });
+
   it("refuses over-limit and mismatched lengths without making the snapshot readable", async () => {
     const body = file(snapshot);
     const missing = { ...ref, id: "imp_missing" };

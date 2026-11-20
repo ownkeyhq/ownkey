@@ -244,3 +244,22 @@ Before public integration, bound upload and planning work and return a diagnosti
 omits private source rows. Exercise replay under concurrent writes, mid-batch rollback, and hold
 enforcement on both account and seller checkout paths with an otherwise reusable checkout.
 The next stage covers billing verification and public import operations.
+
+### Private snapshot cleanup
+
+An EDD import job can read its snapshot for 24 hours from reservation. Completion closes the
+job and deletes its exact R2 object. The existing ten-minute Worker schedule expires abandoned
+jobs and retries exact deletes for closed jobs. Each tick takes up to 32 jobs, oldest attempt
+first. A failed or interrupted attempt goes behind earlier work when its D1 update committed.
+The schedule retains terminal receipts and revisits their keys because a PUT with an unknown
+outcome can commit after a successful delete. A write or read that crosses the deadline cannot
+make the snapshot readable after it.
+
+Before enabling uploads in each environment, require an R2 lifecycle rule on the private
+`FILES` bucket that deletes objects aged 24 hours under the exact prefix `edd-snapshots/`.
+Reserve this prefix for raw snapshots. Job receipts stay in D1, and release files use their
+seller prefix. Keep the other lifecycle rules intact. The rule covers an outage or a cleanup backlog.
+Cloudflare measures this age from object creation and applies expiration asynchronously. Ownkey's
+read deadline uses job reservation time, and completion and the scheduled sweep issue direct
+deletes. [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/),
+[R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).

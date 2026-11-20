@@ -1,7 +1,8 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import { connections, importRuns } from "../../db/schema";
 import { newId } from "../../ids";
+import { log } from "../../log";
 import type { OpContext } from "../../ops/context";
 import { Refusal, type Upload } from "../../ops/registry";
 import { eddSource, selectEddSources } from "./connection";
@@ -18,8 +19,11 @@ import {
 } from "./write";
 
 const lifetimeMs = 24 * 60 * 60 * 1000;
+const cleanupBatchSize = 32;
 const part = "snapshot";
 const source = "edd";
+const openStatuses = ["uploading", "ready"] as const;
+const terminalStatuses = ["done", "expired"] as const;
 
 const metadataSchema = z.object({
   brandId: z.string(),
@@ -28,13 +32,12 @@ const metadataSchema = z.object({
     .object({ size: z.int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })
     .optional(),
 });
-const statusSchema = z.enum(["uploading", "ready", "done", "expired"]);
+const statusSchema = z.enum([...openStatuses, ...terminalStatuses]);
 const cursorSchema = z.object({
   phase: z.enum(["entitlements", "history"]),
   offset: z.int().nonnegative(),
 });
 type Metadata = z.infer<typeof metadataSchema>;
-type Status = z.infer<typeof statusSchema>;
 type JobContext = Pick<OpContext, "db" | "d1" | "auth" | "now" | "files">;
 type JobRow = typeof importRuns.$inferSelect;
 
@@ -44,18 +47,21 @@ function admin(ctx: JobContext): void {
   }
 }
 
-function ownedJob(ctx: JobContext, id: string) {
-  return and(
-    eq(importRuns.id, id),
-    eq(importRuns.sellerId, ctx.auth.sellerId),
-    eq(importRuns.part, part),
-    eq(importRuns.source, source),
-  );
+function snapshotJobs() {
+  return and(eq(importRuns.part, part), eq(importRuns.source, source));
+}
+
+function ownedJob(sellerId: string, id: string) {
+  return and(snapshotJobs(), eq(importRuns.id, id), eq(importRuns.sellerId, sellerId));
 }
 
 async function loadJob(ctx: JobContext, id: string) {
   admin(ctx);
-  const [row] = await ctx.db.select().from(importRuns).where(ownedJob(ctx, id)).limit(1);
+  const [row] = await ctx.db
+    .select()
+    .from(importRuns)
+    .where(ownedJob(ctx.auth.sellerId, id))
+    .limit(1);
   if (!row) throw new Refusal("not_found", "No EDD import with that ID", 404);
   const { sellerId, connectionId, startedAt } = row;
   const ref: EddSnapshotRef = {
@@ -85,14 +91,14 @@ function view(job: Job) {
 
 function sameCheckpoint(ctx: JobContext, row: JobRow) {
   return and(
-    ownedJob(ctx, row.id),
+    ownedJob(ctx.auth.sellerId, row.id),
     eq(importRuns.status, row.status),
     row.cursor === null ? isNull(importRuns.cursor) : eq(importRuns.cursor, row.cursor),
   );
 }
 
-function terminal(status: Status): boolean {
-  return status === "done" || status === "expired";
+function terminal(status: string): boolean {
+  return terminalStatuses.some((closed) => closed === status);
 }
 
 async function expireOrClean(ctx: JobContext, job: Job): Promise<Job> {
@@ -102,11 +108,61 @@ async function expireOrClean(ctx: JobContext, job: Job): Promise<Job> {
     await ctx.db
       .update(importRuns)
       .set({ status: "expired", finishedAt: now, updatedAt: now })
-      .where(and(ownedJob(ctx, job.row.id), eq(importRuns.status, job.status)));
+      .where(
+        and(ownedJob(ctx.auth.sellerId, job.row.id), inArray(importRuns.status, openStatuses)),
+      );
     current = await loadJob(ctx, job.row.id);
   }
   if (terminal(current.status)) await removeEddSnapshot(ctx.files, current.ref);
   return current;
+}
+
+export async function sweepEddSnapshots(ctx: Pick<JobContext, "db" | "files">, now: Date) {
+  const attemptedAt = now.toISOString();
+  const cutoff = new Date(now.getTime() - lifetimeMs).toISOString();
+  const rows = await ctx.db
+    .select({
+      id: importRuns.id,
+      sellerId: importRuns.sellerId,
+      connectionId: importRuns.connectionId,
+      status: importRuns.status,
+      updatedAt: importRuns.updatedAt,
+    })
+    .from(importRuns)
+    .where(
+      and(
+        snapshotJobs(),
+        or(
+          and(inArray(importRuns.status, terminalStatuses), lt(importRuns.updatedAt, attemptedAt)),
+          and(inArray(importRuns.status, openStatuses), lte(importRuns.startedAt, cutoff)),
+        ),
+      ),
+    )
+    .orderBy(importRuns.updatedAt, importRuns.id)
+    .limit(cleanupBatchSize);
+
+  for (const row of rows) {
+    try {
+      const [claimed] = await ctx.db
+        .update(importRuns)
+        .set({
+          updatedAt: attemptedAt,
+          ...(terminal(row.status) ? {} : { status: "expired", finishedAt: attemptedAt }),
+        })
+        .where(
+          and(
+            ownedJob(row.sellerId, row.id),
+            eq(importRuns.connectionId, row.connectionId),
+            eq(importRuns.status, row.status),
+            eq(importRuns.updatedAt, row.updatedAt),
+          ),
+        )
+        .returning({ id: importRuns.id });
+      if (claimed) await removeEddSnapshot(ctx.files, row);
+    } catch {
+      log("warn", "EDD snapshot cleanup attempt failed");
+    }
+  }
 }
 
 export async function reserveEddJob(ctx: JobContext, connectionId: string) {
@@ -128,6 +184,7 @@ export async function reserveEddJob(ctx: JobContext, connectionId: string) {
     status: "uploading",
     report,
     startedAt: now,
+    updatedAt: now,
   });
   return view(await loadJob(ctx, id));
 }
@@ -141,7 +198,7 @@ export async function uploadEddJob(ctx: JobContext, id: string, upload: Upload) 
   await ctx.db
     .update(importRuns)
     .set({ status: "ready", report, updatedAt: ctx.now().toISOString() })
-    .where(and(ownedJob(ctx, id), eq(importRuns.status, "uploading")));
+    .where(and(ownedJob(ctx.auth.sellerId, id), eq(importRuns.status, "uploading")));
 
   const current = await expireOrClean(ctx, await loadJob(ctx, id));
   if (terminal(current.status)) return view(current);

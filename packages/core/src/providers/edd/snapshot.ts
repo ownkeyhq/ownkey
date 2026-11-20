@@ -19,23 +19,24 @@ export interface EddSnapshotContent {
   sha256: string;
 }
 
-function snapshotKey(ctx: SnapshotContext, ref: EddSnapshotRef): string {
+type SnapshotIdentity = Omit<EddSnapshotRef, "expiresAt">;
+
+function assertSnapshotAccess(ctx: SnapshotContext, ref: EddSnapshotRef): void {
   if (ctx.auth.scope !== "admin") {
     throw new Refusal("forbidden", "An admin key is required for EDD imports", 403);
   }
   if (ctx.auth.sellerId !== ref.sellerId || !(Date.parse(ref.expiresAt) > ctx.now().getTime())) {
     throw new Refusal("not_found", "No available EDD snapshot", 404);
   }
-  return snapshotStorageKey(ref);
 }
 
-function snapshotStorageKey(ref: EddSnapshotRef): string {
+function snapshotStorageKey(ref: SnapshotIdentity): string {
   return ["edd-snapshots", ref.sellerId, ref.connectionId, ref.id]
     .map(encodeURIComponent)
     .join("/");
 }
 
-export async function removeEddSnapshot(files: R2Bucket, ref: EddSnapshotRef): Promise<void> {
+export async function removeEddSnapshot(files: R2Bucket, ref: SnapshotIdentity): Promise<void> {
   await files.delete(snapshotStorageKey(ref));
 }
 
@@ -93,10 +94,12 @@ export async function storeEddSnapshot(
   ref: EddSnapshotRef,
   upload: Upload,
 ): Promise<EddSnapshotContent> {
-  const key = snapshotKey(ctx, ref);
+  assertSnapshotAccess(ctx, ref);
+  const key = snapshotStorageKey(ref);
   const bytes = await readBytes(upload);
   decode(bytes);
   const sha256 = await sha256Hex(bytes);
+  assertSnapshotAccess(ctx, ref);
   const stored = await ctx.files.put(key, bytes, {
     onlyIf: new Headers({ "If-None-Match": "*" }),
     httpMetadata: { contentType: "application/json" },
@@ -113,8 +116,8 @@ export async function readEddSnapshot(
   ref: EddSnapshotRef,
   content: EddSnapshotContent,
 ): Promise<string> {
-  const key = snapshotKey(ctx, ref);
-  const object = await ctx.files.get(key);
+  assertSnapshotAccess(ctx, ref);
+  const object = await ctx.files.get(snapshotStorageKey(ref));
   if (!object) throw new Refusal("not_found", "No available EDD snapshot", 404);
   if (object.size !== content.size || object.size < 1 || object.size > snapshotBytes) {
     await object.body.cancel().catch(() => {});
@@ -123,5 +126,7 @@ export async function readEddSnapshot(
 
   const bytes = await readBytes({ length: object.size, stream: object.body });
   if ((await sha256Hex(bytes)) !== content.sha256) throw changedSnapshot();
-  return decode(bytes);
+  const text = decode(bytes);
+  assertSnapshotAccess(ctx, ref);
+  return text;
 }
