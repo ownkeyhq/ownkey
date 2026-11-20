@@ -154,6 +154,7 @@ export interface NewPayment {
   money: ProviderMoney | null;
   paidAt: string;
   importedAt: string | null;
+  onlyIf?: SQL;
 }
 
 // The Worker can run before the payment money migration has reached its database.
@@ -176,9 +177,10 @@ export function insertPayment(d1: D1Database, p: NewPayment, now: string): State
       (id, seller_id, customer_id, license_id, connection_id, checkout_id, external_payment_id,
        external_subscription_id, external_order_id, kind, amount, currency, paid_at, imported_at,
        created_at, updated_at${moneyColumns})
-    VALUES (${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
+    SELECT ${p.id}, ${p.sellerId}, ${p.customerId}, ${p.license}, ${p.connectionId},
        ${p.checkoutId ?? null}, ${p.externalPaymentId}, ${p.externalSubscriptionId}, ${p.externalOrderId}, ${p.kind},
-       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now}${moneyValues})
+       ${p.amount}, ${p.currency}, ${p.paidAt}, ${p.importedAt}, ${now}, ${now}${moneyValues}
+    WHERE ${p.onlyIf ?? sql`1`}
     ON CONFLICT (connection_id, external_payment_id) DO UPDATE SET
       license_id = coalesce(payments.license_id, excluded.license_id),
       customer_id = coalesce(payments.customer_id, excluded.customer_id),
