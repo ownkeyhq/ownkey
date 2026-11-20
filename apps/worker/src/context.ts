@@ -96,6 +96,9 @@ export const requireSecretKey: MiddlewareHandler<AppEnv> = async (c, next) => {
       keyModeFor(c.env.ENVIRONMENT),
       new Date(),
     );
+    if (auth.scope === "proxy") {
+      throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
+    }
     if (touch) {
       c.executionCtx.waitUntil(
         Promise.resolve(touch).catch((error: unknown) =>

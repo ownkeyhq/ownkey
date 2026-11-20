@@ -1220,7 +1220,7 @@ export interface operations {
                             /** @description the first 12 characters of the key */
                             prefix: string;
                             /** @enum {string} */
-                            scope: "admin" | "read";
+                            scope: "admin" | "read" | "proxy";
                             last_used_at: string | null;
                             revoked_at: string | null;
                             created_at: string;
@@ -1326,7 +1326,7 @@ export interface operations {
                         /** @description the first 12 characters of the key */
                         prefix: string;
                         /** @enum {string} */
-                        scope: "admin" | "read";
+                        scope: "admin" | "read" | "proxy";
                         last_used_at: string | null;
                         revoked_at: string | null;
                         created_at: string;

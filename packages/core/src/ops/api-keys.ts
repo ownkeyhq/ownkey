@@ -12,7 +12,7 @@ const apiKeyOut = z.object({
   id: z.string(),
   name: z.string(),
   prefix: z.string().describe("the first 12 characters of the key"),
-  scope,
+  scope: z.enum([...scope.options, "proxy"]),
   last_used_at: z.string().nullable(),
   revoked_at: z.string().nullable(),
   ...timestamps,
@@ -54,7 +54,7 @@ export const apiKeyOps = [
     summary: "Create a secret key. The response is the only time the key is shown.",
     scope: "admin",
     input: z.object({ name: z.string().min(1).max(120), scope }),
-    output: apiKeyOut.extend({ key: z.string() }),
+    output: apiKeyOut.extend({ key: z.string(), scope }),
     http: { method: "POST", path: "/v1/api-keys" },
     handler: async (ctx, input) => {
       const key = generateApiKey(ctx.keyMode);
@@ -69,7 +69,7 @@ export const apiKeyOps = [
       });
       const [row] = await ctx.db.select().from(apiKeys).where(eq(apiKeys.id, keyId));
       if (!row) throw new Error("api key vanished after insert");
-      return { ...toApiKey(row), key };
+      return { ...toApiKey(row), key, scope: input.scope };
     },
   }),
   defineOp({

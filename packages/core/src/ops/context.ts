@@ -7,7 +7,7 @@ export type Db = DrizzleD1Database<Record<string, never>>;
 
 export interface Auth {
   sellerId: string;
-  scope: Scope;
+  scope: Scope | "proxy";
   apiKeyId: string;
   customerId?: string;
 }
