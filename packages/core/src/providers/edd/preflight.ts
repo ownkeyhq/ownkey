@@ -44,9 +44,14 @@ async function verifyMappings(
   sellerId: string,
   brandId: string,
   mappings: Pick<z.output<typeof planRequest>, "customers" | "products">,
+  maxQueries = Infinity,
 ) {
-  const customerIds = new Set(mappings.customers.map((row) => row.customerId));
-  for (const ids of chunks([...customerIds], 1)) {
+  const customerGroups = chunks([...new Set(mappings.customers.map((row) => row.customerId))], 1);
+  const planGroups = chunks([...new Set(mappings.products.map((row) => row.planId))], 1);
+  if (customerGroups.length + planGroups.length > maxQueries) {
+    throw new Refusal("mapping_query_limit", "EDD mappings exceed the writer query limit", 422);
+  }
+  for (const ids of customerGroups) {
     const owned = await db
       .select({ id: customers.id })
       .from(customers)
@@ -61,8 +66,7 @@ async function verifyMappings(
   }
 
   const mappedProducts = new Map<string, string>();
-  const planIds = [...new Set(mappings.products.map((row) => row.planId))];
-  for (const ids of chunks(planIds, 1)) {
+  for (const ids of planGroups) {
     const owned = await db
       .select({ id: plans.id, productId: plans.productId })
       .from(plans)
@@ -156,17 +160,35 @@ async function licenseConflicts(
 export async function planEddImportForSeller(
   { db, auth }: PlanningContext,
   request: unknown,
-  { checkConflicts = true }: { checkConflicts?: boolean } = {},
+  {
+    checkConflicts = true,
+    maxMappingQueries,
+    expectedSource,
+  }: {
+    checkConflicts?: boolean;
+    maxMappingQueries?: number;
+    expectedSource?: { connectionId: string; brandId: string; storeSlug: string };
+  } = {},
 ) {
   if (auth.scope !== "admin") {
     throw new Refusal("forbidden", "Planning an EDD import needs an admin key", 403);
   }
   const input = planRequest.parse(request);
   const { sellerId } = auth;
+  if (expectedSource && input.connectionId !== expectedSource.connectionId) {
+    throw new Refusal("source_or_mapping_changed", "EDD import source changed", 409);
+  }
   const [row] = await selectEddSources(db, sellerId, eq(connections.id, input.connectionId));
   const source = eddSource.safeParse(row);
   if (!source.success) {
     throw new Refusal("not_found", "No such EDD import source", 404);
+  }
+  if (
+    expectedSource &&
+    (expectedSource.brandId !== source.data.brand_id ||
+      expectedSource.storeSlug !== source.data.slug)
+  ) {
+    throw new Refusal("source_or_mapping_changed", "EDD import source changed", 409);
   }
 
   let snapshot: ReturnType<typeof parseEddExport>;
@@ -175,7 +197,7 @@ export async function planEddImportForSeller(
   } catch {
     throw new Refusal("invalid_input", "Invalid EDD export JSON or schema");
   }
-  await verifyMappings(db, sellerId, source.data.brand_id, input);
+  await verifyMappings(db, sellerId, source.data.brand_id, input, maxMappingQueries);
   const plan = planEddImport(snapshot, {
     customers: input.customers,
     products: input.products,

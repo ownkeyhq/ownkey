@@ -5,9 +5,15 @@ import { newId } from "../../ids";
 import { statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
+import { isoTime } from "../../ops/shared";
 import { eddLicenseRef, selectEddSources } from "./connection";
 import { planEddImportForSeller } from "./preflight";
-import { type EddEntitlementBinding, writeEddHistoricalSale } from "./write-history";
+import {
+  type EddEntitlementBinding,
+  type EddEntitlementIdentity,
+  findEddEntitlementBindings,
+  writeEddHistoricalSale,
+} from "./write-history";
 
 type Context = Pick<OpContext, "db" | "d1" | "auth" | "now">;
 type Plan = Awaited<ReturnType<typeof planEddImportForSeller>>;
@@ -27,6 +33,20 @@ type WriteResult =
   | { outcome: "imported"; licenseId: string; activationCount: number }
   | { outcome: "replayed"; licenseId: string }
   | { outcome: "skipped"; code: string };
+
+export type EddWriteProvenance = Pick<Plan, "connectionId" | "brandId" | "storeSlug"> & {
+  sellerId: string;
+  snapshotDigest: string;
+  acceptedAt: string;
+};
+type Position = { phase: "entitlements" | "history"; offset: number } | { phase: "complete" };
+export type EddWriteCheckpoint = { provenance: EddWriteProvenance; position: Position };
+
+const maxItems = 256;
+const maxMappingQueries = 160;
+const maxSliceWork = 1024;
+const maxHistoryBindingBytes = 1_000_000;
+const maxSourceIdLength = 20;
 
 const historyOnly = new Set([
   "missing_source_order",
@@ -79,6 +99,16 @@ function importSites(plan: Plan) {
     else sites.set(source.license_id, [activation]);
   }
   return { sites, issues };
+}
+
+function eligibleEntitlement(row: Candidate, issues: Map<string, string>, at: string) {
+  const code = issues.get(row.source.id);
+  const facts = entitlement(row, at);
+  return code || !facts ? { code: code ?? "inconsistent_entitlement" } : { facts };
+}
+
+function entitlementIdentity(row: Candidate, { productId, planId }: Entitlement) {
+  return { sourceId: row.source.id, keyNormalized: row.keyNormalized, productId, planId };
 }
 
 async function writeLicense(
@@ -179,16 +209,22 @@ async function writeLicense(
         ? { outcome: "imported", licenseId, activationCount: sites.length }
         : { outcome: "replayed", licenseId: result.licenseId };
     }
-    return { outcome: "skipped", code: result?.code ?? "write_failed" };
+    return {
+      outcome: "skipped",
+      code: result?.code === "matched" ? "write_failed" : (result?.code ?? "write_failed"),
+    };
   } catch {
     return { outcome: "skipped", code: "write_failed" };
   }
 }
 
-export async function writeEddImportForSeller(ctx: Context, request: unknown) {
-  let plan: Plan;
+async function planWrite(ctx: Context, request: unknown, provenance?: EddWriteProvenance) {
   try {
-    plan = await planEddImportForSeller(ctx, request, { checkConflicts: false });
+    const plan = await planEddImportForSeller(ctx, request, {
+      checkConflicts: false,
+      ...(provenance && { maxMappingQueries, expectedSource: provenance }),
+    });
+    return { ok: true as const, plan };
   } catch (error) {
     const code =
       error instanceof Refusal
@@ -198,6 +234,12 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
           : "planning_failed";
     return { ok: false as const, code };
   }
+}
+
+export async function writeEddImportForSeller(ctx: Context, request: unknown) {
+  const planned = await planWrite(ctx, request);
+  if (!planned.ok) return planned;
+  const { plan } = planned;
 
   const at = ctx.now().toISOString();
   const issues = issuesById(plan, "license");
@@ -206,20 +248,16 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
   const bindings = new Map<string, EddEntitlementBinding>();
   for (const row of plan.licenses) {
     const sourceId = row.source.id;
-    const code = issues.get(sourceId);
-    const facts = entitlement(row, at);
+    const eligible = eligibleEntitlement(row, issues, at);
     const result: WriteResult =
-      code || !facts
-        ? { outcome: "skipped", code: code ?? "inconsistent_entitlement" }
-        : await writeLicense(ctx, plan, row, facts, sites.get(sourceId) ?? [], at);
+      "code" in eligible
+        ? { outcome: "skipped", code: eligible.code }
+        : await writeLicense(ctx, plan, row, eligible.facts, sites.get(sourceId) ?? [], at);
     results.push({ sourceId, ...result });
-    if (facts && result.outcome !== "skipped") {
+    if ("facts" in eligible && result.outcome !== "skipped") {
       bindings.set(sourceId, {
-        sourceId,
+        ...entitlementIdentity(row, eligible.facts),
         licenseId: result.licenseId,
-        keyNormalized: row.keyNormalized,
-        productId: facts.productId,
-        planId: facts.planId,
       });
     }
   }
@@ -250,4 +288,200 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
     activationIssues: [...siteIssues].map(([sourceId, code]) => ({ sourceId, code })),
     historicalPayments,
   };
+}
+
+type SliceOutcome = { outcome: "imported" | "replayed" } | { outcome: "skipped"; code: string };
+type SliceItem = ({ code: string } | { work: number; write: () => Promise<SliceOutcome> }) & {
+  activationIssues?: string[];
+};
+
+function* entitlementItems(
+  ctx: Context,
+  plan: Plan,
+  at: string,
+  issues: Map<string, string>,
+  rows: Candidate[],
+): Generator<SliceItem> {
+  const { sites, issues: siteIssues } = importSites(plan);
+  const activationIssues = new Map<string, string[]>();
+  for (const { source } of plan.activations) {
+    const code = siteIssues.get(source.id);
+    if (!code) continue;
+    const codes = activationIssues.get(source.license_id);
+    if (codes) codes.push(code);
+    else activationIssues.set(source.license_id, [code]);
+  }
+  for (const row of rows) {
+    const codes = activationIssues.get(row.source.id) ?? [];
+    const eligible = eligibleEntitlement(row, issues, at);
+    if ("code" in eligible) {
+      yield { code: eligible.code, activationIssues: codes };
+      continue;
+    }
+    if (row.source.id.length > maxSourceIdLength) {
+      yield { code: "slice_item_limit" };
+      continue;
+    }
+    const activations = sites.get(row.source.id) ?? [];
+    yield {
+      work: 4 + activations.length,
+      activationIssues: codes,
+      write: () => writeLicense(ctx, plan, row, eligible.facts, activations, at),
+    };
+  }
+}
+
+function* historyItems(
+  ctx: Context,
+  plan: Plan,
+  at: string,
+  issues: Map<string, string>,
+  rows: Plan["historicalSales"],
+): Generator<SliceItem> {
+  const identities = new Map<string, EddEntitlementIdentity>();
+  for (const row of plan.licenses) {
+    const eligible = eligibleEntitlement(row, issues, at);
+    if ("facts" in eligible)
+      identities.set(row.source.id, entitlementIdentity(row, eligible.facts));
+  }
+  for (const projected of rows) {
+    if ("code" in projected) {
+      yield projected;
+      continue;
+    }
+    const { sale } = projected;
+    if (sale.paidAt > at) {
+      yield { code: "unresolved_payment_date" };
+      continue;
+    }
+    const work = 4 + sale.sourceLicenseIds.length;
+    if (work > maxSliceWork || sale.sourceId.length > maxSourceIdLength) {
+      yield { code: "slice_item_limit" };
+      continue;
+    }
+    const expected = sale.sourceLicenseIds.flatMap((id) => identities.get(id) ?? []);
+    if (expected.length !== sale.sourceLicenseIds.length) {
+      yield { code: "unresolved_entitlement_binding" };
+      continue;
+    }
+    if (expected.some(({ sourceId }) => sourceId.length > maxSourceIdLength)) {
+      yield { code: "slice_item_limit" };
+      continue;
+    }
+    yield {
+      work,
+      async write() {
+        const bindings = await findEddEntitlementBindings(ctx, plan, sale.customerId, expected);
+        return bindings
+          ? writeEddHistoricalSale(ctx, plan, sale, bindings, at, maxHistoryBindingBytes)
+          : { outcome: "skipped", code: "unresolved_entitlement_binding" };
+      },
+    };
+  }
+}
+
+function sliceFailure(code: string, retryable = false) {
+  return { ok: false as const, code, retryable };
+}
+
+function sameProvenance(left: EddWriteProvenance, right: EddWriteProvenance) {
+  return (
+    left.sellerId === right.sellerId &&
+    left.connectionId === right.connectionId &&
+    left.brandId === right.brandId &&
+    left.storeSlug === right.storeSlug &&
+    left.snapshotDigest === right.snapshotDigest &&
+    left.acceptedAt === right.acceptedAt
+  );
+}
+
+// Job storage verifies the digest of the immutable snapshot and mappings before invoking the writer.
+export async function writeEddImportSliceForSeller(
+  ctx: Context,
+  request: unknown,
+  provenance: EddWriteProvenance,
+  previous?: EddWriteCheckpoint,
+  limit = maxItems,
+) {
+  if (ctx.auth.scope !== "admin" || ctx.auth.sellerId !== provenance.sellerId) {
+    return sliceFailure("forbidden");
+  }
+  if (previous && !sameProvenance(previous.provenance, provenance)) {
+    return sliceFailure("snapshot_provenance_changed");
+  }
+  if (!isoTime.safeParse(provenance.acceptedAt).success) {
+    return sliceFailure("invalid_snapshot_time");
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxItems) {
+    return sliceFailure("invalid_slice_limit");
+  }
+  const start = previous?.position ?? { phase: "entitlements", offset: 0 };
+  const summary = {
+    phase: start.phase,
+    applied: 0,
+    skipped: {} as Record<string, number>,
+    activationIssues: {} as Record<string, number>,
+  };
+  const advanced = (position: Position) => ({
+    ok: true as const,
+    checkpoint: { provenance, position },
+    summary,
+  });
+  if (start.phase === "complete") return advanced(start);
+
+  const planned = await planWrite(ctx, request, provenance);
+  if (!planned.ok) return sliceFailure(planned.code, planned.code === "planning_failed");
+  const { plan } = planned;
+  const at = new Date(provenance.acceptedAt).toISOString();
+  const issues = issuesById(plan, "license");
+  const length =
+    start.phase === "entitlements" ? plan.licenses.length : plan.historicalSales.length;
+  if (!Number.isSafeInteger(start.offset) || start.offset < 0 || start.offset > length) {
+    return sliceFailure("invalid_slice_cursor");
+  }
+  const end = start.offset + limit;
+  const items =
+    start.phase === "entitlements"
+      ? entitlementItems(ctx, plan, at, issues, plan.licenses.slice(start.offset, end))
+      : historyItems(ctx, plan, at, issues, plan.historicalSales.slice(start.offset, end));
+
+  let offset = start.offset;
+  let remainingWork = maxSliceWork;
+  for (const item of items) {
+    let result: SliceOutcome;
+    if ("code" in item) {
+      result = { outcome: "skipped", code: item.code };
+    } else {
+      if (item.work > maxSliceWork) return sliceFailure("slice_item_limit");
+      if (item.work > remainingWork) break;
+      remainingWork -= item.work;
+      try {
+        result = await item.write();
+      } catch {
+        return sliceFailure("binding_lookup_failed", true);
+      }
+    }
+
+    if (result.outcome === "skipped") {
+      const { code } = result;
+      if (code === "write_failed" || code === "historical_payment_write_failed") {
+        return sliceFailure(code, true);
+      }
+      if (code === "slice_item_limit" || code === "source_or_mapping_changed") {
+        return sliceFailure(code);
+      }
+      summary.skipped[code] = (summary.skipped[code] ?? 0) + 1;
+    } else {
+      summary.applied++;
+    }
+    for (const code of item.activationIssues ?? []) {
+      summary.activationIssues[code] = (summary.activationIssues[code] ?? 0) + 1;
+    }
+    offset++;
+  }
+
+  if (offset < length) return advanced({ phase: start.phase, offset });
+  return advanced(
+    start.phase === "entitlements" ? { phase: "history", offset: 0 } : { phase: "complete" },
+  );
 }

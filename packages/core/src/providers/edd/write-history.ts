@@ -12,23 +12,79 @@ type Source = Pick<
   Awaited<ReturnType<typeof planEddImportForSeller>>,
   "connectionId" | "brandId" | "storeSlug"
 >;
-export type EddEntitlementBinding = {
+export type EddEntitlementIdentity = {
   sourceId: string;
-  licenseId: string;
   keyNormalized: string;
   productId: string;
   planId: string;
 };
+export type EddEntitlementBinding = EddEntitlementIdentity & { licenseId: string };
 
 const orderLicenseRef = "edd-order-license";
 
+function expectedBindings(rows: string) {
+  return sql`SELECT
+    json_extract(value, '$.sourceId') AS source_id,
+    json_extract(value, '$.licenseId') AS license_id,
+    json_extract(value, '$.keyNormalized') AS key_normalized,
+    json_extract(value, '$.productId') AS product_id,
+    json_extract(value, '$.planId') AS plan_id,
+    json_extract(value, '$.refId') AS ref_id,
+    json_extract(value, '$.refKey') AS ref_key
+    FROM json_each(${rows})`;
+}
+
+function boundEntitlement(
+  sellerId: string,
+  { brandId, connectionId }: Source,
+  customerId: string,
+  target = sql``,
+) {
+  return sql`SELECT l.id FROM external_refs r
+    JOIN licenses l ON l.id = r.target_id AND l.seller_id = r.seller_id
+    JOIN products p ON p.id = l.product_id AND p.seller_id = l.seller_id
+    JOIN plans pl ON pl.id = l.plan_id AND pl.seller_id = p.seller_id AND pl.product_id = p.id
+    JOIN plan_grants g ON g.plan_id = pl.id AND g.seller_id = p.seller_id AND g.product_id = p.id
+    JOIN license_periods ip ON ip.id = 'per_' || substr(l.id, 5) AND ip.seller_id = l.seller_id
+      AND ip.license_id = l.id AND ip.payment_id IS NULL
+    WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId}
+      AND r.kind = ${eddLicenseRef} AND r.external_id = e.source_id
+      AND l.key_normalized = e.key_normalized
+      AND l.source = 'edd' AND (l.external_license_id IS NULL OR l.external_license_id = e.source_id)
+      AND l.customer_id = ${customerId} AND l.product_id = e.product_id AND l.plan_id = e.plan_id
+      AND p.brand_id = ${brandId} ${target}`;
+}
+
+export async function findEddEntitlementBindings(
+  { d1, auth: { sellerId } }: Context,
+  source: Source,
+  customerId: string,
+  identities: EddEntitlementIdentity[],
+) {
+  const { results } = await statement(
+    d1,
+    sql`WITH expected AS (${expectedBindings(JSON.stringify(identities))})
+      SELECT e.source_id AS sourceId, (${boundEntitlement(sellerId, source, customerId)}) AS licenseId
+      FROM expected e`,
+  ).all<{ sourceId: string; licenseId: string | null }>();
+  if (results.length !== identities.length) throw new Error("Incomplete EDD binding lookup");
+  const bySource = new Map(results.map(({ sourceId, licenseId }) => [sourceId, licenseId]));
+  const bindings = identities.flatMap((identity) => {
+    const licenseId = bySource.get(identity.sourceId);
+    return licenseId ? [{ ...identity, licenseId }] : [];
+  });
+  return bindings.length === identities.length ? bindings : null;
+}
+
 export async function writeEddHistoricalSale(
   { db, d1, auth: { sellerId } }: Context,
-  { connectionId, brandId, storeSlug }: Source,
+  sourceIdentity: Source,
   { sourceId, customerId, kind, amount, currency, paidAt }: EddHistoricalSale,
   bindings: EddEntitlementBinding[],
   at: string,
+  maxBindingBytes = Infinity,
 ) {
+  const { connectionId, brandId, storeSlug } = sourceIdentity;
   const externalPaymentId = `edd-order:${sourceId}`;
   const licenseId = bindings.length === 1 ? (bindings[0]?.licenseId ?? null) : null;
   const paymentId = newId("pay");
@@ -39,15 +95,10 @@ export async function writeEddHistoricalSale(
       refKey: `${sourceId}:${binding.sourceId}`,
     })),
   );
-  const expected = sql`SELECT
-    json_extract(value, '$.sourceId') AS source_id,
-    json_extract(value, '$.licenseId') AS license_id,
-    json_extract(value, '$.keyNormalized') AS key_normalized,
-    json_extract(value, '$.productId') AS product_id,
-    json_extract(value, '$.planId') AS plan_id,
-    json_extract(value, '$.refId') AS ref_id,
-    json_extract(value, '$.refKey') AS ref_key
-    FROM json_each(${rows})`;
+  if (maxBindingBytes !== Infinity && new TextEncoder().encode(rows).byteLength > maxBindingBytes) {
+    return { outcome: "skipped" as const, code: "slice_item_limit" };
+  }
+  const expected = expectedBindings(rows);
   const source = selectEddSources(
     db,
     sellerId,
@@ -61,19 +112,7 @@ export async function writeEddHistoricalSale(
     AND EXISTS (SELECT 1 FROM customers WHERE id = ${customerId} AND seller_id = ${sellerId})
     AND NOT EXISTS (
       SELECT 1 FROM expected e WHERE NOT EXISTS (
-        SELECT 1 FROM external_refs r
-        JOIN licenses l ON l.id = r.target_id AND l.seller_id = r.seller_id
-        JOIN products p ON p.id = l.product_id AND p.seller_id = l.seller_id
-        JOIN plans pl ON pl.id = l.plan_id AND pl.seller_id = p.seller_id AND pl.product_id = p.id
-        JOIN plan_grants g ON g.plan_id = pl.id AND g.seller_id = p.seller_id AND g.product_id = p.id
-        JOIN license_periods ip ON ip.id = 'per_' || substr(l.id, 5) AND ip.seller_id = l.seller_id
-          AND ip.license_id = l.id AND ip.payment_id IS NULL
-        WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId}
-          AND r.kind = ${eddLicenseRef} AND r.external_id = e.source_id
-          AND l.id = e.license_id AND l.key_normalized = e.key_normalized
-          AND l.source = 'edd' AND (l.external_license_id IS NULL OR l.external_license_id = e.source_id)
-          AND l.customer_id = ${customerId} AND l.product_id = e.product_id AND l.plan_id = e.plan_id
-          AND p.brand_id = ${brandId}
+        ${boundEntitlement(sellerId, sourceIdentity, customerId, sql`AND l.id = e.license_id`)}
       )
     )`;
   const otherPayment = sql`EXISTS (
@@ -82,7 +121,8 @@ export async function writeEddHistoricalSale(
   )`;
   const orderRefs = sql`SELECT seller_id, external_id, target_id FROM external_refs
     WHERE connection_id = ${connectionId} AND kind = ${orderLicenseRef}
-      AND external_id >= ${`${sourceId}:`} AND external_id < ${`${sourceId};`}`;
+      AND external_id >= ${`${sourceId}:`} AND external_id < ${`${sourceId};`}
+    LIMIT ${bindings.length + 1}`;
   try {
     const [insert, , read] = await d1.batch<{ code: string }>([
       statement(
@@ -124,6 +164,10 @@ export async function writeEddHistoricalSale(
                   AND r.external_id = e.ref_key AND r.target_id = e.license_id
               )
             ) THEN 'matched'
+          WHEN NOT EXISTS (
+            SELECT 1 FROM payments WHERE connection_id = ${connectionId}
+              AND external_payment_id = ${externalPaymentId}
+          ) AND NOT EXISTS (SELECT 1 FROM order_refs) THEN 'historical_payment_write_failed'
           ELSE 'historical_payment_collision'
         END AS code`,
       ),

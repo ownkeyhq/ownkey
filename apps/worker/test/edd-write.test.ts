@@ -14,10 +14,15 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "../../../packages/core/src/encoding";
 import { settle } from "../../../packages/core/src/licenses/ledger";
 import { eddSourceFields } from "../../../packages/core/src/providers/edd/connection";
 import { parseEddExport } from "../../../packages/core/src/providers/edd/source";
-import { writeEddImportForSeller } from "../../../packages/core/src/providers/edd/write";
+import {
+  type EddWriteCheckpoint,
+  writeEddImportForSeller,
+  writeEddImportSliceForSeller,
+} from "../../../packages/core/src/providers/edd/write";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
 import { api, type Seller, seedCatalog, seedSeller, upload } from "./helpers";
 import { fakeProviders, seedPolarWorld } from "./polar";
@@ -1238,6 +1243,12 @@ describe("EDD historical sales writer", () => {
     expect(await write()).toMatchObject({
       historicalPayments: [...testOrders.slice(0, 2), { orderIndex: 3, outcome: "replayed" }],
     });
+    const bounded = await writerJob(world, request, importedAt);
+    const history = checkpoint(await bounded.run());
+    expect(await bounded.run(history)).toMatchObject({
+      checkpoint: { position: { phase: "complete" } },
+      summary: { phase: "history", applied: 1, skipped: { test_order: 2 } },
+    });
     await env.DB.batch(settle(env.DB, sql`${license.id}`, "2026-07-02T00:00:00.000Z"));
     expect(await stored(world.sellerId)).toEqual(settled);
     expect(
@@ -1276,5 +1287,362 @@ describe("EDD historical sales writer", () => {
         .from(checkouts)
         .where(and(eq(checkouts.sellerId, world.sellerId), eq(checkouts.licenseId, license.id))),
     ).toEqual([]);
+  });
+});
+
+async function writerJob(world: World, request = world.request, acceptedAt = at) {
+  const provenance = {
+    sellerId: world.sellerId,
+    connectionId: world.connectionId,
+    brandId: world.brandId,
+    storeSlug: "edd-fixture",
+    snapshotDigest: await sha256Hex(JSON.stringify(request)),
+    acceptedAt,
+  };
+  return {
+    provenance,
+    run(previous?: EddWriteCheckpoint, limit?: number, d1 = env.DB) {
+      return writeEddImportSliceForSeller(
+        { ...world.ctx, d1, db: drizzle(d1) },
+        request,
+        provenance,
+        previous,
+        limit,
+      );
+    },
+  };
+}
+
+function checkpoint(result: Awaited<ReturnType<typeof writeEddImportSliceForSeller>>) {
+  if (!result.ok) throw new Error(result.code);
+  return result.checkpoint;
+}
+
+type D1Fault = { beforeBatch: number } | { afterBatch: number } | { bindingLookup: true };
+
+function meteredD1(fault?: D1Fault) {
+  const stats = {
+    singles: 0,
+    batches: 0,
+    statements: 0,
+    rowsRead: 0,
+    rowsWritten: 0,
+    changes: 0,
+    maxBinds: 0,
+    maxBindBytes: 0,
+  };
+  const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  const bytes = new TextEncoder();
+  function record(result: D1Result) {
+    stats.rowsRead += result.meta.rows_read;
+    stats.rowsWritten += result.meta.rows_written;
+    stats.changes += result.meta.changes;
+  }
+  function track(statement: D1PreparedStatement, query: string) {
+    const tracked = new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind") {
+          return (...args: unknown[]) => {
+            stats.maxBinds = Math.max(stats.maxBinds, args.length);
+            for (const value of args) {
+              if (typeof value === "string") {
+                stats.maxBindBytes = Math.max(stats.maxBindBytes, bytes.encode(value).byteLength);
+              }
+            }
+            return track(target.bind(...args), query);
+          };
+        }
+        if (property === "raw" || property === "all") {
+          return async (...args: unknown[]) => {
+            stats.singles++;
+            stats.statements++;
+            if (fault && "bindingLookup" in fault && query.includes("AS sourceId, (SELECT l.id")) {
+              throw new Error("Synthetic binding read failure");
+            }
+            if (property === "all") {
+              const result = await target.all();
+              record(result);
+              return result;
+            }
+            return Reflect.apply(target.raw, target, args);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    originals.set(tracked, statement);
+    return tracked;
+  }
+
+  const d1 = new Proxy(env.DB, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (query: string) => track(target.prepare(query), query);
+      }
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          stats.batches++;
+          stats.statements += statements.length;
+          if (fault && "beforeBatch" in fault && fault.beforeBatch === stats.batches) {
+            throw new Error("Synthetic batch failure");
+          }
+          const result = await target.batch(statements.map((stmt) => originals.get(stmt) ?? stmt));
+          for (const row of result) record(row);
+          if (fault && "afterBatch" in fault && fault.afterBatch === stats.batches) {
+            throw new Error("Synthetic lost batch response");
+          }
+          return result;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { d1, stats };
+}
+
+async function importedState(world: World) {
+  const [licenses, periods, refs, sites, payments, subscriptions] = await stored(world.sellerId);
+  const sourceId = new Map(licenses.map((row) => [row.id, row.externalLicenseId]));
+  return {
+    licenses: licenses
+      .map((row) => [row.externalLicenseId, row.paidUntil, row.activationLimit])
+      .sort(),
+    periods: periods
+      .map((row) => [sourceId.get(row.licenseId), row.startsAt, row.endsAt, row.paymentId])
+      .sort(),
+    refs: refs
+      .map((row) => [row.kind, row.externalId, row.targetId && sourceId.get(row.targetId)])
+      .sort(),
+    sites: sites
+      .map((row) => [sourceId.get(row.licenseId), row.instanceId, row.deactivatedAt])
+      .sort(),
+    payments: payments
+      .map((row) => [
+        row.externalOrderId,
+        row.licenseId && sourceId.get(row.licenseId),
+        row.kind,
+        row.amount,
+        row.currency,
+        row.paidAt,
+        row.importedAt,
+      ])
+      .sort(),
+    subscriptions: subscriptions.length,
+  };
+}
+
+describe("bounded EDD writer", () => {
+  it("writes the same entitlements and complete shared payment as the original writer one item at a time", async () => {
+    const world = await seed();
+    const original = await seed();
+    const payload = saleSnapshot(true);
+    const request = historyRequest(world, payload, true);
+    expect(await original.write(historyRequest(original, payload, true))).toMatchObject(
+      historyOutcome("imported"),
+    );
+
+    const job = await writerJob(world, request);
+    const first = checkpoint(await job.run(undefined, 1));
+    expect(first.position).toEqual({ phase: "entitlements", offset: 1 });
+    expect((await stored(world.sellerId)).map((table) => table.length)).toEqual([1, 1, 1, 2, 0, 0]);
+    const second = checkpoint(await job.run(first, 1));
+    expect(second.position).toEqual({ phase: "history", offset: 0 });
+    expect((await stored(world.sellerId))[4]).toEqual([]);
+    const meter = meteredD1();
+    const sale = await job.run(second, 1, meter.d1);
+    expect(sale).toMatchObject({ summary: { phase: "history", applied: 1 } });
+    expect(meter.stats).toMatchObject({ singles: 4, batches: 1, statements: 7, changes: 3 });
+    const skip = await job.run(checkpoint(sale), 1);
+    expect(skip).toMatchObject({
+      summary: { phase: "history", applied: 0, skipped: { test_order: 1 } },
+    });
+    expect(checkpoint(await job.run(checkpoint(skip), 1)).position).toEqual({ phase: "complete" });
+    expect(await importedState(world)).toEqual(await importedState(original));
+  });
+
+  it("uses the exact verified snapshot and store identity on every phase", async () => {
+    const world = await seed();
+    const request = historyRequest(world, saleSnapshot(true), true);
+    const job = await writerJob(world, request);
+    const first = checkpoint(await job.run(undefined, 1));
+    const equal = await writerJob(world, structuredClone(request));
+    expect(checkpoint(await equal.run(first, 1)).position).toEqual({ phase: "history", offset: 0 });
+
+    const remapped = await writerJob(world, { ...request, products: request.products.slice(1) });
+    const wrongTime = await writerJob(world, request, "2026-04-02T00:00:00.000Z");
+    const unchanged = await stored(world.sellerId);
+    for (const different of [remapped, wrongTime]) {
+      const meter = meteredD1();
+      expect(await different.run(first, 1, meter.d1)).toEqual({
+        ok: false,
+        code: "snapshot_provenance_changed",
+        retryable: false,
+      });
+      expect(meter.stats.statements).toBe(0);
+    }
+    const other = await seed();
+    expect(await writeEddImportSliceForSeller(other.ctx, request, job.provenance, first)).toEqual({
+      ok: false,
+      code: "forbidden",
+      retryable: false,
+    });
+
+    await db
+      .update(connections)
+      .set({ externalStoreId: "changed-edd-fixture" })
+      .where(eq(connections.id, world.connectionId));
+    expect(await job.run(first, 1)).toEqual({
+      ok: false,
+      code: "source_or_mapping_changed",
+      retryable: false,
+    });
+    expect(await stored(world.sellerId)).toEqual(unchanged);
+  });
+
+  it("independently checks all historical bindings and retries a failed lookup", async () => {
+    const world = await seed();
+    const job = await writerJob(world, historyRequest(world, saleSnapshot(true), true));
+    const history = checkpoint(await job.run());
+    expect(history.position).toEqual({ phase: "history", offset: 0 });
+    const before = await stored(world.sellerId);
+    const failed = meteredD1({ bindingLookup: true });
+    expect(await job.run(history, 1, failed.d1)).toEqual({
+      ok: false,
+      code: "binding_lookup_failed",
+      retryable: true,
+    });
+    expect(failed.stats.batches).toBe(0);
+    expect(await stored(world.sellerId)).toEqual(before);
+
+    const [first, second] = before[0];
+    await db
+      .update(externalRefs)
+      .set({ targetId: first!.id })
+      .where(eq(externalRefs.targetId, second!.id));
+    const drifted = await stored(world.sellerId);
+    const invalid = meteredD1();
+    expect(await job.run(history, 1, invalid.d1)).toMatchObject({
+      summary: { phase: "history", applied: 0, skipped: { unresolved_entitlement_binding: 1 } },
+      checkpoint: { position: { phase: "history", offset: 1 } },
+    });
+    expect(invalid.stats.batches).toBe(0);
+    expect(await stored(world.sellerId)).toEqual(drifted);
+  });
+
+  it("rule-18: converges after three-stage interleavings of commit, lost response and concurrent replay", async () => {
+    const events = ["commit", "lose response", "race"] as const;
+    for (const first of events)
+      for (const second of events)
+        for (const third of events) {
+          const world = await seed();
+          const job = await writerJob(world, historyRequest(world, saleSnapshot(true), true));
+          let saved: EddWriteCheckpoint | undefined;
+          for (const event of [first, second, third]) {
+            const history = saved?.position.phase === "history";
+            const path = [first, second, third, saved?.position.phase ?? "initial", event].join(
+              " / ",
+            );
+            if (event === "lose response" && saved?.position.phase !== "complete") {
+              const lost = meteredD1({ afterBatch: history ? 1 : 2 });
+              expect(await job.run(saved, undefined, lost.d1), path).toEqual({
+                ok: false,
+                code: history ? "historical_payment_write_failed" : "write_failed",
+                retryable: true,
+              });
+            } else if (event === "race") {
+              const [left, right] = await Promise.all([job.run(saved), job.run(saved)]);
+              expect(left, path).toEqual(right);
+              saved = checkpoint(left);
+            } else {
+              saved = checkpoint(await job.run(saved));
+            }
+            const [entitlements, periods, refs, sites, paid, subscriptions] = await stored(
+              world.sellerId,
+            );
+            expect(
+              entitlements.map(({ paidUntil }) => paidUntil),
+              path,
+            ).toEqual([endsAt, endsAt]);
+            expect(periods, path).toMatchObject(
+              Array(2).fill({ paymentId: null, endsAt, createdAt: at }),
+            );
+            expect(sites, path).toHaveLength(2);
+            expect(subscriptions, path).toEqual([]);
+            if (history || saved?.position.phase === "complete") {
+              expect(paid, path).toMatchObject([{ licenseId: null, amount: 2000 }]);
+              expect(
+                refs.filter(({ kind }) => kind === "edd-order-license"),
+                path,
+              ).toHaveLength(2);
+            } else {
+              expect(paid, path).toEqual([]);
+              expect(refs, path).toHaveLength(2);
+            }
+          }
+          const settled = await stored(world.sellerId);
+          const next = checkpoint(await job.run(saved));
+          expect(checkpoint(await job.run(next)).position).toEqual({ phase: "complete" });
+          const final = await stored(world.sellerId);
+          if (settled[4].length) expect(final).toEqual(settled);
+        }
+  });
+
+  it("retries the whole slice after a later entitlement batch fails without counting prior partial progress", async () => {
+    const world = await seed();
+    const job = await writerJob(world, historyRequest(world, saleSnapshot(true), true));
+    const interrupted = meteredD1({ beforeBatch: 2 });
+    expect(await job.run(undefined, 2, interrupted.d1)).toEqual({
+      ok: false,
+      code: "write_failed",
+      retryable: true,
+    });
+    expect((await stored(world.sellerId)).map((table) => table.length)).toEqual([1, 1, 1, 2, 0, 0]);
+    const resumed = await job.run(undefined, 2);
+    expect(resumed).toMatchObject({ summary: { applied: 2, skipped: {} } });
+    expect(checkpoint(resumed).position).toEqual({ phase: "history", offset: 0 });
+  });
+
+  it("caps planning queries and keeps an oversized atomic item at its current position", async () => {
+    const world = await seed();
+    const invalid = await writerJob(world, {
+      ...world.request,
+      customers: Array.from({ length: 160 * 90 + 1 }, (_, index) => ({
+        sourceCustomerId: String(index + 1),
+        customerId: `synthetic-${index}`,
+      })),
+    });
+    const plan = meteredD1();
+    expect(await invalid.run(undefined, undefined, plan.d1)).toEqual({
+      ok: false,
+      code: "mapping_query_limit",
+      retryable: false,
+    });
+    expect(plan.stats).toMatchObject({ singles: 1, batches: 0, statements: 1 });
+
+    const { input } = snapshot();
+    input.activations = Array.from({ length: 1021 }, (_, index) => ({
+      id: String(index + 1),
+      license_id: "10",
+      site_name: `https://synthetic.example.test/${index}`,
+      activated: "1",
+      is_local: "0",
+    }));
+    const wide = await writerJob(world, { ...world.request, snapshot: JSON.stringify(input) });
+    const meter = meteredD1();
+    expect(await wide.run(undefined, 257, meter.d1)).toEqual({
+      ok: false,
+      code: "invalid_slice_limit",
+      retryable: false,
+    });
+    expect(meter.stats.statements).toBe(0);
+    expect(await wide.run(undefined, undefined, meter.d1)).toEqual({
+      ok: false,
+      code: "slice_item_limit",
+      retryable: false,
+    });
+    expect(meter.stats).toMatchObject({ singles: 3, batches: 0, statements: 3 });
+    expect((await stored(world.sellerId)).map((table) => table.length)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 });
