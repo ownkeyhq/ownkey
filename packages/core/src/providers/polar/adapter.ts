@@ -6,9 +6,7 @@ import { type PolarSubscription, polarSubscription } from "./events";
 export interface PolarCheckoutInput {
   productId: string;
   price: { amount: number; currency: string };
-  email: string;
-  name: string | null;
-  externalCustomerId: string;
+  customer?: { id: string; email: string; name: string | null } | undefined;
   ownkeyCheckoutId: string;
   successUrl: string | null;
 }
@@ -25,12 +23,16 @@ export async function createPolarCheckout(
 ): Promise<PolarCheckout> {
   const body: Record<string, unknown> = {
     products: [input.productId],
-    customer_email: input.email,
-    external_customer_id: input.externalCustomerId,
     metadata: { ownkey_checkout_id: input.ownkeyCheckoutId },
     allow_discount_codes: false,
     allow_trial: false,
-    ...(input.name ? { customer_name: input.name } : {}),
+    ...(input.customer
+      ? {
+          customer_email: input.customer.email,
+          external_customer_id: input.customer.id,
+          ...(input.customer.name ? { customer_name: input.customer.name } : {}),
+        }
+      : {}),
     ...(input.successUrl ? { success_url: input.successUrl } : {}),
   };
   body.prices = {

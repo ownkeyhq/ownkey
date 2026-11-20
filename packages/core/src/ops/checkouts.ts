@@ -58,21 +58,31 @@ export const checkoutOps = [
   defineOp({
     name: "checkouts.createForPlan",
     summary:
-      "Create a checkout for a new purchase of a plan by a buyer's email, on the brand's checkout connection. The paid order issues a new key.",
+      "Create a checkout for a new purchase on the brand's checkout connection. Omit email to let the buyer enter it in Polar. The paid order issues a new key.",
     scope: "admin",
-    input: z.object({
-      plan: id("plan"),
-      email: z
-        .email()
-        .max(254)
-        .transform((v) => v.trim().toLowerCase()),
-      name: z.string().min(1).max(200).optional(),
-    }),
+    input: z
+      .object({
+        plan: id("plan"),
+        email: z
+          .email()
+          .max(254)
+          .transform((v) => v.trim().toLowerCase())
+          .optional(),
+        name: z.string().min(1).max(200).optional().describe("Buyer name. Requires email."),
+      })
+      .refine((input) => input.name === undefined || input.email !== undefined, {
+        path: ["email"],
+        message: "Provide email when setting a buyer name",
+      }),
     output: checkoutOut,
     http: { method: "POST", path: "/v1/plans/{plan}/checkouts" },
     handler: async (ctx, input) =>
       toCheckout(
-        await createPlanCheckout(ctx, input.plan, { email: input.email, name: input.name ?? null }),
+        await createPlanCheckout(
+          ctx,
+          input.plan,
+          input.email === undefined ? undefined : { email: input.email, name: input.name ?? null },
+        ),
       ),
   }),
   defineOp({

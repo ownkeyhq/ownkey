@@ -111,6 +111,7 @@ export function fakeProviders() {
   const calls: PolarCall[] = [];
   const subs = new Map<string, Json>();
   const checkoutDetails = new Map<string, Json>();
+  const customerProfiles = new Map<string, Json>();
   let checkouts = 0;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
@@ -133,6 +134,10 @@ export function fakeProviders() {
     const checkout = /^\/v1\/checkouts\/([^/]+)$/.exec(url.pathname)?.[1];
     if (method === "GET" && checkout && checkoutDetails.has(checkout)) {
       return Response.json(checkoutDetails.get(checkout));
+    }
+    const customer = /^\/v1\/customers\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && customer && customerProfiles.has(customer)) {
+      return Response.json(customerProfiles.get(customer));
     }
     const sub = /^\/v1\/subscriptions\/([^/]+)$/.exec(url.pathname)?.[1];
     if (method === "PATCH" && sub) {
@@ -158,7 +163,7 @@ export function fakeProviders() {
     }
     return new Response("{}", { status: 404 });
   });
-  return { calls, subs, checkoutDetails, spy };
+  return { calls, subs, checkoutDetails, customerProfiles, spy };
 }
 
 export interface SubOptions {

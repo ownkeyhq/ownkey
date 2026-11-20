@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { addInterval, verifyStandardWebhook } from "@ownkey/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type Json } from "./helpers";
+import { api, type Json, seedSeller } from "./helpers";
 import {
   consumeEmails,
   consumeEvents,
@@ -72,6 +72,175 @@ async function purchase(at = "2026-11-18T10:00:00Z") {
   );
   return { ...id, sub, license: await licenseOfOrder(world.seller.sellerId, id.order) };
 }
+
+describe("Polar hosted checkout without a buyer email", () => {
+  it("refuses invalid email, a read key and another seller's plan before calling Polar", async () => {
+    const path = `/v1/plans/${world.plan.id}/checkouts`;
+    const other = await seedSeller();
+    expect((await api(world.seller.admin, "POST", path, { email: null })).status).toBe(400);
+    expect((await api(world.seller.admin, "POST", path, { email: "" })).status).toBe(400);
+    expect((await api(world.seller.admin, "POST", path, { name: "Only a name" })).status).toBe(400);
+    expect((await api(world.seller.read, "POST", path)).status).toBe(403);
+    expect((await api(other.admin, "POST", path)).status).toBe(404);
+    expect(providers.calls).toEqual([]);
+  });
+
+  it.each([
+    { profileEmail: "hosted-profile@example.com", expectedStatus: "paid" },
+    { profileEmail: null, expectedStatus: "open" },
+  ])(
+    "handles an omitted webhook email from the buyer profile ($expectedStatus)",
+    async ({ profileEmail, expectedStatus }) => {
+      const checkout = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/plans/${world.plan.id}/checkouts`,
+      );
+      expect(checkout.status).toBe(200);
+      const orderId = `ord_hosted_profile_${expectedStatus}`;
+      const customerId = `pcus_${orderId}`;
+      providers.customerProfiles.set(customerId, { id: customerId, email: profileEmail });
+      const paid = order(orderId, {
+        customerId,
+        metadata: { ownkey_checkout_id: checkout.body.id },
+      });
+      delete paid.customer.email;
+      const delivered = event("order.paid", paid);
+      await deliverPolar(world.connection, delivered);
+      expect(await rows("SELECT status FROM checkouts WHERE id = ?", checkout.body.id)).toEqual([
+        { status: expectedStatus },
+      ]);
+      const license = await licenseOfOrder(world.seller.sellerId, orderId);
+      if (profileEmail === null) {
+        expect(license).toBeNull();
+        expect(
+          await rows("SELECT id FROM payments WHERE external_payment_id = ?", orderId),
+        ).toEqual([]);
+        expect(
+          await rows(
+            "SELECT status FROM provider_events WHERE external_event_id = ?",
+            delivered.id,
+          ),
+        ).toEqual([{ status: "failed" }]);
+        expect(mailQueue).toEqual([]);
+      } else {
+        expect(license).toMatchObject({ plan_id: world.plan.id });
+        expect(await rows('SELECT "to" FROM emails WHERE license_id = ?', license.id)).toEqual([
+          { to: profileEmail },
+        ]);
+      }
+    },
+  );
+
+  it.each(["metadata", "provider checkout ID"])(
+    "binds the paid checkout by %s and keeps one payment, license and email on replay",
+    async (firstMatch) => {
+      const sellerId = world.seller.sellerId;
+      const customerIds = () => rows("SELECT id FROM customers WHERE seller_id = ?", sellerId);
+      const before = await customerIds();
+      const result = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`);
+      expect(result.status).toBe(200);
+      const checkout = result.body;
+      expect(checkout).toMatchObject({
+        plan_id: world.plan.id,
+        kind: "new",
+        status: "open",
+        customer_id: null,
+        license_id: null,
+      });
+      expect(await customerIds()).toEqual(before);
+      const call = providers.calls.find(
+        (c) => c.method === "POST" && c.path === "sandbox-api.polar.sh/v1/checkouts/",
+      );
+      expect(call?.body).toMatchObject({
+        products: ["prod-personal-1"],
+        metadata: { ownkey_checkout_id: checkout.id },
+        prices: { "prod-personal-1": [{ price_amount: 4900, price_currency: "usd" }] },
+      });
+      expect(call?.body).not.toHaveProperty("customer_email");
+      expect(call?.body).not.toHaveProperty("customer_name");
+      expect(call?.body).not.toHaveProperty("external_customer_id");
+
+      const storedCheckout = () => rows("SELECT * FROM checkouts WHERE id = ?", checkout.id);
+      const [open] = await storedCheckout();
+      expect(open).toMatchObject({ plan_id: world.plan.id, customer_id: null, status: "open" });
+      expect(open.external_checkout_id).toMatch(/^pchk_/);
+      const suffix = firstMatch === "metadata" ? "metadata" : "provider_id";
+      const buyer = { order: `ord_hosted_${suffix}`, email: `hosted_${suffix}@example.com` };
+      const paid = {
+        ...order(buyer.order, { email: buyer.email, customerId: `pcus_hosted_${buyer.order}` }),
+        product_id: null,
+      };
+      const matches = {
+        metadata: event("order.paid", { ...paid, metadata: { ownkey_checkout_id: checkout.id } }),
+        "provider checkout ID": event("order.paid", {
+          ...paid,
+          checkout_id: open.external_checkout_id,
+        }),
+      };
+      const first = matches[firstMatch as keyof typeof matches];
+      await deliverPolar(world.connection, first);
+      const snapshot = async () => ({
+        checkout: await storedCheckout(),
+        customers: await rows(
+          "SELECT id FROM customers WHERE seller_id = ? AND email = ?",
+          sellerId,
+          buyer.email,
+        ),
+        payments: await rows("SELECT * FROM payments WHERE checkout_id = ?", checkout.id),
+        licenses: await rows(
+          "SELECT * FROM licenses WHERE seller_id = ? AND source = 'polar' AND external_order_id = ?",
+          sellerId,
+          buyer.order,
+        ),
+        emails: await rows(
+          'SELECT id, customer_id, license_id, "to", template, status FROM emails WHERE seller_id = ? AND "to" = ?',
+          sellerId,
+          buyer.email,
+        ),
+      });
+      const settled = await snapshot();
+      const [{ id: customerId }] = settled.customers;
+      const [{ id: licenseId }] = settled.licenses;
+      expect(settled.customers).toHaveLength(1);
+      expect(settled.checkout).toMatchObject([
+        { status: "paid", customer_id: customerId, license_id: licenseId },
+      ]);
+      expect(settled.payments).toMatchObject([
+        {
+          external_payment_id: buyer.order,
+          customer_id: customerId,
+          license_id: licenseId,
+          kind: "new",
+        },
+      ]);
+      expect(settled.licenses).toMatchObject([
+        { plan_id: world.plan.id, customer_id: customerId, locked_renewal_amount: 4900 },
+      ]);
+      expect(settled.emails).toMatchObject([
+        {
+          customer_id: customerId,
+          license_id: licenseId,
+          to: buyer.email,
+          template: "license_issued",
+          status: "queued",
+        },
+      ]);
+      expect(mailQueue).toEqual([settled.emails[0].id]);
+
+      expect((await postPolar(world.connection, first)).body).toEqual({
+        received: true,
+        duplicate: true,
+      });
+      expect(mailQueue).toEqual([settled.emails[0].id]);
+      for (const duplicate of Object.values(matches)) {
+        await deliverPolar(world.connection, duplicate);
+        expect(await snapshot()).toEqual(settled);
+      }
+      expect([...new Set(mailQueue)]).toEqual([settled.emails[0].id]);
+    },
+  );
+});
 
 describe("Polar webhook endpoint", () => {
   it("takes a Standard Webhooks signature and refuses a wrong, old or missing one", async () => {

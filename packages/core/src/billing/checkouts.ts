@@ -255,9 +255,7 @@ export async function createRenewalCheckout(
   const created = await createPolarCheckout(polar, {
     productId: mapping.productId,
     price: ensurePrice(amount, currency, connection),
-    email: row.customer.email,
-    name: row.customer.name,
-    externalCustomerId: row.customer.id,
+    customer: row.customer,
     ownkeyCheckoutId: id,
     successUrl: await accountUrlOf(ctx, brand),
   });
@@ -299,7 +297,7 @@ async function brandOfProduct(ctx: OpContext, productId: string): Promise<string
 export async function createPlanCheckout(
   ctx: OpContext,
   planId: string,
-  buyer: { email: string; name: string | null },
+  buyer?: { email: string; name: string | null },
 ): Promise<CheckoutRow> {
   const [plan] = await ctx.db
     .select()
@@ -330,22 +328,29 @@ export async function createPlanCheckout(
     plan.interval !== null ? (plan.renewalAmount as number) : (plan.priceAmount ?? mapping.amount);
   const currency = plan.currency ?? mapping.currency;
   const now = ctx.now().toISOString();
-  await ctx.db
-    .insert(customers)
-    .values({ id: newId("cus"), sellerId: ctx.auth.sellerId, email: buyer.email, name: buyer.name })
-    .onConflictDoNothing();
-  const [customer] = await ctx.db
-    .select()
-    .from(customers)
-    .where(and(eq(customers.sellerId, ctx.auth.sellerId), eq(customers.email, buyer.email)));
-  if (!customer) throw new Error("customer vanished after insert");
+  let customer: { id: string; email: string; name: string | null } | undefined;
+  if (buyer) {
+    await ctx.db
+      .insert(customers)
+      .values({
+        id: newId("cus"),
+        sellerId: ctx.auth.sellerId,
+        email: buyer.email,
+        name: buyer.name,
+      })
+      .onConflictDoNothing();
+    const [stored] = await ctx.db
+      .select()
+      .from(customers)
+      .where(and(eq(customers.sellerId, ctx.auth.sellerId), eq(customers.email, buyer.email)));
+    if (!stored) throw new Error("customer vanished after insert");
+    customer = { id: stored.id, email: stored.email, name: stored.name ?? buyer.name };
+  }
   const id = newId("chk");
   const created = await createPolarCheckout(await polarFor(ctx, connection), {
     productId: mapping.productId,
     price: ensurePrice(amount, currency, connection),
-    email: customer.email,
-    name: customer.name ?? buyer.name,
-    externalCustomerId: customer.id,
+    customer,
     ownkeyCheckoutId: id,
     successUrl: await accountUrlOf(ctx, brand),
   });
@@ -354,7 +359,7 @@ export async function createPlanCheckout(
     sellerId: ctx.auth.sellerId,
     brandId: brand.id,
     connectionId: connection.id,
-    customerId: customer.id,
+    customerId: customer?.id ?? null,
     licenseId: null,
     planId: plan.id,
     kind: "new",

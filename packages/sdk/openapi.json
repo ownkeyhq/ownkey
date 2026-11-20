@@ -12347,7 +12347,7 @@
     "/v1/plans/{plan}/checkouts": {
       "post": {
         "operationId": "checkouts.createForPlan",
-        "summary": "Create a checkout for a new purchase of a plan by a buyer's email, on the brand's checkout connection. The paid order issues a new key.",
+        "summary": "Create a checkout for a new purchase on the brand's checkout connection. Omit email to let the buyer enter it in Polar. The paid order issues a new key.",
         "tags": [
           "checkouts"
         ],
@@ -12379,14 +12379,13 @@
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
                   "name": {
+                    "description": "Buyer name. Requires email.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
                   }
                 },
-                "required": [
-                  "email"
-                ]
+                "required": []
               }
             }
           }
