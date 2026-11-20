@@ -1,12 +1,18 @@
 # Email sender identity
 
-`deliverEmail` loads the brand using the seller and brand IDs from the queued `emails` row. Branded license and sign-in messages use the deployment's `EMAIL_FROM` mailbox, the brand's `name` as the display name, and `from_email` as `Reply-To` when configured. A dashboard sign-in without a brand uses the Ownkey display name.
+`deliverEmail` resolves the brand in the seller's account before selecting a sender. It uses the
+brand's name as the From display name and `from_email` as Reply-To. Seller login and signup use the
+shared `EMAIL_FROM` mailbox and the Ownkey display name.
 
 ## First-party domains
 
-The Worker supplies one `EMAIL_FROM` per environment through `mailOf`. The `EMAIL` binding in `wrangler.jsonc` has no sender allowlist. The seller-facing brand operations accept `domain`, `from_email`, and `from_name` as editable metadata. The repository has no verified first-party sender assignment.
-
-Once Cloudflare confirms the sender domains, add an operator-managed configuration entry for each approved `(sellerId, brandId)` pair with its verified From mailbox. Resolve it after the seller-scoped brand lookup, before the shared mailbox fallback. Staging and production each need their own verified entries.
+Set `BRAND_EMAIL_SENDERS` in the Worker environment after verifying the senders with Cloudflare.
+The setting is a JSON object mapping each `sellerId/brandId` pair to its verified From mailbox,
+such as `{"sel_example/brd_example":"downloads@example.com"}`. Use separate maps for staging
+and production. In production the Deploy workflow takes the map from the GitHub Actions
+`BRAND_EMAIL_SENDERS` secret. Removing that secret deploys an empty map. In staging, pass the
+map as `BRAND_EMAIL_SENDERS` to `pnpm deploy:staging`. The shared `EMAIL_FROM` serves brands
+without a configured address and remains the fallback if the map is unset or malformed.
 
 Onboard the shared domain and each approved first-party domain in the Cloudflare account that owns the binding. Check the Email Sending status and the sending DNS records for MX, SPF, DKIM, and DMARC. Restrict the binding with `allowed_sender_addresses` and keep first-party entries disabled until these checks pass. [Cloudflare domain verification](https://developers.cloudflare.com/email-service/configuration/domains/#verify-email-sending-records), [send binding restrictions](https://developers.cloudflare.com/email-service/configuration/send-bindings/).
 

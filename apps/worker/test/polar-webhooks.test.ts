@@ -498,6 +498,38 @@ describe("a new purchase on Polar", () => {
     send.mockRestore();
   });
 
+  it.each(["approved", "other seller", "invalid address", "invalid JSON"])(
+    "uses the configured sender for the exact seller and brand (%s)",
+    async (scenario) => {
+      const p = await purchase();
+      const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "brand-message" });
+      try {
+        const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
+        const seller = scenario === "other seller" ? "sel_other" : world.seller.sellerId;
+        const brandAddress = "downloads@lazyblocks.example";
+        const config =
+          scenario === "invalid JSON"
+            ? "["
+            : JSON.stringify({
+                [`${seller}/${world.brand.id}`]:
+                  scenario === "invalid address" ? "invalid" : brandAddress,
+              });
+        const fallback = scenario === "approved" ? "" : sharedEmailFrom;
+        expect((await consumeEmails([email.id], fallback, config)).retryMessages).toHaveLength(0);
+        expect(send).toHaveBeenCalledTimes(1);
+        const message = send.mock.calls[0]?.[0] as Json;
+        expect(message.from).toEqual({
+          email: scenario === "approved" ? brandAddress : sharedEmailFrom,
+          name: "Lazy Blocks",
+        });
+        expect(message.replyTo).toBe("support@lazyblocks.example");
+        expect(message.to).toBe(p.email);
+      } finally {
+        send.mockRestore();
+      }
+    },
+  );
+
   it("retries missing sender configuration and a Cloudflare rejection through the queue", async () => {
     const p = await purchase();
     const send = vi

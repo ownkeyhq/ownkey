@@ -17,7 +17,14 @@ sha=$(git rev-parse HEAD)
 pnpm --filter @ownkey/web build
 
 pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
-pnpm exec wrangler deploy --env "$env" --var "COMMIT_SHA:$sha"
+deploy_args=(--env "$env" --var "COMMIT_SHA:$sha")
+if [ "${BRAND_EMAIL_SENDERS+x}" = x ]; then
+  ownkey_brand_secrets_file=$(mktemp)
+  trap 'rm -f "$ownkey_brand_secrets_file"' EXIT
+  node -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify({BRAND_EMAIL_SENDERS: process.env.BRAND_EMAIL_SENDERS || "{}"}));' "$ownkey_brand_secrets_file"
+  deploy_args+=(--secrets-file "$ownkey_brand_secrets_file")
+fi
+pnpm exec wrangler deploy "${deploy_args[@]}"
 
 for _ in $(seq 1 60); do
   body=$(curl -fsS "https://$host/health" 2>/dev/null || true)
