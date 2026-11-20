@@ -26,7 +26,7 @@ export interface OpContext {
   waitUntil: (promise: Promise<unknown>) => void;
   events: Queue<{ eventId: string }> | null;
   clientIp: string | null;
-  publicClient?: () => Promise<{ ip: string | null; proxyKeyId?: string }>;
+  publicClientIp?: () => Promise<string | null>;
   rateLimit: (bucket: "ip" | "key" | "proxy", key: string) => Promise<boolean>;
   mailer: SendEmail | null;
   mailQueue: Queue<MailMessage> | null;

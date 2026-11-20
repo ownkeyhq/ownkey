@@ -1,5 +1,5 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { generateApiKey } from "@ownkey/core";
+import { generateApiKey, hashApiKey } from "@ownkey/core";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { dashboard, keyPath, seedDashboardUser, signIn } from "./dashboard-keys";
@@ -36,12 +36,22 @@ type Limits = ReturnType<typeof limiters>;
 
 async function update(
   route: keyof typeof routes,
-  limits: Limits,
+  limits: Partial<Limits>,
   {
     key,
     forwarded,
     ip = connectionIp,
-  }: { key?: string | undefined; forwarded?: string | undefined; ip?: string } = {},
+    trustedKey,
+    db = env.DB,
+    withoutLicense = false,
+  }: {
+    key?: string | undefined;
+    forwarded?: string | undefined;
+    ip?: string;
+    trustedKey?: string;
+    db?: D1Database;
+    withoutLicense?: boolean;
+  } = {},
 ) {
   const { path, body } = routes[route];
   const ctx = createExecutionContext();
@@ -53,9 +63,14 @@ async function update(
         ...(key === undefined ? {} : { Authorization: `Bearer ${key}` }),
         ...(forwarded === undefined ? {} : { "X-Ownkey-Client-IP": forwarded }),
       },
-      body: JSON.stringify(body),
+      body: withoutLicense ? "{}" : JSON.stringify(body),
     }),
-    { ...env, ...limits },
+    {
+      ...env,
+      ...limits,
+      DB: db,
+      ...(trustedKey ? { TRUSTED_PROXY_KEY_SHA256: await hashApiKey(trustedKey) } : {}),
+    },
     ctx,
   );
   await waitOnExecutionContext(ctx);
@@ -65,6 +80,7 @@ async function update(
 describe("public forwarding", () => {
   it.each(["rest", "wp"] as const)("trusts only a current proxy key in %s", async (route) => {
     const seller = await seedSeller();
+    const otherSeller = await seedSeller();
     const proxy = await issueProxy(seller.admin);
     const revoked = await issueProxy(seller.admin);
     expect((await api(seller.admin, "POST", `/v1/api-keys/${revoked.id}/revoke`)).status).toBe(200);
@@ -80,24 +96,41 @@ describe("public forwarding", () => {
       seller.read,
       seller.admin,
       revoked.key,
+      (await issueProxy(otherSeller.admin)).key,
       generateApiKey("test"),
       proxy.key.replace("ok_test_", "ok_live_"),
     ]) {
-      const response = await update(route, fallback, { key, forwarded: client });
+      const response = await update(route, fallback, {
+        key,
+        forwarded: client,
+        trustedKey: proxy.key,
+      });
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(directBody);
     }
     expect(fallback.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
-      Array(6).fill(direct.PUBLIC_IP_LIMIT.limit.mock.calls[0]),
+      Array(7).fill(direct.PUBLIC_IP_LIMIT.limit.mock.calls[0]),
     );
     expect(fallback.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
+
+    for (const key of [revoked.key, proxy.key.replace("ok_test_", "ok_live_")]) {
+      const registered = limiters();
+      const response = await update(route, registered, { key, forwarded: client, trustedKey: key });
+      expect(await response.json()).toEqual(directBody);
+      expect(registered.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
+        direct.PUBLIC_IP_LIMIT.limit.mock.calls,
+      );
+    }
 
     const forwarded = limiters();
     const clientDirect = limiters();
     expect((await update(route, clientDirect, { ip: client })).status).toBe(200);
-    expect((await update(route, forwarded, { key: proxy.key, forwarded: client })).status).toBe(
-      200,
-    );
+    const accepted = await update(route, forwarded, {
+      key: proxy.key,
+      trustedKey: proxy.key,
+      forwarded: client,
+    });
+    expect(accepted.status).toBe(200);
     expect(forwarded.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
       clientDirect.PUBLIC_IP_LIMIT.limit.mock.calls,
     );
@@ -115,11 +148,23 @@ describe("public forwarding", () => {
     const proxy = await issueProxy(seller.admin);
     const other = await issueProxy(seller.admin);
     const limits = limiters();
-    await update("rest", limits, { key: proxy.key, forwarded: "2001:0DB8:0:0:0:0:0:42" });
-    await update("wp", limits, { key: proxy.key, forwarded: "2001:db8::42" });
+    await update("rest", limits, {
+      key: proxy.key,
+      trustedKey: proxy.key,
+      forwarded: "2001:0DB8:0:0:0:0:0:42",
+    });
+    await update("wp", limits, {
+      key: proxy.key,
+      trustedKey: proxy.key,
+      forwarded: "2001:db8::42",
+    });
     await update("rest", limits, { ip: "2001:db8::42" });
-    await update("rest", limits, { key: proxy.key, forwarded: "::ffff:203.0.113.25" });
-    await update("wp", limits, { key: other.key, forwarded: client });
+    await update("rest", limits, {
+      key: proxy.key,
+      trustedKey: proxy.key,
+      forwarded: "::ffff:203.0.113.25",
+    });
+    await update("wp", limits, { key: other.key, trustedKey: other.key, forwarded: client });
     const ips = limits.PUBLIC_IP_LIMIT.limit.mock.calls;
     expect(ips.slice(0, 3)).toEqual(Array(3).fill(ips[0]));
     expect(ips[3]).toEqual(ips[4]);
@@ -146,43 +191,56 @@ describe("public forwarding", () => {
       "2001:db8:::1",
     ];
     for (const forwarded of inputs) {
-      expect((await update("rest", limits, { key, forwarded })).status).toBe(200);
+      expect((await update("rest", limits, { key, trustedKey: key, forwarded })).status).toBe(200);
     }
     const ips = limits.PUBLIC_IP_LIMIT.limit.mock.calls;
     expect(ips).toEqual(Array(inputs.length + 1).fill(ips[0]));
     expect(limits.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
   });
 
-  it.each(["ip", "key", "proxy"] as const)(
-    "returns 429 when the %s bucket denies",
-    async (bucket) => {
-      const { key } = await issueProxy((await seedSeller()).admin);
-      for (const route of ["rest", "wp"] as const) {
-        const limits = limiters(bucket);
-        const response = await update(route, limits, { key, forwarded: client });
-        expect(response.status).toBe(429);
-        expect(await response.json()).toMatchObject(
-          route === "rest" ? { error: { code: "rate_limited" } } : { success: false },
-        );
-        for (const binding of Object.values(limits)) expect(binding.limit).toHaveBeenCalledOnce();
-      }
-    },
-  );
+  it.each(["ip", "key"] as const)("returns 429 when the %s bucket denies", async (bucket) => {
+    const { key } = await issueProxy((await seedSeller()).admin);
+    for (const route of ["rest", "wp"] as const) {
+      const limits = limiters(bucket);
+      const response = await update(route, limits, { key, trustedKey: key, forwarded: client });
+      expect(response.status).toBe(429);
+      expect(await response.json()).toMatchObject(
+        route === "rest" ? { error: { code: "rate_limited" } } : { success: false },
+      );
+      for (const binding of Object.values(limits)) expect(binding.limit).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each(["rest", "wp"] as const)("checks both admission paths before D1 in %s", async (route) => {
+    const { key } = await issueProxy((await seedSeller()).admin);
+    const prepare = vi.fn(() => {
+      throw new Error("A refused request must not reach the database");
+    });
+    const db = new Proxy(env.DB, {
+      get: (target, property) => (property === "prepare" ? prepare : Reflect.get(target, property)),
+    });
+    const direct = limiters("ip");
+    const unregistered = await update(route, direct, {
+      key: generateApiKey("test"),
+      trustedKey: key,
+      forwarded: client,
+      db,
+    });
+    expect(unregistered.status).toBe(429);
+    expect(direct.PUBLIC_IP_LIMIT.limit).toHaveBeenCalledOnce();
+    expect(direct.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
+    const proxy = limiters("proxy");
+    const exhausted = await update(route, proxy, { key, trustedKey: key, forwarded: client, db });
+    expect(exhausted.status).toBe(429);
+    expect(proxy.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledOnce();
+    expect(proxy.PUBLIC_IP_LIMIT.limit).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
 
   it("admits 400 forwarded addresses and limits 400 requests from one address", async () => {
     const { key } = await issueProxy((await seedSeller()).admin);
-    const path = routes.rest.path;
     const send = (forwarded: string) =>
-      api(
-        key,
-        "POST",
-        path,
-        {},
-        {
-          "CF-Connecting-IP": connectionIp,
-          "X-Ownkey-Client-IP": forwarded,
-        },
-      );
+      update("rest", {}, { key, trustedKey: key, forwarded, withoutLicense: true });
     const distinct = await Promise.all(
       Array.from({ length: 400 }, (_, i) => send(`2001:db8:1::${(i + 1).toString(16)}`)),
     );

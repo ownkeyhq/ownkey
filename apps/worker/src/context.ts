@@ -2,6 +2,7 @@ import {
   type Auth,
   authenticate,
   bearerKey,
+  hashApiKey,
   isCredentialsKey,
   keyModeFor,
   log,
@@ -13,7 +14,10 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
 
-export type AppEnv = { Bindings: Env; Variables: { auth: Auth } };
+export type AppEnv = {
+  Bindings: Env & { TRUSTED_PROXY_KEY_SHA256?: string };
+  Variables: { auth: Auth };
+};
 
 export function signupEnabled(env: Env): boolean {
   return env.SELLER_SIGNUP_ENABLED === "true";
@@ -110,20 +114,22 @@ export function publicOpContext(c: Context<AppEnv>): OpContext {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
   return {
     ...ctx,
-    publicClient: async () => {
-      const direct = {
-        ip: ctx.clientIp === null ? null : (canonicalIp(ctx.clientIp) ?? ctx.clientIp),
-      };
+    publicClientIp: async () => {
+      const direct = ctx.clientIp === null ? null : (canonicalIp(ctx.clientIp) ?? ctx.clientIp);
+      const trustedHash = c.env.TRUSTED_PROXY_KEY_SHA256;
       const forwarded = c.req.header("x-ownkey-client-ip");
       const key = bearerKey(c.req.header("authorization"));
-      if (forwarded === undefined || key === null) return direct;
+      if (!trustedHash || forwarded === undefined || key === null) return direct;
       const ip = canonicalIp(forwarded);
-      if (ip === null) return direct;
+      if (ip === null || (await hashApiKey(key)) !== trustedHash) return direct;
+      if (!(await ctx.rateLimit("proxy", trustedHash))) {
+        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+      }
       try {
         const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
         if (auth.scope !== "proxy") return direct;
         touchKey(c, touch);
-        return { ip, proxyKeyId: auth.apiKeyId };
+        return ip;
       } catch (error) {
         if (error instanceof Refusal && error.status === 401) return direct;
         throw error;
