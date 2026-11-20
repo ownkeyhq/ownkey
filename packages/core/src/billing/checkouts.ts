@@ -253,6 +253,7 @@ export async function createRenewalCheckout(
   const id = newId("chk");
   const polar = await polarFor(ctx, connection);
   const created = await createPolarCheckout(polar, {
+    kind: "renewal",
     productId: mapping.productId,
     price: ensurePrice(amount, currency, connection),
     customer: row.customer,
@@ -308,8 +309,7 @@ export async function createPlanCheckout(
   const brandId = await brandOfProduct(ctx, plan.productId);
   const { brand, connection } = await checkoutConnection(ctx, brandId);
   const mapping = await productMapping(ctx, connection.id, plan.id);
-  // Polar repeats the first charge's price at every renewal and Ownkey takes no coupons, so a
-  // first-year price that differs from the renewal price cannot be sold on Polar.
+  // Polar uses the inline price as the recurring base price, including after a coupon expires.
   if (
     plan.priceAmount !== null &&
     plan.renewalAmount !== null &&
@@ -348,6 +348,7 @@ export async function createPlanCheckout(
   }
   const id = newId("chk");
   const created = await createPolarCheckout(await polarFor(ctx, connection), {
+    kind: "new",
     productId: mapping.productId,
     price: ensurePrice(amount, currency, connection),
     customer,

@@ -148,12 +148,12 @@ A payment that already exists by `(connection_id, external_payment_id)` never ad
 
 ### Locked renewal price
 
-* Every license carries `locked_renewal_amount` and `locked_renewal_currency`: the recurring amount before tax that this customer pays per interval. For a new purchase it is the plan's `renewal_amount` at the time of purchase, never a first-year discount. For an import it is what the source will actually charge next: the Lemon Squeezy subscription's current item price, the Paddle Classic subscription's recurring amount.
+* Every license carries `locked_renewal_amount` and `locked_renewal_currency`: the recurring base price before provider-managed discounts and tax. For a new purchase it is the plan's `renewal_amount` at the time of purchase. For an import it is the Lemon Squeezy subscription's current item price or the Paddle Classic subscription's recurring amount.
 * A price change on the plan applies to new customers only. Existing keys renew at their locked price for as long as the license exists.
 * An upgrade sets the locked price to the new plan's current `renewal_amount`.
 * When Ownkey needs a checkout at a locked amount, the adapter's `ensurePrice(plan, amount, currency, interval)` returns a provider price. If the provider keeps an inline (ad-hoc) checkout price on every renewal, it uses that. Otherwise it creates a catalog price for that amount through the provider's API once and caches it in `provider_prices` (kind `locked`). Whether Polar renews an ad-hoc price at the same amount is unproven: check it in the Polar sandbox before M4, and use a cached catalog price if it does not.
 * When an active Polar connection has a recorded inclusive account default, the seller dashboard and price preparation warn that tax may reduce what the seller receives if inclusive tax applies. The recorded default is an account observation. A checkout may use different tax treatment. A null or location-based observation leaves the checkout's tax treatment unknown. The warning preserves the locked amount and currency and sends the existing provider price unchanged.
-* No coupons. A coupon expires, can leak, and some providers apply it to the first payment only.
+* Only new-purchase Polar checkouts accept discount codes configured in Polar. Polar applies a coupon to invoices according to its configured duration.
 * A migrated subscription whose amount differs from the locked price is listed in the dashboard before its next charge, with three actions: keep it, change it through the provider where the provider allows it, or cancel it at period end and send Renew at the locked price.
 
 ### When a license can be renewed
@@ -200,7 +200,7 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 5. A refund voids only the period its payment paid for. A chargeback or a refund of the first payment disables the license. Cancelling a subscription keeps the license valid until `paid_until`.
 6. A replayed or out-of-order event never lowers `paid_until`, never revives a disabled license, and never applies a subscription snapshot older than the stored `provider_updated_at`. A terminal status (`ended`) is not overwritten by an older update.
 7. A new live payment adds one plan interval to the later of its `paid_at` and `paid_until`. A payment already recorded under `(connection_id, external_payment_id)` adds nothing. Lemon Squeezy's `subscription_payment_success` and `subscription_payment_recovered` for the same invoice are one payment.
-8. A license renews at its locked price, whatever the plan's current price.
+8. A license renews from its locked base price, whatever the plan's current price.
 9. A provider change never changes a key, its activations or its `paid_until`.
 10. A license never has two subscriptions that will both charge for the same period.
 11. Update checks and license checks do not write to the database on every request. `last_seen_at` is updated at most once a day.

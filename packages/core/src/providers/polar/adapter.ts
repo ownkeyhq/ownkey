@@ -4,6 +4,7 @@ import type { Polar } from "./client";
 import { type PolarSubscription, polarSubscription } from "./events";
 
 export interface PolarCheckoutInput {
+  kind: "new" | "renewal";
   productId: string;
   price: { amount: number; currency: string };
   customer?: { id: string; email: string; name: string | null } | undefined;
@@ -24,7 +25,7 @@ export async function createPolarCheckout(
   const body: Record<string, unknown> = {
     products: [input.productId],
     metadata: { ownkey_checkout_id: input.ownkeyCheckoutId },
-    allow_discount_codes: false,
+    allow_discount_codes: input.kind === "new",
     allow_trial: false,
     ...(input.customer
       ? {

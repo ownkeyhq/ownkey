@@ -133,7 +133,7 @@ describe("Polar hosted checkout without a buyer email", () => {
   );
 
   it.each(["metadata", "provider checkout ID"])(
-    "binds the paid checkout by %s and keeps one payment, license and email on replay",
+    "binds the discounted checkout by %s and keeps one payment, license and email on replay",
     async (firstMatch) => {
       const sellerId = world.seller.sellerId;
       const customerIds = () => rows("SELECT id FROM customers WHERE seller_id = ?", sellerId);
@@ -155,6 +155,7 @@ describe("Polar hosted checkout without a buyer email", () => {
       expect(call?.body).toMatchObject({
         products: ["prod-personal-1"],
         metadata: { ownkey_checkout_id: checkout.id },
+        allow_discount_codes: true,
         prices: { "prod-personal-1": [{ price_amount: 4900, price_currency: "usd" }] },
       });
       expect(call?.body).not.toHaveProperty("customer_email");
@@ -169,6 +170,10 @@ describe("Polar hosted checkout without a buyer email", () => {
       const buyer = { order: `ord_hosted_${suffix}`, email: `hosted_${suffix}@example.com` };
       const paid = {
         ...order(buyer.order, { email: buyer.email, customerId: `pcus_hosted_${buyer.order}` }),
+        discount_amount: 1960,
+        net_amount: 2940,
+        tax_amount: 0,
+        total_amount: 2940,
         product_id: null,
       };
       const matches = {
@@ -212,6 +217,7 @@ describe("Polar hosted checkout without a buyer email", () => {
           customer_id: customerId,
           license_id: licenseId,
           kind: "new",
+          amount: 2940,
         },
       ]);
       expect(settled.licenses).toMatchObject([
@@ -911,6 +917,7 @@ describe("renewal checkouts", () => {
         ],
       },
       metadata: { ownkey_checkout_id: res.body.id },
+      allow_discount_codes: false,
       external_customer_id: expect.stringMatching(/^cus_imported/),
     });
     await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
