@@ -129,9 +129,10 @@ function CreateKey({ email, reload }: { email: string; reload: (quiet: boolean) 
     request.current = id;
     setCreation({ kind: "creating" });
     try {
+      const scope = data.get("scope");
       const result = await op("apiKeys.create", {
         name,
-        scope: data.get("scope") === "admin" ? "admin" : "read",
+        scope: scope === "admin" || scope === "proxy" ? scope : "read",
       });
       if (request.current !== id) return;
       setCreation({ kind: "created", key: result.key });
@@ -183,6 +184,7 @@ function CreateKey({ email, reload }: { email: string; reload: (quiet: boolean) 
           <select className="input" name="scope" defaultValue="read" disabled={creating}>
             <option value="read">Read</option>
             <option value="admin">Admin</option>
+            <option value="proxy">Proxy</option>
           </select>
         </label>
         {creation.kind === "form" && creation.error && (

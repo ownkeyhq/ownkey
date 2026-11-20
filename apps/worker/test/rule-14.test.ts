@@ -131,6 +131,32 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     }
   });
 
+  it("keeps proxy credentials and both IP headers out of logs", async () => {
+    const seller = await seedSeller();
+    const proxy = await api(seller.admin, "POST", "/v1/api-keys", {
+      name: "Proxy",
+      scope: "proxy",
+    });
+    expect(proxy.status).toBe(200);
+    const forwarded = "2001:db8::cafe";
+    const connection = "198.51.100.42";
+    const { logs, body } = await captureExchange(
+      new Request("https://api.ownkey.dev/v1/products/prd_unknown/update", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${proxy.body.key}`,
+          "X-Ownkey-Client-IP": forwarded,
+          "CF-Connecting-IP": connection,
+        },
+        body: "{}",
+      }),
+    );
+    expect(JSON.parse(body)).toEqual({ version: null, notes: null, download_link: null });
+    expect(logs).toContain("/v1/products/prd_unknown/update");
+    for (const secret of [proxy.body.key, forwarded, connection])
+      expect(logs).not.toContain(secret);
+  });
+
   it("keeps an imported key out of the logs when a public update license lookup fails", async () => {
     const world = await seedWorld();
     const key = "SYNTHETIC-IMPORTED-LICENSE";

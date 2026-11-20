@@ -22,13 +22,14 @@ export interface Resolved {
 }
 
 export async function admit(ctx: OpContext, key: string): Promise<void> {
-  const ip = ctx.clientIp ?? "unknown";
+  const client = await ctx.publicClient?.();
   const normalized = normalizeKey(key);
-  const [byIp, byKey] = await Promise.all([
-    ctx.rateLimit("ip", ip),
+  const [byIp, byKey, byProxy] = await Promise.all([
+    ctx.rateLimit("ip", client?.ip ?? ctx.clientIp ?? "unknown"),
     normalized === "" ? Promise.resolve(true) : ctx.rateLimit("key", normalized),
+    client?.proxyKeyId ? ctx.rateLimit("proxy", client.proxyKeyId) : Promise.resolve(true),
   ]);
-  if (!byIp || !byKey) {
+  if (!byIp || !byKey || !byProxy) {
     throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
   }
 }

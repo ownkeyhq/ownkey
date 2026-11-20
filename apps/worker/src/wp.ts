@@ -11,7 +11,7 @@ import {
   updateInfo,
 } from "@ownkey/core";
 import type { Context } from "hono";
-import { type AppEnv, opContext } from "./context";
+import { type AppEnv, publicOpContext } from "./context";
 
 // plugins-api sends an empty key or a UUID v4 to Lemon Squeezy and anything else to EDD, and
 // each answers in its own words, so the answer follows the key's shape.
@@ -38,8 +38,6 @@ const messages = {
     limit: "No activations left",
   },
 } as const;
-
-const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
 interface WpRequest {
   license: string;
@@ -93,7 +91,7 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const ctx = opContext(c, publicAuth);
+  const ctx = publicOpContext(c);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {

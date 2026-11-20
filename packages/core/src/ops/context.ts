@@ -7,7 +7,7 @@ export type Db = DrizzleD1Database<Record<string, never>>;
 
 export interface Auth {
   sellerId: string;
-  scope: Scope;
+  scope: Scope | "proxy";
   apiKeyId: string;
   customerId?: string;
 }
@@ -26,7 +26,8 @@ export interface OpContext {
   waitUntil: (promise: Promise<unknown>) => void;
   events: Queue<{ eventId: string }> | null;
   clientIp: string | null;
-  rateLimit: (bucket: "ip" | "key", key: string) => Promise<boolean>;
+  publicClient?: () => Promise<{ ip: string | null; proxyKeyId?: string }>;
+  rateLimit: (bucket: "ip" | "key" | "proxy", key: string) => Promise<boolean>;
   mailer: SendEmail | null;
   mailQueue: Queue<MailMessage> | null;
   emailFrom: string | null;

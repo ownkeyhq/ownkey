@@ -6,7 +6,9 @@ import { newId } from "../ids";
 import { defineOp, Refusal } from "./registry";
 import { id, nowIso, timestamps } from "./shared";
 
-const scope = z.enum(["admin", "read"]);
+const sellerScope = z.enum(["admin", "read"]);
+const scope = z.enum([...sellerScope.options, "proxy"]);
+const createInput = z.object({ name: z.string().min(1).max(120), scope });
 
 const apiKeyOut = z.object({
   id: z.string(),
@@ -53,7 +55,8 @@ export const apiKeyOps = [
     name: "apiKeys.create",
     summary: "Create a secret key. The response is the only time the key is shown.",
     scope: "admin",
-    input: z.object({ name: z.string().min(1).max(120), scope }),
+    input: createInput,
+    mcp: createInput.extend({ scope: sellerScope }),
     output: apiKeyOut.extend({ key: z.string() }),
     http: { method: "POST", path: "/v1/api-keys" },
     handler: async (ctx, input) => {

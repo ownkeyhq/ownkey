@@ -568,7 +568,7 @@ export const apiKeys = sqliteTable(
     name: text("name").notNull(),
     prefix: text("prefix").notNull(),
     hash: text("hash").notNull(),
-    scope: text("scope", { enum: ["admin", "read"] }).notNull(),
+    scope: text("scope", { enum: ["admin", "read", "proxy"] }).notNull(),
     lastUsedAt: text("last_used_at"),
     revokedAt: text("revoked_at"),
   },

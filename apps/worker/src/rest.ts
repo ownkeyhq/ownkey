@@ -11,7 +11,7 @@ import {
   usesQuery,
 } from "@ownkey/core";
 import type { Context, Hono } from "hono";
-import { type AppEnv, opContext, refusal } from "./context";
+import { type AppEnv, opContext, publicOpContext, refusal } from "./context";
 
 const maxJsonBytes = 1_000_000;
 const maxUploadBytes = 100_000_000;
@@ -65,8 +65,6 @@ function uploadOf(c: Context<AppEnv>): Upload {
   };
 }
 
-const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
-
 type Mount = "public" | "customer" | "secret";
 
 function mountOf(op: Op): Mount {
@@ -109,7 +107,7 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
         const upload = op.upload ? uploadOf(c) : null;
         const result = await runOp(
           registry,
-          opContext(c, op.scope === "public" ? publicAuth : c.get("auth")),
+          which === "public" ? publicOpContext(c) : opContext(c, c.get("auth")),
           op.name,
           { ...rest, ...params },
           upload,

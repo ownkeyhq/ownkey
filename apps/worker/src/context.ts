@@ -65,6 +65,7 @@ export async function rateLimit(
   const limiter = {
     ip: env.PUBLIC_IP_LIMIT,
     key: env.PUBLIC_KEY_LIMIT,
+    proxy: env.PUBLIC_PROXY_LIMIT,
     "signup-ip": env.SIGNUP_IP_LIMIT,
     "signup-email": env.SIGNUP_EMAIL_LIMIT,
   }[bucket];
@@ -78,6 +79,57 @@ export async function rateLimit(
 
 export function refusal(c: Context, error: Refusal) {
   return c.json({ error: { code: error.code, message: error.message } }, error.status);
+}
+
+function touchKey(c: Context<AppEnv>, touch: Promise<unknown> | null) {
+  if (touch) {
+    c.executionCtx.waitUntil(
+      Promise.resolve(touch).catch((error: unknown) =>
+        log("warn", "api key last_used_at update failed", { error }),
+      ),
+    );
+  }
+}
+
+function canonicalIp(address: string): string | null {
+  if (address.length > 45 || !/^[0-9a-f:.]+$/i.test(address)) return null;
+  const ipv6 = address.includes(":");
+  if (!ipv6 && !/^\d+\.\d+\.\d+\.\d+$/.test(address)) return null;
+  const host = URL.parse(ipv6 ? `http://[${address}]` : `http://${address}`)?.hostname;
+  if (!host) return null;
+  if (!ipv6) return host === address ? host : null;
+  const canonical = host.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
+  if (!mapped) return canonical;
+  const high = Number.parseInt(mapped[1] ?? "", 16);
+  const low = Number.parseInt(mapped[2] ?? "", 16);
+  return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+}
+
+export function publicOpContext(c: Context<AppEnv>): OpContext {
+  const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
+  return {
+    ...ctx,
+    publicClient: async () => {
+      const direct = {
+        ip: ctx.clientIp === null ? null : (canonicalIp(ctx.clientIp) ?? ctx.clientIp),
+      };
+      const forwarded = c.req.header("x-ownkey-client-ip");
+      const key = bearerKey(c.req.header("authorization"));
+      if (forwarded === undefined || key === null) return direct;
+      const ip = canonicalIp(forwarded);
+      if (ip === null) return direct;
+      try {
+        const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
+        if (auth.scope !== "proxy") return direct;
+        touchKey(c, touch);
+        return { ip, proxyKeyId: auth.apiKeyId };
+      } catch (error) {
+        if (error instanceof Refusal && error.status === 401) return direct;
+        throw error;
+      }
+    },
+  };
 }
 
 export const requireSecretKey: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -96,13 +148,10 @@ export const requireSecretKey: MiddlewareHandler<AppEnv> = async (c, next) => {
       keyModeFor(c.env.ENVIRONMENT),
       new Date(),
     );
-    if (touch) {
-      c.executionCtx.waitUntil(
-        Promise.resolve(touch).catch((error: unknown) =>
-          log("warn", "api key last_used_at update failed", { error }),
-        ),
-      );
+    if (auth.scope === "proxy") {
+      throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
     }
+    touchKey(c, touch);
     c.set("auth", auth);
   } catch (error) {
     if (error instanceof Refusal) {
