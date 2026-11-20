@@ -1,5 +1,5 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { log } from "@ownkey/core";
+import { hashApiKey, log } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { api, seedSeller, upload } from "./helpers";
@@ -13,7 +13,10 @@ async function captureLogs(request: Request): Promise<string> {
   return (await captureExchange(request)).logs;
 }
 
-async function captureExchange(request: Request): Promise<{ logs: string; body: string }> {
+async function captureExchange(
+  request: Request,
+  workerEnv = env,
+): Promise<{ logs: string; body: string }> {
   const lines: string[] = [];
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
@@ -21,7 +24,7 @@ async function captureExchange(request: Request): Promise<{ logs: string; body: 
     });
   }
   const ctx = createExecutionContext();
-  const res = await worker.fetch(request, env, ctx);
+  const res = await worker.fetch(request, workerEnv, ctx);
   const body = await res.text();
   await waitOnExecutionContext(ctx);
   return { logs: lines.join("\n"), body };
@@ -129,6 +132,34 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
       if (link) expect(exchange.logs).not.toContain(link);
       if (path.endsWith("/update")) expect(link).toBeTruthy();
     }
+  });
+
+  it("keeps proxy credentials and both IP headers out of logs", async () => {
+    const seller = await seedSeller();
+    const proxy = await api(seller.admin, "POST", "/v1/api-keys", {
+      name: "Proxy",
+      scope: "proxy",
+    });
+    expect(proxy.status).toBe(200);
+    const forwarded = "2001:db8::cafe";
+    const connection = "198.51.100.42";
+    const proxyEnv = { ...env, TRUSTED_PROXY_KEY_SHA256: await hashApiKey(proxy.body.key) };
+    const { logs, body } = await captureExchange(
+      new Request("https://api.ownkey.dev/v1/products/prd_unknown/update", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${proxy.body.key}`,
+          "X-Ownkey-Client-IP": forwarded,
+          "CF-Connecting-IP": connection,
+        },
+        body: "{}",
+      }),
+      proxyEnv,
+    );
+    expect(JSON.parse(body)).toEqual({ version: null, notes: null, download_link: null });
+    expect(logs).toContain("/v1/products/prd_unknown/update");
+    for (const secret of [proxy.body.key, forwarded, connection])
+      expect(logs).not.toContain(secret);
   });
 
   it("keeps an imported key out of the logs when a public update license lookup fails", async () => {

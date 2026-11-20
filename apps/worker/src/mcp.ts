@@ -64,8 +64,11 @@ function text(value: unknown, isError = false) {
 
 export function createMcpServer(registry: Registry, ctx: OpContext): Server {
   const byTool = new Map(
-    [...registry.values()].filter((op) => op.mcp !== false).map((op) => [toolName(op.name), op]),
+    [...registry.values()]
+      .filter((op) => op.mcp !== false)
+      .map((op) => [toolName(op.name), { ...op, input: op.mcp || op.input }]),
   );
+  const mcpRegistry = new Map([...byTool.values()].map((op) => [op.name, op]));
   const listed = tools(byTool.values(), ctx.auth);
   const server = new Server(
     { name: "ownkey", version: "1" },
@@ -95,7 +98,7 @@ export function createMcpServer(registry: Registry, ctx: OpContext): Server {
         true,
       );
     }
-    const result = await runOp(registry, ctx, op.name, args, upload);
+    const result = await runOp(mcpRegistry, ctx, op.name, args, upload);
     return result.ok ? text(result.data) : text({ error: result.error }, true);
   });
   return server;

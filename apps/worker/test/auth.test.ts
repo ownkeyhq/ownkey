@@ -65,7 +65,7 @@ describe("secret key authentication on /v1 and /mcp", () => {
     expect(second?.last_used_at).toBe(first?.last_used_at);
   });
 
-  it("lists and revokes a stored proxy key without granting seller access or issuing new ones", async () => {
+  it("lists and revokes a stored proxy key without granting seller access", async () => {
     const id = "apk_stored_proxy";
     const key = generateApiKey("test");
     await env.DB.prepare(
@@ -82,9 +82,9 @@ describe("secret key authentication on /v1 and /mcp", () => {
     expect((await api(key, "GET", "/v1/brands")).status).toBe(403);
     expect((await mcp(key, "tools/list")).status).toBe(403);
     expect(
-      (await api(seller.admin, "POST", "/v1/api-keys", { name: "New proxy", scope: "proxy" }))
+      (await api(seller.read, "POST", "/v1/api-keys", { name: "New proxy", scope: "proxy" }))
         .status,
-    ).toBe(400);
+    ).toBe(403);
     expect((await api(other.admin, "POST", `/v1/api-keys/${id}/revoke`)).status).toBe(404);
 
     const revoked = await api(seller.admin, "POST", `/v1/api-keys/${id}/revoke`);

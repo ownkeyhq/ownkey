@@ -22,10 +22,10 @@ export interface Resolved {
 }
 
 export async function admit(ctx: OpContext, key: string): Promise<void> {
-  const ip = ctx.clientIp ?? "unknown";
+  const clientIp = await ctx.publicClientIp?.();
   const normalized = normalizeKey(key);
   const [byIp, byKey] = await Promise.all([
-    ctx.rateLimit("ip", ip),
+    ctx.rateLimit("ip", clientIp ?? ctx.clientIp ?? "unknown"),
     normalized === "" ? Promise.resolve(true) : ctx.rateLimit("key", normalized),
   ]);
   if (!byIp || !byKey) {

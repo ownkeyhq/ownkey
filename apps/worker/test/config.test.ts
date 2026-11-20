@@ -49,6 +49,7 @@ describe("wrangler config", () => {
         { name: "PUBLIC_KEY_LIMIT", simple: { limit: 60, period: 60 } },
         { name: "SIGNUP_IP_LIMIT", simple: { limit: 10, period: 60 } },
         { name: "SIGNUP_EMAIL_LIMIT", simple: { limit: 3, period: 60 } },
+        { name: "PUBLIC_PROXY_LIMIT", simple: { limit: 1200, period: 60 } },
       ]);
       return bindings.map((binding) => binding.namespace_id);
     });

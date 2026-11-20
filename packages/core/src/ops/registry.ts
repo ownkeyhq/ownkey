@@ -24,7 +24,7 @@ interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
   output: O;
   http: OpHttp;
   upload?: boolean;
-  mcp?: false;
+  mcp?: false | z.ZodObject;
 }
 
 export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType, C = OpContext>
