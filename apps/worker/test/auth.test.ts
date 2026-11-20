@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { generateApiKey } from "@ownkey/core";
+import { generateApiKey, hashApiKey } from "@ownkey/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { api, mcp, type Seller, seedSeller } from "./helpers";
 
@@ -63,6 +63,37 @@ describe("secret key authentication on /v1 and /mcp", () => {
       .bind(created.body.id)
       .first<{ last_used_at: string }>();
     expect(second?.last_used_at).toBe(first?.last_used_at);
+  });
+
+  it("lists and revokes a stored proxy key without granting seller access or issuing new ones", async () => {
+    const id = "apk_stored_proxy";
+    const key = generateApiKey("test");
+    await env.DB.prepare(
+      "INSERT INTO api_keys (id, seller_id, name, prefix, hash, scope) VALUES (?, ?, 'Stored proxy', ?, ?, 'proxy')",
+    )
+      .bind(id, seller.sellerId, key.slice(0, 12), await hashApiKey(key))
+      .run();
+
+    const list = await api(seller.admin, "GET", "/v1/api-keys");
+    expect(list.status).toBe(200);
+    expect(list.body.api_keys).toContainEqual(
+      expect.objectContaining({ id, scope: "proxy", revoked_at: null }),
+    );
+    expect((await api(key, "GET", "/v1/brands")).status).toBe(403);
+    expect((await mcp(key, "tools/list")).status).toBe(403);
+    expect(
+      (await api(seller.admin, "POST", "/v1/api-keys", { name: "New proxy", scope: "proxy" }))
+        .status,
+    ).toBe(400);
+    expect((await api(other.admin, "POST", `/v1/api-keys/${id}/revoke`)).status).toBe(404);
+
+    const revoked = await api(seller.admin, "POST", `/v1/api-keys/${id}/revoke`);
+    expect(revoked.status).toBe(200);
+    expect(revoked.body).toMatchObject({ id, scope: "proxy", revoked_at: expect.any(String) });
+    const after = await api(seller.admin, "GET", "/v1/api-keys");
+    expect(after.status).toBe(200);
+    expect(after.body.api_keys).toContainEqual(revoked.body);
+    expect((await api(key, "GET", "/v1/brands")).status).toBe(401);
   });
 
   it("keeps each seller's rows to its own keys", async () => {

@@ -65,7 +65,8 @@
                             "type": "string",
                             "enum": [
                               "admin",
-                              "read"
+                              "read",
+                              "proxy"
                             ]
                           },
                           "last_used_at": {
@@ -328,7 +329,8 @@
                       "type": "string",
                       "enum": [
                         "admin",
-                        "read"
+                        "read",
+                        "proxy"
                       ]
                     },
                     "last_used_at": {
