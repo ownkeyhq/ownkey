@@ -78,10 +78,23 @@ function ownkey_edd_snapshot($prefix) {
 
     $licenses = ownkey_edd_rows("SELECT id, license_key, status, download_id, price_id, payment_id, cart_index,
         date_created, expiration, parent, customer_id, user_id FROM $license_table ORDER BY id");
-    $license_meta = ownkey_edd_rows("SELECT m.meta_id AS id, m.license_id, m.meta_key, m.meta_value
-        FROM $meta_table m JOIN $license_table l ON l.id = m.license_id ORDER BY m.meta_id");
-    $activations = ownkey_edd_rows("SELECT a.site_id AS id, a.license_id, a.site_name, a.activated, a.is_local
-        FROM `{$prefix}edd_license_activations` a JOIN $license_table l ON l.id = a.license_id ORDER BY a.site_id");
+    $meta_columns = array_column(ownkey_edd_rows("SHOW COLUMNS FROM $meta_table"), 'Field');
+    $meta_license_fields = array_values(array_intersect(['license_id', 'edd_license_id'], $meta_columns));
+    if (count($meta_license_fields) !== 1) {
+        throw new Ownkey_Edd_Export_Error('An unambiguous EDD license metadata reference could not be found.');
+    }
+    $meta_license_id = $meta_license_fields[0];
+    $license_meta = ownkey_edd_rows("SELECT m.meta_id AS id, m.$meta_license_id AS license_id, m.meta_key, m.meta_value
+        FROM $meta_table m JOIN $license_table l ON l.id = m.$meta_license_id ORDER BY m.meta_id");
+    $activation_table = "`{$prefix}edd_license_activations`";
+    $activation_columns = array_column(ownkey_edd_rows("SHOW COLUMNS FROM $activation_table"), 'Field');
+    $activation_id_fields = array_values(array_intersect(['site_id', 'id'], $activation_columns));
+    if (count($activation_id_fields) !== 1) {
+        throw new Ownkey_Edd_Export_Error('An unambiguous EDD activation identifier could not be found.');
+    }
+    $activation_id = $activation_id_fields[0];
+    $activations = ownkey_edd_rows("SELECT a.$activation_id AS id, a.license_id, a.site_name, a.activated, a.is_local
+        FROM $activation_table a JOIN $license_table l ON l.id = a.license_id ORDER BY a.$activation_id");
 
     $products = [];
     foreach (ownkey_edd_rows("SELECT p.ID AS download_id, m.meta_key, m.meta_value
@@ -122,7 +135,7 @@ function ownkey_edd_snapshot($prefix) {
     unset($license);
 
     $linked_payments = "SELECT payment_id FROM $license_table WHERE payment_id > 0
-        UNION SELECT CAST(m.meta_value AS UNSIGNED) FROM $meta_table m JOIN $license_table l ON l.id = m.license_id
+        UNION SELECT CAST(m.meta_value AS UNSIGNED) FROM $meta_table m JOIN $license_table l ON l.id = m.$meta_license_id
         WHERE m.meta_key = '_edd_sl_payment_id' AND m.meta_value REGEXP '^[1-9][0-9]*$'";
     $linked_orders = "SELECT id FROM $order_table WHERE id IN ($linked_payments) OR parent IN ($linked_payments)";
     $orders = ownkey_edd_rows("SELECT id, parent, order_number, type, status, customer_id, email, gateway, mode, currency,
