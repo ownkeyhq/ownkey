@@ -110,21 +110,35 @@ function canonicalIp(address: string): string | null {
   return [high >> 8, high & 255, low >> 8, low & 255].join(".");
 }
 
+function connectionIp(c: Context<AppEnv>): string | null {
+  const ip = c.req.header("cf-connecting-ip");
+  return ip === undefined ? null : (canonicalIp(ip) ?? ip);
+}
+
+async function requireRateLimit(c: Context<AppEnv>, bucket: "ip" | "proxy", key: string) {
+  if (!(await rateLimit(c.env, bucket, key))) {
+    throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+  }
+}
+
+async function admitRegisteredProxy(c: Context<AppEnv>, key: string): Promise<boolean> {
+  const hash = c.env.TRUSTED_PROXY_KEY_SHA256;
+  if (!hash || (await hashApiKey(key)) !== hash) return false;
+  await requireRateLimit(c, "proxy", hash);
+  return true;
+}
+
 export function publicOpContext(c: Context<AppEnv>): OpContext {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
   return {
     ...ctx,
     publicClientIp: async () => {
-      const direct = ctx.clientIp === null ? null : (canonicalIp(ctx.clientIp) ?? ctx.clientIp);
-      const trustedHash = c.env.TRUSTED_PROXY_KEY_SHA256;
+      const direct = connectionIp(c);
       const forwarded = c.req.header("x-ownkey-client-ip");
       const key = bearerKey(c.req.header("authorization"));
-      if (!trustedHash || forwarded === undefined || key === null) return direct;
+      if (forwarded === undefined || key === null) return direct;
       const ip = canonicalIp(forwarded);
-      if (ip === null || (await hashApiKey(key)) !== trustedHash) return direct;
-      if (!(await ctx.rateLimit("proxy", trustedHash))) {
-        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
-      }
+      if (ip === null || !(await admitRegisteredProxy(c, key))) return direct;
       try {
         const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
         if (auth.scope !== "proxy") return direct;
@@ -138,33 +152,41 @@ export function publicOpContext(c: Context<AppEnv>): OpContext {
   };
 }
 
-export const requireSecretKey: MiddlewareHandler<AppEnv> = async (c, next) => {
-  try {
-    if (c.req.header("origin") !== undefined) {
-      throw new Refusal(
-        "browser_request",
-        "Secret keys belong on a server; this endpoint does not answer browsers",
-        403,
+export const secretKeyAuth =
+  (allowProxy = false): MiddlewareHandler<AppEnv> =>
+  async (c, next) => {
+    try {
+      if (c.req.header("origin") !== undefined) {
+        throw new Refusal(
+          "browser_request",
+          "Secret keys belong on a server; this endpoint does not answer browsers",
+          403,
+        );
+      }
+      secretsOf(c.env);
+      const key = bearerKey(c.req.header("authorization"));
+      const admitted = allowProxy && key !== null && (await admitRegisteredProxy(c, key));
+      const { auth, touch } = await authenticate(
+        drizzle(c.env.DB),
+        key,
+        keyModeFor(c.env.ENVIRONMENT),
+        new Date(),
       );
+      if (auth.scope === "proxy") {
+        if (!admitted) throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
+        c.header("Cache-Control", "no-store");
+        const forwarded = c.req.header("x-ownkey-client-ip");
+        const ip = forwarded === undefined ? null : canonicalIp(forwarded);
+        await requireRateLimit(c, "ip", ip ?? connectionIp(c) ?? "unknown");
+      }
+      touchKey(c, touch);
+      c.set("auth", auth);
+    } catch (error) {
+      if (error instanceof Refusal) {
+        if (error.status === 500) log("error", "refused a request", { code: error.code });
+        return refusal(c, error);
+      }
+      throw error;
     }
-    secretsOf(c.env);
-    const { auth, touch } = await authenticate(
-      drizzle(c.env.DB),
-      bearerKey(c.req.header("authorization")),
-      keyModeFor(c.env.ENVIRONMENT),
-      new Date(),
-    );
-    if (auth.scope === "proxy") {
-      throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
-    }
-    touchKey(c, touch);
-    c.set("auth", auth);
-  } catch (error) {
-    if (error instanceof Refusal) {
-      if (error.status === 500) log("error", "refused a request", { code: error.code });
-      return refusal(c, error);
-    }
-    throw error;
-  }
-  await next();
-};
+    await next();
+  };

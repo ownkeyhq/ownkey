@@ -389,6 +389,7 @@ export const releaseOps = [
   }),
   defineOp({
     name: "releases.latest",
+    proxy: true,
     summary:
       "The highest stable release that is not yanked and has a file. With a plan, the highest one with a file for that plan, and the file it updates to: the plan's own build of a file (named with the plan as a suffix) replaces it; other plan-only files are extras.",
     scope: "read",
@@ -440,6 +441,7 @@ export const releaseOps = [
   }),
   defineOp({
     name: "releases.downloadLink",
+    proxy: true,
     summary:
       "Make a download link for a file, valid for 1 hour. With a license, the link works only while that license may download the file.",
     scope: "admin",
@@ -447,6 +449,9 @@ export const releaseOps = [
     output: z.object({ url: z.string(), expires_at: z.string() }),
     http: { method: "POST", path: "/v1/assets/{asset}/download-link" },
     handler: async (ctx, input) => {
+      if (ctx.auth.scope === "proxy" && input.license_id !== null) {
+        throw new Refusal("forbidden", "A proxy can only request a link without a license", 403);
+      }
       const now = ctx.now();
       const access = await checkDownload(
         ctx.db,

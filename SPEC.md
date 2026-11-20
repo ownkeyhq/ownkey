@@ -240,6 +240,8 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
 * **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless `plugins-api` sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its trusted key as `TRUSTED_PROXY_KEY_SHA256`. Other keys cannot authorize a forwarded address. The proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits (OWNKEY-178).
 
+* **Legacy release access:** the operator-registered proxy key can call only `releases.latest` and `releases.downloadLink` among seller operations, over REST and within its own seller. It can request a download link with an omitted or null `license_id`. These calls share the proxy admission limit and the IP limit with public forwarding. A missing or invalid forwarded IP uses the connection IP.
+
 ## 8. Public endpoints
 
 ### Common API
