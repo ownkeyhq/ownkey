@@ -25,7 +25,12 @@ export type Renewability =
   | { renewable: true; reason: null }
   | {
       renewable: false;
-      reason: "disabled" | "lifetime" | "subscription_active" | "past_due";
+      reason:
+        | "disabled"
+        | "lifetime"
+        | "subscription_active"
+        | "past_due"
+        | "edd_billing_unverified";
     };
 
 type RenewalSubscription = Pick<
@@ -65,7 +70,11 @@ export function subscriptionRenewability(subs: RenewalSubscription[], now: Date)
 
 export async function renewability(ctx: OpContext, licenseId: string): Promise<Renewability> {
   const [license] = await ctx.db
-    .select({ disabledAt: licenses.disabledAt, interval: plans.interval })
+    .select({
+      disabledAt: licenses.disabledAt,
+      interval: plans.interval,
+      eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
+    })
     .from(licenses)
     .innerJoin(plans, eq(plans.id, licenses.planId))
     .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
@@ -80,8 +89,10 @@ async function renewabilityFor(
   license: {
     disabledAt: string | null;
     interval: (typeof plans.$inferSelect)["interval"];
+    eddBound: number;
   },
 ): Promise<Renewability> {
+  if (license.eddBound) return { renewable: false, reason: "edd_billing_unverified" };
   if (license.disabledAt !== null) return { renewable: false, reason: "disabled" };
   if (license.interval === null) return { renewable: false, reason: "lifetime" };
   const subs = await ctx.db
@@ -105,6 +116,7 @@ async function renewabilityFor(
 const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
   disabled: "This license is disabled",
   lifetime: "This license never expires; there is nothing to renew",
+  edd_billing_unverified: "Billing for this EDD license has not been verified",
   subscription_active: "A subscription on this license will charge again; it renews by itself",
   past_due:
     "The provider is still retrying this license's payment; update the payment method instead",
@@ -206,12 +218,10 @@ export async function createRenewalCheckout(
     .where(and(eq(licenses.sellerId, sellerId), eq(licenses.id, licenseId)))
     .limit(1);
   if (!row) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  if (row.eddBound) {
-    throw new Refusal("not_renewable", "Billing for this EDD license has not been verified", 409);
-  }
   const r = await renewabilityFor(ctx, licenseId, {
     disabledAt: row.license.disabledAt,
     interval: row.plan.interval,
+    eddBound: row.eddBound,
   });
   if (!r.renewable) throw new Refusal("not_renewable", reasonText[r.reason], 409);
   const amount = row.license.lockedRenewalAmount ?? row.plan.renewalAmount;

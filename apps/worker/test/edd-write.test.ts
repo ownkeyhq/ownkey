@@ -270,6 +270,17 @@ describe("EDD entitlement writer", () => {
       `/v1/customers/${world.customerId}/sessions`,
     );
     expect(session.status).toBe(200);
+    expect(
+      await api(String(session.body.token), "GET", `/v1/account?brand=${world.brandId}`),
+    ).toMatchObject({
+      status: 200,
+      body: {
+        licenses: [
+          { id, status: "valid", paid_until: endsAt, renewable: false, renew_blocked_by: null },
+          { id: nativeLicense, status: "valid", renewable: true, renew_blocked_by: null },
+        ],
+      },
+    });
     const checkoutRows = () => db.select().from(checkouts).where(eq(checkouts.licenseId, id));
     for (const cached of [false, true]) {
       if (cached) {

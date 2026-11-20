@@ -145,9 +145,9 @@ seller can register a slug once. Repeating the request with the same brand retur
 connection ID. Use that ID for a moved store and choose a new slug for a distinct store.
 
 `imports.edd.listSources` returns connection IDs, brand IDs and slugs to the seller's admin and
-read keys. The two operations are available in the local test registry. Before enabling
-registration or writes, exclude EDD sources from payment connection management, provider prices,
-and webhook replay. Use a separately verified billing connection for provider billing.
+read keys. The two operations are available in the local test registry. Payment connection
+management, provider prices and webhook replay exclude EDD sources. Use a separately verified
+billing connection for provider billing.
 
 ## Local import writer
 
@@ -218,11 +218,10 @@ charges. Plan prices, historical payments, EDD metadata and store closure dates 
 insufficient evidence. Active billing and retries continue to block renewal through the current
 subscription rules.
 
-- **Account.** Before enabling the writer, make `account.get` and other renewal status surfaces
-  suppress renewal for held or unresolved bindings and expose the reason with an approved
-  contract change. The current account response can still report bound EDD licenses as renewable.
-  Keep disabled and lifetime outcomes and existing access semantics. The checkout hold also
-  covers an EDD lifetime license mapped to a recurring plan.
+- **Account.** `account.get` uses the checkout's eligibility check. For a held EDD license it
+  returns `renewable: false` with the existing nullable `renew_blocked_by` field set to `null`.
+  The account hides Renew while keeping existing access and download rules. The checkout hold
+  also covers an EDD lifetime license mapped to a recurring plan.
 - **Checkout.** Both renewal entry points call `createRenewalCheckout`. Its first read checks
   the binding before price fallback, open checkout lookup or provider calls. The unique-conflict
   lookup runs only after the same entry check and a provider call. Both paths see the new license
