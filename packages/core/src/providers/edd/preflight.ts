@@ -4,6 +4,7 @@ import { connections, customers, externalRefs, licenses, plans, products } from 
 import type { Auth, Db } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { chunks, id } from "../../ops/shared";
+import { eddSource, selectEddSources } from "./connection";
 import { type EddPlanIssue, planEddImport } from "./plan";
 import { parseEddExport } from "./source";
 
@@ -35,7 +36,7 @@ const planRequest = z.strictObject({
     .optional(),
 });
 
-type PlanningContext = { db: Db; auth: Pick<Auth, "sellerId"> };
+type PlanningContext = { db: Db; auth: Pick<Auth, "sellerId" | "scope"> };
 const eddLicenseRef = "edd-license";
 
 async function verifyMappings(
@@ -111,7 +112,6 @@ async function licenseConflicts(
       .leftJoin(
         licenses,
         and(
-          eq(externalRefs.sellerId, sellerId),
           eq(licenses.id, externalRefs.targetId),
           eq(licenses.sellerId, sellerId),
           eq(licenses.source, "edd"),
@@ -119,6 +119,7 @@ async function licenseConflicts(
       )
       .where(
         and(
+          eq(externalRefs.sellerId, sellerId),
           eq(externalRefs.connectionId, connectionId),
           eq(externalRefs.kind, eddLicenseRef),
           inArray(externalRefs.externalId, ids),
@@ -153,29 +154,24 @@ async function licenseConflicts(
 }
 
 export async function planEddImportForSeller({ db, auth }: PlanningContext, request: unknown) {
+  if (auth.scope !== "admin") {
+    throw new Refusal("forbidden", "Planning an EDD import needs an admin key", 403);
+  }
   const input = planRequest.parse(request);
   const { sellerId } = auth;
-  const [connection] = await db
-    .select({
-      id: connections.id,
-      brandId: connections.brandId,
-      provider: connections.provider,
-      storeId: connections.externalStoreId,
-    })
-    .from(connections)
-    .where(and(eq(connections.id, input.connectionId), eq(connections.sellerId, sellerId)));
-  if (!connection) throw new Refusal("not_found", "No such connection", 404);
-  if (connection.provider !== "edd" || !connection.storeId?.trim()) {
-    throw new Refusal("invalid_input", "Select a registered EDD source connection", 400);
+  const [row] = await selectEddSources(db, sellerId, eq(connections.id, input.connectionId));
+  const source = eddSource.safeParse(row);
+  if (!source.success) {
+    throw new Refusal("not_found", "No such EDD import source", 404);
   }
 
   const snapshot = parseEddExport(input.snapshot);
-  await verifyMappings(db, sellerId, connection.brandId, input);
+  await verifyMappings(db, sellerId, source.data.brand_id, input);
   const plan = planEddImport(snapshot, {
     customers: input.customers,
     products: input.products,
     ...(input.licenseDates && { licenseDates: input.licenseDates }),
   });
-  const conflicts = await licenseConflicts(db, sellerId, connection.id, plan.licenses);
-  return { connectionId: connection.id, ...plan, issues: [...plan.issues, ...conflicts] };
+  const conflicts = await licenseConflicts(db, sellerId, source.data.id, plan.licenses);
+  return { connectionId: source.data.id, ...plan, issues: [...plan.issues, ...conflicts] };
 }

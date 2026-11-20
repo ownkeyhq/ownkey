@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { registry, runOp } from "@ownkey/core";
 import {
   activations,
   brands,
@@ -16,12 +17,39 @@ import {
   sellers,
   subscriptions,
 } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vitest";
+import { eddSourceOps } from "../../../packages/core/src/ops/imports-edd";
+import { createRegistry } from "../../../packages/core/src/ops/registry";
+import { eddSource } from "../../../packages/core/src/providers/edd/connection";
 import { planEddImportForSeller } from "../../../packages/core/src/providers/edd/preflight";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
+import { backgroundContext } from "../src/background";
 
 const db = drizzle(env.DB);
+const localRegistry = createRegistry([...registry.values(), ...eddSourceOps]);
+
+function sourceOp(
+  sellerId: string,
+  name: "registerSource" | "listSources",
+  input: unknown,
+  scope: "admin" | "read" | "public" | "customer" = "admin",
+) {
+  const ctx = backgroundContext(env, sellerId, () => {});
+  return runOp(
+    localRegistry,
+    { ...ctx, auth: { ...ctx.auth, scope } },
+    `imports.edd.${name}`,
+    input,
+  );
+}
+
+async function register(sellerId: string, brand: string, slug: string) {
+  const result = await sourceOp(sellerId, "registerSource", { brand, slug });
+  if (!result.ok) throw new Error(result.error.message);
+  return eddSource.parse(result.data);
+}
 
 async function seed(suffix: string) {
   const sellerId = `sel_${suffix}`;
@@ -29,7 +57,6 @@ async function seed(suffix: string) {
   const productId = `prd_${suffix}`;
   const planId = `pln_${suffix}`;
   const customerId = `cus_${suffix}`;
-  const connectionId = `con_${suffix}`;
   await db.batch([
     db.insert(sellers).values({ id: sellerId, name: suffix }),
     db.insert(brands).values({ id: brandId, sellerId, slug: suffix, name: suffix }),
@@ -43,17 +70,8 @@ async function seed(suffix: string) {
     }),
     db.insert(plans).values({ id: planId, sellerId, productId, name: suffix }),
     db.insert(customers).values({ id: customerId, sellerId, email: "buyer@example.test" }),
-    db.insert(connections).values({
-      id: connectionId,
-      sellerId,
-      brandId,
-      provider: "edd",
-      mode: "live",
-      state: "legacy",
-      externalStoreId: "store-fixture",
-      credentials: "",
-    }),
   ]);
+  const { id: connectionId } = await register(sellerId, brandId, "store-fixture");
   const input = {
     connectionId,
     snapshot: JSON.stringify(fixture),
@@ -69,7 +87,8 @@ async function seed(suffix: string) {
     customerId,
     connectionId,
     input,
-    plan: (request: unknown = input) => planEddImportForSeller({ db, auth: { sellerId } }, request),
+    plan: (request: unknown = input) =>
+      planEddImportForSeller({ db, auth: { sellerId, scope: "admin" } }, request),
   };
 }
 
@@ -116,6 +135,125 @@ function storedRows() {
   ]);
 }
 
+describe("EDD source registration", () => {
+  it("converges on one connection across concurrent and sequential retries", async () => {
+    const seller = await seed("registration");
+    const slug = "s".repeat(64);
+    const [source, ...retries] = await Promise.all(
+      Array.from({ length: 8 }, () => register(seller.sellerId, seller.brandId, slug)),
+    );
+    expect(source).toEqual({ id: expect.stringMatching(/^con_/), brand_id: seller.brandId, slug });
+    expect(retries).toEqual(Array(7).fill(source));
+    const stored = () => db.select().from(connections).where(eq(connections.externalStoreId, slug));
+    const before = await stored();
+    expect(before).toEqual([
+      expect.objectContaining({
+        id: source?.id,
+        provider: "edd",
+        mode: "live",
+        state: "legacy",
+        credentials: "",
+        webhookSecret: null,
+        closesAt: null,
+        taxBehavior: null,
+      }),
+    ]);
+    expect(await register(seller.sellerId, "registration", slug)).toEqual(source);
+    expect(await stored()).toEqual(before);
+  });
+
+  it("keeps a seller's slug bound to the first brand and isolates sellers", async () => {
+    const seller = await seed("first_brand");
+    const foreign = await seed("other_seller");
+    const raceBrands = ["race-a", "race-b"];
+    const rows = raceBrands.map((slug) => ({
+      id: `brd_${slug}`,
+      sellerId: seller.sellerId,
+      slug,
+      name: slug,
+    }));
+    await db.insert(brands).values(rows);
+    const slug = "retail";
+    const requests = raceBrands.map((brand) =>
+      sourceOp(seller.sellerId, "registerSource", { brand, slug }),
+    );
+    const results = await Promise.all(requests);
+    expect(results.filter(({ ok }) => !ok)).toEqual([
+      expect.objectContaining({
+        status: 409,
+        error: expect.objectContaining({ code: "conflict" }),
+      }),
+    ]);
+    const successes = results.flatMap((result) =>
+      result.ok ? [eddSource.parse(result.data)] : [],
+    );
+    expect(successes).toHaveLength(1);
+    const source = eddSource.parse(successes[0]);
+    expect(await register(seller.sellerId, source.brand_id, slug)).toEqual(source);
+    const losingBrand = raceBrands.find((brand) => `brd_${brand}` !== source.brand_id);
+    expect(
+      await sourceOp(seller.sellerId, "registerSource", { brand: losingBrand, slug }),
+    ).toMatchObject({ ok: false, status: 409 });
+    const other = await register(foreign.sellerId, foreign.brandId, slug);
+    expect(other).toEqual({ id: expect.any(String), brand_id: foreign.brandId, slug });
+    expect(other.id).not.toBe(source.id);
+    expect(
+      await sourceOp(seller.sellerId, "listSources", { brand: source.brand_id }, "read"),
+    ).toEqual({ ok: true, data: { sources: [source] } });
+    for (const [op, input] of [
+      ["registerSource", { brand: foreign.brandId, slug }],
+      ["listSources", { brand: foreign.brandId }],
+    ] as const) {
+      expect(await sourceOp(seller.sellerId, op, input)).toMatchObject({ ok: false, status: 404 });
+    }
+  });
+
+  it("requires an admin to register and only exposes source metadata to seller keys", async () => {
+    const seller = await seed("source_scope");
+    const input = { brand: seller.brandId, slug: "private-store" };
+    for (const scope of ["read", "public", "customer"] as const) {
+      expect(await sourceOp(seller.sellerId, "registerSource", input, scope)).toMatchObject({
+        ok: false,
+        status: 403,
+      });
+    }
+    for (const scope of ["public", "customer"] as const) {
+      expect(await sourceOp(seller.sellerId, "listSources", {}, scope)).toMatchObject({
+        ok: false,
+        status: 403,
+      });
+    }
+    for (const slug of [undefined, "", "a".repeat(65), "https://store.example.test", "Ü-store"]) {
+      expect(await sourceOp(seller.sellerId, "registerSource", { ...input, slug })).toMatchObject({
+        ok: false,
+        status: 400,
+      });
+    }
+    await db.insert(brands).values({
+      id: "brd_empty",
+      sellerId: seller.sellerId,
+      slug: "empty-brand",
+      name: "Empty brand",
+    });
+    expect(
+      await sourceOp(seller.sellerId, "listSources", { brand: "empty-brand" }, "read"),
+    ).toEqual({
+      ok: true,
+      data: { sources: [] },
+    });
+    expect(await sourceOp(seller.sellerId, "listSources", {}, "read")).toEqual({
+      ok: true,
+      data: {
+        sources: [{ id: seller.connectionId, brand_id: seller.brandId, slug: "store-fixture" }],
+      },
+    });
+  });
+
+  it("keeps source registration and listing in the local registry", () => {
+    expect(eddSourceOps.map(({ name }) => registry.has(name))).toEqual([false, false]);
+  });
+});
+
 describe("EDD seller planning", () => {
   it("requires explicit mappings even when a seller customer has the source email", async () => {
     const seller = await seed("mapping");
@@ -146,7 +284,7 @@ describe("EDD seller planning", () => {
     expect(await storedRows()).toEqual(before);
   });
 
-  it("refuses an omitted, foreign, unbound or non-EDD connection", async () => {
+  it("requires an admin and a registered source on its seller's brand", async () => {
     const seller = await seed("connection");
     const foreign = await seed("connection_foreign");
     await db.insert(connections).values([
@@ -156,6 +294,27 @@ describe("EDD seller planning", () => {
         brandId: seller.brandId,
         provider: "edd",
         mode: "live",
+        state: "legacy",
+        credentials: "",
+      },
+      {
+        id: "con_foreign_brand",
+        sellerId: seller.sellerId,
+        brandId: foreign.brandId,
+        provider: "edd",
+        mode: "live",
+        state: "legacy",
+        externalStoreId: "foreign-brand",
+        credentials: "",
+      },
+      {
+        id: "con_url_identity",
+        sellerId: seller.sellerId,
+        brandId: seller.brandId,
+        provider: "edd",
+        mode: "live",
+        state: "legacy",
+        externalStoreId: "https://store.example.test",
         credentials: "",
       },
       {
@@ -164,6 +323,7 @@ describe("EDD seller planning", () => {
         brandId: seller.brandId,
         provider: "polar",
         mode: "live",
+        state: "legacy",
         externalStoreId: "store-fixture",
         credentials: "",
       },
@@ -171,18 +331,30 @@ describe("EDD seller planning", () => {
     await expect(seller.plan({ ...seller.input, connectionId: undefined })).rejects.toHaveProperty(
       "issues",
     );
-    await expect(
-      seller.plan({ ...seller.input, connectionId: foreign.connectionId }),
-    ).rejects.toMatchObject({
-      code: "not_found",
-      status: 404,
-    });
-    for (const connectionId of ["con_unbound", "con_wrong"]) {
+    for (const connectionId of [
+      foreign.connectionId,
+      "con_unbound",
+      "con_foreign_brand",
+      "con_url_identity",
+      "con_wrong",
+    ]) {
       await expect(seller.plan({ ...seller.input, connectionId })).rejects.toMatchObject({
-        code: "invalid_input",
-        status: 400,
+        code: "not_found",
+        status: 404,
       });
     }
+    await expect(
+      planEddImportForSeller(
+        { db, auth: { sellerId: seller.sellerId, scope: "read" } },
+        seller.input,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    expect(await sourceOp(seller.sellerId, "listSources", {}, "read")).toEqual({
+      ok: true,
+      data: {
+        sources: [{ id: seller.connectionId, brand_id: seller.brandId, slug: "store-fixture" }],
+      },
+    });
     await expect(seller.plan({ ...seller.input, snapshot: "invalid export" })).rejects.toThrow(
       "Invalid EDD export JSON",
     );
@@ -222,20 +394,14 @@ describe("EDD seller planning", () => {
   it("preserves connection scope after a URL change and reports a case-insensitive key collision on a second store", async () => {
     const seller = await seed("original");
     const foreign = await seed("clone_foreign");
-    await db.insert(connections).values({
-      id: "con_clone",
-      sellerId: seller.sellerId,
-      brandId: seller.brandId,
-      provider: "edd",
-      mode: "live",
-      externalStoreId: "clone-fixture",
-      credentials: "",
-    });
+    const cloneSource = await register(seller.sellerId, seller.brandId, "clone-fixture");
     const existingLicense = await seedLicense(seller);
     const before = await storedRows();
     const original = await seller.plan();
+    const retried = await register(seller.sellerId, seller.brandId, "store-fixture");
     const moved = await seller.plan({
       ...seller.input,
+      connectionId: retried.id,
       snapshot: JSON.stringify({
         ...fixture,
         source: { ...fixture.source, home: "https://moved.example.test" },
@@ -253,12 +419,12 @@ describe("EDD seller planning", () => {
       code: "existing_normalized_key",
       relatedIds: [existingLicense],
     };
-    const clone = await seller.plan({ ...seller.input, connectionId: "con_clone" });
-    expect(clone.connectionId).toBe("con_clone");
+    const clone = await seller.plan({ ...seller.input, connectionId: cloneSource.id });
+    expect(clone.connectionId).toBe(cloneSource.id);
     expect(clone.issues).toEqual([...original.issues, collision]);
     const distinct = await seller.plan({
       ...seller.input,
-      connectionId: "con_clone",
+      connectionId: cloneSource.id,
       snapshot: JSON.stringify({
         ...fixture,
         licenses: fixture.licenses.map((row) =>
@@ -307,5 +473,20 @@ describe("EDD seller planning", () => {
         relatedIds: [existingLicense],
       },
     ]);
+  });
+
+  it("ignores a foreign seller's reference attached to the source", async () => {
+    const seller = await seed("binding_owner");
+    const foreign = await seed("binding_foreign");
+    const before = await seller.plan();
+    await db.insert(externalRefs).values({
+      id: "xrf_wrong_owner",
+      sellerId: foreign.sellerId,
+      connectionId: seller.connectionId,
+      kind: "edd-license",
+      externalId: "10",
+      targetId: "lic_unrelated",
+    });
+    expect((await seller.plan()).issues).toEqual(before.issues);
   });
 });

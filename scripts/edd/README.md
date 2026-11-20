@@ -82,9 +82,9 @@ establish the recurring price. [Paddle Classic data mapping](https://developer.p
 
 ## Planning the import
 
-`planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a pre-bound EDD connection,
-and explicit customer and product/plan mappings. It checks the connection and target rows
-against the authenticated seller in D1. A mapped plan must belong to the mapped product on
+`planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a registered EDD source,
+and explicit customer and product/plan mappings. It requires an admin and checks the source and
+target rows against the authenticated seller in D1. A mapped plan must belong to the mapped product on
 the connection's brand. Each product mapping names the source download and price option.
 Option `"0"` is a real option. The planner makes no writes or provider requests.
 
@@ -137,28 +137,19 @@ license has a null payment reference.
 [EDD decimal filter](https://github.com/awesomemotive/easy-digital-downloads/blob/3.7.1/includes/formatting.php#L189-L204),
 [ISO 4217 minor units](https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html)
 
+## Register and identify the source
+
+`imports.edd.registerSource` takes an owned brand and a seller-chosen slug. It stores the slug in
+`external_store_id` on a `live`, `legacy` EDD connection with an empty `credentials` value. Each
+seller can register a slug once. Repeating the request with the same brand returns the original
+connection ID. Use that ID for a moved store and choose a new slug for a distinct store.
+
+`imports.edd.listSources` returns connection IDs, brand IDs and slugs to the seller's admin and
+read keys. The two operations are available in the local test registry. Before enabling
+registration or writes, exclude EDD sources from payment connection management, provider prices,
+and webhook replay. Use a separately verified billing connection for provider billing.
+
 ## Draft for the writer stage
-
-### Register and identify the source
-
-The existing connection store index covers seller, provider, mode, and external store ID. A future
-admin registration can create a seller-owned import-only EDD connection for a verified brand with
-an Ownkey-issued, immutable external store ID. Reuse the same connection for a move and require a
-separate explicit registration for a distinct store. An authenticated seller's selection is the
-binding for v1. A snapshot digest can identify an uploaded file for retries within that binding.
-
-`connections.create` currently accepts Lemon Squeezy and Polar and requires an API key.
-`connections.test` dispatches non-Polar rows to the Lemon Squeezy client helper.
-`connections.setCredentials` currently accepts any owned connection. The D1 tests can seed an
-EDD row with an empty value in the required `credentials` column. Before registering real rows,
-define credential absence for import-only connections and handle that kind explicitly in testing
-and credential rotation. `brands.setCheckoutConnection` currently admits any active connection on
-the brand, while billing later requires Polar. Register the source as legacy and prevent assignment
-for the EDD kind even if its lifecycle otherwise allows state changes. EDD source rows carry no
-provider secrets, webhook secret, provider price, checkout assignment or subscription.
-Continue to scope provider payments and subscriptions to the separately verified billing
-connection. The EDD connection is the source for imported history. Existing references already
-prevent deleting an in-use connection through the current foreign keys.
 
 ### Write entitlements and history
 
@@ -211,5 +202,4 @@ that remains active or retrying continues to block renewal through the existing 
 Before public integration, bound upload and planning work and return a diagnostic summary that
 omits private source rows. Exercise replay under concurrent writes, mid-batch rollback, and hold
 enforcement on both account and seller checkout paths with an otherwise reusable checkout.
-The draft leaves registration, persistence, billing verification, and the public import operations
-for the next stage.
+The next stage covers persistence, billing verification and public import operations.
