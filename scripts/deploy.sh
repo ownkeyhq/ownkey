@@ -14,16 +14,31 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 sha=$(git rev-parse HEAD)
 
-pnpm --filter @ownkey/web build
-
-pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 deploy_args=(--env "$env" --var "COMMIT_SHA:$sha")
-if [ "${BRAND_EMAIL_SENDERS+x}" = x ]; then
-  ownkey_brand_secrets_file=$(mktemp)
-  trap 'rm -f "$ownkey_brand_secrets_file"' EXIT
-  node -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify({BRAND_EMAIL_SENDERS: process.env.BRAND_EMAIL_SENDERS || "{}"}));' "$ownkey_brand_secrets_file"
-  deploy_args+=(--secrets-file "$ownkey_brand_secrets_file")
+if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ]; then
+  ownkey_secrets_file=$(mktemp)
+  trap 'rm -f "$ownkey_secrets_file"' EXIT
+  node - "$ownkey_secrets_file" <<'JS'
+const fs = require("node:fs");
+const { BRAND_EMAIL_SENDERS, TRUSTED_PROXY_KEY_SHA256 } = process.env;
+const secrets = {};
+if (BRAND_EMAIL_SENDERS !== undefined) {
+  secrets.BRAND_EMAIL_SENDERS = BRAND_EMAIL_SENDERS || "{}";
+}
+if (TRUSTED_PROXY_KEY_SHA256 !== undefined) {
+  if (TRUSTED_PROXY_KEY_SHA256 && !/^[0-9a-f]{64}$/.test(TRUSTED_PROXY_KEY_SHA256)) {
+    process.stderr.write("Invalid trusted proxy key hash. Expected lowercase SHA-256 hex.\n");
+    process.exit(1);
+  }
+  secrets.TRUSTED_PROXY_KEY_SHA256 = TRUSTED_PROXY_KEY_SHA256 || "disabled";
+}
+fs.writeFileSync(process.argv[2], JSON.stringify(secrets));
+JS
+  deploy_args+=(--secrets-file "$ownkey_secrets_file")
 fi
+
+pnpm --filter @ownkey/web build
+pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 pnpm exec wrangler deploy "${deploy_args[@]}"
 
 for _ in $(seq 1 60); do
