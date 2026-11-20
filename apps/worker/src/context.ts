@@ -13,9 +13,15 @@ import {
 } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
+import { z } from "zod";
+
+type WorkerBindings = Env & {
+  TRUSTED_PROXY_KEY_SHA256?: string;
+  BRAND_EMAIL_SENDERS?: string;
+};
 
 export type AppEnv = {
-  Bindings: Env & { TRUSTED_PROXY_KEY_SHA256?: string };
+  Bindings: WorkerBindings;
   Variables: { auth: Auth };
 };
 
@@ -32,11 +38,28 @@ export function secretsOf(env: Env): OpContext["secrets"] {
   return { credentialsKey, downloadHmacKey };
 }
 
-export function mailOf(env: Env) {
+const brandSenders = z.record(
+  z.string().regex(/^sel_[0-9a-z]{1,40}\/brd_[0-9a-z]{1,40}$/),
+  z.email().max(254),
+);
+
+function configuredBrandSender(raw: string | undefined, sellerId: string, brandId: string) {
+  if (!raw) return null;
+  try {
+    return brandSenders.parse(JSON.parse(raw))[`${sellerId}/${brandId}`] ?? null;
+  } catch {
+    log("warn", "brand email senders setting is invalid");
+    return null;
+  }
+}
+
+export function mailOf(env: WorkerBindings) {
   return {
     mailer: env.EMAIL,
     mailQueue: env.EMAIL_QUEUE as Queue<MailMessage>,
     emailFrom: env.EMAIL_FROM === "" ? null : env.EMAIL_FROM,
+    brandEmailFrom: (sellerId: string, brandId: string) =>
+      configuredBrandSender(env.BRAND_EMAIL_SENDERS, sellerId, brandId),
     appOrigin: env.APP_ORIGIN,
   };
 }

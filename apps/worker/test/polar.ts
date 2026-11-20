@@ -307,7 +307,11 @@ export async function deliverPolar(connection: string, e: { id: string; raw: str
   return null;
 }
 
-export async function consumeEmails(emailIds: string[], emailFrom = sharedEmailFrom) {
+export async function consumeEmails(
+  emailIds: string[],
+  emailFrom = sharedEmailFrom,
+  brandSenders?: string,
+) {
   const batch = createMessageBatch(
     "ownkey-email-staging",
     emailIds.map((emailId, i) => ({
@@ -318,7 +322,8 @@ export async function consumeEmails(emailIds: string[], emailFrom = sharedEmailF
     })),
   );
   const ctx = createExecutionContext();
-  await worker.queue(batch, { ...env, EMAIL_FROM: emailFrom }, ctx);
+  const bindings = { ...env, EMAIL_FROM: emailFrom, BRAND_EMAIL_SENDERS: brandSenders };
+  await worker.queue(batch, bindings, ctx);
   return getQueueResult(batch, ctx);
 }
 

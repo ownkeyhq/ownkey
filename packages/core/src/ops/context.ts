@@ -31,5 +31,6 @@ export interface OpContext {
   mailer: SendEmail | null;
   mailQueue: Queue<MailMessage> | null;
   emailFrom: string | null;
+  brandEmailFrom: (sellerId: string, brandId: string) => string | null;
   appOrigin: string;
 }

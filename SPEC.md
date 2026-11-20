@@ -381,7 +381,7 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 ## 12. Email
 
-* Cloudflare Email Service sends through the `send_email` binding. In the beta, external sellers send from a shared Ownkey domain, with the brand name in `From` and the seller's configured support address in `Reply-To` (OWNKEY-195). Our brands continue using their own sender domains. Custom sender domains for external sellers follow after the beta, once Cloudflare domain onboarding works with external DNS providers.
+* Cloudflare Email Service sends through the `send_email` binding. In the beta, external sellers send from a shared Ownkey domain, with the brand name in `From` and the seller's configured support address in `Reply-To` (OWNKEY-195). The Worker uses operator-verified first-party From mailboxes keyed by seller and brand. A brand without a configured mailbox uses the shared sender. Custom sender domains for external sellers follow after the beta, once Cloudflare domain onboarding works with external DNS providers.
 * Templates: `license_issued` (key, product, link to the brand's account page), `login_link`, `renew_reminder` (a subscription that will not renew, for example after a provider closed, 30 days before `paid_until`), `license_expired` (licenses without automatic renewal, second phase).
 * Seller emails are logged in `emails`. The signup link uses the same Queue and the Ownkey sender. Its delivery status is recorded in `seller_signup_links` until the expired link is pruned. A failed send retries through a Queue. The key is always visible in the account page if an email does not arrive.
 * Renewal reminders for active subscriptions and failed-payment emails are the provider's job, not Ownkey's.
