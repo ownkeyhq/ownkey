@@ -99,5 +99,5 @@ async function downloadLink(
     licenseId,
     expiresAt,
   });
-  return `${ctx.apiOrigin}/download/${token}`;
+  return `${ctx.apiOrigin}/download/${token}?expires=${expiresAt}`;
 }

@@ -168,6 +168,7 @@ describe("rule-12: public update", () => {
       claim: { assetId: desktopAsset, licenseId: paid.id },
     });
     if (!verdict.ok) throw new Error("The update returned an invalid link");
+    expect(url.searchParams.get("expires")).toBe(String(verdict.claim.expiresAt));
     expect(verdict.claim.expiresAt).toBeGreaterThanOrEqual(before + 3600);
     expect(verdict.claim.expiresAt).toBeLessThanOrEqual(now + 3600);
     expect(await fileAt(link)).toBe("c-linux-arm64.zip");

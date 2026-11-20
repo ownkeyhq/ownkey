@@ -99,7 +99,10 @@ describe("rule-12: /download streams only what the license may download, and che
     expect(Date.parse(res.body.expires_at) - Date.now()).toBeGreaterThan(3590 * 1000);
     expect(Date.parse(res.body.expires_at) - Date.now()).toBeLessThanOrEqual(3600 * 1000);
     expect(res.body.url).toMatch(
-      /^https:\/\/api-staging\.ownkey\.dev\/download\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/,
+      /^https:\/\/api-staging\.ownkey\.dev\/download\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\?expires=[0-9]+$/,
+    );
+    expect(new URL(res.body.url).searchParams.get("expires")).toBe(
+      String(Date.parse(res.body.expires_at) / 1000),
     );
     const file = await fetchToken(res.body.url);
     expect(file.status).toBe(200);
@@ -174,7 +177,9 @@ describe("rule-12: /download streams only what the license may download, and che
   });
 
   it("refuses tampered, expired, over-long and malformed tokens with the same 403", async () => {
-    const good = (await link(asset.id, null)).body.url.split("/download/")[1] as string;
+    const good = new URL((await link(asset.id, null)).body.url).pathname.split(
+      "/download/",
+    )[1] as string;
     const [payload, mac] = good.split(".") as [string, string];
     const flip = (s: string, i: number) =>
       s.slice(0, i) + (s[i] === "A" ? "B" : "A") + s.slice(i + 1);
@@ -192,7 +197,7 @@ describe("rule-12: /download streams only what the license may download, and che
       `${payload}.${mac}.extra`,
       payload,
       forged,
-      await signDownload(key, { assetId: asset.id, licenseId: null, expiresAt: now - 1 }),
+      `${await signDownload(key, { assetId: asset.id, licenseId: null, expiresAt: now - 1 })}?expires=${now + 600}`,
       await signDownload(key, { assetId: asset.id, licenseId: null, expiresAt: now + 7200 }),
       await signDownload(key, { assetId: "ast_missing", licenseId: null, expiresAt: now + 600 }),
       await signDownload(key, {
@@ -253,9 +258,11 @@ describe("rule-12: /update returns download_link only when the license may downl
   it("links a valid license's plan file, which downloads, and the link lives 1 hour", async () => {
     const res = await update(await license(catalog.plan.id));
     expect(res.body).toMatchObject({ success: true, name: "Lazy Blocks Pro", version: "4.2.0" });
-    const token = (res.body.download_link as string).split("/download/")[1] as string;
+    const url = new URL(res.body.download_link as string);
+    const token = url.pathname.split("/download/")[1] as string;
     const [payload] = token.split(".");
     const [, , exp] = JSON.parse(atob((payload as string).replace(/-/g, "+").replace(/_/g, "/")));
+    expect(url.searchParams.get("expires")).toBe(String(exp));
     expect(exp - Date.now() / 1000).toBeGreaterThan(3590);
     expect(exp - Date.now() / 1000).toBeLessThanOrEqual(3600);
     const file = await fetchToken(res.body.download_link);
