@@ -25,12 +25,23 @@ it("model: signup creates exactly one usable owner session by a valid link befor
     const d1 = env.DB;
     await d1.batch(
       await Promise.all(
-        [first, second].map(async (code) =>
+        (
+          [
+            [first, email],
+            [second, `  ${email.toUpperCase()}  `],
+          ] as const
+        ).map(async ([code, storedEmail]) =>
           d1
             .prepare(
               "INSERT INTO seller_signup_links (id, email, seller_name, hash, expires_at) VALUES (?, ?, ?, ?, ?)",
             )
-            .bind(newId("sgn"), email, name, await hash(code), new Date(expiry).toISOString()),
+            .bind(
+              newId("sgn"),
+              storedEmail,
+              name,
+              await hash(code),
+              new Date(expiry).toISOString(),
+            ),
         ),
       ),
     );
@@ -60,8 +71,8 @@ it("model: signup creates exactly one usable owner session by a valid link befor
       const counts = await d1
         .prepare(
           `SELECT
-          (SELECT count(*) FROM seller_signup_links WHERE email = ?1 AND used_at IS NOT NULL) AS claims,
-          (SELECT count(*) FROM users WHERE email = ?1) AS users,
+          (SELECT count(*) FROM seller_signup_links WHERE lower(trim(email)) = ?1 AND used_at IS NOT NULL) AS claims,
+          (SELECT count(*) FROM users WHERE lower(trim(email)) = ?1) AS users,
           (SELECT count(*) FROM sellers WHERE name = ?2) AS sellers,
           (SELECT count(*) FROM seller_users su JOIN users u ON u.id = su.user_id JOIN sellers s ON s.id = su.seller_id
             WHERE u.email = ?1 AND s.name = ?2 AND su.role = 'owner') AS owners,

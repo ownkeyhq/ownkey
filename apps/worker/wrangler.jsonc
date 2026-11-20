@@ -113,6 +113,22 @@
             "limit": 60,
             "period": 60
           }
+        },
+        {
+          "name": "SIGNUP_IP_LIMIT",
+          "namespace_id": "1003",
+          "simple": {
+            "limit": 10,
+            "period": 60
+          }
+        },
+        {
+          "name": "SIGNUP_EMAIL_LIMIT",
+          "namespace_id": "1004",
+          "simple": {
+            "limit": 3,
+            "period": 60
+          }
         }
       ]
     },
@@ -217,6 +233,22 @@
           "namespace_id": "2002",
           "simple": {
             "limit": 60,
+            "period": 60
+          }
+        },
+        {
+          "name": "SIGNUP_IP_LIMIT",
+          "namespace_id": "2003",
+          "simple": {
+            "limit": 10,
+            "period": 60
+          }
+        },
+        {
+          "name": "SIGNUP_EMAIL_LIMIT",
+          "namespace_id": "2004",
+          "simple": {
+            "limit": 3,
             "period": 60
           }
         }

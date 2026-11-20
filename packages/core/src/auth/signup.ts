@@ -12,8 +12,11 @@ const staleDeliveryMs = 5 * 60 * 1000;
 
 export type SignupContext = Pick<
   OpContext,
-  "auth" | "d1" | "now" | "waitUntil" | "clientIp" | "rateLimit" | "appOrigin" | "mailQueue"
-> & { linkKey: string };
+  "auth" | "d1" | "now" | "waitUntil" | "clientIp" | "appOrigin" | "mailQueue"
+> & {
+  linkKey: string;
+  rateLimit: (bucket: "ip" | "signup-ip" | "signup-email", key: string) => Promise<boolean>;
+};
 
 export async function sendSignupLink(
   ctx: SignupContext,
@@ -67,7 +70,7 @@ export async function exchangeSignupCode(
     d1
       .prepare(
         `INSERT INTO users (id, email, created_at, updated_at)
-       SELECT ?, email, ?, ? FROM seller_signup_links
+       SELECT ?, lower(trim(email)), ?, ? FROM seller_signup_links
        WHERE hash = ? AND used_at IS NULL AND expires_at > ?
        ON CONFLICT (email) DO NOTHING`,
       )

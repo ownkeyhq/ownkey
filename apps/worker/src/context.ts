@@ -8,6 +8,7 @@ import {
   type MailMessage,
   type OpContext,
   Refusal,
+  type SignupContext,
 } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
@@ -56,8 +57,18 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
   };
 }
 
-export async function rateLimit(env: Env, bucket: "ip" | "key", key: string): Promise<boolean> {
-  const limiter = bucket === "ip" ? env.PUBLIC_IP_LIMIT : env.PUBLIC_KEY_LIMIT;
+export async function rateLimit(
+  env: Env,
+  bucket: Parameters<OpContext["rateLimit"]>[0] | Parameters<SignupContext["rateLimit"]>[0],
+  key: string,
+): Promise<boolean> {
+  const limiter = {
+    ip: env.PUBLIC_IP_LIMIT,
+    key: env.PUBLIC_KEY_LIMIT,
+    "signup-ip": env.SIGNUP_IP_LIMIT,
+    "signup-email": env.SIGNUP_EMAIL_LIMIT,
+  }[bucket];
+  if (!limiter) throw new Refusal("misconfigured", "Rate limiting is unavailable", 500);
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${bucket}:${key}`)),
   );
