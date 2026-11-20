@@ -33,8 +33,19 @@ import {
   writeEddImportSliceForSeller,
 } from "../../../packages/core/src/providers/edd/write";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
+import { createClient } from "../../../packages/sdk/src/index.ts";
 import worker from "../src/index";
-import { api, type Seller, seedCatalog, seedSeller, upload } from "./helpers";
+import { explore } from "./explore";
+import {
+  api,
+  callTool,
+  mcp,
+  origin,
+  type Seller,
+  seedCatalog,
+  seedSeller,
+  upload,
+} from "./helpers";
 import { fakeProviders, seedPolarWorld } from "./polar";
 
 const db = drizzle(env.DB);
@@ -1994,4 +2005,359 @@ describe("EDD import job persistence", () => {
     );
     for (const key of keys) expect(await env.FILES.head(key)).toBeNull();
   });
+});
+
+const eddJobsPath = "/v1/imports/edd/jobs";
+const encode = (text: string) => Uint8Array.from(new TextEncoder().encode(text));
+
+async function reserveThroughRest(world: World) {
+  const result = await api(world.seller.admin, "POST", eddJobsPath, { source: world.connectionId });
+  expect(result).toMatchObject({ status: 200, body: { status: "uploading", phase: null } });
+  const id: string = result.body.id;
+  return {
+    id,
+    path: `${eddJobsPath}/${id}`,
+    object: `edd-snapshots/${world.sellerId}/${world.connectionId}/${id}`,
+  };
+}
+
+function putSnapshot(
+  key: string | null,
+  path: string,
+  bytes = new Uint8Array([0x7b, 0x7d]),
+  headers: Record<string, string> = {},
+) {
+  return SELF.fetch(`${origin}${path}/snapshot`, {
+    method: "PUT",
+    headers: {
+      ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(bytes.length),
+      ...headers,
+    },
+    body: new Blob([bytes]).stream(),
+  });
+}
+
+describe("EDD import registry boundary", () => {
+  it("refuses unauthenticated, read-key and foreign jobs and hides upload from direct MCP calls", async () => {
+    const world = await seed();
+    const foreign = await seedSeller();
+    const job = await reserveThroughRest(world);
+    for (const [key, status] of [
+      [null, 401],
+      [world.seller.read, 403],
+      [foreign.admin, 404],
+    ] as const) {
+      expect((await api(key, "POST", eddJobsPath, { source: world.connectionId })).status).toBe(
+        status,
+      );
+      expect((await api(key, "GET", job.path)).status).toBe(status);
+      expect((await api(key, "GET", `${job.path}/plan`)).status).toBe(status);
+      expect((await api(key, "POST", `${job.path}/run`)).status).toBe(status);
+      expect((await putSnapshot(key, job.path)).status).toBe(status);
+    }
+    expect(
+      (await mcp(null, "tools/call", { name: "imports_edd_status", arguments: { job: job.id } }))
+        .status,
+    ).toBe(401);
+    for (const action of ["status", "plan", "run"]) {
+      const name = `imports_edd_${action}`;
+      expect(await callTool(world.seller.read, name, { job: job.id })).toMatchObject({
+        isError: true,
+        data: { error: { code: "forbidden" } },
+      });
+      expect(await callTool(foreign.admin, name, { job: job.id })).toMatchObject({
+        isError: true,
+        data: { error: { code: "not_found" } },
+      });
+    }
+    expect(
+      await callTool(world.seller.admin, "imports_edd_upload", {
+        job: job.id,
+        content_base64: btoa("{}"),
+      }),
+    ).toMatchObject({ isError: true, data: { error: { code: "unknown_tool" } } });
+    expect(await env.FILES.head(job.object)).toBeNull();
+    expect((await api(world.seller.admin, "GET", job.path)).body.status).toBe("uploading");
+    expect((await stored(world.sellerId)).map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it("rejects invalid byte framing and keeps malformed envelope fields private", async () => {
+    const world = await seed();
+    const job = await reserveThroughRest(world);
+    const key = world.seller.admin;
+    const ascii = encode("{}");
+    for (const [bytes, headers, status, message] of [
+      [ascii, { "Content-Length": "1" }, 400, "The body does not match its Content-Length"],
+      [ascii, { "Content-Length": "3" }, 400, "The body does not match its Content-Length"],
+      [ascii, { "Content-Length": "10485761" }, 413, "The EDD snapshot exceeds the upload limit"],
+      [
+        ascii,
+        { "Content-Encoding": "gzip" },
+        400,
+        "Send the EDD snapshot without content encoding",
+      ],
+      [new Uint8Array([0xc3, 0x28]), {}, 400, "The EDD snapshot is not valid UTF-8"],
+      [new Uint8Array(), {}, 400, "Send a nonempty EDD snapshot"],
+    ] as const) {
+      const response = await putSnapshot(key, job.path, bytes, headers);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error: { message } });
+      expect(await env.FILES.head(job.object)).toBeNull();
+    }
+    expect((await api(key, "POST", `${job.path}/run`)).status).toBe(409);
+    const malformed = encode('{"synthetic-private@example.test":"fixture"}');
+    expect((await putSnapshot(key, job.path, malformed)).status).toBe(200);
+    expect(await api(key, "GET", `${job.path}/plan`)).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid_input", message: "Invalid EDD snapshot envelope" } },
+    });
+    expect(await callTool(key, "imports_edd_run", { job: job.id })).toMatchObject({
+      isError: true,
+      data: { error: { code: "invalid_input", message: "The EDD import could not advance" } },
+    });
+    expect((await api(key, "GET", job.path)).body).toMatchObject({
+      status: "ready",
+      phase: "entitlements",
+      counts: {},
+    });
+    expect((await stored(world.sellerId)).map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it("resumes across SDK and MCP with one shared payment and unchanged paid windows and holds", async () => {
+    const polar = await seedPolarWorld();
+    const world = await seed(polar);
+    const provider = fakeProviders();
+    const job = await reserveThroughRest(world);
+    const key = world.seller.admin;
+    const other = await reserveThroughRest(world);
+    const payload = saleSnapshot(true);
+    const { connectionId: _, ...envelope } = historyRequest(world, payload, true);
+    const upload = encode(JSON.stringify(envelope));
+    expect((await putSnapshot(key, other.path, upload)).status).toBe(200);
+    const client = createClient({
+      baseUrl: origin,
+      key,
+      fetch: (url, init) => {
+        expect(new URL(url).search).toBe("");
+        return SELF.fetch(url, init);
+      },
+    });
+    const params = { job: job.id, snapshot: "private-fixture", mappings: ["private-fixture"] };
+    const first = await client.call("imports.edd.upload", params, {
+      body: upload,
+      length: upload.length,
+    });
+    expect(Object.keys(first).sort()).toEqual(["counts", "expiresAt", "id", "phase", "status"]);
+    expect(first).toMatchObject({ status: "ready", phase: "entitlements", counts: {} });
+    expect(
+      await client.call(
+        "imports.edd.upload",
+        { job: job.id },
+        { body: upload, length: upload.length },
+      ),
+    ).toEqual(first);
+    const changed = encode(`${JSON.stringify(envelope)} `);
+    const changedResult = await putSnapshot(key, job.path, changed);
+    expect(changedResult.status).toBe(409);
+    expect(await changedResult.json()).toMatchObject({ error: { code: "snapshot_changed" } });
+
+    const plan = await client.call("imports.edd.plan", { job: job.id });
+    expect(plan).toEqual({
+      counts: { licenses: 2, activations: payload.input.activations.length, historicalSales: 1 },
+      issues: expect.any(Object),
+      billingIssues: expect.any(Object),
+      historySkipped: { test_order: 2 },
+    });
+    expect(await callTool(key, "imports_edd_plan", { job: job.id })).toMatchObject({
+      isError: false,
+      data: plan,
+    });
+    expect(await client.call("imports.edd.status", { job: job.id })).toEqual(first);
+    expect((await stored(world.sellerId)).map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0]);
+
+    const interrupted = createClient({
+      baseUrl: origin,
+      key,
+      fetch: async (url, init) => {
+        const response = await SELF.fetch(url, init);
+        expect(response.ok).toBe(true);
+        await response.arrayBuffer();
+        throw new Error("Synthetic response loss");
+      },
+    });
+    await expect(interrupted.call("imports.edd.run", { job: job.id })).rejects.toThrow(
+      "Synthetic response loss",
+    );
+    const partial = await client.call("imports.edd.status", { job: job.id });
+    expect(partial).toMatchObject({
+      status: "ready",
+      phase: "history",
+      counts: { entitlements: 2 },
+    });
+    expect((await stored(world.sellerId))[4]).toEqual([]);
+    const [finished, concurrent] = await Promise.all([
+      callTool(key, "imports_edd_run", {
+        job: job.id,
+        cursor: { phase: "entitlements", offset: 0 },
+      }),
+      client.call("imports.edd.run", { job: job.id }),
+    ]);
+    expect(finished).toMatchObject({
+      isError: false,
+      data: { status: "done", phase: null, counts: { entitlements: 2, history: 1 } },
+    });
+    expect(concurrent).toEqual(finished.data);
+    expect(await client.call("imports.edd.run", { job: job.id })).toEqual(finished.data);
+    expect(await env.FILES.head(job.object)).toBeNull();
+    expect(await env.FILES.head(other.object)).not.toBeNull();
+    const [licenses, periods, refs, , payments] = await stored(world.sellerId);
+    expect(licenses.map((row) => row.paidUntil)).toEqual([endsAt, endsAt]);
+    expect(periods).toMatchObject([
+      { paymentId: null, endsAt },
+      { paymentId: null, endsAt },
+    ]);
+    expect(payments).toMatchObject([{ amount: 2000, licenseId: null }]);
+    expect(refs.filter(({ kind }) => kind === "edd-order-license")).toHaveLength(2);
+    const license = licenses[0]!;
+    await db.insert(checkouts).values({
+      sellerId: world.sellerId,
+      brandId: world.brandId,
+      connectionId: polar.connection,
+      customerId: world.customerId,
+      licenseId: license.id,
+      planId: world.planId,
+      kind: "renewal",
+      externalCheckoutId: "pchk_edd_api_fixture",
+      status: "open",
+      amount: 4900,
+      currency: "USD",
+      url: "https://checkout.example.test/edd-api-fixture",
+      expiresAt: endsAt,
+    });
+    const session = await api(key, "POST", `/v1/customers/${world.customerId}/sessions`);
+    const account = await api(session.body.token, "GET", `/v1/account?brand=${world.brandId}`);
+    expect(account.body.licenses).toMatchObject([
+      { renewable: false, paid_until: endsAt },
+      { renewable: false, paid_until: endsAt },
+    ]);
+    for (const [token, path] of [
+      [key, `/v1/licenses/${license.id}/renewal-checkout`],
+      [session.body.token, `/v1/account/licenses/${license.id}/renew`],
+    ]) {
+      expect(await api(token, "POST", path)).toMatchObject({
+        status: 409,
+        body: { error: { code: "not_renewable" } },
+      });
+    }
+    expect(provider.calls).toEqual([]);
+  });
+
+  it("returns effective expiry without mutating on reads, then deletes only the expired job object", async () => {
+    const world = await seed();
+    const key = world.seller.admin;
+    const job = await reserveThroughRest(world);
+    const other = await reserveThroughRest(world);
+    expect((await putSnapshot(key, job.path)).status).toBe(200);
+    expect((await putSnapshot(key, other.path)).status).toBe(200);
+    await db.update(importRuns).set({ startedAt: at }).where(eq(importRuns.id, job.id));
+    expect((await api(key, "GET", job.path)).body).toMatchObject({
+      status: "expired",
+      phase: null,
+    });
+    expect((await api(key, "GET", `${job.path}/plan`)).status).toBe(404);
+    expect(await env.FILES.head(job.object)).not.toBeNull();
+    const readRow = await db.select().from(importRuns).where(eq(importRuns.id, job.id));
+    expect(readRow[0]?.status).toBe("ready");
+    expect((await api(key, "POST", `${job.path}/run`)).body).toMatchObject({
+      status: "expired",
+      phase: null,
+      counts: {},
+    });
+    expect((await putSnapshot(key, job.path)).status).toBe(409);
+    expect(await env.FILES.head(job.object)).toBeNull();
+    expect(await env.FILES.head(other.object)).not.toBeNull();
+    expect((await stored(world.sellerId)).map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+it("preserves import progress over bounded upload, preflight, run and expiry sequences", async () => {
+  const world = await seed();
+  const key = world.seller.admin;
+  const bytes = encode(JSON.stringify(historyRequest(world, saleSnapshot())));
+  const result = await explore(async () => {
+    const job = await reserveThroughRest(world);
+    const receipts = [
+      { status: "uploading", phase: null, counts: {} },
+      { status: "ready", phase: "entitlements", counts: {} },
+      { status: "ready", phase: "history", counts: { entitlements: 1 } },
+      { status: "done", phase: null, counts: { entitlements: 1, history: 1 } },
+    ] as const;
+    let step = 0;
+    let expired = false;
+    let hasObject = false;
+    let matches = true;
+    let immutable = true;
+    const compare = async () => {
+      const actual = (await api(key, "GET", job.path)).body;
+      const expected = receipts[step]!;
+      matches &&= actual.status === (expired ? "expired" : expected.status);
+      matches &&= actual.phase === (expired ? null : expected.phase);
+      matches &&= (actual.counts.entitlements ?? 0) === (step >= 2 ? 1 : 0);
+      matches &&= (actual.counts.history ?? 0) === (step === 3 ? 1 : 0);
+      matches &&= Boolean(await env.FILES.head(job.object)) === hasObject;
+    };
+    return {
+      steps: {
+        "upload the same file": async () => {
+          const response = await putSnapshot(key, job.path, bytes);
+          if (expired || step === 3) {
+            expect(response.status).toBe(409);
+            hasObject = false;
+          } else {
+            expect(response.status).toBe(200);
+            step = Math.max(step, 1);
+            hasObject = true;
+          }
+          await compare();
+        },
+        "upload different bytes": async () => {
+          if (!hasObject || expired) return;
+          const response = await putSnapshot(key, job.path);
+          immutable &&= response.status === 409;
+          immutable &&=
+            (await (await env.FILES.get(job.object))?.text()) === new TextDecoder().decode(bytes);
+          await compare();
+        },
+        "read preflight": async () => {
+          const plan = await api(key, "GET", `${job.path}/plan`);
+          const hasReadySnapshot = step === 1 || step === 2;
+          expect(plan.status).toBe(expired ? 404 : hasReadySnapshot ? 200 : 409);
+          await compare();
+        },
+        "run from saved progress": async () => {
+          const response = await api(key, "POST", `${job.path}/run`);
+          expect(response.status).toBe(!expired && step === 0 ? 409 : 200);
+          if (!expired && step > 0) step = Math.min(step + 1, 3);
+          if (expired || step === 3) hasObject = false;
+          await compare();
+        },
+        "reach the deadline": async () => {
+          if (step === 3) return;
+          expired = true;
+          await db.update(importRuns).set({ startedAt: at }).where(eq(importRuns.id, job.id));
+          await compare();
+        },
+      },
+      checks: {
+        "saved progress, expiry and exact cleanup agree": () => matches,
+        "an uploaded file is immutable": () => immutable,
+      },
+      fingerprint: () => JSON.stringify([step, expired, hasObject]),
+    };
+  }, 4);
+  expect(result).toEqual({ ok: true, states: 9, paths: 41 });
+  const [licenses, periods, , , payments] = await stored(world.sellerId);
+  expect([licenses.length, periods.length, payments.length]).toEqual([1, 1, 1]);
 });

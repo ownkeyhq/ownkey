@@ -80,6 +80,56 @@ An old payment, the current product price, the store currency, and any one-time 
 establish the recurring price. [Paddle Classic data mapping](https://developer.paddle.com/migrate/plan/data-mapping/),
 [Paddle subscription migration](https://developer.paddle.com/migrate/start/port-data/)
 
+## Run an import
+
+Use an admin key with the normal Ownkey CLI configuration on the intended API. Keep the export,
+mappings and envelope in a private directory. The envelope's `snapshot` field is the UTF-8
+text of the version 1 export. The other fields come from `mappings.json`.
+
+```json
+{
+  "customers": [{"sourceCustomerId": "9", "customerId": "cus_example"}],
+  "products": [{"downloadId": "41", "priceId": "0", "productId": "prd_example", "planId": "pln_example"}],
+  "licenseDates": {"timeZone": "Europe/Berlin", "expiration": "unix"}
+}
+```
+
+Reserve a job after preparing the envelope. Use the source ID returned by registration and the
+job ID returned by reservation.
+
+```sh
+umask 077
+node -e 'const fs = require("node:fs"); const mappings = JSON.parse(fs.readFileSync("mappings.json", "utf8")); process.stdout.write(JSON.stringify({...mappings, snapshot: fs.readFileSync("edd-export.json", "utf8")}));' > envelope.json
+ownkey imports edd register-source --brand "$BRAND" --slug "$STORE_SLUG" --json
+ownkey imports edd reserve --source "$SOURCE_ID" --json
+ownkey imports edd upload "$JOB_ID" envelope.json --json
+ownkey imports edd plan "$JOB_ID" --json
+ownkey imports edd status "$JOB_ID" --json
+ownkey imports edd run "$JOB_ID" --json
+```
+
+REST uploads the same bytes with `PUT /v1/imports/edd/jobs/{job}/snapshot` as
+`application/octet-stream` with `Content-Length`. The server accepts up to 10 MiB and expects
+uncompressed UTF-8. A repeat upload with identical bytes is safe while the job remains open.
+Reserve a new job to correct the envelope after upload. MCP accepts job IDs for preflight,
+status and run. Keep the envelope outside the MCP request.
+
+Read the preflight issue and billing codes before writing entitlements. Preflight counts
+candidate rows and historical sales with matching export evidence. It reports issues and skipped
+orders separately. If the envelope is invalid, correct the file and reserve another job.
+
+The run receipt reports committed progress. A run advances one slice and can change the phase
+from `entitlements` to `history`. Repeat run until `status` is `done`. After a lost response,
+read status and continue with the same job ID. A `503` can be retried within the 24-hour window.
+After expiration, use the saved receipt to check progress. Start a new job for the same source
+to import any remaining rows. Rows committed by the expired job stay in place and are matched
+on replay.
+
+The staging target is a representative synthetic 6,000-license envelope of about 10 MB.
+Hosted capacity depends on completing the import and measuring Worker CPU, peak memory,
+and D1 calls on staging. Billing verification, refund attribution and provider cutover are
+separate steps.
+
 ## Planning the import
 
 `planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a registered EDD source,
@@ -239,11 +289,6 @@ subscription rules.
   disable both renewal entry points before switching builds. Keep the bindings and entitlement
   rows so validation and downloads can continue. A local checkout status cannot revoke a URL
   already issued by a provider.
-
-Before public integration, bound upload and planning work and return a diagnostic summary that
-omits private source rows. Exercise replay under concurrent writes, mid-batch rollback, and hold
-enforcement on both account and seller checkout paths with an otherwise reusable checkout.
-The next stage covers billing verification and public import operations.
 
 ### Private snapshot cleanup
 

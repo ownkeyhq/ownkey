@@ -273,7 +273,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | plans | list, create, update, set granted products, map provider price |
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
-| imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` plan and run; status |
+| imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
 | customers | list, get, find by email, update, export |
 | licenses | find by key, list by customer, create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
 | activations | list by license, deactivate |
@@ -356,7 +356,9 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 
 ### EDD import for any store
 
-* Any EDD seller can run the beta import through the CLI or MCP. The importer reads the store's WordPress database through an export script or a read-only REST endpoint on that site. Importing data leaves recurring billing with its current provider. M7 covers the separate cutover of our Paddle Classic alerts.
+* An admin registers an EDD source for a brand and reserves a seller-owned job. A seller read key can list source handles. The admin uploads one private UTF-8 JSON envelope containing the version 1 WordPress export and explicit mappings through the CLI or REST. The binary body has a 10 MiB limit. It stays immutable for the job. MCP can reserve a job and use its ID for status, preflight and continuation.
+* Status and preflight are read-only. Status reports the saved phase and counts. Preflight reports only counts and diagnostic codes. Each run call advances one bounded slice, with entitlements before history. The caller repeats run until the job is done or expired. The resume window starts at reservation and lasts 24 hours. Completion and expiry close the job and clean up its exact private snapshot while retaining a safe receipt.
+* Importing leaves recurring billing with its current provider. M7 covers the separate cutover of our Paddle Classic alerts. The staging gate uses a representative 6,000-license export of about 10 MB. Hosted capacity requires a full staging run and resource measurements. See the [EDD import runbook](scripts/edd/README.md).
 * Import licenses with their keys, status, expiration, activation limit, customer, and the Paddle Classic subscription id where EDD has one. Write one period ending on the EDD expiration date and import past orders as payments without new periods (section 5). Re-running the import reaches the same state.
 * Import EDD Software Licensing sites as activations and generate an `instance_id` for each imported site. The public deactivation operation also accepts a key and site URL for clients without an `instance_id`.
 * For a Paddle Classic subscription, the locked price is its current recurring amount.

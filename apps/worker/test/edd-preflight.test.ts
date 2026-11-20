@@ -22,8 +22,6 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vitest";
-import { eddSourceOps } from "../../../packages/core/src/ops/imports-edd";
-import { createRegistry } from "../../../packages/core/src/ops/registry";
 import { eddSource } from "../../../packages/core/src/providers/edd/connection";
 import { planEddImportForSeller } from "../../../packages/core/src/providers/edd/preflight";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
@@ -33,7 +31,6 @@ import { drain, order, post, webhookBody } from "./lemonsqueezy";
 import { postPolar } from "./polar";
 
 const db = drizzle(env.DB);
-const localRegistry = createRegistry([...registry.values(), ...eddSourceOps]);
 
 function sourceOp(
   sellerId: string,
@@ -42,12 +39,7 @@ function sourceOp(
   scope: "admin" | "read" | "public" | "customer" = "admin",
 ) {
   const ctx = backgroundContext(env, sellerId, () => {});
-  return runOp(
-    localRegistry,
-    { ...ctx, auth: { ...ctx.auth, scope } },
-    `imports.edd.${name}`,
-    input,
-  );
+  return runOp(registry, { ...ctx, auth: { ...ctx.auth, scope } }, `imports.edd.${name}`, input);
 }
 
 async function register(sellerId: string, brand: string, slug: string) {
@@ -380,8 +372,21 @@ describe("EDD source registration", () => {
     ).toEqual([]);
   });
 
-  it("keeps source registration and listing in the local registry", () => {
-    expect(eddSourceOps.map(({ name }) => registry.has(name))).toEqual([false, false]);
+  it("registers through REST and lists only owned source handles with a read key", async () => {
+    const seller = await seedSeller();
+    const foreign = await seedSeller();
+    const { brand } = await seedCatalog(seller);
+    const path = "/v1/imports/edd/sources";
+    const source = { brand: brand.id, slug: "edd-fixture" };
+    expect(await api(seller.read, "POST", path, source)).toMatchObject({ status: 403 });
+    const registered = await api(seller.admin, "POST", path, source);
+    expect(registered).toMatchObject({
+      status: 200,
+      body: { id: expect.any(String), brand_id: brand.id, slug: source.slug },
+    });
+    expect((await api(seller.admin, "POST", path, source)).body).toEqual(registered.body);
+    expect((await api(seller.read, "GET", path)).body).toEqual({ sources: [registered.body] });
+    expect((await api(foreign.read, "GET", path)).body).toEqual({ sources: [] });
   });
 });
 

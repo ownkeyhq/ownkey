@@ -7,11 +7,13 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export interface Upload {
   stream: ReadableStream<Uint8Array>;
   length: number;
+  contentEncoding?: string;
 }
 
 export interface OpHttp {
   method: HttpMethod;
   path: `/v1/${string}` | `/app/${string}`;
+  body?: false;
 }
 
 interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
@@ -22,6 +24,7 @@ interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
   output: O;
   http: OpHttp;
   upload?: boolean;
+  mcp?: false;
 }
 
 export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType, C = OpContext>

@@ -4,6 +4,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import {
   type Auth,
   inputSchema,
+  type Op,
   type OpContext,
   type Registry,
   runOp,
@@ -17,8 +18,8 @@ export function toolName(opName: string): string {
   return opName.replaceAll(".", "_");
 }
 
-function tools(registry: Registry, auth: Auth) {
-  return [...registry.values()]
+function tools(ops: Iterable<Op>, auth: Auth) {
+  return [...ops]
     .filter((op) => op.scope !== "customer" && (op.scope !== "admin" || auth.scope === "admin"))
     .map((op) => {
       const schema = inputSchema(op);
@@ -62,8 +63,10 @@ function text(value: unknown, isError = false) {
 }
 
 export function createMcpServer(registry: Registry, ctx: OpContext): Server {
-  const listed = tools(registry, ctx.auth);
-  const byTool = new Map([...registry.values()].map((op) => [toolName(op.name), op]));
+  const byTool = new Map(
+    [...registry.values()].filter((op) => op.mcp !== false).map((op) => [toolName(op.name), op]),
+  );
+  const listed = tools(byTool.values(), ctx.auth);
   const server = new Server(
     { name: "ownkey", version: "1" },
     {

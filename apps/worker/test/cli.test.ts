@@ -107,6 +107,28 @@ describe("ownkey login", () => {
   });
 });
 
+it("uploads a private EDD envelope from a file using the saved CLI configuration", async () => {
+  const { brand } = await seedCatalog(seller);
+  const source = await api(seller.admin, "POST", "/v1/imports/edd/sources", {
+    brand: brand.id,
+    slug: "edd-fixture",
+  });
+  const s = session({}, { "snapshot.json": '{"snapshot":"fixture only"}' });
+  s.config = { url: origin, key: seller.admin };
+  expect(await run(["imports", "edd", "reserve", "--source", source.body.id, "--json"], s.io)).toBe(
+    0,
+  );
+  const job = JSON.parse(s.stdout).id;
+  s.stdout = "";
+  expect(await run(["imports", "edd", "upload", "--help"], s.io)).toBe(0);
+  expect(s.stdout).toContain("Usage: ownkey imports edd upload <job> <file>");
+  s.stdout = "";
+  expect(await run(["imports", "edd", "upload", job, "snapshot.json", "--json"], s.io)).toBe(0);
+  expect(JSON.parse(s.stdout)).toMatchObject({ id: job, status: "ready", phase: "entitlements" });
+  expect(s.stdout).not.toContain("fixture only");
+  expect(s.stderr).toBe("");
+});
+
 describe("generic commands", () => {
   it("creates a brand, then lists it as JSON and as a table", async () => {
     const created = await ownkey(seller.admin, [

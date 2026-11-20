@@ -5,6 +5,7 @@ import { checkoutOps } from "./checkouts";
 import { connectionOps, dashboardConnectionOps } from "./connections";
 import { customerOps } from "./customers";
 import { importOps } from "./imports";
+import { eddImportOps } from "./imports-edd";
 import { licenseOps } from "./licenses";
 import { dashboardPaymentOps, paymentOps } from "./payments";
 import { planOps } from "./plans";
@@ -22,6 +23,7 @@ export const registry = createRegistry([
   ...connectionOps,
   ...releaseOps,
   ...importOps,
+  ...eddImportOps,
   ...publicLicenseOps,
   ...providerEventOps,
   ...licenseOps,

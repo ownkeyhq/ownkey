@@ -3,10 +3,21 @@ import { z } from "zod";
 import { connections } from "../db/schema";
 import { newId } from "../ids";
 import { eddSource, eddSourceFields, selectEddSources } from "../providers/edd/connection";
+import {
+  advanceEddJob,
+  eddJobPlan,
+  eddJobReceipt,
+  planEddJob,
+  reserveEddJob,
+  statusOfEddJob,
+  uploadEddJob,
+} from "../providers/edd/jobs";
 import { defineOp, Refusal } from "./registry";
-import { findBrand, ref, slug } from "./shared";
+import { findBrand, id, ref, slug } from "./shared";
 
-export const eddSourceOps = [
+const jobInput = z.object({ job: id("EDD import job") });
+
+export const eddImportOps = [
   defineOp({
     name: "imports.edd.registerSource",
     summary: "Register an EDD import source for a brand by its stable seller-chosen slug.",
@@ -52,5 +63,55 @@ export const eddSourceOps = [
       });
       return { sources };
     },
+  }),
+  defineOp({
+    name: "imports.edd.reserve",
+    summary: "Reserve a 24-hour private EDD import job for a registered source.",
+    scope: "admin",
+    input: z.object({ source: id("EDD source") }),
+    output: eddJobReceipt,
+    http: { method: "POST", path: "/v1/imports/edd/jobs" },
+    handler: (ctx, { source }) => reserveEddJob(ctx, source),
+  }),
+  defineOp({
+    name: "imports.edd.upload",
+    summary: "Upload one immutable EDD snapshot and mapping envelope as a binary body.",
+    scope: "admin",
+    input: jobInput,
+    output: eddJobReceipt,
+    upload: true,
+    mcp: false,
+    http: { method: "PUT", path: "/v1/imports/edd/jobs/{job}/snapshot" },
+    handler: (ctx, { job }, upload) => {
+      if (upload === null) throw new Refusal("invalid_input", "An EDD snapshot is required");
+      return uploadEddJob(ctx, job, upload);
+    },
+  }),
+  defineOp({
+    name: "imports.edd.status",
+    summary: "Read the saved progress and expiration of an EDD import job.",
+    scope: "admin",
+    input: jobInput,
+    output: eddJobReceipt,
+    http: { method: "GET", path: "/v1/imports/edd/jobs/{job}" },
+    handler: (ctx, { job }) => statusOfEddJob(ctx, job),
+  }),
+  defineOp({
+    name: "imports.edd.plan",
+    summary: "Read the preflight counts and issue codes for an uploaded EDD import job.",
+    scope: "admin",
+    input: jobInput,
+    output: eddJobPlan,
+    http: { method: "GET", path: "/v1/imports/edd/jobs/{job}/plan" },
+    handler: (ctx, { job }) => planEddJob(ctx, job),
+  }),
+  defineOp({
+    name: "imports.edd.run",
+    summary: "Advance one bounded slice of an EDD import from its saved progress.",
+    scope: "admin",
+    input: jobInput,
+    output: eddJobReceipt,
+    http: { method: "POST", path: "/v1/imports/edd/jobs/{job}/run", body: false },
+    handler: (ctx, { job }) => advanceEddJob(ctx, job),
   }),
 ];

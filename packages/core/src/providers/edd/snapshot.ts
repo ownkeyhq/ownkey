@@ -95,6 +95,9 @@ export async function storeEddSnapshot(
   upload: Upload,
 ): Promise<EddSnapshotContent> {
   assertSnapshotAccess(ctx, ref);
+  if (upload.contentEncoding !== undefined && upload.contentEncoding.toLowerCase() !== "identity") {
+    throw new Refusal("invalid_input", "Send the EDD snapshot without content encoding", 400);
+  }
   const key = snapshotStorageKey(ref);
   const bytes = await readBytes(upload);
   decode(bytes);

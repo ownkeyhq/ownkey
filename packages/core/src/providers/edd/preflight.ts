@@ -37,6 +37,8 @@ const planRequest = z.strictObject({
     .optional(),
 });
 
+export const maxEddMappingQueries = 160;
+
 type PlanningContext = { db: Db; auth: Pick<Auth, "sellerId" | "scope"> };
 
 async function verifyMappings(
@@ -95,9 +97,18 @@ async function licenseConflicts(
   sellerId: string,
   connectionId: string,
   candidates: ReturnType<typeof planEddImport>["licenses"],
+  maxQueries: number,
 ) {
+  const keyGroups = chunks([...new Set(candidates.map((row) => row.keyNormalized))], 1);
+  const idGroups = chunks(
+    candidates.map((row) => row.source.id),
+    1,
+  );
+  if (keyGroups.length + idGroups.length > maxQueries) {
+    throw new Refusal("conflict_query_limit", "EDD licenses exceed the preflight query limit", 422);
+  }
   const existingKeys = new Map<string, string>();
-  for (const keys of chunks([...new Set(candidates.map((row) => row.keyNormalized))], 1)) {
+  for (const keys of keyGroups) {
     const existing = await db
       .select({ id: licenses.id, key: licenses.keyNormalized })
       .from(licenses)
@@ -106,10 +117,7 @@ async function licenseConflicts(
   }
 
   const bindings = new Map<string, string | null>();
-  for (const ids of chunks(
-    candidates.map((row) => row.source.id),
-    1,
-  )) {
+  for (const ids of idGroups) {
     const existing = await db
       .select({ sourceId: externalRefs.externalId, targetId: licenses.id })
       .from(externalRefs)
@@ -163,10 +171,12 @@ export async function planEddImportForSeller(
   {
     checkConflicts = true,
     maxMappingQueries,
+    maxConflictQueries = Infinity,
     expectedSource,
   }: {
     checkConflicts?: boolean;
     maxMappingQueries?: number;
+    maxConflictQueries?: number;
     expectedSource?: { connectionId: string; brandId: string; storeSlug: string };
   } = {},
 ) {
@@ -204,7 +214,7 @@ export async function planEddImportForSeller(
     ...(input.licenseDates && { licenseDates: input.licenseDates }),
   });
   const conflicts = checkConflicts
-    ? await licenseConflicts(db, sellerId, source.data.id, plan.licenses)
+    ? await licenseConflicts(db, sellerId, source.data.id, plan.licenses, maxConflictQueries)
     : [];
   return {
     connectionId: source.data.id,

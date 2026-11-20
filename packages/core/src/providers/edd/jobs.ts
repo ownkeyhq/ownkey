@@ -1,11 +1,12 @@
 import { and, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
-import { z } from "zod";
+import { ZodError, z } from "zod";
 import { connections, importRuns } from "../../db/schema";
 import { newId } from "../../ids";
 import { log } from "../../log";
 import type { OpContext } from "../../ops/context";
 import { Refusal, type Upload } from "../../ops/registry";
 import { eddSource, selectEddSources } from "./connection";
+import { maxEddMappingQueries, planEddImportForSeller } from "./preflight";
 import {
   type EddSnapshotRef,
   readEddSnapshot,
@@ -20,6 +21,7 @@ import {
 
 const lifetimeMs = 24 * 60 * 60 * 1000;
 const cleanupBatchSize = 32;
+const maxPreflightConflictQueries = 800;
 const part = "snapshot";
 const source = "edd";
 const openStatuses = ["uploading", "ready"] as const;
@@ -33,9 +35,28 @@ const metadataSchema = z.object({
     .optional(),
 });
 const statusSchema = z.enum([...openStatuses, ...terminalStatuses]);
+const writePhase = z.enum(["entitlements", "history"]);
 const cursorSchema = z.object({
-  phase: z.enum(["entitlements", "history"]),
+  phase: writePhase,
   offset: z.int().nonnegative(),
+});
+const counts = z.record(z.string(), z.int().nonnegative());
+export const eddJobReceipt = z.object({
+  id: z.string(),
+  status: statusSchema,
+  phase: writePhase.nullable(),
+  counts,
+  expiresAt: z.iso.datetime(),
+});
+export const eddJobPlan = z.object({
+  counts: z.object({
+    licenses: z.int().nonnegative(),
+    activations: z.int().nonnegative(),
+    historicalSales: z.int().nonnegative(),
+  }),
+  issues: counts,
+  billingIssues: counts,
+  historySkipped: counts,
 });
 type Metadata = z.infer<typeof metadataSchema>;
 type JobContext = Pick<OpContext, "db" | "d1" | "auth" | "now" | "files">;
@@ -80,10 +101,16 @@ async function loadJob(ctx: JobContext, id: string) {
 
 type Job = Awaited<ReturnType<typeof loadJob>>;
 
-function view(job: Job) {
+function view(job: Job): z.input<typeof eddJobReceipt> {
   return {
     id: job.row.id,
     status: job.status,
+    phase:
+      job.status !== "ready"
+        ? null
+        : job.row.cursor
+          ? cursorSchema.parse(JSON.parse(job.row.cursor)).phase
+          : "entitlements",
     counts: job.row.counts,
     expiresAt: job.ref.expiresAt,
   };
@@ -221,13 +248,59 @@ function payload(text: string, connectionId: string) {
   return { ...value, connectionId };
 }
 
+function statusAt(job: Job, now: Date): Job["status"] {
+  return !terminal(job.status) && Date.parse(job.ref.expiresAt) <= now.getTime()
+    ? "expired"
+    : job.status;
+}
+
 export async function statusOfEddJob(ctx: JobContext, id: string) {
   const job = await loadJob(ctx, id);
-  const status =
-    !terminal(job.status) && Date.parse(job.ref.expiresAt) <= ctx.now().getTime()
-      ? "expired"
-      : job.status;
-  return view({ ...job, status });
+  return view({ ...job, status: statusAt(job, ctx.now()) });
+}
+
+function tallyCodes(issues: Iterable<{ code: string }>) {
+  const counts: Record<string, number> = {};
+  for (const { code } of issues) counts[code] = (counts[code] ?? 0) + 1;
+  return counts;
+}
+
+export async function planEddJob(ctx: JobContext, id: string) {
+  const job = await loadJob(ctx, id);
+  const status = statusAt(job, ctx.now());
+  if (status === "expired") throw new Refusal("not_found", "No available EDD snapshot", 404);
+  if (status !== "ready" || !job.metadata.content) {
+    throw new Refusal("conflict", "A ready EDD snapshot is required to plan an import", 409);
+  }
+  const snapshot = await readEddSnapshot(ctx, job.ref, job.metadata.content);
+  try {
+    const plan = await planEddImportForSeller(ctx, payload(snapshot, job.row.connectionId), {
+      expectedSource: {
+        connectionId: job.row.connectionId,
+        brandId: job.metadata.brandId,
+        storeSlug: job.metadata.storeSlug,
+      },
+      maxMappingQueries: maxEddMappingQueries,
+      maxConflictQueries: maxPreflightConflictQueries,
+    });
+    const skipped = plan.historicalSales.filter((item) => "code" in item);
+    return {
+      counts: {
+        licenses: plan.licenses.length,
+        activations: plan.activations.length,
+        historicalSales: plan.historicalSales.length - skipped.length,
+      },
+      issues: tallyCodes(plan.issues),
+      billingIssues: tallyCodes(plan.billingIssues),
+      historySkipped: tallyCodes(skipped),
+    };
+  } catch (error) {
+    if (error instanceof ZodError) {
+      throw new Refusal("invalid_input", "Invalid EDD snapshot envelope", 400);
+    }
+    if (error instanceof Refusal) throw error;
+    throw new Refusal("planning_failed", "The EDD import preflight could not finish", 503);
+  }
 }
 
 export async function advanceEddJob(ctx: JobContext, id: string) {

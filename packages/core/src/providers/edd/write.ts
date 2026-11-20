@@ -7,7 +7,7 @@ import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { isoTime } from "../../ops/shared";
 import { eddLicenseRef, selectEddSources } from "./connection";
-import { planEddImportForSeller } from "./preflight";
+import { maxEddMappingQueries, planEddImportForSeller } from "./preflight";
 import {
   type EddEntitlementBinding,
   type EddEntitlementIdentity,
@@ -43,7 +43,6 @@ type Position = { phase: "entitlements" | "history"; offset: number } | { phase:
 export type EddWriteCheckpoint = { provenance: EddWriteProvenance; position: Position };
 
 const maxItems = 256;
-const maxMappingQueries = 160;
 const maxSliceWork = 1024;
 const maxHistoryBindingBytes = 1_000_000;
 const maxSourceIdLength = 20;
@@ -222,7 +221,7 @@ async function planWrite(ctx: Context, request: unknown, provenance?: EddWritePr
   try {
     const plan = await planEddImportForSeller(ctx, request, {
       checkConflicts: false,
-      ...(provenance && { maxMappingQueries, expectedSource: provenance }),
+      ...(provenance && { maxMappingQueries: maxEddMappingQueries, expectedSource: provenance }),
     });
     return { ok: true as const, plan };
   } catch (error) {

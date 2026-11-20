@@ -201,4 +201,23 @@ const importLemonSqueezy: Command = {
   },
 };
 
-export const commands: Command[] = [login, push, importLemonSqueezy];
+const uploadEdd: Command = {
+  words: ["imports", "edd", "upload"],
+  usage: "imports edd upload <job> <file>",
+  summary: "Upload a private EDD snapshot and mapping envelope from a JSON file.",
+  fields: {},
+  required: [],
+  async run(parsed, io) {
+    const [job, file] = positionals(parsed, ["job", "file"]) as [string, string];
+    const client = await clientFor(io);
+    const { stream, size } = await io.openFile(file);
+    print(
+      io,
+      await client.call("imports.edd.upload", { job }, { body: stream, length: size }),
+      parsed.json,
+    );
+    return 0;
+  },
+};
+
+export const commands: Command[] = [login, push, importLemonSqueezy, uploadEdd];

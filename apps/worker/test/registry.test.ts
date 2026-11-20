@@ -22,13 +22,35 @@ describe("operation registry", () => {
     expect(res.body.servers).toEqual([{ url: "https://api-staging.ownkey.dev" }]);
   });
 
-  it("lists every operation but the customer account's as an MCP tool for an admin key", async () => {
+  it("lists the seller operations available through MCP for an admin key", async () => {
     const res = await mcp(seller.admin, "tools/list");
     expect(res.status).toBe(200);
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
-    const sellerOps = [...registry.values()].filter((op) => op.scope !== "customer");
+    const sellerOps = [...registry.values()].filter(
+      (op) => op.scope !== "customer" && op.name !== "imports.edd.upload",
+    );
     expect(names).toEqual(sellerOps.map((op) => toolName(op.name)).sort());
     expect(names).not.toContain("account_get");
+    const tools = res.body.result.tools as { name: string; inputSchema: unknown }[];
+    expect(tools).toContainEqual(
+      expect.objectContaining({
+        name: "releases_addAsset",
+        inputSchema: expect.objectContaining({
+          required: expect.arrayContaining(["content_base64"]),
+        }),
+      }),
+    );
+    expect(tools.filter((tool) => /imports_edd_(status|plan|run)/.test(tool.name))).toEqual(
+      ["status", "plan", "run"].map((op) =>
+        expect.objectContaining({
+          name: `imports_edd_${op}`,
+          inputSchema: expect.objectContaining({
+            properties: { job: expect.any(Object) },
+            required: ["job"],
+          }),
+        }),
+      ),
+    );
   });
 
   it("lists only read and public operations as MCP tools for a read key", async () => {
