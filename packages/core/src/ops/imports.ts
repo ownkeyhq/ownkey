@@ -42,7 +42,7 @@ const runners: Record<
 
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
-import { findConnection, id } from "./shared";
+import { findPaymentConnection, id } from "./shared";
 
 const budgetMs = 20_000;
 const part = z.enum(parts);
@@ -94,7 +94,7 @@ async function session(
   ctx: OpContext,
   input: { connection: string; products: Record<string, string> },
 ): Promise<Session> {
-  const connection = await findConnection(ctx, input.connection);
+  const connection = await findPaymentConnection(ctx, input.connection);
   if (connection.provider !== "lemonsqueezy") {
     throw new Refusal("invalid_input", "This is not a Lemon Squeezy connection", 400);
   }
@@ -219,7 +219,7 @@ export const importOps = [
     output: z.object({ runs: z.array(runOut) }),
     http: { method: "GET", path: "/v1/imports" },
     handler: async (ctx, input) => {
-      const connection = await findConnection(ctx, input.connection);
+      const connection = await findPaymentConnection(ctx, input.connection);
       const rows = await ctx.db
         .select()
         .from(importRuns)

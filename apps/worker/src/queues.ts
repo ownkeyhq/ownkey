@@ -68,6 +68,9 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     await processed.run();
     return;
   }
+  if (row.connection.provider !== "lemonsqueezy") {
+    throw new PermanentError("the connection does not support provider webhooks");
+  }
   const event = parseWebhook(row.event.body ?? "");
   if (event === null) throw new PermanentError("the stored body is not a Lemon Squeezy webhook");
   const statements = await applyWebhook(

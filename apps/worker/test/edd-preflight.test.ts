@@ -14,6 +14,8 @@ import {
   payments,
   plans,
   products,
+  providerEvents,
+  providerPrices,
   sellers,
   subscriptions,
 } from "@ownkey/core/db/schema";
@@ -26,6 +28,9 @@ import { eddSource } from "../../../packages/core/src/providers/edd/connection";
 import { planEddImportForSeller } from "../../../packages/core/src/providers/edd/preflight";
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
 import { backgroundContext } from "../src/background";
+import { api, createFixtureConnection, seedCatalog, seedSeller } from "./helpers";
+import { drain, order, post, webhookBody } from "./lemonsqueezy";
+import { postPolar } from "./polar";
 
 const db = drizzle(env.DB);
 const localRegistry = createRegistry([...registry.values(), ...eddSourceOps]);
@@ -247,6 +252,132 @@ describe("EDD source registration", () => {
         sources: [{ id: seller.connectionId, brand_id: seller.brandId, slug: "store-fixture" }],
       },
     });
+  });
+
+  it("keeps even an active EDD row out of payment operations", async () => {
+    const seller = await seedSeller();
+    const { brand, product, plan } = await seedCatalog(seller);
+    const created = await createFixtureConnection(seller.admin, {
+      brand: brand.id,
+      provider: "lemonsqueezy",
+      mode: "live",
+      api_key: "synthetic-lemonsqueezy-token",
+      store_id: "101",
+    });
+    expect(created.status).toBe(200);
+    const list = () => api(seller.read, "GET", `/v1/connections?brand=${brand.id}`);
+    expect((await list()).body).toEqual({ connections: [created.body] });
+    const source = await register(seller.sellerId, brand.id, "import-source");
+    const path = `/v1/connections/${source.id}`;
+    expect(
+      await api(seller.admin, "PUT", `${path}/credentials`, {
+        api_key: "synthetic-replacement-token",
+      }),
+    ).toMatchObject({ status: 404, body: { error: { code: "not_found" } } });
+    expect(await register(seller.sellerId, brand.id, "import-source")).toEqual(source);
+    await db.update(connections).set({ state: "active" }).where(eq(connections.id, source.id));
+
+    expect((await list()).body).toEqual({ connections: [created.body] });
+    expect((await api(seller.read, "GET", "/v1/connections")).body).toEqual({
+      connections: [created.body],
+    });
+    for (const [method, route, body] of [
+      ["POST", `${path}/test`],
+      ["PUT", `${path}/state`, { state: "legacy" }],
+      ["DELETE", path],
+      ["PUT", `/v1/brands/${brand.id}/checkout-connection`, { connection_id: source.id }],
+      [
+        "POST",
+        `/v1/plans/${plan.id}/provider-prices`,
+        { connection_id: source.id, amount: 100, currency: "USD", kind: "new" },
+      ],
+      ["GET", `/v1/imports?connection=${source.id}`],
+      ["POST", "/v1/imports/lemonsqueezy/plan", { connection: source.id }],
+    ] as const) {
+      const result = await api(seller.admin, method, route, body);
+      expect(result.status, `${method} ${route}`).toBe(404);
+      expect(result.body.error.code).toBe("not_found");
+    }
+    expect(
+      await db.select().from(providerPrices).where(eq(providerPrices.connectionId, source.id)),
+    ).toEqual([]);
+    expect(await db.select().from(connections).where(eq(connections.id, source.id))).toEqual([
+      expect.objectContaining({ state: "active", credentials: "", webhookSecret: null }),
+    ]);
+    await db.update(brands).set({ checkoutConnectionId: source.id }).where(eq(brands.id, brand.id));
+    const checkout = await api(seller.admin, "POST", `/v1/plans/${plan.id}/checkouts`, {
+      email: "buyer@example.test",
+    });
+    expect(checkout.status).toBe(409);
+    expect(checkout.body.error.code).toBe("no_checkout_connection");
+    const customerId = "cus_edd_checkout";
+    const licenseId = "lic_edd_checkout";
+    await db.batch([
+      db
+        .insert(customers)
+        .values({ id: customerId, sellerId: seller.sellerId, email: "buyer@example.test" }),
+      db.insert(licenses).values({
+        id: licenseId,
+        sellerId: seller.sellerId,
+        customerId,
+        productId: product.id,
+        planId: plan.id,
+        source: "edd",
+        key: "ABCDEF0123456789ABCDEF0123456789",
+        keyNormalized: "ABCDEF0123456789ABCDEF0123456789",
+      }),
+    ]);
+    const renewal = await api(seller.admin, "POST", `/v1/licenses/${licenseId}/renewal-checkout`);
+    expect(renewal.status).toBe(409);
+    expect(renewal.body.error.code).toBe("no_checkout_connection");
+    expect(await db.select().from(checkouts).where(eq(checkouts.connectionId, source.id))).toEqual(
+      [],
+    );
+    expect(await sourceOp(seller.sellerId, "listSources", {}, "read")).toEqual({
+      ok: true,
+      data: { sources: [] },
+    });
+  });
+
+  it("refuses webhook intake and discards an already queued provider event for an EDD source", async () => {
+    const seller = await seedSeller();
+    const { brand } = await seedCatalog(seller);
+    const source = await register(seller.sellerId, brand.id, "import-source");
+    await db.update(connections).set({ state: "active" }).where(eq(connections.id, source.id));
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    expect((await post(source.id, raw)).status).toBe(404);
+    expect((await postPolar(source.id, { id: "evt_fixture", raw })).status).toBe(404);
+    const events = () =>
+      db.select().from(providerEvents).where(eq(providerEvents.connectionId, source.id));
+    expect(await events()).toEqual([]);
+
+    const event = "evt_corrupt_edd";
+    await db.insert(providerEvents).values({
+      id: event,
+      sellerId: seller.sellerId,
+      connectionId: source.id,
+      externalEventId: "fixture-order",
+      type: "order_created",
+      receivedAt: "2025-04-05T07:59:59.000Z",
+      body: raw,
+    });
+    expect((await api(seller.admin, "POST", `/v1/provider-events/${event}/replay`)).status).toBe(
+      404,
+    );
+    await drain(source.id);
+    expect(await events()).toEqual([
+      expect.objectContaining({
+        status: "failed",
+        attempts: 1,
+        error: "the connection does not support provider webhooks",
+      }),
+    ]);
+    expect(await db.select().from(payments).where(eq(payments.connectionId, source.id))).toEqual(
+      [],
+    );
+    expect(
+      await db.select().from(subscriptions).where(eq(subscriptions.connectionId, source.id)),
+    ).toEqual([]);
   });
 
   it("keeps source registration and listing in the local registry", () => {
