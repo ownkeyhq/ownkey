@@ -427,7 +427,9 @@ describe("a new purchase on Polar", () => {
 
   it("issues a key {PREFIX}-XXXX-XXXX-XXXX-XXXX for the buyer and queues its email", async () => {
     const p = await purchase();
-    expect(p.license.key).toMatch(/^LZB(-[0-9A-HJKMNP-TV-Z]{4}){4}$/);
+    expect(p.license.key).toMatch(
+      /^LZB-[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/,
+    );
     expect(p.license).toMatchObject({
       source: "polar",
       plan_id: world.plan.id,
