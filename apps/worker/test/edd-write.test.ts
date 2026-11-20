@@ -3,7 +3,9 @@ import {
   activations,
   checkouts,
   connections,
+  customerAccounts,
   customers,
+  emails,
   externalRefs,
   importRuns,
   licensePeriods,
@@ -1311,7 +1313,7 @@ describe("EDD historical sales writer", () => {
   });
 });
 
-async function writerJob(world: World, request = world.request, acceptedAt = at) {
+async function writerJob(world: World, request: unknown = world.request, acceptedAt = at) {
   const provenance = {
     sellerId: world.sellerId,
     connectionId: world.connectionId,
@@ -1470,6 +1472,84 @@ async function importedState(world: World) {
 }
 
 describe("bounded EDD writer", () => {
+  it("rule-18: converges on one buyer across all two-step provisioning retry sequences", async () => {
+    const events = ["beforeBatch", "afterBatch", "race"] as const;
+    for (const first of events) {
+      for (const second of events) {
+        const world = await seed();
+        const job = await writerJob(world, {
+          ...world.request,
+          customers: [],
+          provisionCustomers: ["9"],
+        });
+        const buyers = () =>
+          db
+            .select()
+            .from(customers)
+            .where(
+              and(
+                eq(customers.sellerId, world.sellerId),
+                eq(customers.email, "buyer@example.test"),
+              ),
+            );
+        let committed = false;
+        let id: string | undefined;
+        for (const event of [first, second]) {
+          if (event === "race") {
+            const [left, right] = await Promise.all([job.run(), job.run()]);
+            expect(left).toEqual(right);
+            expect(left).toMatchObject({ summary: { phase: "buyers", applied: 1 } });
+          } else {
+            const fault = meteredD1(
+              event === "beforeBatch" ? { beforeBatch: 1 } : { afterBatch: 1 },
+            );
+            expect(await job.run(undefined, undefined, fault.d1)).toEqual({
+              ok: false,
+              code: "buyer_provisioning_failed",
+              retryable: true,
+            });
+          }
+          committed ||= event !== "beforeBatch";
+          const rows = await buyers();
+          expect(rows).toHaveLength(committed ? 1 : 0);
+          id ??= rows[0]?.id;
+          expect(rows[0]?.id).toBe(id);
+          expect((await stored(world.sellerId))[0]).toEqual([]);
+        }
+        const saved = checkpoint(await job.run());
+        expect((await buyers())[0]).toMatchObject({ createdAt: at, updatedAt: at });
+        const entitlement = await job.run(saved);
+        expect(checkpoint(entitlement).position).toEqual({ phase: "history", offset: 0 });
+        expect((await stored(world.sellerId))[0]).toMatchObject([
+          { customerId: (await buyers())[0]?.id },
+        ]);
+      }
+    }
+  });
+
+  it("refuses entitlement writes when the selected buyer no longer exists on the seller", async () => {
+    const world = await seed();
+    const foreign = await seedSeller();
+    await db.insert(customers).values({ sellerId: foreign.sellerId, email: "buyer@example.test" });
+    const job = await writerJob(world, {
+      ...world.request,
+      customers: [],
+      provisionCustomers: ["9"],
+    });
+    const saved = checkpoint(await job.run());
+    await db
+      .delete(customers)
+      .where(
+        and(eq(customers.sellerId, world.sellerId), eq(customers.email, "buyer@example.test")),
+      );
+    expect(await job.run(saved)).toEqual({
+      ok: false,
+      code: "source_or_mapping_changed",
+      retryable: false,
+    });
+    expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
+  });
+
   it("writes the same entitlements and complete shared payment as the original writer one item at a time", async () => {
     const world = await seed();
     const original = await seed();
@@ -1688,6 +1768,65 @@ describe("EDD import job persistence", () => {
     const body = new Blob([JSON.stringify({ ...world.request, snapshot: JSON.stringify(source) })]);
     return { stream: body.stream(), length: body.size };
   }
+
+  it("resumes buyer provisioning after a lost D1 response and bounds each slice", async () => {
+    const world = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, world.connectionId);
+    const { input } = saleSnapshot();
+    const extraBuyers = Array.from({ length: 256 }, (_, index) => ({
+      id: String(1000 + index),
+      user_id: "0",
+      email: `buyer-${index}@example.test`,
+      name: "Example Buyer",
+    }));
+    input.customers.push(...extraBuyers);
+    const body = new Blob([
+      JSON.stringify({
+        ...world.request,
+        customers: [],
+        provisionCustomers: [...extraBuyers.map(({ id }) => id), "9"],
+        snapshot: JSON.stringify(input),
+      }),
+    ]);
+    await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+
+    const lost = meteredD1({ afterBatch: 1 });
+    await expect(
+      advanceEddJob({ ...ctx, d1: lost.d1, db: drizzle(lost.d1) }, job.id),
+    ).rejects.toMatchObject({
+      code: "buyer_provisioning_failed",
+      status: 503,
+    });
+    expect((await statusOfEddJob(ctx, job.id)).counts).toEqual({});
+    const buyers = () =>
+      db
+        .select()
+        .from(customers)
+        .where(eq(customers.sellerId, world.sellerId))
+        .orderBy(customers.email);
+    const committed = await buyers();
+    expect(committed).toHaveLength(257);
+    expect(committed.some(({ email }) => email === "buyer@example.test")).toBe(false);
+    expect((await stored(world.sellerId))[0]).toEqual([]);
+
+    expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 256 });
+    expect(await buyers()).toEqual(committed);
+    expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 257 });
+    expect((await stored(world.sellerId))[0]).toEqual([]);
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({
+      phase: "history",
+      counts: { buyers: 257, entitlements: 1 },
+    });
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({
+      status: "done",
+      counts: { buyers: 257, entitlements: 1, history: 1 },
+    });
+    const [licenses, , , , payments] = await stored(world.sellerId);
+    const canonical = (await buyers()).find(({ email }) => email === "buyer@example.test");
+    expect(licenses[0]?.customerId).toBe(canonical?.id);
+    expect(payments[0]?.customerId).toBe(canonical?.id);
+  });
 
   it("retains one receipt and removes the snapshot after concurrent completion or lost cleanup", async () => {
     const world = await seed();
@@ -2040,6 +2179,162 @@ function putSnapshot(
 }
 
 describe("EDD import registry boundary", () => {
+  it("plans without writes and provisions only selected buyers on the job seller", async () => {
+    const world = await seed();
+    const foreign = await seedSeller();
+    const [foreignBuyer, existingBuyer] = await db
+      .insert(customers)
+      .values([
+        { sellerId: foreign.sellerId, email: "buyer@example.test", name: "Foreign Buyer" },
+        {
+          sellerId: world.sellerId,
+          email: "subscriber@example.test",
+          name: "Existing Buyer",
+          country: "DE",
+          createdAt: at,
+          updatedAt: at,
+        },
+      ])
+      .returning();
+    const payload = saleSnapshot();
+    const { input } = payload;
+    const [first, second] = input.customers;
+    if (!first || !second || !input.licenses[0])
+      throw new Error("Missing fixture buyer or license");
+    first.email = " Buyer@Example.TEST ";
+    second.email = "SUBSCRIBER@example.test";
+    input.licenses.push({
+      ...input.licenses[0],
+      id: "20",
+      license_key: anotherKey,
+      customer_id: "10",
+      payment_id: null,
+    });
+    const job = await reserveThroughRest(world);
+    const { admin } = world.seller;
+    const body = encode(
+      JSON.stringify({
+        ...historyRequest(world, payload),
+        customers: [],
+        provisionCustomers: ["9", "10"],
+      }),
+    );
+    expect((await putSnapshot(admin, job.path, body)).status).toBe(200);
+
+    const buyerRows = () => db.select().from(customers).orderBy(customers.id);
+    const before = await buyerRows();
+    const ready = await db.select().from(importRuns).where(eq(importRuns.id, job.id));
+    const plan = await api(admin, "GET", `${job.path}/plan`);
+    expect(plan).toMatchObject({
+      status: 200,
+      body: { counts: { licenses: 2, historicalSales: 1 }, issues: {} },
+    });
+    expect(JSON.stringify(plan.body)).not.toMatch(/example\.test|Existing Buyer|cus_/i);
+    expect(await buyerRows()).toEqual(before);
+    expect(await db.select().from(importRuns).where(eq(importRuns.id, job.id))).toEqual(ready);
+    expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
+
+    expect(await api(admin, "POST", `${job.path}/run`)).toMatchObject({
+      status: 200,
+      body: { phase: "entitlements", counts: { buyers: 2 } },
+    });
+    expect((await stored(world.sellerId))[0]).toEqual([]);
+    expect(await api(admin, "POST", `${job.path}/run`)).toMatchObject({
+      status: 200,
+      body: { phase: "history" },
+    });
+    expect(await api(admin, "POST", `${job.path}/run`)).toMatchObject({
+      status: 200,
+      body: { status: "done" },
+    });
+
+    const rows = await buyerRows();
+    expect(rows).toHaveLength(before.length + 1);
+    expect(rows.find(({ id }) => id === existingBuyer?.id)).toEqual(existingBuyer);
+    expect(rows.find(({ id }) => id === foreignBuyer?.id)).toEqual(foreignBuyer);
+    const created = rows.find(
+      ({ email, sellerId }) => email === "buyer@example.test" && sellerId === world.sellerId,
+    );
+    expect(created).toMatchObject({
+      email: "buyer@example.test",
+      name: null,
+      country: null,
+      createdAt: ready[0]?.startedAt,
+      updatedAt: ready[0]?.startedAt,
+    });
+    const [licenses, , , , payments] = await stored(world.sellerId);
+    expect(
+      licenses.map(({ customerId, externalLicenseId }) => [externalLicenseId, customerId]).sort(),
+    ).toEqual([
+      ["10", created?.id],
+      ["20", existingBuyer?.id],
+    ]);
+    expect(payments).toMatchObject([{ customerId: created?.id }]);
+    expect(
+      await db.select().from(customerAccounts).where(eq(customerAccounts.sellerId, world.sellerId)),
+    ).toEqual([]);
+    expect(await db.select().from(emails).where(eq(emails.sellerId, world.sellerId))).toEqual([]);
+    expect(await db.select().from(checkouts).where(eq(checkouts.sellerId, world.sellerId))).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    { code: "missing_source_customer", selection: ["10", "999"] },
+    { code: "invalid_email", selection: ["9"], firstEmail: " " },
+    { code: "invalid_email", selection: ["9"], firstEmail: "broken@example" },
+    { code: "duplicate_email", selection: ["9"], otherEmail: " BUYER@example.test " },
+    { code: "duplicate_email", selection: ["10"], otherEmail: " BUYER@example.test " },
+    { code: "duplicate_buyer_selection", selection: ["9", "9"] },
+    { code: "buyer_mapping_overlap", selection: ["9"], mappedSource: "9" },
+    {
+      code: "buyer_mapping_overlap",
+      selection: ["9"],
+      mappedSource: "10",
+      firstEmail: "mapped@example.test",
+    },
+  ])(
+    "refuses $code before any buyer or entitlement write for $selection",
+    async ({ code, selection, firstEmail, otherEmail, mappedSource }) => {
+      const world = await seed();
+      const { input } = snapshot();
+      const [first, second] = input.customers;
+      if (!first || !second) throw new Error("Missing fixture buyers");
+      first.email = firstEmail ?? first.email;
+      second.email = otherEmail ?? second.email;
+      const job = await reserveThroughRest(world);
+      const { admin } = world.seller;
+      const request = {
+        ...world.request,
+        snapshot: JSON.stringify(input),
+        customers: mappedSource
+          ? [{ sourceCustomerId: mappedSource, customerId: world.customerId }]
+          : [],
+        provisionCustomers: selection,
+      };
+      expect((await putSnapshot(admin, job.path, encode(JSON.stringify(request)))).status).toBe(
+        200,
+      );
+      const before = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.sellerId, world.sellerId));
+      for (const [method, operation] of [
+        ["GET", "plan"],
+        ["POST", "run"],
+      ] as const) {
+        const result = await api(admin, method, `${job.path}/${operation}`);
+        expect(result).toMatchObject({ status: 422, body: { error: { code } } });
+        expect(JSON.stringify(result.body)).not.toMatch(/example\.test|cus_/i);
+      }
+      expect((await api(admin, "GET", job.path)).body.counts).toEqual({});
+      expect(
+        await db.select().from(customers).where(eq(customers.sellerId, world.sellerId)),
+      ).toEqual(before);
+      expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
+    },
+  );
+
   it.each(["plan", "run"] as const)(
     "rejects a later oversized entitlement through %s before writing any rows",
     async (action) => {
