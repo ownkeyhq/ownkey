@@ -102,7 +102,7 @@ Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax
 
 ## 4. Keys
 
-* An Ownkey key is `{PREFIX}-XXXX-XXXX-XXXX-XXXX`: Crockford base32 from `crypto.getRandomValues`, 80 bits. The product sets the prefix (`LZB`, `GK`, `VP`).
+* A new Ownkey key is `{PREFIX}-{UUIDv4}` in uppercase. The product sets the prefix (`LZB`, `GK`, `VP`), with `OK` as the default. Existing Crockford Base32 keys and imported provider keys keep their original values.
 * Lookup normalizes the key: upper case, no spaces. Imported keys (Lemon Squeezy UUIDs, 32-hex EDD keys) are stored as they are and matched case-insensitively.
 * The database row says which provider a key came from. The key's format never does.
 * A key never changes. A new provider, a renewal or a plan change keeps the same key.
