@@ -14,8 +14,21 @@ const load = () =>
     op("connections.listPriceWarnings", {}),
   ]);
 
+function providerName(provider: string) {
+  switch (provider) {
+    case "lemonsqueezy":
+      return "Lemon Squeezy";
+    case "polar":
+      return "Polar";
+    case "paddle_classic":
+      return "Paddle Classic";
+    default:
+      return provider;
+  }
+}
+
 export function connectionLabel(connection: Connection): string {
-  const provider = connection.provider === "lemonsqueezy" ? "Lemon Squeezy" : "Polar";
+  const provider = providerName(connection.provider);
   return `${provider} · ${connection.mode}${connection.external_store_id === null ? "" : ` · ${connection.external_store_id}`}`;
 }
 
@@ -105,11 +118,13 @@ function BrandPanel({
                 onChange={(e) => setCheckout(e.target.value)}
               >
                 <option value="">None</option>
-                {connections.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {connectionLabel(c)}
-                  </option>
-                ))}
+                {connections
+                  .filter((c) => c.provider !== "paddle_classic")
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {connectionLabel(c)}
+                    </option>
+                  ))}
               </select>
             </label>
             {changed && (
@@ -190,9 +205,7 @@ function ConnectionRow({
   const [result, setResult] = useState<Output<"connections.test"> | null>(null);
   return (
     <tr>
-      <td className="nowrap">
-        {connection.provider === "lemonsqueezy" ? "Lemon Squeezy" : "Polar"}
-      </td>
+      <td className="nowrap">{providerName(connection.provider)}</td>
       <td className="capitalize">{connection.mode}</td>
       <td className="nowrap">
         <span className={`status ${stateClass[connection.state]}`}>

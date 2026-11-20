@@ -1,0 +1,302 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import type { ConnectionRow } from "../../db/schema";
+import { newId } from "../../ids";
+import { hasPaymentMoneyColumns, insertPayment, settle, statement } from "../../licenses/ledger";
+import type { OpContext } from "../../ops/context";
+import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
+import { PermanentError } from "../lemonsqueezy/events";
+import { confirmedRenewalRef, initialOrderRef, renewalOrderRef, renewalPaymentRef } from "./refs";
+
+export const classicOrderId = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
+export const classicSubscriptionId = z.string().regex(/^[1-9][0-9]{0,19}$/);
+
+const common = {
+  alert_id: classicSubscriptionId,
+  event_time: z.string().max(40),
+};
+const subscription = {
+  ...common,
+  subscription_id: classicSubscriptionId,
+  status: z.enum(["active", "trialing", "past_due", "paused", "deleted"]),
+  next_bill_date: z.string().max(10).optional(),
+};
+const decimal = z.string().regex(/^[0-9]{1,19}(\.[0-9]{1,9})?$/);
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const order = { order_id: classicOrderId, currency };
+const subscriptionPayment = {
+  ...order,
+  initial_payment: z.enum(["0", "1"]),
+  subscription_payment_id: classicSubscriptionId,
+};
+const refund = {
+  refund_type: z.enum(["full", "vat", "partial"]),
+  gross_refund: decimal,
+  tax_refund: decimal,
+};
+const alert = z.discriminatedUnion("alert_name", [
+  z.object({
+    ...subscription,
+    alert_name: z.enum([
+      "subscription_created",
+      "subscription_updated",
+      "subscription_payment_failed",
+    ]),
+  }),
+  z.object({
+    ...subscription,
+    alert_name: z.literal("subscription_cancelled"),
+    cancellation_effective_date: z.string().max(10),
+  }),
+  z.object({
+    ...subscription,
+    ...subscriptionPayment,
+    alert_name: z.literal("subscription_payment_succeeded"),
+    sale_gross: decimal,
+    payment_tax: decimal,
+    fee: decimal.optional(),
+    earnings: decimal.optional(),
+    payment_method: z.string().min(1).max(40).optional().catch(undefined),
+  }),
+  z.object({
+    ...common,
+    ...subscriptionPayment,
+    ...refund,
+    subscription_id: classicSubscriptionId,
+    alert_name: z.literal("subscription_payment_refunded"),
+  }),
+  z.object({ ...common, ...order, ...refund, alert_name: z.literal("payment_refunded") }),
+  z.object({ ...common, ...order, alert_name: z.literal("payment_dispute_created") }),
+]);
+type ClassicAlert = z.output<typeof alert>;
+type Adjustment = Extract<
+  ClassicAlert,
+  { alert_name: "subscription_payment_refunded" | "payment_refunded" | "payment_dispute_created" }
+>;
+
+export function parsePaddleClassicAlert(value: unknown) {
+  const parsed = alert.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+const classicAlertEnvelope = z.object({
+  ...common,
+  alert_name: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+});
+
+export function isUnrelatedPaddleClassicAlert(value: unknown) {
+  const parsed = classicAlertEnvelope.safeParse(value);
+  if (!parsed.success) return false;
+  const name = parsed.data.alert_name;
+  return !alert.options.some((option) => option.shape.alert_name.safeParse(name).success);
+}
+
+function minor(total: string, tax: string, currency: string) {
+  return eddAmountBeforeTax(total, tax, currency)?.amount ?? null;
+}
+
+function alertTime(value: string) {
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value)) {
+    return eddUtcDate(value.slice(0, -1).replace("T", " "));
+  }
+  return eddUtcDate(value);
+}
+
+function dateAtMidnight(value: string) {
+  const date = eddUtcDate(`${value} 00:00:00`);
+  if (!date) throw new PermanentError("Invalid Paddle Classic billing date");
+  return date;
+}
+
+async function applyAdjustment(
+  { d1 }: OpContext,
+  { sellerId, id: connectionId }: ConnectionRow,
+  event: Adjustment,
+  time: string,
+  now: string,
+) {
+  const subscriptionRefund = event.alert_name === "subscription_payment_refunded";
+  const chargeback = event.alert_name === "payment_dispute_created";
+  const paymentFilter = subscriptionRefund
+    ? sql`p.external_subscription_id = ${event.subscription_id} AND p.external_payment_id =
+        ${event.initial_payment === "1" ? event.order_id : event.subscription_payment_id}`
+    : sql`p.external_order_id = ${event.order_id}`;
+  const orderKind =
+    subscriptionRefund && event.initial_payment === "1"
+      ? sql`r.kind = ${initialOrderRef}`
+      : sql`r.kind IN (${renewalOrderRef}${subscriptionRefund ? sql`` : sql`, ${initialOrderRef}`})`;
+  const subscriptionFilter = subscriptionRefund
+    ? sql`AND s.external_subscription_id = ${event.subscription_id}
+        AND (${event.initial_payment} = '1' OR EXISTS (
+          SELECT 1 FROM external_refs x WHERE x.connection_id = r.connection_id
+            AND x.kind = ${renewalPaymentRef} AND x.external_id = ${event.subscription_payment_id}
+            AND x.target_id = p.id
+        ))`
+    : sql``;
+  const result = await statement(
+    d1,
+    sql`
+    SELECT p.id, p.license_id AS licenseId, p.amount, p.currency
+      FROM payments p WHERE p.seller_id = ${sellerId} AND p.connection_id = ${connectionId}
+        AND ${paymentFilter}
+    UNION
+    SELECT p.id, s.license_id AS licenseId, p.amount, p.currency
+      FROM external_refs r JOIN payments p ON p.id = r.target_id AND p.seller_id = r.seller_id
+      JOIN subscriptions s ON s.connection_id = r.connection_id AND s.license_id = p.license_id
+      WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId}
+        AND ${orderKind} AND r.external_id = ${event.order_id} ${subscriptionFilter}
+    LIMIT 2`,
+  ).all<{ id: string; licenseId: string | null; amount: number; currency: string }>();
+  const [payment] = result.results;
+  if (!payment) throw new Error("Paddle Classic adjustment is waiting for its payment");
+  if (result.results.length !== 1 || !payment.licenseId || payment.currency !== event.currency) {
+    throw new PermanentError("Paddle Classic adjustment has ambiguous payment evidence");
+  }
+  const amount =
+    chargeback || event.refund_type === "full"
+      ? payment.amount
+      : minor(event.gross_refund, event.tax_refund, event.currency);
+  if (amount === null) throw new PermanentError("Invalid Paddle Classic refund amount");
+  const remaining = sql`max(0, ${payment.amount} - coalesce((
+    SELECT sum(amount) FROM refunds WHERE payment_id = ${payment.id}
+  ), 0))`;
+  return [
+    statement(
+      d1,
+      sql`
+      INSERT INTO refunds (id, seller_id, payment_id, connection_id, external_refund_id, kind,
+        amount, currency, refunded_at, created_at, updated_at)
+      SELECT ${newId("ref")}, ${sellerId}, ${payment.id}, ${connectionId}, ${event.alert_id},
+        ${chargeback ? "chargeback" : "refund"}, min(${amount}, ${remaining}), ${payment.currency},
+        ${time}, ${now}, ${now} WHERE ${chargeback || amount > 0}
+      ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
+    ),
+    ...settle(d1, sql`${payment.licenseId}`, now),
+  ];
+}
+
+export async function applyPaddleClassicAlert(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  event: ClassicAlert,
+) {
+  const { d1 } = ctx;
+  const now = ctx.now().toISOString();
+  const time = alertTime(event.event_time);
+  if (!time) throw new PermanentError("Invalid Paddle Classic event time");
+  if (
+    event.alert_name === "payment_refunded" ||
+    event.alert_name === "payment_dispute_created" ||
+    event.alert_name === "subscription_payment_refunded"
+  ) {
+    return applyAdjustment(ctx, connection, event, time, now);
+  }
+  const { id: connectionId, sellerId } = connection;
+  const [sub] = (
+    await statement(
+      d1,
+      sql`
+    SELECT s.id, s.license_id AS licenseId, l.customer_id AS customerId, s.external_order_id AS orderId,
+      (SELECT created_at FROM license_periods WHERE id = 'per_' || substr(l.id, 5)
+        AND license_id = l.id AND payment_id IS NULL) AS importedAt
+    FROM subscriptions s JOIN licenses l ON l.id = s.license_id AND l.seller_id = s.seller_id
+    WHERE s.connection_id = ${connectionId} AND s.seller_id = ${sellerId}
+      AND s.external_subscription_id = ${event.subscription_id}
+  `,
+    ).all<{
+      id: string;
+      licenseId: string;
+      customerId: string;
+      orderId: string;
+      importedAt: string | null;
+    }>()
+  ).results;
+  if (!sub) throw new Error("Paddle Classic alert is waiting for an EDD subscription binding");
+
+  const canceled = event.alert_name === "subscription_cancelled";
+  const status = canceled
+    ? "canceled"
+    : event.status === "deleted"
+      ? "ended"
+      : event.alert_name === "subscription_payment_failed" ||
+          event.status === "past_due" ||
+          event.status === "paused"
+        ? "past_due"
+        : "active";
+  const nextBill = canceled ? event.cancellation_effective_date : event.next_bill_date;
+  const periodEnd = nextBill ? dateAtMidnight(nextBill) : null;
+  const snapshot = statement(
+    d1,
+    sql`
+    UPDATE subscriptions SET status = ${status}, cancel_at_period_end = ${canceled ? 1 : 0},
+      current_period_end = coalesce(${periodEnd}, current_period_end), provider_updated_at = ${time},
+      payment_method = coalesce(${event.alert_name === "subscription_payment_succeeded" ? (event.payment_method ?? null) : null}, payment_method),
+      updated_at = ${now}
+    WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
+  `,
+  );
+  if (event.alert_name !== "subscription_payment_succeeded") return [snapshot];
+  if (event.initial_payment === "1") {
+    if (sub.orderId !== event.order_id)
+      throw new PermanentError("Paddle Classic initial order does not match the EDD binding");
+    return [];
+  }
+  if (sub.orderId === event.order_id)
+    throw new PermanentError("Paddle Classic renewal matches the initial order");
+  const importedPayment = sql`SELECT p.id FROM external_refs r
+    JOIN payments p ON p.id = r.target_id AND p.license_id = ${sub.licenseId}
+    WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
+      AND r.external_id = ${event.subscription_payment_id}`;
+  const alreadyImported = await statement(d1, importedPayment).first();
+  if (!alreadyImported && sub.importedAt !== null && time <= sub.importedAt) {
+    throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
+  }
+  const license = sql`${sub.licenseId}`;
+  const confirmImported = statement(
+    d1,
+    sql`
+    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+    SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
+      p.id, p.id, ${now}, ${now}
+    FROM payments p WHERE p.id = (${importedPayment}) AND p.paid_at > ${sub.importedAt}
+    ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+  );
+  const applied = [confirmImported, snapshot, ...settle(d1, license, now)];
+  if (alreadyImported) return applied;
+  const amount = minor(event.sale_gross, event.payment_tax, event.currency);
+  if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");
+  return [
+    insertPayment(
+      d1,
+      {
+        id: newId("pay"),
+        sellerId,
+        connectionId,
+        customerId: sub.customerId,
+        license,
+        externalPaymentId: event.subscription_payment_id,
+        externalSubscriptionId: event.subscription_id,
+        externalOrderId: event.order_id,
+        kind: "renewal",
+        amount,
+        currency: event.currency,
+        money: (await hasPaymentMoneyColumns(d1))
+          ? {
+              amount,
+              currency: event.currency,
+              taxAmount: minor(event.payment_tax, "0", event.currency),
+              feeAmount: event.fee === undefined ? null : minor(event.fee, "0", event.currency),
+              netAmount:
+                event.earnings === undefined ? null : minor(event.earnings, "0", event.currency),
+              taxBehavior: null,
+            }
+          : null,
+        paidAt: time,
+        importedAt: null,
+        onlyIf: sql`NOT EXISTS (${importedPayment})`,
+      },
+      now,
+    ),
+    ...applied,
+  ];
+}

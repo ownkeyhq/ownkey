@@ -171,6 +171,7 @@ export const brandOps = [
               eq(connections.brandId, row.id),
               eq(connections.sellerId, ctx.auth.sellerId),
               ne(connections.provider, "edd"),
+              ne(connections.provider, "paddle_classic"),
             ),
           );
         if (!connection) {
