@@ -14,6 +14,7 @@ import {
   parseWebhook,
   pruneSignupLinks,
   requeueStaleEmails,
+  sweepEddSnapshots,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, sql } from "drizzle-orm";
@@ -67,6 +68,9 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     if (applied.followUp) await afterPolarOrder(ctx, row.connection, applied.followUp);
     await processed.run();
     return;
+  }
+  if (row.connection.provider !== "lemonsqueezy") {
+    throw new PermanentError("the connection does not support provider webhooks");
   }
   const event = parseWebhook(row.event.body ?? "");
   if (event === null) throw new PermanentError("the stored body is not a Lemon Squeezy webhook");
@@ -213,11 +217,7 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
   await consume(batch, env, ctx);
 }
 
-export async function scheduled(
-  _controller: ScheduledController,
-  env: Env,
-  ctx?: ExecutionContext,
-): Promise<void> {
+async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
   const requeued = await requeueStaleEmails(
     backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
     pendingAfterMs,
@@ -251,4 +251,18 @@ export async function scheduled(
       ),
     );
   await pruneSignupLinks(env.DB, new Date(now));
+}
+
+export async function scheduled(
+  _controller: ScheduledController,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<void> {
+  const results = await Promise.allSettled([
+    reconcile(env, ctx),
+    sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
+  ]);
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+  }
 }

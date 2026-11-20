@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { brands, connections } from "../db/schema";
 import { newId } from "../ids";
@@ -170,6 +170,7 @@ export const brandOps = [
               eq(connections.id, input.connection_id),
               eq(connections.brandId, row.id),
               eq(connections.sellerId, ctx.auth.sellerId),
+              ne(connections.provider, "edd"),
             ),
           );
         if (!connection) {

@@ -1,0 +1,310 @@
+# Export EDD data for Ownkey
+
+Run the exporter with WP-CLI on a seller-controlled WordPress installation or on a private copy of
+its database. Keep both the script and the export outside the document root. The JSON contains
+license keys, customer information, activation URLs, payment references, and extension metadata.
+
+```sh
+umask 077
+export_dir=$(mktemp -d) || exit
+wp --path=/path/to/wordpress --skip-plugins --skip-themes \
+  eval-file /private/path/to/export.php --use-include > "$export_dir/edd-export.json"
+```
+
+On multisite, pass `--url=https://store.example.test` to select the store before running the command.
+Use the file only if WP-CLI exits with status 0. The exporter reads the selected site's prefixed
+tables in a read-only transaction. The consistent snapshot requires InnoDB. On a site with
+nontransactional tables, export from a quiescent copy. WP-CLI still loads must-use plugins with
+`--skip-plugins`. Use a controlled copy if they have side effects. The script holds one snapshot
+in memory and writes one UTF-8 JSON document. The file stays on the seller's machine until they
+supply it to the Ownkey import. [WP-CLI eval-file](https://developer.wordpress.org/cli/commands/eval-file/),
+[WordPress wpdb](https://developer.wordpress.org/reference/classes/wpdb/)
+
+## Compatibility
+
+- Version 1 targets the migrated tables from EDD 3.x and Software Licensing 3.6 onward. The
+  projection was checked against EDD 3.7.1 and the author's Software Licensing 3.8.14 source mirrored
+  at the commit linked below. A synthetic run used those table definitions with WordPress 6.8.3,
+  WP-CLI 2.12 and MariaDB. Other version combinations and extension layouts need their own checks.
+  [EDD schema](https://github.com/awesomemotive/easy-digital-downloads/tree/3.7.1/src/Database/Tables),
+  [Software Licensing tables](https://github.com/pronamic/edd-software-licensing/tree/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/classes),
+  [Software Licensing 3.6 changelog](https://easydigitaldownloads.com/changelog/version-3-6-phased-roll-out/)
+- Older versions stored licenses, payments, and active sites in WordPress posts and post metadata.
+  When legacy posts remain, the exporter requires the corresponding order, license, and bundle
+  migrations to be marked complete. Finish the vendor's upgrades on a backup copy and export from
+  the resulting tables. Legacy data that the vendor migration could no longer recover stays
+  unavailable. Version 1 accepts 32-hex license keys, including mixed case. A custom key outside
+  that format stops the export.
+  [Legacy Software Licensing source](https://github.com/osthafen/edd-software-licensing/blob/master/edd-software-licenses.php),
+  [License migration](https://github.com/pronamic/edd-software-licensing/blob/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/admin/classes/class-sl-license-migration.php),
+  [EDD 3.x migration guide](https://easydigitaldownloads.com/docs/troubleshooting-30-migration/)
+- The exporter calculates EDD's stored activation limit from the license override, bundle parent,
+  and product or variable-price metadata. `"0"` is unlimited in EDD. `null` means the source
+  lacks enough data to resolve a limit. Runtime filters can override those settings on the
+  seller's site. The export preserves both active and deactivated site records and the source's
+  local-site flag. The default activation table has no timestamps.
+  [Software Licensing license model](https://github.com/pronamic/edd-software-licensing/blob/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/classes/class-sl-license.php),
+  [Activation table](https://github.com/pronamic/edd-software-licensing/blob/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/classes/class-sl-activations-db.php)
+
+## Source data in version 1
+
+The envelope is `format: "ownkey.edd"` with `version: 1`. Fields use names from the source tables.
+IDs and decimal amounts are strings to preserve their precision. The license expiry is the value
+stored by Software Licensing. `"0"` is its lifetime sentinel and `null` means the value is absent.
+License metadata keeps repeated keys, original values, and legacy IDs. Treat its raw values as
+opaque. Old license expirations can use WordPress's offset timestamp convention. EDD 3.x
+stores order dates in UTC. The export preserves the recorded dates and the WordPress timezone
+for import-time interpretation. [WordPress current_time](https://developer.wordpress.org/reference/functions/current_time/),
+[EDD order migration](https://github.com/awesomemotive/easy-digital-downloads/blob/3.7.1/src/Admin/Upgrades/v3/Data_Migrator.php)
+
+The payment history includes recorded primary and renewal or upgrade payment links, direct child
+orders, their items and transactions, and recorded licensing links in order metadata. It retains
+order status, mode, transaction IDs, currency, amounts, and dates for the import's payment
+classification. It includes customers referenced by the exported licenses, orders or
+subscriptions. When a row was deleted in EDD, a surviving reference stays in the file.
+The projection excludes billing addresses, payment keys, and unrelated orders.
+
+The optional EDD Recurring Payments table contributes its local subscription ID, provider
+profile ID, gateway, original payment ID, product and customer references, status, interval,
+dates, and recorded amounts. Additional known columns are included if present. `subscriptions:
+null` means the table is absent. An empty list means the table exists and has no matching rows.
+A gateway-specific extension can leave its evidence in license metadata or use a separate table.
+The export leaves separate, undocumented gateway tables out of scope.
+[EDD_Subscription reference](https://easydigitaldownloads.com/docs/recurring-payments-developer-edd_subscription/)
+
+For Paddle Classic, the EDD recurring amount is a local observation. Ownkey needs the verified
+current recurring amount before tax and its currency from Paddle Classic to set a locked price.
+If Paddle Classic details are unavailable, surface the missing evidence during planning. Leave the
+locked price unresolved and keep checkout at that price blocked until the evidence is available.
+An old payment, the current product price, the store currency, and any one-time balance do not
+establish the recurring price. [Paddle Classic data mapping](https://developer.paddle.com/migrate/plan/data-mapping/),
+[Paddle subscription migration](https://developer.paddle.com/migrate/start/port-data/)
+
+## Run an import
+
+Use an admin key with the normal Ownkey CLI configuration on the intended API. Keep the export,
+mappings and envelope in a private directory. The envelope's `snapshot` field is the UTF-8
+text of the version 1 export. The other fields come from `mappings.json`.
+
+```json
+{
+  "customers": [{"sourceCustomerId": "9", "customerId": "cus_example"}],
+  "products": [{"downloadId": "41", "priceId": "0", "productId": "prd_example", "planId": "pln_example"}],
+  "licenseDates": {"timeZone": "Europe/Berlin", "expiration": "unix"}
+}
+```
+
+Reserve a job after preparing the envelope. Use the source ID returned by registration and the
+job ID returned by reservation.
+
+```sh
+umask 077
+node -e 'const fs = require("node:fs"); const mappings = JSON.parse(fs.readFileSync("mappings.json", "utf8")); process.stdout.write(JSON.stringify({...mappings, snapshot: fs.readFileSync("edd-export.json", "utf8")}));' > envelope.json
+ownkey imports edd register-source --brand "$BRAND" --slug "$STORE_SLUG" --json
+ownkey imports edd reserve --source "$SOURCE_ID" --json
+ownkey imports edd upload "$JOB_ID" envelope.json --json
+ownkey imports edd plan "$JOB_ID" --json
+ownkey imports edd status "$JOB_ID" --json
+ownkey imports edd run "$JOB_ID" --json
+```
+
+REST uploads the same bytes with `PUT /v1/imports/edd/jobs/{job}/snapshot` as
+`application/octet-stream` with `Content-Length`. The server accepts up to 10 MiB and expects
+uncompressed UTF-8. A repeat upload with identical bytes is safe while the job remains open.
+Reserve a new job to correct the envelope after upload. MCP accepts job IDs for preflight,
+status and run. Keep the envelope outside the MCP request.
+
+Read the preflight issue and billing codes before writing entitlements. Preflight counts
+candidate rows and historical sales with matching export evidence. It reports issues and skipped
+orders separately. If the envelope is invalid, correct the file and reserve another job.
+
+The run receipt reports committed progress. A run advances one slice and can change the phase
+from `entitlements` to `history`. Repeat run until `status` is `done`. After a lost response,
+read status and continue with the same job ID. A `503` can be retried within the 24-hour window.
+After expiration, use the saved receipt to check progress. Start a new job for the same source
+to import any remaining rows. Rows committed by the expired job stay in place and are matched
+on replay.
+
+The staging target is a representative synthetic 6,000-license envelope of about 10 MB.
+Hosted capacity depends on completing the import and measuring Worker CPU, peak memory,
+and D1 calls on staging. Billing verification, refund attribution and provider cutover are
+separate steps.
+
+## Planning the import
+
+`planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a registered EDD source,
+and explicit customer and product/plan mappings. It requires an admin and checks the source and
+target rows against the authenticated seller in D1. A mapped plan must belong to the mapped product on
+the connection's brand. Each product mapping names the source download and price option.
+Option `"0"` is a real option. The planner makes no writes or provider requests.
+
+The chosen connection ID defines the scope of source IDs. Version 1 has no intrinsic store ID.
+The home URL is a display label, so an export from a moved installation can use the same
+connection when the seller explicitly selects it. The seller must explicitly select the intended
+connection for a clone as well. The planner does not infer a connection from the home URL,
+file contents, or a digest. It cannot prove the provenance of two identical exports.
+
+The seller's normalized key index spans connections. An existing normalized key is a collision
+unless the selected connection's exact source license reference resolves to that same license.
+The planner also reports a dangling binding or a binding to a key that differs from the source
+key after normalization. The pure projection `planEddImport` groups unresolved mappings and
+history in `issues` and recurring price and charging uncertainty in `billingIssues`. A plan
+can describe a valid entitlement even when its renewal billing is unverified. The returned plan
+contains private source data and is for internal use.
+
+The plan retains original key casing, source IDs and status. It uses Ownkey's key and site
+normalization, keeps inactive sites and gives each source activation a stable `edd-<site ID>`
+instance ID within its license. Duplicate normalized active sites require reconciliation.
+The source activation rows carry no observation times.
+
+EDD 3.x stores order dates in UTC. The plan converts the recorded completion date of a live paid
+sale. A missing or invalid completion date requires review. The EDD migration sometimes
+backfills completion from creation, so this value is only as precise as the source record.
+Software Licensing writes license creation in WordPress local time and uses WordPress offset
+timestamps for its normal expiration comparisons. The migration copies the old local creation
+date and stored expiration. Version 1 carries the current WordPress timezone, which might differ
+from the timezone in effect for an old row. Supply `licenseDates` only when the historical
+timezone and expiration convention are confirmed for the snapshot. The planner supports WordPress
+named zones and fixed offsets, and reports DST gaps and repeated local times. A zero expiry
+produces a lifetime period. An absent or unresolved expiry produces no period candidate.
+[EDD order dates](https://easydigitaldownloads.com/development/2022/07/09/easy-digital-downloads-3-0-release-update/),
+[EDD order migration](https://github.com/awesomemotive/easy-digital-downloads/blob/3.7.1/src/Admin/Upgrades/v3/Data_Migrator.php#L610-L660),
+[Software Licensing dates](https://github.com/pronamic/edd-software-licensing/blob/409dd3b9c76b784aff473c97a2433fb2e51c78e1/includes/classes/class-sl-license.php#L303-L360),
+[WordPress current_time](https://developer.wordpress.org/reference/functions/current_time/),
+[WordPress wp_timezone_string](https://developer.wordpress.org/reference/functions/wp_timezone_string/)
+
+History has one entry per source order ID. License payment references and item metadata attach
+evidence to that entry. A parent or previous order can suggest candidate licenses. EDD's
+`edd_subscription` status identifies a renewal. Refund, ambiguous and unsupported rows remain
+in the history with their source state. Paid sale candidates use `total - tax` in the order's
+currency. The plan converts that difference exactly to ISO 4217 minor units using the SIX list
+published on 2026-09-17. EDD's decimal filter controls formatting and can vary with the site.
+Historical or custom codes outside the list and values that require rounding stay unresolved.
+Amounts are never split among the licenses of a shared order. The one period candidate per
+license has a null payment reference.
+[EDD completion statuses](https://easydigitaldownloads.com/docs/adding-custom-code-after-an-order-is-completed/),
+[EDD order columns](https://github.com/awesomemotive/easy-digital-downloads/blob/3.7.1/src/Database/Tables/Orders.php#L82-L92),
+[EDD decimal filter](https://github.com/awesomemotive/easy-digital-downloads/blob/3.7.1/includes/formatting.php#L189-L204),
+[ISO 4217 minor units](https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html)
+
+## Register and identify the source
+
+`imports.edd.registerSource` takes an owned brand and a seller-chosen slug. It stores the slug in
+`external_store_id` on a `live`, `legacy` EDD connection with an empty `credentials` value. Each
+seller can register a slug once. Repeating the request with the same brand returns the original
+connection ID. Use that ID for a moved store and choose a new slug for a distinct store.
+
+`imports.edd.listSources` returns connection IDs, brand IDs and slugs to the seller's admin and
+read keys. The two operations are available in the local test registry. Payment connection
+management, provider prices and webhook replay exclude EDD sources. Use a separately verified
+billing connection for provider billing.
+
+## Local import writer
+
+### Entitlements
+
+The writer rechecks the connection, catalog and customer mappings, source references, and
+normalized keys in D1. It claims a source license reference and creates the license, its detached
+period and its safe activations in one batch. Exact replays preserve the original entitlement.
+Conflicting bindings go to reconciliation.
+
+### Historical sales
+
+After the entitlement phase, the local writer records completed live sales with one provable
+kind, exact positive pre-tax money and a valid EDD UTC completion date. The order's subtotal
+minus discount must agree with its total minus tax. The completed download items must reconcile
+to the order's gross and tax totals. The supported gateway slugs are `paddle`, `paddle_classic`,
+`paypal`, `paypal_commerce`, `square` and `stripe`. The snapshot must contain one completed
+transaction with the same gateway and amount. A transaction ID provides evidence within the
+snapshot. The payment identity is `edd-order:<EDD order ID>` in the selected EDD connection.
+
+Every source license link must resolve to an exact imported entitlement for the mapped buyer
+under that connection, and every order line needs a proven license link. The writer rechecks
+the connection, seller, customer, catalog, license references and detached periods in the same
+D1 batch that records the payment. A single binding sets `payments.license_id`. A shared order
+keeps the full amount with the buyer and leaves
+`license_id` null. In either case, the batch records each association as an `edd-order-license`
+entry in `external_refs`, scoped to the same connection. Its external ID is
+`<EDD order ID>:<EDD license ID>` and its target is the bound Ownkey license. Retain these
+references with the payment for future portability work.
+
+The payment keeps the recorded completion date as `paid_at` and the first import time as
+`imported_at`. The writer leaves the imported period detached and leaves settlement,
+subscriptions, locked prices and renewal eligibility to their existing paths. A repeat verifies
+the payment and its full association set. Changed money, dates or bindings go to reconciliation
+with the original rows intact. An order batch can be retried after an entitlement or another
+order has committed.
+
+Historical payment diagnostics use one-based positions sorted by numeric EDD order ID and
+constant codes. Use the private snapshot to identify a row from its position. Refunds, their linked
+parent sales, adjustments, incomplete sales, legacy or extension data with uncertain evidence,
+and mixed purchase kinds go to review. The source can contain backfilled completion dates with
+no surviving evidence of the original date. Before M7 alert ingestion, reconcile EDD order
+identities with verified Paddle Classic payment IDs to prevent duplicate credits across billing
+connections.
+
+### Hold Ownkey renewals until verified
+
+The checkout guard returns `409 not_renewable` on both renewal checkout routes for a seller-owned
+`edd` license with an exact `edd-license` reference on an EDD source for the license product's brand.
+It requires the reference to target that license and carry a canonical positive decimal source ID.
+The seller and connection namespace come from the reference, so the guard also covers licenses
+with no `licenses.external_license_id`. Closing the source connection leaves the binding in place.
+Checkout eligibility is separate from the entitlement.
+Existing provider billing, license validation, the paid window and downloads follow their existing rules.
+
+The local writer uses this binding as the hold. Its initial D1 batch creates the license, binding,
+detached period and unambiguous site activations together. An existing unbound license with the
+same normalized key requires reconciliation. A later billing release needs explicit verified state
+tied to the immutable source reference.
+
+Release requires authenticated evidence of the charging disposition tied to the same seller,
+EDD connection and source license, Ownkey license, and verified billing account. Retain the
+billing connection, provider subscription identity where applicable, and the evidence identifier
+and verification time as provenance. Commit the verified disposition and any corresponding
+subscription update and locked recurring pre-tax amount and currency with the release. A normal
+locked-price edit changes the amount quoted at checkout and supplies no evidence of future
+charges. Plan prices, historical payments, EDD metadata and store closure dates also supply
+insufficient evidence. Active billing and retries continue to block renewal through the current
+subscription rules.
+
+- **Account.** `account.get` uses the checkout's eligibility check. For a held EDD license it
+  returns `renewable: false` with the existing nullable `renew_blocked_by` field set to `null`.
+  The account hides Renew while keeping existing access and download rules. The checkout hold
+  also covers an EDD lifetime license mapped to a recurring plan.
+- **Checkout.** Both renewal entry points call `createRenewalCheckout`. Its first read checks
+  the binding before price fallback, open checkout lookup or provider calls. The unique-conflict
+  lookup runs only after the same entry check and a provider call. Both paths see the new license
+  and its binding together.
+- **Reminders.** The scheduled Worker and email service can enqueue and retry messages. When the
+  renewal reminder job is implemented, use the same renewal eligibility at selection and again
+  before delivery. Held licenses produce no renewal reminder. After release, the reminder follows
+  the existing period window and uses the license and period for deduplication.
+- **Portability.** Include the source connection identity, source-license binding, hold state and
+  safe verification provenance in the seller's portable data. Exclude credentials and raw
+  provider evidence. Restore the linkage and hold before enabling renewals. If the binding or
+  evidence cannot be verified on restore, keep the license held.
+- **Rollback.** Once bound licenses exist, roll back only to a build that still refuses their
+  renewals, including the pre-writer guard. If a rollback must precede that guard, stop imports and
+  disable both renewal entry points before switching builds. Keep the bindings and entitlement
+  rows so validation and downloads can continue. A local checkout status cannot revoke a URL
+  already issued by a provider.
+
+### Private snapshot cleanup
+
+An EDD import job can read its snapshot for 24 hours from reservation. Completion closes the
+job and deletes its exact R2 object. The existing ten-minute Worker schedule expires abandoned
+jobs and retries exact deletes for closed jobs. Each tick takes up to 32 jobs, oldest attempt
+first. A failed or interrupted attempt goes behind earlier work when its D1 update committed.
+The schedule retains terminal receipts and revisits their keys because a PUT with an unknown
+outcome can commit after a successful delete. A write or read that crosses the deadline cannot
+make the snapshot readable after it.
+
+Before enabling uploads in each environment, require an R2 lifecycle rule on the private
+`FILES` bucket that deletes objects aged 24 hours under the exact prefix `edd-snapshots/`.
+Reserve this prefix for raw snapshots. Job receipts stay in D1, and release files use their
+seller prefix. Keep the other lifecycle rules intact. The rule covers an outage or a cleanup backlog.
+Cloudflare measures this age from object creation and applies expiration asynchronously. Ownkey's
+read deadline uses job reservation time, and completion and the scheduled sweep issue direct
+deletes. [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/),
+[R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).

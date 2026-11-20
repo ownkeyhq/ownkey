@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { open, seal } from "../crypto/secretbox";
 import {
@@ -14,7 +14,7 @@ import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import {
   findBrand,
-  findConnection,
+  findPaymentConnection,
   id,
   isForeignKeyViolation,
   isoTime,
@@ -212,6 +212,7 @@ export const connectionOps = [
           and(
             eq(connections.sellerId, ctx.auth.sellerId),
             brandId === null ? undefined : eq(connections.brandId, brandId),
+            ne(connections.provider, "edd"),
           ),
         )
         .orderBy(asc(connections.createdAt));
@@ -290,7 +291,7 @@ export const connectionOps = [
         `),
         duplicate,
       );
-      return toConnection(await findConnection(ctx, row.id));
+      return toConnection(await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
@@ -310,7 +311,7 @@ export const connectionOps = [
     output: connectionOut,
     http: { method: "PUT", path: "/v1/connections/{connection}/credentials" },
     handler: async (ctx, input) => {
-      const row = await findConnection(ctx, input.connection);
+      const row = await findPaymentConnection(ctx, input.connection);
       const credentials: LemonSqueezyCredentials | null =
         input.api_key === undefined ? null : { api_key: input.api_key };
       await ctx.db
@@ -337,7 +338,7 @@ export const connectionOps = [
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(await findConnection(ctx, row.id));
+      return toConnection(await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
@@ -352,7 +353,7 @@ export const connectionOps = [
     }),
     http: { method: "POST", path: "/v1/connections/{connection}/test" },
     handler: async (ctx, input) => {
-      const row = await findConnection(ctx, input.connection);
+      const row = await findPaymentConnection(ctx, input.connection);
       const client =
         row.provider === "polar" ? await polarFor(ctx, row) : await lemonSqueezyFor(ctx, row);
       let checked: Awaited<ReturnType<typeof readProviderStore>>;
@@ -391,7 +392,7 @@ export const connectionOps = [
     output: connectionOut,
     http: { method: "PUT", path: "/v1/connections/{connection}/state" },
     handler: async (ctx, input) => {
-      const row = await findConnection(ctx, input.connection);
+      const row = await findPaymentConnection(ctx, input.connection);
       await ctx.db
         .update(connections)
         .set({
@@ -400,7 +401,7 @@ export const connectionOps = [
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(await findConnection(ctx, row.id));
+      return toConnection(await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
@@ -412,7 +413,7 @@ export const connectionOps = [
     output: z.object({ deleted: z.literal(true), id: z.string() }),
     http: { method: "DELETE", path: "/v1/connections/{connection}" },
     handler: async (ctx, input) => {
-      const row = await findConnection(ctx, input.connection);
+      const row = await findPaymentConnection(ctx, input.connection);
       try {
         await ctx.db.delete(connections).where(eq(connections.id, row.id));
       } catch (error) {

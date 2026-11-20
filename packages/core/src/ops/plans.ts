@@ -8,7 +8,7 @@ import {
   chunks,
   currency,
   definedOnly,
-  findConnection,
+  findPaymentConnection,
   findPlan,
   findProduct,
   id,
@@ -333,7 +333,7 @@ export const planOps = [
     http: { method: "POST", path: "/v1/plans/{plan}/provider-prices" },
     handler: async (ctx, input) => {
       const plan = await findPlan(ctx, input.plan);
-      const connection = await findConnection(ctx, input.connection_id);
+      const connection = await findPaymentConnection(ctx, input.connection_id);
       const [product] = await ctx.db
         .select({ brandId: products.brandId })
         .from(products)

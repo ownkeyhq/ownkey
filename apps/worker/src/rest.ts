@@ -57,7 +57,12 @@ function uploadOf(c: Context<AppEnv>): Upload {
     throw new Refusal("length_required", "Send the file with a Content-Length", 411);
   }
   if (length > maxUploadBytes) throw new Refusal("too_large", "The file is over 100 MB", 413);
-  return { stream: c.req.raw.body ?? new Blob([]).stream(), length };
+  const contentEncoding = c.req.header("content-encoding");
+  return {
+    stream: c.req.raw.body ?? new Blob([]).stream(),
+    length,
+    ...(contentEncoding === undefined ? {} : { contentEncoding }),
+  };
 }
 
 const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;

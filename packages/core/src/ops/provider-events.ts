@@ -1,6 +1,6 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { providerEvents } from "../db/schema";
+import { connections, providerEvents } from "../db/schema";
 import { defineOp, Refusal } from "./registry";
 import { id, nowIso } from "./shared";
 
@@ -76,14 +76,20 @@ export const providerEventOps = [
     output: eventOut,
     http: { method: "POST", path: "/v1/provider-events/{event}/replay" },
     handler: async (ctx, input) => {
-      const [row] = await ctx.db
-        .select()
+      const [matched] = await ctx.db
+        .select({ event: providerEvents })
         .from(providerEvents)
+        .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
         .where(
-          and(eq(providerEvents.sellerId, ctx.auth.sellerId), eq(providerEvents.id, input.event)),
+          and(
+            eq(providerEvents.sellerId, ctx.auth.sellerId),
+            eq(providerEvents.id, input.event),
+            ne(connections.provider, "edd"),
+          ),
         )
         .limit(1);
-      if (!row) throw new Refusal("not_found", `No event "${input.event}"`, 404);
+      if (!matched) throw new Refusal("not_found", `No event "${input.event}"`, 404);
+      const { event: row } = matched;
       if (row.body === null) {
         throw new Refusal("conflict", "This event's body was deleted after 90 days", 409);
       }

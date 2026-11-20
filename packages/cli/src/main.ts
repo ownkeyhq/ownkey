@@ -47,7 +47,10 @@ function generic(op: Operation): Command {
 const all: Command[] = [
   ...commands,
   ...operations()
-    .filter((op) => op.scope !== "customer")
+    .filter(
+      (op) =>
+        op.scope !== "customer" && !commands.some((command) => command.words.join(".") === op.name),
+    )
     .map(generic),
 ];
 

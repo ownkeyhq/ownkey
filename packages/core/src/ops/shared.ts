@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { brands, connectionColumns, connections, plans, products } from "../db/schema";
 import type { OpContext } from "./context";
@@ -89,11 +89,17 @@ export async function findPlan(ctx: OpContext, planId: string) {
   return row;
 }
 
-export async function findConnection(ctx: OpContext, connectionId: string) {
+export async function findPaymentConnection(ctx: OpContext, connectionId: string) {
   const [row] = await ctx.db
     .select(connectionColumns)
     .from(connections)
-    .where(and(eq(connections.sellerId, ctx.auth.sellerId), eq(connections.id, connectionId)))
+    .where(
+      and(
+        eq(connections.sellerId, ctx.auth.sellerId),
+        eq(connections.id, connectionId),
+        ne(connections.provider, "edd"),
+      ),
+    )
     .limit(1);
   if (!row) throw new Refusal("not_found", `No connection "${connectionId}"`, 404);
   return row;

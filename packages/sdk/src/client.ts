@@ -141,7 +141,7 @@ export function createClient(options: Omit<ClientOptions, "key"> & { key?: strin
     const init: RequestInit & { duplex?: "half" } = { method: op.method, headers };
     if (op.location === "query") {
       for (const [field, value] of Object.entries(rest)) {
-        if (value === undefined) continue;
+        if (value === undefined || !Object.hasOwn(op.fields, field)) continue;
         for (const item of Array.isArray(value) ? value : [value]) {
           url.searchParams.append(field, scalar(item));
         }

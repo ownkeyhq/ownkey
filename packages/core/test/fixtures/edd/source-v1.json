@@ -1,0 +1,291 @@
+{
+  "format": "ownkey.edd",
+  "version": 1,
+  "source": {
+    "home": "https://store.example.test",
+    "timezone": "Europe/Berlin",
+    "edd_version": "3.7.1",
+    "software_licensing_version": "3.8.14"
+  },
+  "licenses": [
+    {
+      "id": "10",
+      "license_key": "aBcDeF0123456789abcdef0123456789",
+      "status": "active",
+      "download_id": "41",
+      "price_id": "0",
+      "payment_id": "301",
+      "cart_index": "0",
+      "date_created": "2022-04-04 18:00:00",
+      "expiration": "1743839999",
+      "parent": "0",
+      "customer_id": "9",
+      "user_id": "0",
+      "activation_limit": "7"
+    },
+    {
+      "id": "11",
+      "license_key": "00000000000000000000000000000011",
+      "status": "inactive",
+      "download_id": "42",
+      "price_id": null,
+      "payment_id": "301",
+      "cart_index": "1",
+      "date_created": "2022-04-04 18:00:00",
+      "expiration": "0",
+      "parent": "10",
+      "customer_id": "9",
+      "user_id": "0",
+      "activation_limit": "7"
+    },
+    {
+      "id": "12",
+      "license_key": "00000000000000000000000000000012",
+      "status": "disabled",
+      "download_id": "43",
+      "price_id": null,
+      "payment_id": "0",
+      "cart_index": "0",
+      "date_created": "2022-04-04 18:00:00",
+      "expiration": null,
+      "parent": "0",
+      "customer_id": "999",
+      "user_id": "0",
+      "activation_limit": "0"
+    },
+    {
+      "id": "9007199254740993",
+      "license_key": "00000000000000000000000000000013",
+      "status": "private",
+      "download_id": "41",
+      "price_id": "1",
+      "payment_id": "301",
+      "cart_index": "0",
+      "date_created": "2022-04-04 18:00:00",
+      "expiration": "0",
+      "parent": "0",
+      "customer_id": "9",
+      "user_id": "0",
+      "activation_limit": "0"
+    }
+  ],
+  "license_meta": [
+    {
+      "id": "1",
+      "license_id": "10",
+      "meta_key": "_edd_sl_payment_id",
+      "meta_value": "302"
+    },
+    {
+      "id": "2",
+      "license_id": "10",
+      "meta_key": "_edd_sl_legacy_id",
+      "meta_value": "808"
+    },
+    {
+      "id": "3",
+      "license_id": "10",
+      "meta_key": "custom-note",
+      "meta_value": "Café"
+    },
+    {
+      "id": "4",
+      "license_id": "10",
+      "meta_key": "custom-note",
+      "meta_value": "a:1:{i:0;s:6:\"bundle\";}"
+    },
+    {
+      "id": "5",
+      "license_id": "12",
+      "meta_key": "_edd_sl_limit",
+      "meta_value": "0"
+    },
+    {
+      "id": "6",
+      "license_id": "12",
+      "meta_key": "custom-note",
+      "meta_value": null
+    }
+  ],
+  "activations": [
+    {
+      "id": "1",
+      "license_id": "10",
+      "site_name": "https://customer.example.test/multisite/Subsite/",
+      "activated": "1",
+      "is_local": "0"
+    },
+    {
+      "id": "2",
+      "license_id": "10",
+      "site_name": "localhost:8080/test",
+      "activated": "0",
+      "is_local": "1"
+    }
+  ],
+  "customers": [
+    {
+      "id": "9",
+      "user_id": "0",
+      "email": "buyer@example.test",
+      "name": "Renée Example"
+    },
+    {
+      "id": "10",
+      "user_id": "0",
+      "email": "subscriber@example.test",
+      "name": "Subscription Customer"
+    }
+  ],
+  "orders": [
+    {
+      "id": "301",
+      "parent": "0",
+      "order_number": "DEMO-301",
+      "type": "sale",
+      "status": "complete",
+      "customer_id": "9",
+      "email": "old-buyer@example.test",
+      "gateway": "paddle",
+      "mode": "live",
+      "currency": "USD",
+      "subtotal": "21.111111111",
+      "discount": "2.000000000",
+      "tax": "1.888888889",
+      "total": "21.000000000",
+      "date_created": "2022-04-04 15:00:00",
+      "date_completed": "2022-04-04 15:00:01"
+    },
+    {
+      "id": "302",
+      "parent": "0",
+      "order_number": "DEMO-302",
+      "type": "sale",
+      "status": "complete",
+      "customer_id": "9",
+      "email": "buyer@example.test",
+      "gateway": "paddle",
+      "mode": "live",
+      "currency": "EUR",
+      "subtotal": "40.000000000",
+      "discount": "0.000000000",
+      "tax": "0.000000000",
+      "total": "40.000000000",
+      "date_created": "2023-04-04 15:00:00",
+      "date_completed": "2023-04-04 15:00:03"
+    },
+    {
+      "id": "303",
+      "parent": "301",
+      "order_number": "DEMO-303",
+      "type": "sale",
+      "status": "edd_subscription",
+      "customer_id": "9",
+      "email": "buyer@example.test",
+      "gateway": "paddle",
+      "mode": "live",
+      "currency": "USD",
+      "subtotal": "30.000000000",
+      "discount": "0.000000000",
+      "tax": "0.000000000",
+      "total": "30.000000000",
+      "date_created": "2024-04-04 15:00:00",
+      "date_completed": "2024-04-04 15:00:02"
+    }
+  ],
+  "order_items": [
+    {
+      "id": "401",
+      "order_id": "301",
+      "product_id": "41",
+      "product_name": "Sample Product",
+      "price_id": "0",
+      "cart_index": "0",
+      "type": "download",
+      "status": "complete",
+      "quantity": "1",
+      "subtotal": "21.111111111",
+      "discount": "2.000000000",
+      "tax": "1.888888889",
+      "total": "21.000000000"
+    },
+    {
+      "id": "402",
+      "order_id": "303",
+      "product_id": "41",
+      "product_name": "Sample Product",
+      "price_id": "0",
+      "cart_index": "0",
+      "type": "download",
+      "status": "complete",
+      "quantity": "1",
+      "subtotal": "30.000000000",
+      "discount": "0.000000000",
+      "tax": "0.000000000",
+      "total": "30.000000000"
+    }
+  ],
+  "order_meta": [
+    {
+      "id": "501",
+      "order_id": "302",
+      "meta_key": "_edd_sl_upgraded_payment_id",
+      "meta_value": "301"
+    }
+  ],
+  "order_item_meta": [
+    {
+      "id": "601",
+      "order_item_id": "402",
+      "meta_key": "_option_is_renewal",
+      "meta_value": "1"
+    },
+    {
+      "id": "602",
+      "order_item_id": "402",
+      "meta_key": "_option_license_id",
+      "meta_value": "10"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "701",
+      "order_id": "301",
+      "transaction_id": "paddle-order-fixture",
+      "gateway": "paddle",
+      "status": "complete",
+      "total": "21.000000000",
+      "date_created": "2022-04-04 15:00:01"
+    },
+    {
+      "id": "702",
+      "order_id": "303",
+      "transaction_id": "paddle-renewal-fixture",
+      "gateway": "paddle",
+      "status": "complete",
+      "total": "30.000000000",
+      "date_created": "2024-04-04 15:00:02"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "801",
+      "customer_id": "10",
+      "product_id": "41",
+      "parent_payment_id": "301",
+      "profile_id": "paddle-subscription-fixture",
+      "gateway": "paddle",
+      "status": "active",
+      "period": "year",
+      "bill_times": "0",
+      "initial_amount": "21.000000000",
+      "recurring_amount": "35.250000000",
+      "created": "2022-04-04 15:00:00",
+      "expiration": "2025-04-04 15:00:00",
+      "price_id": "0",
+      "currency": null,
+      "transaction_id": "paddle-order-fixture",
+      "recurring_tax_amount": null
+    }
+  ]
+}

@@ -311,7 +311,7 @@ export const accountOps = [
               last_seen_at: s.lastSeenAt,
             })),
           renewable: r.renewable,
-          renew_blocked_by: r.reason,
+          renew_blocked_by: r.reason === "edd_billing_unverified" ? null : r.reason,
           subscription: live
             ? {
                 status: live.sub.status,

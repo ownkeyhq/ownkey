@@ -37,6 +37,7 @@ export npm_config_cache="$PWD/.npm-cache"
 export npm_config_userconfig="$scratch/user-npmrc" npm_config_globalconfig=/dev/null
 npm install --offline --ignore-scripts --no-audit --no-fund "$sdk" "$cli"
 npx --offline --no @ownkey/cli login --help | grep -F 'Usage: ownkey login --key <key>'
+npx --offline --no @ownkey/cli imports edd upload --help | grep -Fx 'Usage: ownkey imports edd upload <job> <file>'
 
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
@@ -107,6 +108,35 @@ for (const [name, path, input, output] of cases) {
 }
 assert.equal(requests.next().done, true);
 process.stdout.write('Installed SDK passed brands.list, six public license operations and releases.checkUpdate.\n');
+
+const job = 'imp_fixture';
+const receipt = { id: job, status: 'ready', phase: 'entitlements', counts: {}, expiresAt: '2026-01-01T00:00:00Z' };
+const envelope = '{"snapshot":"synthetic fixture"}';
+const bytes = new TextEncoder().encode(envelope);
+const end = `${baseUrl}/v1/imports/edd/jobs/${job}/snapshot`;
+let output = '';
+assert.equal(await run(['imports', 'edd', 'upload', job, 'envelope.json', '--json'], {
+  stdout: (text) => { output += text; },
+  stderr: (text) => assert.fail(text),
+  env: {},
+  readConfig: async () => ({ url: baseUrl, key: 'synthetic-seller-key' }),
+  openFile: async (path) => {
+    assert.equal(path, 'envelope.json');
+    return { stream: new Blob([bytes]).stream(), size: bytes.length };
+  },
+  fetch: async (url, init) => {
+    const request = new Request(url, init);
+    assert.equal(request.url, end);
+    assert.equal(request.method, 'PUT');
+    assert.equal(request.headers.get('authorization'), 'Bearer synthetic-seller-key');
+    assert.equal(request.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(request.headers.get('content-length'), String(bytes.length));
+    assert.equal(await request.text(), envelope);
+    return Response.json(receipt);
+  },
+}), 0);
+assert.deepEqual(JSON.parse(output), receipt);
+process.stdout.write('Installed CLI sent the private EDD envelope as the binary body.\n');
 JS
 
 cat > types.mts <<'TS'
@@ -177,6 +207,12 @@ const update: Output<'releases.checkUpdate'> = await client.call('releases.check
 const targeted: typeof update = await client.call('releases.checkUpdate', {
   ...license, platform: 'linux', arch: 'arm64',
 });
+const job: Input<'imports.edd.run'> = { job: 'imp_fixture' };
+const receipt: Output<'imports.edd.run'> = await client.call('imports.edd.run', job);
+const upload: typeof receipt = await client.call('imports.edd.upload', job, {
+  body: new Uint8Array([1]), length: 1,
+});
+
 TS
 "$root/packages/sdk/node_modules/.bin/tsc" --noEmit --strict --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable types.mts
 echo 'TypeScript resolved installed CLI and SDK declarations.'

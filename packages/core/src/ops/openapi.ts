@@ -29,7 +29,12 @@ export function nonPathInput(op: Op): JsonSchema {
 }
 
 export function usesQuery(op: Op): boolean {
-  return op.http.method === "GET" || op.http.method === "DELETE" || op.upload === true;
+  return (
+    op.http.method === "GET" ||
+    op.http.method === "DELETE" ||
+    op.http.body === false ||
+    op.upload === true
+  );
 }
 
 const errorSchema = {

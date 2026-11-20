@@ -36,6 +36,7 @@ export {
 } from "./ops/registry";
 export { contentTypeOf } from "./ops/releases";
 export { signupRegistry } from "./ops/signup";
+export { sweepEddSnapshots } from "./providers/edd/jobs";
 export {
   applyWebhook,
   eventIdOf,
