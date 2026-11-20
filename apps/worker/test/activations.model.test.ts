@@ -1,4 +1,13 @@
+import { env } from "cloudflare:test";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vitest";
+import { licenseForProduct } from "../../../packages/core/src/licenses/access";
+import {
+  activateMachine as activateDevice,
+  activate as activateSite,
+  deactivateMachine,
+  deactivate as deactivateSite,
+} from "../../../packages/core/src/licenses/activations";
 import { explore, type World as ModelWorld } from "./explore";
 import { api, type Json } from "./helpers";
 import { activations, seedLicense, seedWorld } from "./lemonsqueezy";
@@ -109,48 +118,56 @@ describe("model: activation slots", () => {
 
   it("preserves one paid slot, a separate free slot, and machine identity through four events", async () => {
     const world = await seedWorld();
-    const base = `/v1/products/${world.product.id}/licenses`;
+    const productId: string = world.product.id;
+    const product = { id: productId, sellerId: world.seller.sellerId, name: world.product.name };
+    const d1 = env.DB;
+    const db = drizzle(d1);
+    const now = new Date("2027-01-01T00:00:00.000Z");
+    const seeded = await seedLicense(world, { limit: 1, freeSites: 1 });
+    const license = await licenseForProduct(db, product, seeded.key);
+    if (!license) throw new Error("Seeded license does not grant the fixture product");
+    const reset = d1.prepare("DELETE FROM activations WHERE license_id = ?").bind(license.id);
     const verify = await explore(async () => {
-      const license = await seedLicense(world, { limit: 1, freeSites: 1 });
+      await reset.run();
       const identity = new Map<string, string>();
       let rows: Json[] = [];
-      const site = (action: string, site_url: string) =>
-        api(null, "POST", `${base}/${action}`, { key: license.key, site_url });
-      const machine = (action: string, fingerprint: string) =>
-        api(null, "POST", `${base}/machines/${action}`, { key: license.key, fingerprint });
+      const site = (siteUrl: string) => activateSite(d1, license, productId, siteUrl, null, now);
       const active = () => rows.filter((row) => row.deactivated_at === null);
       const paid = (row: Json) => row.kind === "production" || row.kind === "machine";
-      const product = "paid.example.com";
+      const paidSite = "paid.example.com";
       const activateMachine = async (label: string) => {
-        const res = await machine("activate", label);
-        if (res.status === 200) {
+        const result = await activateDevice(d1, license, productId, label, now);
+        if (result.ok) {
           const previous = identity.get(label);
-          if (previous !== undefined) expect(res.body.instance_id).toBe(previous);
-          identity.set(label, res.body.instance_id);
+          if (previous !== undefined) expect(result.activation.instance_id).toBe(previous);
+          identity.set(label, result.activation.instance_id);
         } else {
-          expect(res.status).toBe(409);
+          expect(result.reason).toBe("limit");
         }
-        return res.status;
+        return result.ok;
       };
       const events = {
         "activate machine A": () => activateMachine("A"),
         "activate machine B": () => activateMachine("B"),
-        "deactivate machine A": () => machine("deactivate", "A"),
-        "activate paid site": () => site("activate", product),
-        "deactivate paid site": () => site("deactivate", product),
-        "activate local site": () => site("activate", "localhost"),
-        "activate staging site": () => site("activate", "staging.example.com"),
+        "deactivate machine A": () =>
+          deactivateMachine(d1, license, productId, { fingerprint: "A" }, now),
+        "activate paid site": () => site(paidSite),
+        "deactivate paid site": () =>
+          deactivateSite(d1, license, productId, { siteUrl: paidSite }, now),
+        "activate local site": () => site("localhost"),
+        "activate staging site": () => site("staging.example.com"),
         "race paid site and machine A": async () => {
           const occupied = active().filter(paid);
-          const [machineStatus, siteResult] = await Promise.all([
+          const [machineActivated, siteResult] = await Promise.all([
             activateMachine("A"),
-            site("activate", product),
+            site(paidSite),
           ]);
+          if (!siteResult.ok) expect(siteResult.reason).toBe("limit");
           if (occupied.length === 0) {
-            expect([machineStatus, siteResult.status].sort()).toEqual([200, 409]);
+            expect(machineActivated).not.toBe(siteResult.ok);
           } else {
-            expect(machineStatus).toBe(occupied[0]?.instance_id === identity.get("A") ? 200 : 409);
-            expect(siteResult.status).toBe(occupied[0]?.kind === "production" ? 200 : 409);
+            expect(machineActivated).toBe(occupied[0]?.instance_id === identity.get("A"));
+            expect(siteResult.ok).toBe(occupied[0]?.kind === "production");
           }
         },
       };
