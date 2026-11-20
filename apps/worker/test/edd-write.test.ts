@@ -2040,6 +2040,39 @@ function putSnapshot(
 }
 
 describe("EDD import registry boundary", () => {
+  it.each(["plan", "run"] as const)(
+    "rejects a later oversized entitlement through %s before writing any rows",
+    async (action) => {
+      const world = await seed();
+      const job = await reserveThroughRest(world);
+      const { input, license } = snapshot();
+      input.licenses.push({ ...license, id: "20", license_key: anotherKey, cart_index: "1" });
+      input.activations = Array.from({ length: 1021 }, (_, index) => ({
+        id: String(index + 1),
+        license_id: "20",
+        site_name: `https://synthetic.example.test/${index}`,
+        activated: "1",
+        is_local: "0",
+      }));
+      const body = encode(JSON.stringify({ ...world.request, snapshot: JSON.stringify(input) }));
+      expect((await putSnapshot(world.seller.admin, job.path, body)).status).toBe(200);
+
+      const result = await api(
+        world.seller.admin,
+        action === "plan" ? "GET" : "POST",
+        `${job.path}/${action}`,
+      );
+      expect(result).toMatchObject({ status: 422, body: { error: { code: "slice_item_limit" } } });
+      expect((await stored(world.sellerId)).map((table) => table.length)).toEqual([
+        0, 0, 0, 0, 0, 0,
+      ]);
+      expect((await api(world.seller.admin, "GET", job.path)).body).toMatchObject({
+        status: "ready",
+        counts: {},
+      });
+    },
+  );
+
   it("refuses unauthenticated, read-key and foreign jobs and hides upload from direct MCP calls", async () => {
     const world = await seed();
     const foreign = await seedSeller();

@@ -16,6 +16,7 @@ import {
 import {
   type EddWriteCheckpoint,
   type EddWriteProvenance,
+  eddPlanFitsWriteBudget,
   writeEddImportSliceForSeller,
 } from "./write";
 
@@ -283,6 +284,9 @@ export async function planEddJob(ctx: JobContext, id: string) {
       maxMappingQueries: maxEddMappingQueries,
       maxConflictQueries: maxPreflightConflictQueries,
     });
+    if (!eddPlanFitsWriteBudget(ctx, plan, job.row.startedAt)) {
+      throw new Refusal("slice_item_limit", "An EDD item exceeds the import limit", 422);
+    }
     const skipped = plan.historicalSales.filter((item) => "code" in item);
     return {
       counts: {

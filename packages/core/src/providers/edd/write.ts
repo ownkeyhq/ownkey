@@ -47,17 +47,19 @@ const maxSliceWork = 1024;
 const maxHistoryBindingBytes = 1_000_000;
 const maxSourceIdLength = 20;
 
-const historyOnly = new Set([
+const nonEntitlementIssues = new Set([
   "missing_source_order",
   "invalid_order_reference",
   "duplicate_order_reference",
   "multiple_license_subscriptions",
+  "existing_normalized_key",
+  "source_license_binding_conflict",
 ]);
 
 function issuesById(plan: Plan, entity: "license" | "activation") {
   const issues = new Map<string, string>();
   for (const { entity: kind, id, code, relatedIds } of plan.issues) {
-    if (kind !== entity || historyOnly.has(code)) continue;
+    if (kind !== entity || nonEntitlementIssues.has(code)) continue;
     issues.set(id, issues.get(id) ?? code);
     if (["duplicate_key", "cyclic_parent_license", "duplicate_active_site"].includes(code)) {
       for (const relatedId of relatedIds) issues.set(relatedId, issues.get(relatedId) ?? code);
@@ -379,6 +381,20 @@ function* historyItems(
   }
 }
 
+export function eddPlanFitsWriteBudget(ctx: Context, plan: Plan, at: string): boolean {
+  const issues = issuesById(plan, "license");
+  for (const items of [
+    entitlementItems(ctx, plan, at, issues, plan.licenses),
+    historyItems(ctx, plan, at, issues, plan.historicalSales),
+  ]) {
+    for (const item of items) {
+      if ("code" in item ? item.code === "slice_item_limit" : item.work > maxSliceWork)
+        return false;
+    }
+  }
+  return true;
+}
+
 function sliceFailure(code: string, retryable = false) {
   return { ok: false as const, code, retryable };
 }
@@ -432,6 +448,7 @@ export async function writeEddImportSliceForSeller(
   if (!planned.ok) return sliceFailure(planned.code, planned.code === "planning_failed");
   const { plan } = planned;
   const at = new Date(provenance.acceptedAt).toISOString();
+  if (!previous && !eddPlanFitsWriteBudget(ctx, plan, at)) return sliceFailure("slice_item_limit");
   const issues = issuesById(plan, "license");
   const length =
     start.phase === "entitlements" ? plan.licenses.length : plan.historicalSales.length;
