@@ -315,8 +315,15 @@ describe("a new purchase on Polar", () => {
     expect(message.from).toEqual({ email: sharedEmailFrom, name: "Lazy Blocks" });
     expect(message.replyTo).toBe("support@lazyblocks.example");
     expect(message.subject).toBe("Your Lazy Blocks Pro license key");
-    expect(message.text).toContain(p.license.key);
-    expect(message.text).toContain(`/account/${world.brand.slug}`);
+    const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
+    expect(message.html).toContain(`href="${accountUrl}"`);
+    expect(message.text).toContain(accountUrl);
+    for (const body of [message.text, message.html]) {
+      expect(body).toContain("Sign in with the email address you used at checkout.");
+      expect(body).toContain("download your files from the account page.");
+      expect(body).toContain("If your product asks for a license key after installation");
+      expect(body).toContain(p.license.key);
+    }
     const [row] = await rows("SELECT status, attempts, sent_at FROM emails WHERE id = ?", email.id);
     expect(row).toMatchObject({ status: "sent", attempts: 1 });
     send.mockRestore();
