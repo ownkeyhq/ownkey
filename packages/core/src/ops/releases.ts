@@ -472,7 +472,7 @@ export const releaseOps = [
         expiresAt,
       });
       return {
-        url: `${ctx.apiOrigin}/download/${token}`,
+        url: `${ctx.apiOrigin}/download/${token}?expires=${expiresAt}`,
         expires_at: new Date(expiresAt * 1000).toISOString(),
       };
     },
