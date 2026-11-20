@@ -18,6 +18,7 @@ const db = drizzle(env.DB);
 const fixtureKey = "TEST-EDD-PADDLE-KEY";
 const expiry = "2026-06-01T00:00:00.000Z";
 const imported = "2025-06-01T00:00:00.000Z";
+const firstPayment = "2024-06-01T00:00:00.000Z";
 const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-1" };
 const bytes = new TextEncoder();
 const keys = await crypto.subtle.generateKey(
@@ -115,7 +116,7 @@ async function fixture() {
       kind: "new",
       amount: 1700,
       currency: "USD",
-      paidAt: imported,
+      paidAt: firstPayment,
       importedAt: imported,
     }),
     db.insert(activations).values({
@@ -250,7 +251,7 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
       initial_payment: "1",
       order_id: world.ids.order,
       subscription_payment_id: "301",
-      event_time: "2025-06-01 00:00:00",
+      event_time: "2024-06-01 00:00:00",
     }),
   );
   expect(await world.event("21")).toMatchObject({ status: "processed" });
@@ -393,81 +394,116 @@ it("matches a dispute on the initial Paddle order to the historic EDD payment", 
   ).toBe("chargeback");
 });
 
-it("replays a pre-import renewal and refund against the verified EDD payment", async () => {
-  const world = await fixture();
-  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
-  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
-  const historyId = "pay_classic_history";
-  const paidAt = "2025-05-15T00:00:00.000Z";
-  await db.insert(payments).values({
-    id: historyId,
-    sellerId: world.seller.sellerId,
-    customerId: world.ids.customer,
-    licenseId: world.ids.license,
-    connectionId: world.ids.source,
-    externalPaymentId: "edd-order:21",
-    externalOrderId: "21",
-    kind: "renewal",
-    amount: 5400,
-    currency: "USD",
-    paidAt,
-    importedAt: imported,
-  });
-  const renewal = world.fields("50", { event_time: "2025-05-15 00:00:00" });
-  const refund = world.fields("51", {
-    alert_name: "subscription_payment_refunded",
-    refund_type: "partial",
-    event_time: "2026-05-20 00:00:00",
-    gross_refund: "12.00",
-    tax_refund: "2.00",
-  });
-  await world.deliver(renewal);
-  await world.deliver(refund);
-  expect(await world.event("50")).toMatchObject({ status: "pending" });
-  expect(await world.event("51")).toMatchObject({ status: "pending" });
-  const path = `/v1/connections/${world.connection}/paddle-classic/payments`;
-  const evidence = {
-    subscription_id: world.ids.subscription,
-    imported_payment: historyId,
-    order_id: renewal.order_id,
-    subscription_payment_id: renewal.subscription_payment_id,
-  };
-  expect(
-    (
-      await api(world.seller.admin, "POST", path, {
-        ...evidence,
-        imported_payment: world.ids.payment,
-      })
-    ).status,
-  ).toBe(409);
-  for (const _ of [1, 2]) {
-    expect(await api(world.seller.admin, "POST", path, evidence)).toMatchObject({
-      status: 200,
-      body: { payment: historyId },
+it.each([
+  {
+    when: "before the first import",
+    paidAt: "2025-05-15T00:00:00.000Z",
+    paidUntil: expiry,
+    createsPeriod: false,
+  },
+  {
+    when: "after the first import",
+    paidAt: "2026-05-15T00:00:00.000Z",
+    paidUntil: "2027-06-01T00:00:00.000Z",
+    createsPeriod: true,
+  },
+])(
+  "replays an EDD renewal paid $when against the original payment",
+  async ({ paidAt, paidUntil, createsPeriod }) => {
+    const world = await fixture();
+    vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+    expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+    const historyId = `${world.ids.payment}_renewal`;
+    await db.insert(payments).values({
+      id: historyId,
+      sellerId: world.seller.sellerId,
+      customerId: world.ids.customer,
+      licenseId: world.ids.license,
+      connectionId: world.ids.source,
+      externalPaymentId: "edd-order:21",
+      externalOrderId: "21",
+      kind: "renewal",
+      amount: 5400,
+      currency: "USD",
+      paidAt,
+      importedAt: "2026-05-16T00:00:00.000Z",
     });
-  }
-  expect(
-    (await api(world.seller.admin, "POST", path, { ...evidence, order_id: "9100-9" })).status,
-  ).toBe(409);
-  await world.deliver(renewal);
-  await world.deliver(refund);
-  expect(await world.event("50")).toMatchObject({ status: "processed" });
-  expect(await world.event("51")).toMatchObject({ status: "processed" });
-  expect(
-    await env.DB.prepare("SELECT id FROM payments WHERE connection_id = ?")
-      .bind(world.connection)
-      .first(),
-  ).toBeNull();
-  expect(
-    (
-      await env.DB.prepare("SELECT payment_id, amount, kind FROM refunds WHERE connection_id = ?")
+    const eventTime = paidAt.slice(0, 19).replace("T", " ");
+    const renewal = world.fields("50", { event_time: eventTime });
+    const refund = world.fields("51", {
+      alert_name: "subscription_payment_refunded",
+      refund_type: "partial",
+      event_time: "2026-05-20 00:00:00",
+      gross_refund: "12.00",
+      tax_refund: "2.00",
+    });
+    if (!createsPeriod) {
+      await world.deliver(renewal);
+      expect(await world.event("50")).toMatchObject({ status: "pending" });
+    }
+    await world.deliver(refund);
+    expect(await world.event("51")).toMatchObject({ status: "pending" });
+    const path = `/v1/connections/${world.connection}/paddle-classic/payments`;
+    const evidence = {
+      subscription_id: world.ids.subscription,
+      imported_payment: historyId,
+      order_id: renewal.order_id,
+      subscription_payment_id: renewal.subscription_payment_id,
+    };
+    expect(
+      (
+        await api(world.seller.admin, "POST", path, {
+          ...evidence,
+          imported_payment: world.ids.payment,
+        })
+      ).status,
+    ).toBe(409);
+    for (const _ of [1, 2]) {
+      expect(await api(world.seller.admin, "POST", path, evidence)).toMatchObject({
+        status: 200,
+        body: { payment: historyId },
+      });
+    }
+    expect(
+      (await api(world.seller.admin, "POST", path, { ...evidence, order_id: "9100-9" })).status,
+    ).toBe(409);
+    await world.deliver(renewal);
+    await world.deliver(refund);
+    await world.deliver(world.fields("52", { event_time: eventTime }));
+    expect(await world.event("50")).toMatchObject({ status: "processed" });
+    expect(await world.event("51")).toMatchObject({ status: "processed" });
+    expect(
+      await env.DB.prepare("SELECT id FROM payments WHERE connection_id = ?")
         .bind(world.connection)
-        .all()
-    ).results,
-  ).toEqual([{ payment_id: historyId, amount: 1000, kind: "refund" }]);
-  expect(
-    await env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?")
-      .bind(world.ids.license)
-      .first("paid_until"),
-  ).toBe(expiry);
-});
+        .first(),
+    ).toBeNull();
+    expect(
+      (
+        await env.DB.prepare("SELECT payment_id, amount, kind FROM refunds WHERE connection_id = ?")
+          .bind(world.connection)
+          .all()
+      ).results,
+    ).toEqual([{ payment_id: historyId, amount: 1000, kind: "refund" }]);
+    expect(
+      await env.DB.prepare("SELECT paid_until FROM licenses WHERE id = ?")
+        .bind(world.ids.license)
+        .first("paid_until"),
+    ).toBe(paidUntil);
+    expect(
+      (
+        await env.DB.prepare("SELECT ends_at FROM license_periods WHERE payment_id = ?")
+          .bind(historyId)
+          .all()
+      ).results,
+    ).toEqual(createsPeriod ? [{ ends_at: paidUntil }] : []);
+    if (createsPeriod) {
+      expect(
+        await env.DB.prepare(
+          "SELECT provider_updated_at FROM subscriptions WHERE connection_id = ?",
+        )
+          .bind(world.connection)
+          .first("provider_updated_at"),
+      ).toBe(paidAt);
+    }
+  },
+);

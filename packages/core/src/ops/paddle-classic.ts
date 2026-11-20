@@ -3,13 +3,12 @@ import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
+import { classicOrderId, classicSubscriptionId } from "../providers/paddle-classic/events";
 import {
-  classicOrderId,
-  classicSubscriptionId,
   initialOrderRef,
   renewalOrderRef,
   renewalPaymentRef,
-} from "../providers/paddle-classic/events";
+} from "../providers/paddle-classic/refs";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { findPaymentConnection, id, isoTime, nowIso } from "./shared";

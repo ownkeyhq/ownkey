@@ -6,10 +6,8 @@ import { hasPaymentMoneyColumns, insertPayment, settle, statement } from "../../
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError } from "../lemonsqueezy/events";
+import { confirmedRenewalRef, initialOrderRef, renewalOrderRef, renewalPaymentRef } from "./refs";
 
-export const initialOrderRef = "paddle-classic-initial-payment";
-export const renewalOrderRef = "paddle-classic-renewal-order";
-export const renewalPaymentRef = "paddle-classic-renewal-payment";
 export const classicOrderId = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 export const classicSubscriptionId = z.string().regex(/^[1-9][0-9]{0,19}$/);
 
@@ -233,17 +231,28 @@ export async function applyPaddleClassicAlert(
   }
   if (sub.orderId === event.order_id)
     throw new PermanentError("Paddle Classic renewal matches the initial order");
-  const importedPayment = sql`SELECT 1 FROM external_refs r
+  const importedPayment = sql`SELECT p.id FROM external_refs r
     JOIN payments p ON p.id = r.target_id AND p.license_id = ${sub.licenseId}
     WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
       AND r.external_id = ${event.subscription_payment_id}`;
-  if (await statement(d1, importedPayment).first()) return [];
-  if (sub.importedAt !== null && time <= sub.importedAt) {
+  const alreadyImported = await statement(d1, importedPayment).first();
+  if (!alreadyImported && sub.importedAt !== null && time <= sub.importedAt) {
     throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
   }
+  const license = sql`${sub.licenseId}`;
+  const confirmImported = statement(
+    d1,
+    sql`
+    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+    SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
+      p.id, p.id, ${now}, ${now}
+    FROM payments p WHERE p.id = (${importedPayment}) AND p.paid_at > ${sub.importedAt}
+    ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+  );
+  const applied = [confirmImported, snapshot, ...settle(d1, license, now)];
+  if (alreadyImported) return applied;
   const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");
-  const license = sql`${sub.licenseId}`;
   return [
     insertPayment(
       d1,
@@ -276,7 +285,6 @@ export async function applyPaddleClassicAlert(
       },
       now,
     ),
-    snapshot,
-    ...settle(d1, license, now),
+    ...applied,
   ];
 }

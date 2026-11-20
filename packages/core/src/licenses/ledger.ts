@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
 import type { ProviderMoney } from "../providers/money";
+import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
 import { addIntervalSql } from "./dates";
 
 export type Statement = D1PreparedStatement;
@@ -12,12 +13,20 @@ export function statement(d1: D1Database, query: SQL): Statement {
   return d1.prepare(text).bind(...params);
 }
 
-// A live payment the date rule chains. A payment the license's imported period already counts
-// (paid before the import read the source, which is that period's created_at) is not one.
-const ledgerPayment = (p: string) =>
-  sql.raw(
-    `${p}.imported_at IS NULL AND ${p}.kind IN ('new', 'renewal') AND NOT EXISTS (SELECT 1 FROM license_periods ip WHERE ip.id = 'per_' || substr(${p}.license_id, 5) AND ip.created_at >= ${p}.paid_at)`,
-  );
+const ledgerPayment = (alias: string) => {
+  const payment = sql.raw(alias);
+  return sql`(
+    ${payment}.imported_at IS NULL OR EXISTS (
+      SELECT 1 FROM subscriptions s JOIN external_refs r ON r.connection_id = s.connection_id
+      WHERE s.license_id = ${payment}.license_id AND s.seller_id = ${payment}.seller_id
+        AND r.kind = ${confirmedRenewalRef} AND r.external_id = ${payment}.id
+        AND r.target_id = ${payment}.id AND r.seller_id = s.seller_id
+    )
+  ) AND ${payment}.kind IN ('new', 'renewal') AND NOT EXISTS (
+    SELECT 1 FROM license_periods ip WHERE ip.id = 'per_' || substr(${payment}.license_id, 5)
+      AND ip.created_at >= ${payment}.paid_at
+  )`;
+};
 
 function fullyRefunded(paymentId: SQL): SQL {
   return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT p.amount FROM payments p WHERE p.id = ${paymentId}))`;
