@@ -203,6 +203,8 @@ describe("rule-17: seller signup links", () => {
     const existing = await submit(email.toUpperCase());
     expect(existing.status).toBe(200);
     expect(await existing.json()).toEqual({ sent: true });
+    expect(await (await submit(email)).json()).toEqual({ sent: true });
+    expect((await submit(email)).status).toBe(429);
     expect(queued).toHaveLength(1);
     expect((await exchange(code)).status).toBe(401);
     expect(await account(email)).toMatchObject({
@@ -294,11 +296,58 @@ describe("seller signup failure paths", () => {
     expect(vi.mocked(env.EMAIL.send)).not.toHaveBeenCalled();
   });
 
-  it("uses the existing limiter for the signup address and client IP", async () => {
+  it("limits link requests independently by connection IP and canonical email", async () => {
+    const ipLimit = vi.spyOn(env.SIGNUP_IP_LIMIT, "limit");
+    const emailLimit = vi.spyOn(env.SIGNUP_EMAIL_LIMIT, "limit");
+    vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValue({ success: false });
+    vi.spyOn(env.PUBLIC_KEY_LIMIT, "limit").mockResolvedValue({ success: false });
+    const send = (ip: string, email: string) =>
+      request(requestPath, JSON.stringify({ email, seller_name: "Limit test" }), enabled, {
+        "CF-Connecting-IP": ip,
+        "X-Forwarded-For": clientIp(),
+      });
+    const firstIp = clientIp();
+    const secondIp = clientIp();
+    const email = "limited@example.test";
+    expect((await send(firstIp, email)).status).toBe(200);
+    expect((await send(secondIp, email)).status).toBe(200);
+    expect((await send(clientIp(), email)).status).toBe(200);
+    const refused = await send(clientIp(), `  ${email.toUpperCase()}  `);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ error: { code: "rate_limited" } });
+    const emailKeys = emailLimit.mock.calls.map(([input]) => input.key);
+    expect(emailKeys).toEqual(Array(4).fill(expect.stringMatching(/^[0-9a-f]{32}$/)));
+    expect(new Set(emailKeys).size).toBe(1);
+    expect(ipLimit.mock.calls[0]?.[0].key).toMatch(/^[0-9a-f]{32}$/);
+    expect(ipLimit.mock.calls[0]?.[0].key).not.toBe(ipLimit.mock.calls[1]?.[0].key);
+    for (let i = 0; i < 9; i++) {
+      expect((await send(firstIp, `other-${i}@example.test`)).status).toBe(200);
+    }
+    expect((await send(firstIp, "fresh@example.test")).status).toBe(429);
+    expect((await send(secondIp, "fresh@example.test")).status).toBe(200);
+    expect(queued).toHaveLength(13);
+  });
+
+  it.each(["SIGNUP_IP_LIMIT", "SIGNUP_EMAIL_LIMIT"] as const)(
+    "refuses a link without %s even when signup is enabled",
+    async (binding) => {
+      const bindings = { ...enabled };
+      Reflect.deleteProperty(bindings, binding);
+      const response = await request(
+        requestPath,
+        JSON.stringify({ email: "unconfigured@example.test", seller_name: "Limit test" }),
+        bindings,
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ error: { code: "misconfigured" } });
+      expect(queued).toHaveLength(0);
+    },
+  );
+
+  it("continues to rate-limit confirmation through the public IP bucket", async () => {
     vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValueOnce({ success: false });
-    expect((await submit("limited@example.test")).status).toBe(429);
-    vi.spyOn(env.PUBLIC_KEY_LIMIT, "limit").mockResolvedValueOnce({ success: false });
-    expect((await submit("limited@example.test")).status).toBe(429);
+    expect((await exchange("invalid")).status).toBe(429);
+    expect((await exchange("invalid")).status).toBe(401);
     expect(queued).toHaveLength(0);
   });
 
@@ -357,8 +406,12 @@ describe("seller signup failure paths", () => {
 
   it("creates one session when two links for the same email and a replay arrive together", async () => {
     const email = "concurrent-trial@example.test";
-    const first = await linkFor(email);
-    const second = await linkFor(email.toUpperCase());
+    const name = "Concurrent trial test";
+    const first = await linkFor(email, name);
+    const second = await linkFor(email, name);
+    await env.DB.prepare("UPDATE seller_signup_links SET email = ? WHERE id = ?")
+      .bind(`  ${email.toUpperCase()}  `, second.id)
+      .run();
     const attempts = await Promise.all([first, second, first].map(({ code }) => exchange(code)));
     expect(attempts.map((res) => res.status).sort()).toEqual([200, 401, 401]);
     const row = await account(email);
@@ -366,6 +419,11 @@ describe("seller signup failure paths", () => {
     expect(
       await env.DB.prepare("SELECT count(*) AS total FROM sessions WHERE subject_id = ?")
         .bind(row?.user_id)
+        .first(),
+    ).toEqual({ total: 1 });
+    expect(
+      await env.DB.prepare("SELECT count(*) AS total FROM sellers WHERE name = ?")
+        .bind(name)
         .first(),
     ).toEqual({ total: 1 });
   });

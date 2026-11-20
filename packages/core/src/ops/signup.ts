@@ -4,14 +4,8 @@ import { isCredentialsKey } from "../crypto/secretbox";
 import { log } from "../log";
 import { createRegistry, defineOp, Refusal } from "./registry";
 
-async function limitSignup(ctx: SignupContext, key?: string) {
-  if (
-    !(await ctx.rateLimit("ip", `signup:${ctx.clientIp ?? "unknown"}`)) ||
-    (key !== undefined && !(await ctx.rateLimit("key", `signup:${key}`)))
-  ) {
-    throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
-  }
-}
+const rateLimited = () =>
+  new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
 
 export const signupRegistry = createRegistry<SignupContext>([
   defineOp({
@@ -25,7 +19,12 @@ export const signupRegistry = createRegistry<SignupContext>([
     }),
     output: z.object({ sent: z.literal(true) }),
     handler: async (ctx: SignupContext, input) => {
-      await limitSignup(ctx, input.email);
+      if (
+        !(await ctx.rateLimit("signup-ip", ctx.clientIp ?? "unknown")) ||
+        !(await ctx.rateLimit("signup-email", input.email))
+      ) {
+        throw rateLimited();
+      }
       if (ctx.mailQueue === null || !isCredentialsKey(ctx.linkKey)) {
         throw new Refusal("misconfigured", "Sign-up email is unavailable", 500);
       }
@@ -45,7 +44,9 @@ export const signupRegistry = createRegistry<SignupContext>([
     input: z.object({ code: z.string().max(36) }),
     output: z.object({ token: z.string(), expiresAt: z.string() }),
     handler: async (ctx: SignupContext, input) => {
-      await limitSignup(ctx);
+      if (!(await ctx.rateLimit("ip", `signup:${ctx.clientIp ?? "unknown"}`))) {
+        throw rateLimited();
+      }
       const issued = await exchangeSignupCode(ctx, input.code);
       if (issued === null) {
         throw new Refusal(

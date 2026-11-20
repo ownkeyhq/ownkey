@@ -42,10 +42,17 @@ describe("wrangler config", () => {
   });
 
   it("gives every rate limiter its own namespace, so staging traffic never counts in production", () => {
-    const ids = ["staging", "production"].flatMap(
-      (env) => config.env[env]?.ratelimits?.map((r) => r.namespace_id) ?? [],
-    );
-    expect(ids.length).toBe(4);
+    const ids = ["staging", "production"].flatMap((env) => {
+      const bindings = config.env[env]?.ratelimits ?? [];
+      expect(bindings.map(({ namespace_id: _, ...binding }) => binding)).toEqual([
+        { name: "PUBLIC_IP_LIMIT", simple: { limit: 120, period: 60 } },
+        { name: "PUBLIC_KEY_LIMIT", simple: { limit: 60, period: 60 } },
+        { name: "SIGNUP_IP_LIMIT", simple: { limit: 10, period: 60 } },
+        { name: "SIGNUP_EMAIL_LIMIT", simple: { limit: 3, period: 60 } },
+      ]);
+      return bindings.map((binding) => binding.namespace_id);
+    });
+    for (const id of ids) expect(id).toMatch(/^[1-9]\d*$/);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
