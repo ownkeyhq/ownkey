@@ -1,7 +1,7 @@
 import { buildOpenApi, log, registry } from "@ownkey/core";
 import { Hono } from "hono";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
-import { download } from "./download";
+import { download, eddDownload } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountWeb } from "./web";
@@ -32,6 +32,7 @@ app.get("/openapi.json", (c) => {
 });
 
 app.get("/download/:token", download);
+app.get("/download/edd/:token", eddDownload);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
 app.post("/webhooks/lemonsqueezy/:connection_id", lemonSqueezyWebhook);
