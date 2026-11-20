@@ -1,6 +1,13 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type ConnectionRow, checkouts, plans, products, providerPrices } from "../../db/schema";
+import {
+  type ConnectionRow,
+  checkouts,
+  customers,
+  plans,
+  products,
+  providerPrices,
+} from "../../db/schema";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
@@ -263,6 +270,29 @@ function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
   return sql`coalesce(${byExternal}, ${byAccount}, ${byEmail})`;
 }
 
+async function resolveHostedRecipient(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  s: Scope,
+  customer: z.output<typeof polarCustomer>,
+) {
+  const [linked] = await ctx.db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(and(eq(customers.sellerId, s.sellerId), eq(customers.id, customerOf(s, customer))))
+    .limit(1);
+  if (linked) return customer;
+
+  const polar = await polarFor(ctx, connection);
+  const profile = polarCustomer.parse(
+    await polar.request("GET", `/v1/customers/${encodeURIComponent(customer.id)}`),
+  );
+  if (profile.id !== customer.id || email(profile.email) === null) {
+    throw new PermanentError("Paid checkout has no buyer email");
+  }
+  return { ...customer, email: profile.email };
+}
+
 function customerRecords(s: Scope, c: z.output<typeof polarCustomer>): Statement[] {
   const mail = email(c.email);
   const out: Statement[] = [];
@@ -376,9 +406,23 @@ async function checkoutTaxBehavior(
   return null;
 }
 
-async function orderPaid(ctx: OpContext, connection: ConnectionRow, s: Scope, order: PolarOrder) {
-  if (!order.paid) return { statements: [], followUp: null };
-  const checkout = await checkoutOf(ctx, connection, order.metadata, order.checkout_id);
+async function orderPaid(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  s: Scope,
+  reported: PolarOrder,
+) {
+  if (!reported.paid) return { statements: [], followUp: null };
+  const checkout = await checkoutOf(ctx, connection, reported.metadata, reported.checkout_id);
+  const order =
+    checkout?.kind === "new" &&
+    checkout.customerId === null &&
+    email(reported.customer.email) === null
+      ? {
+          ...reported,
+          customer: await resolveHostedRecipient(ctx, connection, s, reported.customer),
+        }
+      : reported;
   const paidAt = isoOf(order.created_at);
   const renewalCheckout = checkout?.kind === "renewal" && checkout.licenseId !== null;
   const cycle = order.billing_reason === "subscription_cycle";

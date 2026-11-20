@@ -12379,6 +12379,7 @@
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
                   "name": {
+                    "description": "Buyer name. Requires email.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200

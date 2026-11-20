@@ -5142,6 +5142,7 @@ export interface operations {
                 "application/json": {
                     /** Format: email */
                     email?: string;
+                    /** @description Buyer name. Requires email. */
                     name?: string;
                 };
             };

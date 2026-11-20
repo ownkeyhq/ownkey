@@ -79,10 +79,58 @@ describe("Polar hosted checkout without a buyer email", () => {
     const other = await seedSeller();
     expect((await api(world.seller.admin, "POST", path, { email: null })).status).toBe(400);
     expect((await api(world.seller.admin, "POST", path, { email: "" })).status).toBe(400);
+    expect((await api(world.seller.admin, "POST", path, { name: "Only a name" })).status).toBe(400);
     expect((await api(world.seller.read, "POST", path)).status).toBe(403);
     expect((await api(other.admin, "POST", path)).status).toBe(404);
     expect(providers.calls).toEqual([]);
   });
+
+  it.each([
+    { profileEmail: "hosted-profile@example.com", expectedStatus: "paid" },
+    { profileEmail: null, expectedStatus: "open" },
+  ])(
+    "handles an omitted webhook email from the buyer profile ($expectedStatus)",
+    async ({ profileEmail, expectedStatus }) => {
+      const checkout = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/plans/${world.plan.id}/checkouts`,
+      );
+      expect(checkout.status).toBe(200);
+      const orderId = `ord_hosted_profile_${expectedStatus}`;
+      const customerId = `pcus_${orderId}`;
+      providers.customerProfiles.set(customerId, { id: customerId, email: profileEmail });
+      const paid = order(orderId, {
+        customerId,
+        metadata: { ownkey_checkout_id: checkout.body.id },
+      });
+      delete paid.customer.email;
+      const delivered = event("order.paid", paid);
+      await deliverPolar(world.connection, delivered);
+      expect(await rows("SELECT status FROM checkouts WHERE id = ?", checkout.body.id)).toEqual([
+        { status: expectedStatus },
+      ]);
+      const license = await licenseOfOrder(world.seller.sellerId, orderId);
+      if (profileEmail === null) {
+        expect(license).toBeNull();
+        expect(
+          await rows("SELECT id FROM payments WHERE external_payment_id = ?", orderId),
+        ).toEqual([]);
+        expect(
+          await rows(
+            "SELECT status FROM provider_events WHERE external_event_id = ?",
+            delivered.id,
+          ),
+        ).toEqual([{ status: "failed" }]);
+        expect(mailQueue).toEqual([]);
+      } else {
+        expect(license).toMatchObject({ plan_id: world.plan.id });
+        expect(await rows('SELECT "to" FROM emails WHERE license_id = ?', license.id)).toEqual([
+          { to: profileEmail },
+        ]);
+      }
+    },
+  );
 
   it.each(["metadata", "provider checkout ID"])(
     "binds the paid checkout by %s and keeps one payment, license and email on replay",
