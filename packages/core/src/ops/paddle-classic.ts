@@ -1,0 +1,199 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { eddLicenseBinding } from "../billing/import-bindings";
+import { newId } from "../ids";
+import { statement } from "../licenses/ledger";
+import { classicOrderId, classicSubscriptionId } from "../providers/paddle-classic/events";
+import {
+  initialOrderRef,
+  renewalOrderRef,
+  renewalPaymentRef,
+} from "../providers/paddle-classic/refs";
+import type { OpContext } from "./context";
+import { defineOp, Refusal } from "./registry";
+import { findPaymentConnection, id, isoTime, nowIso } from "./shared";
+
+async function liveClassicConnection(ctx: OpContext, connectionId: string) {
+  const connection = await findPaymentConnection(ctx, connectionId);
+  if (
+    connection.provider !== "paddle_classic" ||
+    connection.mode !== "live" ||
+    connection.state === "closed"
+  ) {
+    throw new Refusal("invalid_input", "A live, open Paddle Classic connection is required", 400);
+  }
+  return connection;
+}
+
+export const paddleClassicOps = [
+  defineOp({
+    name: "connections.bindPaddleClassicSubscription",
+    summary:
+      "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply the current recurring price before tax from Paddle Classic, in minor units.",
+    scope: "admin",
+    input: z.object({
+      connection: id("connection"),
+      license: id("license"),
+      imported_payment: id("payment"),
+      subscription_id: classicSubscriptionId,
+      order_id: classicOrderId,
+      recurring_amount: z.int().nonnegative(),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      status: z.enum(["active", "past_due", "canceled", "ended"]),
+      observed_at: isoTime,
+      current_period_end: isoTime.nullable(),
+    }),
+    output: z.object({ subscription: id("subscription") }),
+    http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/subscriptions" },
+    handler: async (ctx, input) => {
+      const connection = await liveClassicConnection(ctx, input.connection);
+      const { sellerId, brandId } = connection;
+      const now = nowIso(ctx);
+      const checkedAt = new Date(input.observed_at).toISOString();
+      const end =
+        input.current_period_end === null ? null : new Date(input.current_period_end).toISOString();
+      if (checkedAt > now)
+        throw new Refusal("invalid_input", "Observation time is in the future", 400);
+      const subscription = newId("sub");
+      const bound = sql`SELECT id FROM subscriptions WHERE connection_id = ${connection.id}
+        AND external_subscription_id = ${input.subscription_id} AND license_id = ${input.license}
+        AND external_order_id = ${input.order_id}`;
+      const alias = sql`SELECT 1 FROM external_refs WHERE connection_id = ${connection.id}
+        AND kind = ${initialOrderRef} AND external_id = ${input.order_id}
+        AND target_id = ${input.imported_payment}`;
+      const buyingOrder = sql`
+        SELECT 1 FROM payments p JOIN connections src ON src.id = p.connection_id
+        WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
+          AND p.customer_id = licenses.customer_id AND p.imported_at IS NOT NULL AND p.kind = 'new'
+          AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
+          AND src.brand_id = ${brandId}
+          AND p.license_id = licenses.id AND p.external_payment_id = 'edd-order:' || p.external_order_id`;
+      const [, , , read] = await ctx.d1.batch<{ id: string }>([
+        statement(
+          ctx.d1,
+          sql`
+          INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+            external_order_id, status, cancel_at_period_end, amount, currency, current_period_end,
+            provider_updated_at, created_at, updated_at)
+          SELECT ${subscription}, ${sellerId}, licenses.id, con.id, ${input.subscription_id}, ${input.order_id},
+            ${input.status}, ${input.status === "canceled" ? 1 : 0}, ${input.recurring_amount}, ${input.currency},
+            ${end}, ${checkedAt}, ${now}, ${now}
+          FROM licenses
+          JOIN products p ON p.id = licenses.product_id AND p.seller_id = licenses.seller_id
+          JOIN plans pl ON pl.id = licenses.plan_id AND pl.interval IS NOT NULL
+          JOIN connections con ON con.id = ${connection.id} AND con.state <> 'closed'
+          WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId} AND p.brand_id = ${brandId}
+            AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${buyingOrder})
+            AND NOT EXISTS (
+              SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
+              WHERE c.provider = 'paddle_classic' AND
+                (s.license_id = licenses.id OR (s.connection_id = con.id AND s.external_order_id = ${input.order_id}))
+            )
+          ON CONFLICT (connection_id, external_subscription_id) DO NOTHING`,
+        ),
+        statement(
+          ctx.d1,
+          sql`
+          INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+          SELECT ${newId("xrf")}, ${sellerId}, ${connection.id}, ${initialOrderRef}, ${input.order_id},
+            ${input.imported_payment}, ${now}, ${now}
+          WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
+        ),
+        statement(
+          ctx.d1,
+          sql`
+          UPDATE licenses SET locked_renewal_amount = ${input.recurring_amount},
+            locked_renewal_currency = ${input.currency}, updated_at = ${now}
+          WHERE id = ${input.license} AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
+        ),
+        statement(ctx.d1, sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias})`),
+      ]);
+      const row = read?.results[0];
+      if (!row)
+        throw new Refusal(
+          "conflict",
+          "The EDD purchase evidence or Paddle Classic binding does not match",
+          409,
+        );
+      return { subscription: row.id };
+    },
+  }),
+  defineOp({
+    name: "connections.bindPaddleClassicPayment",
+    summary:
+      "Match a verified Classic renewal order and subscription payment to an imported EDD renewal.",
+    scope: "admin",
+    input: z.object({
+      connection: id("connection"),
+      subscription_id: classicSubscriptionId,
+      imported_payment: id("payment"),
+      order_id: classicOrderId,
+      subscription_payment_id: classicSubscriptionId,
+    }),
+    output: z.object({ payment: id("payment") }),
+    http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/payments" },
+    handler: async (ctx, input) => {
+      const {
+        id: connectionId,
+        sellerId,
+        brandId,
+      } = await liveClassicConnection(ctx, input.connection);
+      const now = nowIso(ctx);
+      const pair = sql`
+        SELECT ${newId("xrf")} AS id, ${renewalOrderRef} AS kind, ${input.order_id} AS external_id
+        UNION ALL SELECT ${newId("xrf")}, ${renewalPaymentRef}, ${input.subscription_payment_id}`;
+      const [, matched] = await ctx.d1.batch<{ id: string }>([
+        statement(
+          ctx.d1,
+          sql`
+          WITH pair AS (${pair})
+          INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+          SELECT pair.id, p.seller_id, s.connection_id, pair.kind, pair.external_id, p.id, ${now}, ${now}
+          FROM subscriptions s JOIN payments p ON p.license_id = s.license_id AND p.seller_id = s.seller_id
+          JOIN connections src ON src.id = p.connection_id JOIN connections con ON con.id = s.connection_id
+          CROSS JOIN pair
+          WHERE con.state <> 'closed' AND s.connection_id = ${connectionId}
+            AND s.external_subscription_id = ${input.subscription_id} AND s.seller_id = ${sellerId}
+            AND p.id = ${input.imported_payment} AND p.kind = 'renewal' AND p.imported_at IS NOT NULL
+            AND p.external_payment_id = 'edd-order:' || p.external_order_id
+            AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId} AND src.brand_id = ${brandId}
+            AND NOT EXISTS (
+              SELECT 1 FROM payments existing WHERE existing.connection_id = s.connection_id
+                AND (existing.external_payment_id = ${input.subscription_payment_id} OR existing.external_order_id = ${input.order_id})
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM external_refs ref WHERE ref.connection_id = s.connection_id AND (
+                (ref.kind = ${initialOrderRef} AND ref.external_id = ${input.order_id})
+                OR EXISTS (
+                  SELECT 1 FROM pair other WHERE ref.kind = other.kind AND (
+                    (ref.external_id = other.external_id AND ref.target_id IS NOT p.id)
+                    OR (ref.external_id <> other.external_id AND ref.target_id = p.id)
+                  )
+                )
+              )
+            )
+          ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+        ),
+        statement(
+          ctx.d1,
+          sql`
+          SELECT p.id FROM payments p JOIN subscriptions s ON s.license_id = p.license_id
+          WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
+            AND s.seller_id = ${sellerId} AND s.connection_id = ${connectionId}
+            AND s.external_subscription_id = ${input.subscription_id}
+            AND (SELECT count(*) FROM external_refs WHERE connection_id = s.connection_id AND target_id = p.id
+              AND ((kind = ${renewalOrderRef} AND external_id = ${input.order_id})
+                OR (kind = ${renewalPaymentRef} AND external_id = ${input.subscription_payment_id}))) = 2`,
+        ),
+      ]);
+      const payment = matched?.results[0];
+      if (!payment)
+        throw new Refusal(
+          "conflict",
+          "The EDD renewal evidence or Paddle Classic payment binding does not match",
+          409,
+        );
+      return { payment: payment.id };
+    },
+  }),
+];

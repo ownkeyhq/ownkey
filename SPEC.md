@@ -356,7 +356,9 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * Signature: `p_signature`, RSA-SHA1 over the PHP-serialized, sorted alert fields, verified with the vendor public key.
 * Alerts: `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_payment_succeeded` (new period), `subscription_payment_failed`, `subscription_payment_refunded`, `payment_refunded`, `payment_dispute_created`.
 * `external_event_id` = `alert_id`. A payment is keyed by `subscription_payment_id` (renewals) or `order_id` (first payment). A `subscription_payment_succeeded` with `initial_payment = 1` that the import already holds adds nothing.
-* Today the alerts go to EDD's gateway. Check in the Paddle Classic dashboard exactly which URL receives subscription alerts. On cutover day exactly one receiver is set: import, switch the URL to Ownkey, then run the EDD import again to catch alerts that arrived in between. Until then, Ownkey reads EDD as an import source.
+* Before enabling alerts, use `connections.bindPaddleClassicSubscription` with the verified Classic subscription, initial order and recurring price before tax, plus its imported EDD license and payment. The EDD payment must belong to that license. Ownkey uses this binding to match the first alert with the imported payment. Use `connections.bindPaddleClassicPayment` to match later imported payments by their verified Classic order and subscription payment IDs, so retries and adjustments find the same history.
+* Accept other correctly signed alert types with HTTP 200 without storing them. Malformed alerts for a supported type still fail validation.
+* Today the primary alert URL points to EDD's gateway. On cutover day EDD and Ownkey must not both apply renewals. Import, switch the primary URL to Ownkey, and run the EDD import again to catch alerts that arrived in between. Keep existing reporting destinations separate from the billing cutover. Until then, Ownkey reads EDD as an import source.
 
 ### EDD import for any store
 

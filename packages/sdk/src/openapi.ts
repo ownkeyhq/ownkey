@@ -207,7 +207,7 @@ export interface paths {
         /** List provider connections, optionally of one brand. Credentials are never returned. */
         get: operations["connections.list"];
         put?: never;
-        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Credentials are stored encrypted and never returned. */
+        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned. */
         post: operations["connections.create"];
         delete?: never;
         options?: never;
@@ -278,6 +278,40 @@ export interface paths {
         post?: never;
         /** Delete a connection that nothing refers to yet. One with prices, imports, events or payments is set closed instead. */
         delete: operations["connections.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/paddle-classic/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply the current recurring price before tax from Paddle Classic, in minor units. */
+        post: operations["connections.bindPaddleClassicSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/paddle-classic/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match a verified Classic renewal order and subscription payment to an imported EDD renewal. */
+        post: operations["connections.bindPaddleClassicPayment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2348,12 +2382,13 @@ export interface operations {
                     /** @description brand id or slug */
                     brand: string;
                     /** @enum {string} */
-                    provider: "lemonsqueezy" | "polar";
+                    provider: "lemonsqueezy" | "polar" | "paddle_classic";
                     /** @enum {string} */
                     mode: "live" | "sandbox";
                     api_key: string;
                     store_id: string;
                     webhook_secret?: string;
+                    public_key?: string;
                 };
             };
         };
@@ -2410,6 +2445,7 @@ export interface operations {
                 "application/json": {
                     api_key?: string;
                     webhook_secret?: string;
+                    public_key?: string;
                 };
             };
         };
@@ -2578,6 +2614,112 @@ export interface operations {
                         /** @constant */
                         deleted: true;
                         id: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.bindPaddleClassicSubscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    /** @description payment id */
+                    imported_payment: string;
+                    subscription_id: string;
+                    order_id: string;
+                    recurring_amount: number;
+                    currency: string;
+                    /** @enum {string} */
+                    status: "active" | "past_due" | "canceled" | "ended";
+                    /** Format: date-time */
+                    observed_at: string;
+                    current_period_end: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description subscription id */
+                        subscription: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.bindPaddleClassicPayment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subscription_id: string;
+                    /** @description payment id */
+                    imported_payment: string;
+                    order_id: string;
+                    subscription_payment_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
                     };
                 };
             };
