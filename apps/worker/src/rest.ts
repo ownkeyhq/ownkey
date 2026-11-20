@@ -11,7 +11,7 @@ import {
   usesQuery,
 } from "@ownkey/core";
 import type { Context, Hono } from "hono";
-import { type AppEnv, opContext, publicOpContext, refusal } from "./context";
+import { type AppEnv, opContext, publicOpContext, refusal, secretKeyAuth } from "./context";
 
 const maxJsonBytes = 1_000_000;
 const maxUploadBytes = 100_000_000;
@@ -65,10 +65,11 @@ function uploadOf(c: Context<AppEnv>): Upload {
   };
 }
 
-type Mount = "public" | "customer" | "secret";
+type Mount = "public" | "customer" | "secret" | "proxy";
 
 function mountOf(op: Op): Mount {
-  return op.scope === "public" ? "public" : op.scope === "customer" ? "customer" : "secret";
+  if (op.scope === "public" || op.scope === "customer") return op.scope;
+  return op.proxy ? "proxy" : "secret";
 }
 
 async function customerAuth(c: Context<AppEnv>): Promise<Refusal | null> {
@@ -91,10 +92,11 @@ async function customerAuth(c: Context<AppEnv>): Promise<Refusal | null> {
 }
 
 export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): void {
+  const authorize = which === "proxy" ? secretKeyAuth(true) : null;
   for (const op of registry.values()) {
     if (mountOf(op) !== which) continue;
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
-    app.on(op.http.method, honoPath, async (c) => {
+    const handle = async (c: Context<AppEnv>) => {
       try {
         if (which === "customer") {
           c.header("Cache-Control", "no-store");
@@ -118,6 +120,8 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
         if (error instanceof Refusal) return refusal(c, error);
         throw error;
       }
-    });
+    };
+    if (authorize) app.on(op.http.method, honoPath, authorize, handle);
+    else app.on(op.http.method, honoPath, handle);
   }
 }

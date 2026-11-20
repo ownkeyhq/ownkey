@@ -1,6 +1,6 @@
 import { buildOpenApi, log, registry } from "@ownkey/core";
 import { Hono } from "hono";
-import { type AppEnv, opContext, requireSecretKey } from "./context";
+import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
@@ -41,6 +41,8 @@ mountWeb(app);
 
 mountRest(app, registry, "public");
 mountRest(app, registry, "customer");
+mountRest(app, registry, "proxy");
+const requireSecretKey = secretKeyAuth();
 app.use("/v1/*", requireSecretKey);
 mountRest(app, registry, "secret");
 

@@ -25,6 +25,7 @@ interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
   http: OpHttp;
   upload?: boolean;
   mcp?: false | z.ZodObject;
+  proxy?: true;
 }
 
 export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType, C = OpContext>
@@ -103,10 +104,16 @@ export async function runOp<C extends Pick<OpContext, "auth">>(
 ): Promise<OpResult> {
   const op = registry.get(name);
   if (!op) return refused(new Refusal("unknown_op", `No operation "${name}"`, 404));
-  if (op.scope === "admin" && ctx.auth.scope !== "admin") {
+  const proxyAllowed = op.proxy === true && ctx.auth.scope === "proxy";
+  if (op.scope === "admin" && ctx.auth.scope !== "admin" && !proxyAllowed) {
     return refused(new Refusal("forbidden", `"${name}" needs an admin key`, 403));
   }
-  if (op.scope === "read" && ctx.auth.scope !== "admin" && ctx.auth.scope !== "read") {
+  if (
+    op.scope === "read" &&
+    ctx.auth.scope !== "admin" &&
+    ctx.auth.scope !== "read" &&
+    !proxyAllowed
+  ) {
     return refused(new Refusal("forbidden", `"${name}" needs a secret key`, 403));
   }
   if ((op.scope === "customer") !== (ctx.auth.scope === "customer") && op.scope !== "public") {
