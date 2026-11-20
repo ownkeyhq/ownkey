@@ -17,6 +17,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../../packages/core/src/encoding";
 import { settle } from "../../../packages/core/src/licenses/ledger";
 import { eddSourceFields } from "../../../packages/core/src/providers/edd/connection";
+import {
+  advanceEddJob,
+  reserveEddJob,
+  statusOfEddJob,
+  uploadEddJob,
+} from "../../../packages/core/src/providers/edd/jobs";
 import { parseEddExport } from "../../../packages/core/src/providers/edd/source";
 import {
   type EddWriteCheckpoint,
@@ -1644,5 +1650,112 @@ describe("bounded EDD writer", () => {
     });
     expect(meter.stats).toMatchObject({ singles: 3, batches: 0, statements: 3 });
     expect((await stored(world.sellerId)).map((table) => table.length)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("EDD import job persistence", () => {
+  function jobFile(world: World, source = saleSnapshot().input) {
+    const body = new Blob([JSON.stringify({ ...world.request, snapshot: JSON.stringify(source) })]);
+    return { stream: body.stream(), length: body.size };
+  }
+
+  it("retains one receipt and removes the snapshot after concurrent completion or lost cleanup", async () => {
+    const world = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, world.connectionId);
+    expect(job).toMatchObject({ status: "uploading", counts: {} });
+    await expect(advanceEddJob(ctx, job.id)).rejects.toMatchObject({ status: 409 });
+    expect(await uploadEddJob(ctx, job.id, jobFile(world))).toMatchObject({ status: "ready" });
+    expect(await uploadEddJob(ctx, job.id, jobFile(world))).toMatchObject({ status: "ready" });
+
+    const key = `edd-snapshots/${world.sellerId}/${world.connectionId}/${job.id}`;
+    expect(await env.FILES.head(key)).not.toBeNull();
+    let calls = 0;
+    let release = () => {};
+    const bothReached = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const racing = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            if (++calls === 2) release();
+            await bothReached;
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const advance = () => advanceEddJob({ ...ctx, d1: racing }, job.id);
+    await Promise.all([advance(), advance()]);
+    expect(await statusOfEddJob(ctx, job.id)).toMatchObject({
+      status: "ready",
+      counts: { entitlements: 1 },
+    });
+    const files = new Proxy(env.FILES, {
+      get(target, property) {
+        if (property === "delete")
+          return async () => {
+            throw new Error("Lost cleanup");
+          };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(advanceEddJob({ ...ctx, files }, job.id)).rejects.toThrow("Lost cleanup");
+    expect(await env.FILES.head(key)).not.toBeNull();
+    const completed = await advanceEddJob(ctx, job.id);
+    expect(completed).toMatchObject({ status: "done", counts: { entitlements: 1, history: 1 } });
+    expect(await statusOfEddJob(ctx, job.id)).toEqual(completed);
+    expect(await env.FILES.head(key)).toBeNull();
+    const [licenses, periods, , , payments] = await stored(world.sellerId);
+    expect(licenses).toHaveLength(1);
+    expect(licenses[0]?.paidUntil).toBe(endsAt);
+    expect(periods).toHaveLength(1);
+    expect(periods[0]?.paymentId).toBeNull();
+    expect(payments).toHaveLength(1);
+  });
+
+  it("retries a committed entitlement from the persisted cursor after losing its response", async () => {
+    const world = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, world.connectionId);
+    await uploadEddJob(ctx, job.id, jobFile(world));
+    const lost = meteredD1({ afterBatch: 1 });
+    await expect(advanceEddJob({ ...ctx, d1: lost.d1 }, job.id)).rejects.toMatchObject({
+      code: "write_failed",
+      status: 503,
+    });
+    expect(await statusOfEddJob(ctx, job.id)).toMatchObject({ status: "ready", counts: {} });
+    const [committed] = await stored(world.sellerId);
+    expect(committed).toHaveLength(1);
+    await advanceEddJob(ctx, job.id);
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({
+      status: "done",
+      counts: { entitlements: 1, history: 1 },
+    });
+    expect((await stored(world.sellerId))[0]).toEqual(committed);
+  });
+
+  it("isolates the job and expires the exact snapshot while preserving an unrelated object", async () => {
+    const world = await seed();
+    const foreign = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const job = await reserveEddJob(ctx, world.connectionId);
+    await uploadEddJob(ctx, job.id, jobFile(world));
+    const key = `edd-snapshots/${world.sellerId}/${world.connectionId}/${job.id}`;
+    const other = `edd-snapshots/${world.sellerId}/${world.connectionId}/imp_other`;
+    await env.FILES.put(other, "synthetic");
+    await expect(advanceEddJob({ ...foreign.ctx, files: env.FILES }, job.id)).rejects.toMatchObject(
+      { status: 404 },
+    );
+    expect(await env.FILES.head(key)).not.toBeNull();
+    const expired = { ...ctx, now: () => new Date(job.expiresAt) };
+    expect(await advanceEddJob(expired, job.id)).toMatchObject({ status: "expired", counts: {} });
+    expect(await env.FILES.head(key)).toBeNull();
+    expect(await (await env.FILES.get(other))?.text()).toBe("synthetic");
+    expect((await stored(world.sellerId))[0]).toEqual([]);
   });
 });

@@ -26,9 +26,17 @@ function snapshotKey(ctx: SnapshotContext, ref: EddSnapshotRef): string {
   if (ctx.auth.sellerId !== ref.sellerId || !(Date.parse(ref.expiresAt) > ctx.now().getTime())) {
     throw new Refusal("not_found", "No available EDD snapshot", 404);
   }
+  return snapshotStorageKey(ref);
+}
+
+function snapshotStorageKey(ref: EddSnapshotRef): string {
   return ["edd-snapshots", ref.sellerId, ref.connectionId, ref.id]
     .map(encodeURIComponent)
     .join("/");
+}
+
+export async function removeEddSnapshot(files: R2Bucket, ref: EddSnapshotRef): Promise<void> {
+  await files.delete(snapshotStorageKey(ref));
 }
 
 function invalidSnapshot() {
