@@ -46,6 +46,7 @@ export {
 } from "./providers/lemonsqueezy/events";
 export {
   applyPaddleClassicAlert,
+  isUnrelatedPaddleClassicAlert,
   parsePaddleClassicAlert,
 } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";

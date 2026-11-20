@@ -1,6 +1,7 @@
 import {
   authenticatePaddleClassic,
   eventIdOf,
+  isUnrelatedPaddleClassicAlert,
   log,
   newId,
   parsePaddleClassicAlert,
@@ -170,6 +171,9 @@ export async function paddleClassicWebhook(c: Context<AppEnv>) {
   const fields = key === null ? null : await authenticatePaddleClassic(raw, key);
   if (!fields) return refuse(c, 401, "invalid_signature", "The signature does not match");
   const event = parsePaddleClassicAlert(fields);
-  if (!event) return refuse(c, 400, "invalid_body", "Invalid or unsupported Paddle Classic alert");
+  if (!event) {
+    if (isUnrelatedPaddleClassicAlert(fields)) return c.json({ ok: true });
+    return refuse(c, 400, "invalid_body", "Invalid Paddle Classic alert");
+  }
   return recordEvent(c, connection, event.alert_id, event.alert_name, JSON.stringify(event));
 }

@@ -218,6 +218,26 @@ it("rejects a tampered alert before recording or enqueueing it", async () => {
   ).toBeNull();
 });
 
+it("acknowledges unrelated signed Classic alerts without storing them", async () => {
+  const world = await fixture();
+  const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const alert = {
+    alert_id: "20",
+    alert_name: "order_processing_completed",
+    event_time: "2026-11-20 00:00:00",
+  };
+  const received = await world.post(await signed(alert));
+  expect(received.status).toBe(200);
+  expect(received.body).toEqual({ ok: true });
+  expect(await world.event(alert.alert_id)).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+
+  const invalidRenewal = { ...alert, alert_name: "subscription_payment_succeeded" };
+  expect((await world.post(await signed(invalidRenewal))).status).toBe(400);
+  expect(await world.event(alert.alert_id)).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("retries a missing binding, dedupes an imported first payment and renews the same license once", async () => {
   const world = await fixture();
   const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);

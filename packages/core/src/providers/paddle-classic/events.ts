@@ -79,6 +79,18 @@ export function parsePaddleClassicAlert(value: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
+const classicAlertEnvelope = z.object({
+  ...common,
+  alert_name: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+});
+
+export function isUnrelatedPaddleClassicAlert(value: unknown) {
+  const parsed = classicAlertEnvelope.safeParse(value);
+  if (!parsed.success) return false;
+  const name = parsed.data.alert_name;
+  return !alert.options.some((option) => option.shape.alert_name.safeParse(name).success);
+}
+
 function minor(total: string, tax: string, currency: string) {
   return eddAmountBeforeTax(total, tax, currency)?.amount ?? null;
 }
