@@ -991,7 +991,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a checkout for a new purchase of a plan by a buyer's email, on the brand's checkout connection. The paid order issues a new key. */
+        /** Create a checkout for a new purchase on the brand's checkout connection. Omit email to let the buyer enter it in Polar. The paid order issues a new key. */
         post: operations["checkouts.createForPlan"];
         delete?: never;
         options?: never;
@@ -5141,7 +5141,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** Format: email */
-                    email: string;
+                    email?: string;
                     name?: string;
                 };
             };
