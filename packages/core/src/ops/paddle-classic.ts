@@ -3,6 +3,8 @@ import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
+import { eddLicenseRef } from "../providers/edd/connection";
+import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import { classicOrderId, classicSubscriptionId } from "../providers/paddle-classic/events";
 import {
   initialOrderRef,
@@ -12,6 +14,8 @@ import {
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { findPaymentConnection, id, isoTime, nowIso } from "./shared";
+
+const replacementRenewal = "replacement_renewal";
 
 async function liveClassicConnection(ctx: OpContext, connectionId: string) {
   const connection = await findPaymentConnection(ctx, connectionId);
@@ -29,13 +33,19 @@ export const paddleClassicOps = [
   defineOp({
     name: "connections.bindPaddleClassicSubscription",
     summary:
-      "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply both the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
+      "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Use replacement_renewal only for a verified initial charge on a replacement profile with a verified current recurring price.",
     scope: "admin",
     input: z
       .object({
         connection: id("connection"),
         license: id("license"),
         imported_payment: id("payment"),
+        anchor_mode: z
+          .enum(["initial_purchase", replacementRenewal])
+          .optional()
+          .describe(
+            "Defaults to initial_purchase. Use replacement_renewal for an initial Classic charge imported as a verified EDD renewal on the existing license.",
+          ),
         subscription_id: classicSubscriptionId,
         order_id: classicOrderId,
         recurring_amount: z.int().nonnegative().optional(),
@@ -53,8 +63,22 @@ export const paddleClassicOps = [
           message: "Supply both recurring_amount and currency, or omit both",
         },
       )
+      .refine(
+        (input) =>
+          input.anchor_mode !== replacementRenewal ||
+          (input.recurring_amount !== undefined && input.currency !== undefined),
+        { message: "A replacement profile requires a verified recurring amount and currency" },
+      )
       .meta({
         dependentRequired: { recurring_amount: ["currency"], currency: ["recurring_amount"] },
+        dependentSchemas: {
+          anchor_mode: {
+            anyOf: [
+              { properties: { anchor_mode: { const: "initial_purchase" } } },
+              { required: ["recurring_amount", "currency"] },
+            ],
+          },
+        },
       }),
     output: z.object({ subscription: id("subscription") }),
     http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/subscriptions" },
@@ -62,6 +86,8 @@ export const paddleClassicOps = [
       const connection = await liveClassicConnection(ctx, input.connection);
       const { sellerId } = connection;
       const now = nowIso(ctx);
+      const replacement = input.anchor_mode === replacementRenewal;
+      const note = replacement ? replacementRenewal : null;
       const amount = input.recurring_amount ?? null;
       const currency = input.currency ?? null;
       const checkedAt = new Date(input.observed_at).toISOString();
@@ -75,14 +101,42 @@ export const paddleClassicOps = [
         AND external_order_id = ${input.order_id}`;
       const alias = sql`SELECT 1 FROM external_refs WHERE connection_id = ${connection.id}
         AND kind = ${initialOrderRef} AND external_id = ${input.order_id}
-        AND target_id = ${input.imported_payment}`;
-      const buyingOrder = sql`
+        AND target_id = ${input.imported_payment} AND note IS ${note}`;
+      const replacementEvidence = replacement
+        ? sql`AND src.external_store_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM external_refs source_license
+          WHERE source_license.connection_id = src.id AND source_license.kind = ${eddLicenseRef}
+            AND source_license.seller_id = ${sellerId} AND source_license.target_id = licenses.id
+            AND (licenses.external_license_id IS NULL OR licenses.external_license_id = source_license.external_id)
+            AND (
+              SELECT count(*) = 1 AND max(r.seller_id = ${sellerId} AND r.target_id = licenses.id
+                AND r.external_id = p.external_order_id || ':' || source_license.external_id)
+              FROM external_refs r
+              WHERE r.connection_id = src.id AND r.kind = ${eddOrderLicenseRef}
+                AND r.external_id >= p.external_order_id || ':'
+                AND r.external_id < p.external_order_id || ';'
+            )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM external_refs r WHERE r.connection_id = ${connection.id} AND (
+            (r.kind IN (${initialOrderRef}, ${renewalOrderRef}) AND r.external_id = ${input.order_id})
+            OR (r.kind = ${renewalPaymentRef} AND r.target_id = p.id)
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM payments native WHERE native.connection_id = ${connection.id}
+            AND native.external_order_id = ${input.order_id}
+        )`
+        : sql``;
+      const anchorPayment = sql`
         SELECT 1 FROM payments p JOIN connections src ON src.id = p.connection_id
         WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
-          AND p.customer_id = licenses.customer_id AND p.imported_at IS NOT NULL AND p.kind = 'new'
+          AND p.customer_id = licenses.customer_id AND p.imported_at IS NOT NULL
+          AND p.kind = ${replacement ? "renewal" : "new"}
           AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
           AND src.brand_id = product.brand_id
-          AND p.license_id = licenses.id AND p.external_payment_id = 'edd-order:' || p.external_order_id`;
+          AND p.license_id = licenses.id AND p.external_payment_id = 'edd-order:' || p.external_order_id
+          ${replacementEvidence}`;
       const [, , , read] = await ctx.d1.batch<{ id: string }>([
         statement(
           ctx.d1,
@@ -98,7 +152,7 @@ export const paddleClassicOps = [
           JOIN plans pl ON pl.id = licenses.plan_id AND pl.interval IS NOT NULL
           JOIN connections con ON con.id = ${connection.id} AND con.state <> 'closed'
           WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId}
-            AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${buyingOrder})
+            AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${anchorPayment})
             AND NOT EXISTS (
               SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
               WHERE c.provider = 'paddle_classic' AND
@@ -109,9 +163,9 @@ export const paddleClassicOps = [
         statement(
           ctx.d1,
           sql`
-          INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+          INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
           SELECT ${newId("xrf")}, ${sellerId}, ${connection.id}, ${initialOrderRef}, ${input.order_id},
-            ${input.imported_payment}, ${now}, ${now}
+            ${input.imported_payment}, ${note}, ${now}, ${now}
           WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
         ),
         statement(
@@ -128,7 +182,9 @@ export const paddleClassicOps = [
       if (!row)
         throw new Refusal(
           "conflict",
-          "The EDD purchase evidence or Paddle Classic binding does not match",
+          replacement
+            ? "The EDD replacement renewal evidence or Paddle Classic binding does not match"
+            : "The EDD purchase evidence or Paddle Classic binding does not match",
           409,
         );
       return { subscription: row.id };
@@ -179,7 +235,10 @@ export const paddleClassicOps = [
             )
             AND NOT EXISTS (
               SELECT 1 FROM external_refs ref WHERE ref.connection_id = s.connection_id AND (
-                (ref.kind = ${initialOrderRef} AND ref.external_id = ${input.order_id})
+                (ref.kind = ${initialOrderRef} AND (
+                  ref.external_id = ${input.order_id}
+                  OR (ref.note = ${replacementRenewal} AND ref.target_id = p.id)
+                ))
                 OR EXISTS (
                   SELECT 1 FROM pair other WHERE ref.kind = other.kind AND (
                     (ref.external_id = other.external_id AND ref.target_id IS NOT p.id)

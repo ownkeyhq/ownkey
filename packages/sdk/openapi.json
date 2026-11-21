@@ -4880,7 +4880,7 @@
     "/v1/connections/{connection}/paddle-classic/subscriptions": {
       "post": {
         "operationId": "connections.bindPaddleClassicSubscription",
-        "summary": "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply both the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
+        "summary": "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Use replacement_renewal only for a verified initial charge on a replacement profile with a verified current recurring price.",
         "tags": [
           "connections"
         ],
@@ -4916,6 +4916,14 @@
                     "minLength": 1,
                     "maxLength": 80,
                     "description": "payment id"
+                  },
+                  "anchor_mode": {
+                    "description": "Defaults to initial_purchase. Use replacement_renewal for an initial Classic charge imported as a verified EDD renewal on the existing license.",
+                    "type": "string",
+                    "enum": [
+                      "initial_purchase",
+                      "replacement_renewal"
+                    ]
                   },
                   "subscription_id": {
                     "type": "string",
@@ -4977,6 +4985,25 @@
                   "currency": [
                     "recurring_amount"
                   ]
+                },
+                "dependentSchemas": {
+                  "anchor_mode": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "anchor_mode": {
+                            "const": "initial_purchase"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "recurring_amount",
+                          "currency"
+                        ]
+                      }
+                    ]
+                  }
                 }
               }
             }
