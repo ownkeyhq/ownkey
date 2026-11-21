@@ -76,7 +76,10 @@ export async function provisionEddBuyers(db: Db, sellerId: string, buyers: EddBu
       )
       .onConflictDoUpdate({
         target: [customers.sellerId, customers.email],
-        set: { name: sql`excluded.name`, updatedAt: sql`excluded.updated_at` },
+        set: {
+          name: sql`excluded.name`,
+          updatedAt: sql`max(${customers.updatedAt}, excluded.updated_at)`,
+        },
         setWhere: sql`excluded.name is not null
           and coalesce(trim(${customers.name}, ${javascriptTrimCharacters}), '') = ''`,
       }),

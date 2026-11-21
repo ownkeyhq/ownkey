@@ -106,7 +106,7 @@ export function Customers({ query }: { query: string }) {
                 <tr>
                   <th>Email</th>
                   <th>Name</th>
-                  <th>Created</th>
+                  <th>Added to Ownkey</th>
                 </tr>
               </thead>
               <tbody>

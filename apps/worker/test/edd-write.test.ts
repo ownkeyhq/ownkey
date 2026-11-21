@@ -1789,9 +1789,12 @@ describe("EDD import job persistence", () => {
     return { stream: body.stream(), length: body.size };
   }
 
-  it.each([null, " \t\u00a0 "])(
-    "fills an existing buyer name of %j once when reimporting the same snapshot",
-    async (name) => {
+  it.each([
+    { name: null, concurrentUpdate: false },
+    { name: " \t\u00a0 ", concurrentUpdate: true },
+  ])(
+    "fills a blank buyer name once and preserves newer profile changes (%j)",
+    async ({ name, concurrentUpdate }) => {
       const world = await seed();
       const foreign = await seedSeller();
       const email = "buyer@example.test";
@@ -1827,13 +1830,21 @@ describe("EDD import job persistence", () => {
       const ctx = { ...world.ctx, files: env.FILES, now: () => new Date(filledAt) };
       const job = await reserveEddJob(ctx, world.connectionId);
       await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+      const updatedDuringImport = "2026-04-02T00:00:01.000Z";
+      if (concurrentUpdate && buyer) {
+        await db
+          .update(customers)
+          .set({ country: "FR", updatedAt: updatedDuringImport })
+          .where(eq(customers.id, buyer.id));
+      }
       expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 1 });
       const filled = await profiles();
       expect(filled).toHaveLength(2);
       expect(filled.find(({ id }) => id === buyer?.id)).toEqual({
         ...buyer,
         name: "Renée Example",
-        updatedAt: filledAt,
+        country: concurrentUpdate ? "FR" : "DE",
+        updatedAt: concurrentUpdate ? updatedDuringImport : filledAt,
       });
       expect(filled.find(({ id }) => id === foreignBuyer?.id)).toEqual(foreignBuyer);
       expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
