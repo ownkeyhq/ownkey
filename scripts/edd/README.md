@@ -551,7 +551,7 @@ deletes. [R2 consistency](https://developers.cloudflare.com/r2/reference/consist
 
 The EDD edge Worker has a separate configuration in
 [`apps/worker/wrangler.edd-legacy.jsonc`](../../apps/worker/wrangler.edd-legacy.jsonc).
-It ships with its flag off, no routes, and synthetic origins and product IDs.
+It ships with its flag off, no routes, and synthetic origins.
 The Ownkey API uses its own `EDD_LEGACY_ENABLED` flag and defaults to off.
 The operator connects the legacy route after the affected licenses, site activations
 and product assets are present in Ownkey.
@@ -565,7 +565,8 @@ pnpm install --frozen-lockfile
 pnpm --dir apps/worker exec wrangler deploy --config wrangler.edd-legacy.jsonc --dry-run
 ```
 
-For the dormant release, run **Deploy dormant EDD Worker** from `main` in GitHub Actions.
+For the first dormant release, run **Deploy EDD Worker** from `main` in GitHub Actions
+with `mode=dormant`. The workflow reads the repository Actions secrets.
 Dispatch a new run if `main` advances before deployment. The workflow publishes only when
 Cloudflare confirms that the Worker is absent. This prevents the dormant configuration from
 replacing a running bridge. After the run succeeds, open
@@ -574,11 +575,27 @@ replacing a running bridge. After the run succeeds, open
 that `workers.dev` and preview URLs are disabled. Confirm observability and Logpush are off
 and `EDD_LEGACY_ENABLED=false`.
 
+### Prepare the enabled versions
+
+1. Store `EDD_LEGACY_PRODUCTS` as an Actions secret. Verify its three distinct EDD item IDs
+   and three distinct Ownkey product IDs against the private cutover mapping. The enabled
+   run uses the existing Actions secret `EDD_LEGACY_PROXY_KEY`.
+2. Confirm the separate EDD proxy key hash registration is deployed on the API. Set the
+   GitHub Actions repository variable `EDD_LEGACY_ENABLED` to `true` for the normal
+   CI deploy from `main`. After deployment, verify the registered key with a controlled
+   `check_license` request.
+   An unset, empty or `false` value deploys the API with the bridge off. Any other value
+   fails the deploy before migrations.
+3. Confirm the existing edge Worker still has no routes or custom domains. Run **Deploy EDD
+   Worker** from `main` with `mode=enabled`. The workflow deploys the new version with
+   `https://nkdev.info` as the legacy origin and `https://api.ownkey.dev` as the API origin.
+   The deployment leaves triggers untouched. Confirm that the deployed version is active,
+   that the Worker is still unreachable, and that observability and Logpush are off.
+
 ### Verify before cutover
 
-Verify that the canonical API registers `POST /v1/products/{product_id}/edd-legacy`. Once the
-API bridge is enabled for cutover, verify the seller's registered proxy key with a controlled
-`check_license` request before routing live traffic. Match each legacy item ID to the seller's
+Verify that the canonical API registers `POST /v1/products/{product_id}/edd-legacy`.
+Match each legacy item ID to the seller's
 Ownkey product and verify the imported entitlements and assets. Keep credentials, live mappings
 and package URLs out of logs and tracked files. Verify that a still-valid EDD package GET passes
 through to the legacy origin and succeeds. Keep that origin and its package handling available
@@ -622,7 +639,7 @@ on the legacy WordPress origin. It does nothing until the operator defines
 `OWNKEY_DISABLE_EDD_LICENSE_API` as boolean `true`. At the final cutover, once
 the shared plugin APIs use Ownkey for their imported keys, enable the fence and
 verify that the origin rejects remote EDD license operations before enabling
-the edge bridge. The fence runs at WordPress's EDD action hooks after request
+live edge traffic. The fence runs at WordPress's EDD action hooks after request
 parsing. Requests outside the edge parser's supported form can still reach the
 origin, where the fence prevents further remote license decisions across the
 store. Already issued EDD package URLs and other WordPress actions still use
@@ -630,6 +647,13 @@ the existing origin. Test these paths on the installed EDD version before
 changing live traffic. Enable the fence only once all products still using
 those actions have a replacement. Disable the fence when restoring EDD as the
 authoritative backend after reconciling any changes made in Ownkey.
+
+After the final consistent EDD snapshot has been imported and reconciled, verify the
+fence and both enabled deployments. In a separate cutover operation, the exact route
+candidate is `https://nkdev.info/` for `ownkey-edd-legacy`. This matches the HTTPS
+root URL without a query string. Confirm that the installed updaters send their actions
+as root form POSTs. Cached package URLs with query strings and non-root paths stay
+on the legacy origin. [Cloudflare route matching](https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior)
 
 The Worker contract test exercises the adapter, Ownkey REST and D1/R2 redemption
 with synthetic data. Before connecting the route, verify the actual legacy host's

@@ -27,6 +27,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Verify deployment guards and secret handoff
+        run: bash scripts/test-deploy.sh
       - name: Verify npm packages
         run: bash scripts/check-npm-packages.sh
       - name: Generated files match their sources
