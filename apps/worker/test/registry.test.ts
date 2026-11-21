@@ -27,10 +27,12 @@ describe("operation registry", () => {
     expect(res.status).toBe(200);
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
     const sellerOps = [...registry.values()].filter(
-      (op) => op.scope !== "customer" && op.name !== "imports.edd.upload",
+      (op) => op.scope !== "customer" && op.mcp !== false,
     );
     expect(names).toEqual(sellerOps.map((op) => toolName(op.name)).sort());
     expect(names).not.toContain("account_get");
+    expect(names).not.toContain("licenses_eddLegacy");
+    expect(names).not.toContain("imports_edd_upload");
     const tools = res.body.result.tools as { name: string; inputSchema: unknown }[];
     expect(tools).toContainEqual(
       expect.objectContaining({
@@ -57,7 +59,7 @@ describe("operation registry", () => {
     const res = await mcp(seller.read, "tools/list");
     const names = (res.body.result.tools as { name: string }[]).map((t) => t.name).sort();
     const reads = [...registry.values()]
-      .filter((op) => op.scope !== "admin" && op.scope !== "customer")
+      .filter((op) => op.scope !== "admin" && op.scope !== "customer" && op.mcp !== false)
       .map((op) => toolName(op.name));
     expect(names).toEqual(reads.sort());
     expect(names).not.toContain("brands_create");

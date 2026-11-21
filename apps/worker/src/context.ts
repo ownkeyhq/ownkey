@@ -17,6 +17,7 @@ import { z } from "zod";
 
 type WorkerBindings = Env & {
   TRUSTED_PROXY_KEY_SHA256?: string;
+  EDD_LEGACY_ENABLED?: string;
   BRAND_EMAIL_SENDERS?: string;
 };
 
@@ -72,6 +73,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     auth,
     secrets: secretsOf(c.env),
     apiOrigin: c.env.API_ORIGIN,
+    eddLegacyEnabled: c.env.EDD_LEGACY_ENABLED === "true",
     keyMode: keyModeFor(c.env.ENVIRONMENT),
     now: () => new Date(),
     fetch: (input, init) => fetch(input, init),

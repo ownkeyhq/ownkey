@@ -320,3 +320,54 @@ Cloudflare measures this age from object creation and applies expiration asynchr
 read deadline uses job reservation time, and completion and the scheduled sweep issue direct
 deletes. [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/),
 [R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
+
+## Legacy updater bridge
+
+The EDD edge Worker has a separate configuration in
+[`apps/worker/wrangler.edd-legacy.jsonc`](../../apps/worker/wrangler.edd-legacy.jsonc).
+It ships with its flag off, no routes, and synthetic origins and product IDs.
+The Ownkey API uses its own `EDD_LEGACY_ENABLED` flag and defaults to off.
+The operator connects the legacy route after the affected licenses, site activations
+and product assets are present in Ownkey.
+
+Configure the legacy HTTPS origin and the canonical Ownkey API HTTPS origin as
+different origins. Set `EDD_LEGACY_PRODUCTS` to a JSON object mapping EDD item IDs
+to Ownkey product IDs owned by one seller. The edge Worker uses the
+`EDD_LEGACY_PROXY_KEY` secret. The API Worker authenticates that seller's proxy key
+against its existing `TRUSTED_PROXY_KEY_SHA256` registration. The adapter copies
+Cloudflare's incoming client IP to the registered forwarding header. Cloudflare can
+substitute its own IP on a Worker request crossing zones.
+[Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
+
+Use a Cloudflare Worker Route over the existing legacy origin. The adapter preserves
+the request URL and forwards redirects to the client. The origin still handles
+cached EDD package GETs and unrelated traffic. The adapter inspects up to 16 KiB
+of a root form POST. It rejects oversized or malformed forms that it can identify
+as updater requests and forwards other requests with their original body. An allowlisted
+action and item must come from the form body without competing query parameters.
+The exact bridge actions are `activate_license`, `deactivate_license`,
+`check_license` and `get_version`.
+An Ownkey failure returns a non-200 response without retrying the action at the
+legacy origin. The adapter accepts package links only from the configured Ownkey
+HTTPS origin and the EDD grant path. It omits form values and download links from
+logs and marks bridge replies private and non-cacheable.
+[Cloudflare Worker Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+
+Install [`legacy-origin-fence.php`](legacy-origin-fence.php) as a must-use plugin
+on the legacy WordPress origin. It does nothing until the operator defines
+`OWNKEY_DISABLE_EDD_LICENSE_API` as boolean `true`. At the final cutover, once
+the shared plugin APIs use Ownkey for their imported keys, enable the fence and
+verify that the origin rejects remote EDD license operations before enabling
+the edge bridge. The fence runs at WordPress's EDD action hooks after request
+parsing. Requests outside the edge parser's supported form can still reach the
+origin, where the fence prevents further remote license decisions across the
+store. Already issued EDD package URLs and other WordPress actions still use
+the existing origin. Test these paths on the installed EDD version before
+changing live traffic. Enable the fence only once all products still using
+those actions have a replacement. Disable the fence when restoring EDD as the
+authoritative backend after reconciling any changes made in Ownkey.
+
+The Worker contract test exercises the adapter, Ownkey REST and D1/R2 redemption
+with synthetic data. Before connecting the route, verify the actual legacy host's
+origin behavior and the response and cached-download flow of the installed builds
+against the imported entitlements.

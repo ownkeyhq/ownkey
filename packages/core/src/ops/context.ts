@@ -19,6 +19,7 @@ export interface OpContext {
   auth: Auth;
   secrets: { credentialsKey: string; downloadHmacKey: string };
   apiOrigin: string;
+  eddLegacyEnabled?: boolean;
   keyMode: KeyMode;
   now: () => Date;
   fetch: typeof fetch;
