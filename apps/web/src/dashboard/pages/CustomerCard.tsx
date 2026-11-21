@@ -113,6 +113,7 @@ function CardView({
   const { customer } = card;
   const [brand, setBrand] = useState(card.brands[0]?.id ?? "");
   const keyOf = new Map(card.licenses.map((l) => [l.id, l.key]));
+  const firstPurchase = card.payments.findLast((payment) => payment.kind === "new");
 
   return (
     <>
@@ -120,7 +121,14 @@ function CardView({
         <div>
           <h1 className="wrap">{customer.email}</h1>
           <p className="muted">
-            {[customer.name, customer.country, `Customer since ${formatDate(customer.created_at)}`]
+            {[
+              customer.name,
+              customer.country,
+              `Added to Ownkey ${formatDate(customer.created_at)}`,
+              firstPurchase === undefined
+                ? null
+                : `First recorded purchase ${formatDate(firstPurchase.paid_at)}`,
+            ]
               .filter((part) => part !== null && part !== "")
               .join(" · ")}
           </p>
