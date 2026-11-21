@@ -129,7 +129,18 @@ orders separately. If the envelope is invalid, correct the file and reserve anot
 The run receipt reports committed progress. A run advances one slice and can change the phase
 from `entitlements` to `history`. When opted in, the first slices resolve buyers within the
 seller and report progress in `counts.buyers`. A newly created customer starts with its email.
-An existing customer keeps its profile and timestamps. Repeat run until `status` is `done`.
+Ownkey saves the trimmed EDD `customers.name` when it contains a non-whitespace character.
+For a selected buyer with the same normalized email on that seller, Ownkey fills a missing or
+whitespace-only name. The fill uses the job's reservation time for `updated_at`. Ownkey preserves
+existing nonblank names, emails, countries, creation times, and explicitly mapped profiles.
+Repeat run until `status` is `done`.
+
+After deploying buyer name support, reuse the private envelope from the verified import to
+restore missing names. Keep its snapshot and mappings, including the intended
+`provisionCustomers` selection. For the same registered source, reserve a new job, upload the
+envelope to that job, and check the preflight diagnostics before you run it. Repeat run until
+`status` is `done`, then check the affected customer profiles in Ownkey. A completed job returns
+its saved receipt, so use the new job ID for each command.
 After a lost response, read status and continue with the same job ID. A `503` can be retried
 within the 24-hour window.
 After expiration, use the saved receipt to check progress. Start a new job for the same source

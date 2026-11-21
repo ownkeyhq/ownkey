@@ -14,7 +14,7 @@ import {
   planGrants,
   subscriptions,
 } from "@ownkey/core/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../../packages/core/src/encoding";
@@ -1533,7 +1533,11 @@ describe("bounded EDD writer", () => {
           expect((await stored(world.sellerId))[0]).toEqual([]);
         }
         const saved = checkpoint(await job.run());
-        expect((await buyers())[0]).toMatchObject({ createdAt: at, updatedAt: at });
+        expect((await buyers())[0]).toMatchObject({
+          name: "Renée Example",
+          createdAt: at,
+          updatedAt: at,
+        });
         const entitlement = await job.run(saved);
         expect(checkpoint(entitlement).position).toEqual({ phase: "history", offset: 0 });
         expect((await stored(world.sellerId))[0]).toMatchObject([
@@ -1785,16 +1789,106 @@ describe("EDD import job persistence", () => {
     return { stream: body.stream(), length: body.size };
   }
 
+  it.each([
+    { name: null, concurrentUpdate: false },
+    { name: " \t\u00a0 ", concurrentUpdate: true },
+  ])(
+    "fills a blank buyer name once and preserves newer profile changes (%j)",
+    async ({ name, concurrentUpdate }) => {
+      const world = await seed();
+      const foreign = await seedSeller();
+      const email = "buyer@example.test";
+      const [buyer, foreignBuyer] = await db
+        .insert(customers)
+        .values([
+          { sellerId: world.sellerId, email, name, country: "DE", createdAt: at, updatedAt: at },
+          { sellerId: foreign.sellerId, email, createdAt: at, updatedAt: at },
+        ])
+        .returning();
+      const profiles = () =>
+        db
+          .select()
+          .from(customers)
+          .where(
+            and(
+              eq(customers.email, email),
+              inArray(customers.sellerId, [world.sellerId, foreign.sellerId]),
+            ),
+          )
+          .orderBy(customers.id);
+      const mappedProfile = () =>
+        db.select().from(customers).where(eq(customers.id, world.customerId));
+      const mappedBefore = await mappedProfile();
+      const body = new Blob([
+        JSON.stringify({
+          ...world.request,
+          customers: [{ sourceCustomerId: "10", customerId: world.customerId }],
+          provisionCustomers: ["9"],
+        }),
+      ]);
+      const filledAt = "2026-04-02T00:00:00.000Z";
+      const ctx = { ...world.ctx, files: env.FILES, now: () => new Date(filledAt) };
+      const job = await reserveEddJob(ctx, world.connectionId);
+      await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+      const updatedDuringImport = "2026-04-02T00:00:01.000Z";
+      if (concurrentUpdate && buyer) {
+        await db
+          .update(customers)
+          .set({ country: "FR", updatedAt: updatedDuringImport })
+          .where(eq(customers.id, buyer.id));
+      }
+      expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 1 });
+      const filled = await profiles();
+      expect(filled).toHaveLength(2);
+      expect(filled.find(({ id }) => id === buyer?.id)).toEqual({
+        ...buyer,
+        name: "Renée Example",
+        country: concurrentUpdate ? "FR" : "DE",
+        updatedAt: concurrentUpdate ? updatedDuringImport : filledAt,
+      });
+      expect(filled.find(({ id }) => id === foreignBuyer?.id)).toEqual(foreignBuyer);
+      expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
+      await advanceEddJob(ctx, job.id);
+      expect(await advanceEddJob(ctx, job.id)).toMatchObject({ status: "done" });
+
+      const rerun = { ...ctx, now: () => new Date("2026-04-03T00:00:00.000Z") };
+      const next = await reserveEddJob(rerun, world.connectionId);
+      await uploadEddJob(rerun, next.id, { stream: body.stream(), length: body.size });
+      const imported = await stored(world.sellerId);
+      expect(imported[0]).toMatchObject([{ customerId: buyer?.id }]);
+      expect((await advanceEddJob(rerun, next.id)).counts).toEqual({ buyers: 1 });
+      expect(await profiles()).toEqual(filled);
+      expect(await mappedProfile()).toEqual(mappedBefore);
+      expect(await stored(world.sellerId)).toEqual(imported);
+      await advanceEddJob(rerun, next.id);
+      expect(await advanceEddJob(rerun, next.id)).toMatchObject({ status: "done" });
+      expect(await profiles()).toEqual(filled);
+      expect((await stored(world.sellerId))[0].map(({ id }) => id)).toEqual(
+        imported[0].map(({ id }) => id),
+      );
+    },
+  );
+
   it("resumes buyer provisioning after a lost D1 response and bounds each slice", async () => {
     const world = await seed();
     const ctx = { ...world.ctx, files: env.FILES };
     const job = await reserveEddJob(ctx, world.connectionId);
+    const [blankBuyer] = await db
+      .insert(customers)
+      .values({
+        sellerId: world.sellerId,
+        email: "buyer-1@example.test",
+        name: " ",
+        createdAt: "2026-03-01T00:00:00.000Z",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+      })
+      .returning();
     const { input } = saleSnapshot();
     const extraBuyers = Array.from({ length: 256 }, (_, index) => ({
       id: String(1000 + index),
       user_id: "0",
       email: `buyer-${index}@example.test`,
-      name: "Example Buyer",
+      name: index < 2 ? " \t\u00a0 " : "Example Buyer",
     }));
     input.customers.push(...extraBuyers);
     const body = new Blob([
@@ -1823,6 +1917,8 @@ describe("EDD import job persistence", () => {
         .orderBy(customers.email);
     const committed = await buyers();
     expect(committed).toHaveLength(257);
+    expect(committed.find(({ email }) => email === "buyer-0@example.test")?.name).toBeNull();
+    expect(committed.find(({ email }) => email === "buyer-1@example.test")).toEqual(blankBuyer);
     expect(committed.some(({ email }) => email === "buyer@example.test")).toBe(false);
     expect((await stored(world.sellerId))[0]).toEqual([]);
 
@@ -2218,6 +2314,7 @@ describe("EDD import registry boundary", () => {
     if (!first || !second || !input.licenses[0])
       throw new Error("Missing fixture buyer or license");
     first.email = " Buyer@Example.TEST ";
+    first.name = " \tRenée Example\u00a0 ";
     second.email = "SUBSCRIBER@example.test";
     input.licenses.push({
       ...input.licenses[0],
@@ -2245,7 +2342,9 @@ describe("EDD import registry boundary", () => {
       status: 200,
       body: { counts: { licenses: 2, historicalSales: 1 }, issues: {} },
     });
-    expect(JSON.stringify(plan.body)).not.toMatch(/example\.test|Existing Buyer|cus_/i);
+    expect(JSON.stringify(plan.body)).not.toMatch(
+      /example\.test|Renée Example|Existing Buyer|cus_/i,
+    );
     expect(await buyerRows()).toEqual(before);
     expect(await db.select().from(importRuns).where(eq(importRuns.id, job.id))).toEqual(ready);
     expect((await stored(world.sellerId)).every((rows) => rows.length === 0)).toBe(true);
@@ -2273,7 +2372,7 @@ describe("EDD import registry boundary", () => {
     );
     expect(created).toMatchObject({
       email: "buyer@example.test",
-      name: null,
+      name: "Renée Example",
       country: null,
       createdAt: ready[0]?.startedAt,
       updatedAt: ready[0]?.startedAt,
