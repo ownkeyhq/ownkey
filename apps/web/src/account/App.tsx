@@ -19,6 +19,7 @@ const notices: Record<Exclude<Notice, null>, string> = {
 };
 
 export function App({ page }: { page: Page }) {
+  const inlineAccount = page.parentOrigin !== null && page.purchaseUrl === null;
   const [purchase, setPurchase] = useState(page.initialPurchase);
   const [session, setSession] = useState<Session>(
     page.initialCode === null ? { kind: "signedOut", notice: null } : { kind: "exchanging" },
@@ -136,14 +137,21 @@ export function App({ page }: { page: Page }) {
   }
 
   return (
-    <main className="account">
+    <main className={inlineAccount ? "account inline-account" : "account"}>
       {session.kind === "signedIn" ? (
-        <SignedIn page={page} token={session.token} onSignOut={signOut} />
+        <SignedIn
+          page={page}
+          token={session.token}
+          onSignOut={signOut}
+          showBrand={!inlineAccount}
+        />
       ) : (
         <>
-          <header className="account-header">
-            <BrandMark brand={page.brand} />
-          </header>
+          {!inlineAccount && (
+            <header className="account-header">
+              <BrandMark brand={page.brand} />
+            </header>
+          )}
           {session.kind === "exchanging" ? (
             <p className="muted" aria-live="polite">
               Signing you in…
@@ -208,7 +216,7 @@ function SignInForm({
 
   if (state === "sent") {
     return (
-      <section className="stack" aria-live="polite">
+      <section className="stack sign-in-confirmation" aria-live="polite">
         <h1>Check your email</h1>
         <p className="wrap">
           If {email.trim()} has a license, a sign-in link is on its way. It works once, for 15
@@ -271,10 +279,12 @@ function SignedIn({
   page,
   token,
   onSignOut,
+  showBrand,
 }: {
   page: Page;
   token: string;
   onSignOut: (notice: Notice) => void;
+  showBrand: boolean;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
@@ -305,7 +315,7 @@ function SignedIn({
   return (
     <>
       <header className="account-header">
-        <BrandMark brand={page.brand} />
+        {showBrand && <BrandMark brand={page.brand} />}
         <div className="row account-user">
           {load.kind === "ok" && <span className="muted wrap">{load.account.customer.email}</span>}
           <button type="button" className="btn btn-small" onClick={() => onSignOut(null)}>
