@@ -19,7 +19,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../../packages/core/src/encoding";
 import { settle } from "../../../packages/core/src/licenses/ledger";
-import { eddSourceFields } from "../../../packages/core/src/providers/edd/connection";
+import {
+  eddCustomerRef,
+  eddSourceFields,
+} from "../../../packages/core/src/providers/edd/connection";
 import {
   advanceEddJob,
   reserveEddJob,
@@ -1789,6 +1792,105 @@ describe("EDD import job persistence", () => {
     return { stream: body.stream(), length: body.size };
   }
 
+  it("backfills an older v1 buyer on reimport and holds conflicting registration evidence", async () => {
+    const world = await seed();
+    const foreign = await seed();
+    const ctx = { ...world.ctx, files: env.FILES };
+    const { input } = snapshot();
+    const [buyer] = input.customers;
+    if (!buyer) throw new Error("Missing fixture buyer");
+
+    async function rerun(connectionId = world.connectionId) {
+      const job = await reserveEddJob(ctx, connectionId);
+      const body = new Blob([
+        JSON.stringify({ snapshot: JSON.stringify(input), provisionCustomers: ["9"] }),
+      ]);
+      await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+      const receipt = await advanceEddJob(ctx, job.id);
+      await advanceEddJob(ctx, job.id);
+      expect(await advanceEddJob(ctx, job.id)).toMatchObject({ status: "done" });
+      return receipt.counts;
+    }
+
+    const registrationRefs = () =>
+      db.select().from(externalRefs).where(eq(externalRefs.kind, eddCustomerRef));
+    const profiles = () =>
+      db.select().from(customers).where(eq(customers.sellerId, world.sellerId));
+    expect(await rerun()).toEqual({ buyers: 1 });
+    const original = (await profiles()).find(({ email }) => email === buyer.email);
+    if (!original) throw new Error("Buyer was not provisioned by the v1 job");
+    expect(await registrationRefs()).toEqual([]);
+    const detail = () => api(world.seller.admin, "GET", `/v1/customers/${original.id}`);
+    expect(await detail()).toMatchObject({ status: 200, body: { edd_created_on: null } });
+
+    buyer.created_on = "2020-02-29";
+    expect(await rerun()).toEqual({ buyers: 1 });
+    const [reference] = await registrationRefs();
+    expect(reference).toMatchObject({
+      sellerId: world.sellerId,
+      connectionId: world.connectionId,
+      externalId: "9",
+      targetId: original.id,
+      note: "2020-02-29",
+    });
+    expect((await profiles()).find(({ id }) => id === original.id)).toEqual(original);
+    expect(await detail()).toMatchObject({
+      status: 200,
+      body: { edd_created_on: "2020-02-29", created_at: original.createdAt, name: original.name },
+    });
+
+    for (const disputed of [
+      { created_on: "2020-03-01" },
+      { created_on: "2020-02-29", email: "different@example.test" },
+    ]) {
+      Object.assign(buyer, disputed);
+      expect(await rerun()).toEqual({ buyers: 1, "buyers:skipped:edd_customer_date_conflict": 1 });
+      expect(await registrationRefs()).toEqual([reference]);
+    }
+    Object.assign(buyer, { email: original.email, created_on: "2026-04-02" });
+    const otherStore = await world.otherStore();
+    expect(await rerun(otherStore)).toEqual({
+      buyers: 1,
+      "buyers:skipped:future_edd_customer_date": 1,
+    });
+    expect(await registrationRefs()).toEqual([reference]);
+
+    await db.insert(externalRefs).values([
+      {
+        sellerId: world.sellerId,
+        connectionId: foreign.connectionId,
+        kind: eddCustomerRef,
+        externalId: "9",
+        targetId: original.id,
+        note: "2019-01-01",
+      },
+      {
+        sellerId: foreign.sellerId,
+        connectionId: world.connectionId,
+        kind: eddCustomerRef,
+        externalId: "99",
+        targetId: original.id,
+        note: "2019-01-02",
+      },
+    ]);
+    expect(await detail()).toMatchObject({ body: { edd_created_on: "2020-02-29" } });
+    expect(await api(foreign.seller.admin, "GET", `/v1/customers/${original.id}`)).toMatchObject({
+      status: 404,
+    });
+
+    buyer.created_on = "2020-03-01";
+    expect(await rerun(otherStore)).toEqual({ buyers: 1 });
+    expect(await registrationRefs()).toContainEqual(
+      expect.objectContaining({
+        connectionId: otherStore,
+        externalId: "9",
+        targetId: original.id,
+        note: "2020-03-01",
+      }),
+    );
+    expect(await detail()).toMatchObject({ body: { edd_created_on: null } });
+  });
+
   it.each([
     { name: null, concurrentUpdate: false },
     { name: " \t\u00a0 ", concurrentUpdate: true },
@@ -1889,6 +1991,7 @@ describe("EDD import job persistence", () => {
       user_id: "0",
       email: `buyer-${index}@example.test`,
       name: index < 2 ? " \t\u00a0 " : "Example Buyer",
+      created_on: "2019-04-05",
     }));
     input.customers.push(...extraBuyers);
     const body = new Blob([
@@ -1920,10 +2023,16 @@ describe("EDD import job persistence", () => {
     expect(committed.find(({ email }) => email === "buyer-0@example.test")?.name).toBeNull();
     expect(committed.find(({ email }) => email === "buyer-1@example.test")).toEqual(blankBuyer);
     expect(committed.some(({ email }) => email === "buyer@example.test")).toBe(false);
-    expect((await stored(world.sellerId))[0]).toEqual([]);
+    const [initialLicenses, , committedRefs] = await stored(world.sellerId);
+    expect(initialLicenses).toEqual([]);
+    expect(committedRefs).toHaveLength(256);
+    expect(
+      committedRefs.every(({ kind, note }) => kind === eddCustomerRef && note === "2019-04-05"),
+    ).toBe(true);
 
     expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 256 });
     expect(await buyers()).toEqual(committed);
+    expect((await stored(world.sellerId))[2]).toEqual(committedRefs);
     expect((await advanceEddJob(ctx, job.id)).counts).toEqual({ buyers: 257 });
     expect((await stored(world.sellerId))[0]).toEqual([]);
     expect(await advanceEddJob(ctx, job.id)).toMatchObject({
@@ -2315,7 +2424,9 @@ describe("EDD import registry boundary", () => {
       throw new Error("Missing fixture buyer or license");
     first.email = " Buyer@Example.TEST ";
     first.name = " \tRenée Example\u00a0 ";
+    first.created_on = "2019-12-31";
     second.email = "SUBSCRIBER@example.test";
+    second.created_on = null;
     input.licenses.push({
       ...input.licenses[0],
       id: "20",
@@ -2377,6 +2488,20 @@ describe("EDD import registry boundary", () => {
       createdAt: ready[0]?.startedAt,
       updatedAt: ready[0]?.startedAt,
     });
+    if (!created || !existingBuyer || !foreignBuyer) throw new Error("Missing buyer profiles");
+    for (const [buyer, date] of [
+      [created, "2019-12-31"],
+      [existingBuyer, null],
+    ] as const) {
+      expect(await api(admin, "GET", `/v1/customers/${buyer.id}`)).toMatchObject({
+        status: 200,
+        body: { edd_created_on: date, created_at: buyer.createdAt },
+      });
+    }
+    expect(await api(foreign.admin, "GET", `/v1/customers/${foreignBuyer.id}`)).toMatchObject({
+      status: 200,
+      body: { edd_created_on: null },
+    });
     const [licenses, , , , payments] = await stored(world.sellerId);
     expect(
       licenses.map(({ customerId, externalLicenseId }) => [externalLicenseId, customerId]).sort(),
@@ -2392,6 +2517,70 @@ describe("EDD import registry boundary", () => {
     expect(await db.select().from(checkouts).where(eq(checkouts.sellerId, world.sellerId))).toEqual(
       [],
     );
+  });
+
+  it.each([false, "2023-02-29", "0000-00-00", "0000-01-01"])(
+    "refuses a snapshot with an invalid registration date (%j)",
+    async (date) => {
+      const world = await seed();
+      const { input } = snapshot();
+      const job = await reserveThroughRest(world);
+      const body = encode(
+        JSON.stringify({
+          provisionCustomers: ["9"],
+          snapshot: JSON.stringify({
+            ...input,
+            customers: input.customers.map((row) => ({ ...row, created_on: date })),
+          }),
+        }),
+      );
+      expect((await putSnapshot(world.seller.admin, job.path, body)).status).toBe(200);
+      for (const [method, route] of [
+        ["GET", "plan"],
+        ["POST", "run"],
+      ] as const) {
+        expect(await api(world.seller.admin, method, `${job.path}/${route}`)).toMatchObject({
+          body: { error: { code: "invalid_input" } },
+        });
+      }
+      expect((await stored(world.sellerId))[2]).toEqual([]);
+      expect(
+        await db
+          .select({ id: customers.id })
+          .from(customers)
+          .where(eq(customers.sellerId, world.sellerId)),
+      ).toEqual([{ id: world.customerId }]);
+    },
+  );
+
+  it("keeps dated explicit mappings read-only and rejects a foreign target", async () => {
+    const world = await seed();
+    const foreign = await seed();
+    const { input } = snapshot();
+    const [buyer] = input.customers;
+    if (!buyer) throw new Error("Missing fixture buyer");
+    buyer.created_on = "2019-12-31";
+    const [before] = await db.select().from(customers).where(eq(customers.id, world.customerId));
+    for (const customerId of [world.customerId, foreign.customerId]) {
+      const job = await reserveThroughRest(world);
+      const body = encode(
+        JSON.stringify({
+          customers: [{ sourceCustomerId: "9", customerId }],
+          snapshot: JSON.stringify(input),
+        }),
+      );
+      expect((await putSnapshot(world.seller.admin, job.path, body)).status).toBe(200);
+      const receipt = await api(world.seller.admin, "POST", `${job.path}/run`);
+      expect(receipt).toMatchObject(
+        customerId === world.customerId
+          ? { status: 200 }
+          : { status: 422, body: { error: { code: "invalid_input" } } },
+      );
+    }
+    expect(await db.select().from(customers).where(eq(customers.id, world.customerId))).toEqual([
+      before,
+    ]);
+    expect((await stored(world.sellerId))[2]).toEqual([]);
   });
 
   it.each([

@@ -124,6 +124,9 @@ function CardView({
             {[
               customer.name,
               customer.country,
+              customer.edd_created_on
+                ? `EDD customer since ${formatDate(customer.edd_created_on)}`
+                : null,
               `Added to Ownkey ${formatDate(customer.created_at)}`,
               firstPurchase === undefined
                 ? null
