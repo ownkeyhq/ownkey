@@ -4949,7 +4949,8 @@
                       "active",
                       "past_due",
                       "canceled",
-                      "ended"
+                      "ended",
+                      "paused"
                     ]
                   },
                   "observed_at": {
@@ -4967,7 +4968,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Use null for a paused profile"
                   }
                 },
                 "required": [
@@ -10187,7 +10189,8 @@
                               "active",
                               "past_due",
                               "canceled",
-                              "ended"
+                              "ended",
+                              "paused"
                             ]
                           },
                           "cancel_at_period_end": {
@@ -10870,7 +10873,8 @@
                               "active",
                               "past_due",
                               "canceled",
-                              "ended"
+                              "ended",
+                              "paused"
                             ]
                           },
                           "cancel_at_period_end": {
@@ -13980,7 +13984,8 @@
                                   "disabled",
                                   "lifetime",
                                   "subscription_active",
-                                  "past_due"
+                                  "past_due",
+                                  "subscription_paused"
                                 ]
                               },
                               {
@@ -13999,7 +14004,8 @@
                                       "active",
                                       "past_due",
                                       "canceled",
-                                      "ended"
+                                      "ended",
+                                      "paused"
                                     ]
                                   },
                                   "cancel_at_period_end": {

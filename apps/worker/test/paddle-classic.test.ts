@@ -649,6 +649,37 @@ it("clears a Classic billing date on pause and applies only a strictly newer sta
   ]);
 });
 
+it.each([
+  { name: "revoked", disabledAt: imported, disabledReason: "manual", paidUntil: expiry },
+  { name: "lifetime", disabledAt: null, disabledReason: null, paidUntil: null },
+] as const)("preserves a $name key's access after a paused profile resumes", async (state) => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const { disabledAt, disabledReason, paidUntil } = state;
+  await db.batch([
+    db
+      .update(licenses)
+      .set({ disabledAt, disabledReason, paidUntil })
+      .where(eq(licenses.id, world.ids.license)),
+    db
+      .update(licensePeriods)
+      .set({ endsAt: paidUntil })
+      .where(eq(licensePeriods.licenseId, world.ids.license)),
+  ]);
+  const binding = { ...world.identity, status: "paused", current_period_end: null };
+  expect((await api(world.seller.admin, "POST", world.path, binding)).status).toBe(200);
+  await world.deliver(world.fields("67"));
+  expect(await world.event("67")).toMatchObject({ status: "processed" });
+  expect(await db.select().from(licenses).where(eq(licenses.id, world.ids.license))).toMatchObject([
+    {
+      key: fixtureKey,
+      disabledAt,
+      disabledReason,
+      paidUntil: paidUntil === null ? null : "2027-06-01T00:00:00.000Z",
+    },
+  ]);
+});
+
 const replacementModes = [
   { mode: "replacement_renewal", kind: "renewal", otherMode: "replacement_upgrade" },
   { mode: "replacement_upgrade", kind: "upgrade", otherMode: "replacement_renewal" },

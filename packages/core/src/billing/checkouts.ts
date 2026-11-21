@@ -33,6 +33,7 @@ export type Renewability =
         | "disabled"
         | "lifetime"
         | "subscription_active"
+        | "subscription_paused"
         | "past_due"
         | "edd_billing_unverified";
     };
@@ -64,6 +65,9 @@ export function subscriptionRenewability(subs: RenewalSubscription[], now: Date)
       ),
   );
   if (retrying) return { renewable: false, reason: "past_due" };
+  if (subs.some((s) => s.status === "paused")) {
+    return { renewable: false, reason: "subscription_paused" };
+  }
   const charging = subs.some(
     (s) => s.status === "active" && !s.cancelAtPeriodEnd && !eligibleAtCutoff(s),
   );
@@ -122,6 +126,7 @@ const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
   lifetime: "This license never expires; there is nothing to renew",
   edd_billing_unverified: "Billing for this EDD license has not been verified",
   subscription_active: "A subscription on this license will charge again; it renews by itself",
+  subscription_paused: "A paused subscription on this license can still resume",
   past_due:
     "The provider is still retrying this license's payment; update the payment method instead",
 };

@@ -224,24 +224,29 @@ export async function applyPaddleClassicAlert(
     ? "canceled"
     : event.status === "deleted"
       ? "ended"
-      : event.alert_name === "subscription_payment_failed" ||
-          event.status === "past_due" ||
-          event.status === "paused"
-        ? "past_due"
-        : "active";
+      : event.status === "paused"
+        ? "paused"
+        : event.alert_name === "subscription_payment_failed" || event.status === "past_due"
+          ? "past_due"
+          : "active";
   const nextBill = canceled ? event.cancellation_effective_date : event.next_bill_date;
-  const periodEnd = nextBill ? dateAtMidnight(nextBill) : null;
-  const snapshot = statement(
-    d1,
-    sql`
-    UPDATE subscriptions SET status = ${status}, cancel_at_period_end = ${canceled ? 1 : 0},
-      current_period_end = coalesce(${periodEnd}, current_period_end), provider_updated_at = ${time},
-      payment_method = coalesce(${event.alert_name === "subscription_payment_succeeded" ? (event.payment_method ?? null) : null}, payment_method),
-      updated_at = ${now}
-    WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
-  `,
-  );
-  if (event.alert_name !== "subscription_payment_succeeded") return { statements: [snapshot] };
+  const periodEnd =
+    status === "paused"
+      ? sql`NULL`
+      : sql`coalesce(${nextBill ? dateAtMidnight(nextBill) : null}, current_period_end)`;
+  const snapshot = (persisted: SQL = sql`1`) =>
+    statement(
+      d1,
+      sql`
+      UPDATE subscriptions SET status = ${status}, cancel_at_period_end = ${canceled ? 1 : 0},
+        current_period_end = ${periodEnd}, provider_updated_at = ${time},
+        payment_method = coalesce(${event.alert_name === "subscription_payment_succeeded" ? (event.payment_method ?? null) : null}, payment_method),
+        updated_at = ${now}
+      WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
+        AND (${persisted})
+    `,
+    );
+  if (event.alert_name !== "subscription_payment_succeeded") return { statements: [snapshot()] };
   if (event.initial_payment === "1") {
     if (sub.orderId !== event.order_id)
       throw new PermanentError("Paddle Classic initial order does not match the EDD binding");
@@ -275,7 +280,7 @@ export async function applyPaddleClassicAlert(
       AND p.paid_at > ${cutoff}
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
-  const applied = [confirmImported, snapshot, ...settle(d1, license, now)];
+  const applied = [confirmImported, snapshot(renewalPersisted), ...settle(d1, license, now)];
   if (alreadyImported) return { statements: applied, renewalPersisted };
   const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");

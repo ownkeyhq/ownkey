@@ -378,7 +378,9 @@ export const subscriptions = sqliteTable(
       .references(() => connections.id),
     externalSubscriptionId: text("external_subscription_id").notNull(),
     migratedFromId: text("migrated_from_id").references((): AnySQLiteColumn => subscriptions.id),
-    status: text("status", { enum: ["active", "past_due", "canceled", "ended"] }).notNull(),
+    status: text("status", {
+      enum: ["active", "past_due", "canceled", "ended", "paused"],
+    }).notNull(),
     cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
       .notNull()
       .default(false),

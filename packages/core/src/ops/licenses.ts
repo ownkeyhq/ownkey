@@ -62,7 +62,7 @@ const subscriptionOut = z.object({
   id: z.string(),
   connection_id: z.string(),
   external_subscription_id: z.string(),
-  status: z.enum(["active", "past_due", "canceled", "ended"]),
+  status: z.enum(subscriptions.status.enumValues),
   cancel_at_period_end: z.boolean(),
   amount: z.int().nullable(),
   currency: z.string().nullable(),

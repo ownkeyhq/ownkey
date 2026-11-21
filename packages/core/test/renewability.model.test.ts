@@ -91,7 +91,7 @@ describe("subscription renewal eligibility", () => {
     },
   );
 
-  it("rule-10: a retry or a charging subscription blocks any order of two snapshots", () => {
+  it("rule-10: a retry, a charging subscription or a pause blocks any order of two snapshots", () => {
     const states: { sub: Subscription; retry: boolean; charges: boolean }[] = [];
     for (const status of ["active", "past_due", "canceled", "ended"] as const) {
       for (const cancelAtPeriodEnd of [false, true]) {
@@ -128,8 +128,24 @@ describe("subscription renewal eligibility", () => {
         }
       }
     }
+    const paused = (["legacy", "closed"] as const).map(
+      (state): Subscription => ({
+        ...active,
+        status: "paused",
+        provider: "paddle_classic",
+        state,
+        currentPeriodEnd: null,
+      }),
+    );
     const reason = (a: (typeof states)[number], b = a) =>
-      a.retry || b.retry ? "past_due" : a.charges || b.charges ? "subscription_active" : null;
+      a.retry || b.retry
+        ? "past_due"
+        : a.sub.status === "paused" || b.sub.status === "paused"
+          ? "subscription_paused"
+          : a.charges || b.charges
+            ? "subscription_active"
+            : null;
+    states.push(...paused.map((sub) => ({ sub, retry: false, charges: false })));
     for (const a of states) {
       expect(renewability([a.sub]).reason, JSON.stringify([a.sub])).toBe(reason(a));
       for (const b of states) {
