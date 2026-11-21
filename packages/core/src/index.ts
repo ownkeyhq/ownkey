@@ -4,7 +4,8 @@ export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
 export { isCredentialsKey } from "./crypto/secretbox";
-export { checkDownload } from "./downloads/access";
+export { checkDownload, checkEddDownload, type Downloadable } from "./downloads/access";
+export { openEddDownloadGrant, sealEddDownloadGrant } from "./downloads/edd-grant";
 export { signDownload, verifyDownload } from "./downloads/token";
 export {
   deliverEmail,

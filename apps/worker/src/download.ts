@@ -1,4 +1,13 @@
-import { checkDownload, contentTypeOf, log, Refusal, verifyDownload } from "@ownkey/core";
+import {
+  checkDownload,
+  checkEddDownload,
+  contentTypeOf,
+  type Downloadable,
+  log,
+  openEddDownloadGrant,
+  Refusal,
+  verifyDownload,
+} from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { type AppEnv, refusal, secretsOf } from "./context";
@@ -27,24 +36,43 @@ export async function download(c: Context<AppEnv>) {
       now,
     );
     if (!access.ok) throw forbidden();
-    const object = await c.env.FILES.get(access.asset.r2Key);
-    if (object === null) {
-      log("error", "asset object missing from R2", { assetId: access.asset.assetId });
-      throw new Refusal("not_found", "The file is missing", 404);
-    }
-    return new Response(c.req.method === "HEAD" ? null : object.body, {
-      headers: {
-        "Content-Type": contentTypeOf(access.asset.filename),
-        "Content-Length": String(object.size),
-        "Content-Disposition": disposition(access.asset.filename),
-        "Cache-Control": "private, no-store",
-        "Referrer-Policy": "no-referrer",
-        "X-Content-Type-Options": "nosniff",
-        "X-Checksum-Sha256": access.asset.sha256,
-      },
-    });
+    return await serveDownload(c, access.asset);
   } catch (error) {
     if (error instanceof Refusal) return refusal(c, error);
     throw error;
   }
+}
+
+export async function eddDownload(c: Context<AppEnv>) {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const { credentialsKey } = secretsOf(c.env);
+    const grant = await openEddDownloadGrant(credentialsKey, c.req.param("token") ?? "");
+    if (!grant) throw forbidden();
+    const asset = await checkEddDownload(drizzle(c.env.DB), grant, new Date());
+    if (!asset) throw forbidden();
+    return await serveDownload(c, asset);
+  } catch (error) {
+    if (error instanceof Refusal) return refusal(c, error);
+    throw error;
+  }
+}
+
+async function serveDownload(c: Context<AppEnv>, asset: Downloadable) {
+  const object = await c.env.FILES.get(asset.r2Key);
+  if (object === null) {
+    log("error", "asset object missing from R2", { assetId: asset.assetId });
+    throw new Refusal("not_found", "The file is missing", 404);
+  }
+  return new Response(c.req.method === "HEAD" ? null : object.body, {
+    headers: {
+      "Content-Type": contentTypeOf(asset.filename),
+      "Content-Length": String(object.size),
+      "Content-Disposition": disposition(asset.filename),
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Checksum-Sha256": asset.sha256,
+    },
+  });
 }
