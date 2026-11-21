@@ -64,6 +64,11 @@ classification. It includes customers referenced by the exported licenses, order
 subscriptions. When a row was deleted in EDD, a surviving reference stays in the file.
 The projection excludes billing addresses, payment keys, and unrelated orders.
 
+Each exported customer has `created_on`, the calendar part of `edd_customers.date_created`,
+copied as `YYYY-MM-DD`. A missing or zero source date exports as `null`. Older version 1
+exports may omit the field. Verify the recorded date against the selected EDD store. Use only
+the EDD customer row as evidence for this field.
+
 The optional EDD Recurring Payments table contributes its local subscription ID, provider
 profile ID, gateway, original payment ID, product and customer references, status, interval,
 dates, and recorded amounts. Additional known columns are included if present. `subscriptions:
@@ -151,6 +156,27 @@ The staging target is a representative synthetic 6,000-license envelope of about
 Hosted capacity depends on completing the import and measuring Worker CPU, peak memory,
 and D1 calls on staging. Billing verification, refund attribution and provider cutover are
 separate steps.
+
+### Backfill original EDD registration dates
+
+After release, run the updated exporter for the same verified store. Compare its stable customer
+IDs, normalized emails and `created_on` values with the source and the previously approved buyer
+selection. Keep only buyers whose identity you can verify. For a date backfill, use those IDs in
+`provisionCustomers` and leave `customers` and `products` empty. Explicitly mapped buyers need
+separate verification before they can be selected for provisioning by email.
+
+Build the private envelope as above and reuse the original `SOURCE_ID`. Run `reserve`, `upload`,
+and `plan` with the new job ID. Expect `missing_product_mapping` for licenses and
+`missing_customer_mapping` for buyers outside the selection. Resolve unexpected
+diagnostics before running. Repeat `run` until `status` is `done`, then check
+`ownkey customers get "$CUSTOMER_ID" --json` for `edd_created_on` or open the customer card.
+
+An invalid calendar date makes the snapshot fail preflight. A date after the job's UTC reservation
+day is held as `buyers:skipped:future_edd_customer_date`. A source customer ID already associated
+with a different target or date is held as `buyers:skipped:edd_customer_date_conflict`. The existing
+reference stays intact. When dates from different references for one customer disagree, the card
+omits the date. Investigate these cases against the original EDD customer rows and approved
+mappings before another run. If the evidence is ambiguous, leave the date unresolved.
 
 ## Planning the import
 

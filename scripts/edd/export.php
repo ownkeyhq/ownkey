@@ -171,7 +171,8 @@ function ownkey_edd_snapshot($prefix) {
         $subscription_customers = " UNION SELECT customer_id $subscription_scope";
     }
 
-    $customers = ownkey_edd_rows("SELECT id, user_id, email, name FROM `{$prefix}edd_customers`
+    $customers = ownkey_edd_rows("SELECT id, user_id, email, name,
+        NULLIF(LEFT(date_created, 10), '0000-00-00') AS created_on FROM `{$prefix}edd_customers`
         WHERE id IN (SELECT customer_id FROM $license_table
             UNION SELECT customer_id FROM $order_table WHERE id IN ($linked_orders)$subscription_customers)
         ORDER BY id");

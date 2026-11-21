@@ -10,6 +10,7 @@ const amount = z.string().regex(/^-?[0-9]+(?:\.[0-9]+)?$/);
 const date = z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/);
 const text = z.string();
 const flag = z.enum(["0", "1"]);
+export const eddCustomerDate = z.iso.date().refine((value) => !value.startsWith("0000-"));
 
 function uniqueRows<Schema extends z.ZodType<{ id: string }>>(schema: Schema) {
   return z.array(schema).superRefine((rows, context) => {
@@ -86,7 +87,15 @@ const eddExport = z
     activations: uniqueRows(
       z.strictObject({ id, license_id: id, site_name: text, activated: flag, is_local: flag }),
     ),
-    customers: uniqueRows(z.strictObject({ id, user_id: reference, email: text, name: text })),
+    customers: uniqueRows(
+      z.strictObject({
+        id,
+        user_id: reference,
+        email: text,
+        name: text,
+        created_on: eddCustomerDate.nullish(),
+      }),
+    ),
     orders: uniqueRows(
       z.strictObject({
         id,

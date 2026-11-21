@@ -7,6 +7,7 @@ import { id, slug } from "../../ops/shared";
 export const eddSource = z.object({ id: id("connection"), brand_id: id("brand"), slug });
 
 export const eddLicenseRef = "edd-license";
+export const eddCustomerRef = "edd-customer";
 
 export const eddSourceFields = {
   provider: "edd",

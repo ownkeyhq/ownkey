@@ -1,6 +1,8 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customerAccounts, customers } from "../db/schema";
+import { customerAccounts, customers, externalRefs } from "../db/schema";
+import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
+import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { id, timestamps } from "./shared";
@@ -92,23 +94,47 @@ export const customerOps = [
     scope: "read",
     input: z.object({ customer: id("customer") }),
     output: customerOut.extend({
+      edd_created_on: eddCustomerDate
+        .nullable()
+        .describe("Original EDD customer registration date when the source records agree."),
       accounts: z.array(z.object({ connection_id: z.string(), external_customer_id: z.string() })),
     }),
     http: { method: "GET", path: "/v1/customers/{customer}" },
     handler: async (ctx, input) => {
       const row = await findCustomer(ctx, input.customer);
-      const accounts = await ctx.db
-        .select()
-        .from(customerAccounts)
-        .where(
-          and(
-            eq(customerAccounts.sellerId, ctx.auth.sellerId),
-            eq(customerAccounts.customerId, row.id),
-          ),
-        )
-        .orderBy(asc(customerAccounts.createdAt), asc(customerAccounts.id));
+      const {
+        db,
+        auth: { sellerId },
+      } = ctx;
+      const source = selectEddSources(db, sellerId).as("source");
+      const [accounts, dates] = await Promise.all([
+        db
+          .select()
+          .from(customerAccounts)
+          .where(
+            and(eq(customerAccounts.sellerId, sellerId), eq(customerAccounts.customerId, row.id)),
+          )
+          .orderBy(asc(customerAccounts.createdAt), asc(customerAccounts.id)),
+        db
+          .selectDistinct({ date: externalRefs.note })
+          .from(source)
+          .innerJoin(
+            externalRefs,
+            and(eq(externalRefs.connectionId, source.id), eq(externalRefs.kind, eddCustomerRef)),
+          )
+          .where(
+            and(
+              eq(externalRefs.sellerId, sellerId),
+              eq(externalRefs.targetId, row.id),
+              isNotNull(externalRefs.note),
+            ),
+          )
+          .limit(2),
+      ]);
       return {
         ...toCustomer(row),
+        edd_created_on:
+          dates.length === 1 ? (eddCustomerDate.safeParse(dates[0]?.date).data ?? null) : null,
         accounts: accounts.map((a) => ({
           connection_id: a.connectionId,
           external_customer_id: a.externalCustomerId,

@@ -5115,6 +5115,8 @@ export interface operations {
                         country: string | null;
                         created_at: string;
                         updated_at: string;
+                        /** @description Original EDD customer registration date when the source records agree. */
+                        edd_created_on: string | null;
                         accounts: {
                             connection_id: string;
                             external_customer_id: string;

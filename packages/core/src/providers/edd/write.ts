@@ -491,14 +491,14 @@ export async function writeEddImportSliceForSeller(
   if (start.phase === "entitlements" && start.offset < buyerCount) {
     const end = Math.min(start.offset + limit, buyerCount);
     try {
-      await provisionEddBuyers(ctx.db, ctx.auth.sellerId, plan.buyers.slice(start.offset, end), at);
+      const skipped = await provisionEddBuyers(ctx, plan, plan.buyers.slice(start.offset, end), at);
+      return {
+        ...advanced({ phase: start.phase, offset: end }),
+        summary: { ...summary, phase: "buyers" as const, applied: end - start.offset, skipped },
+      };
     } catch {
       return sliceFailure("buyer_provisioning_failed", true);
     }
-    return {
-      ...advanced({ phase: start.phase, offset: end }),
-      summary: { ...summary, phase: "buyers" as const, applied: end - start.offset },
-    };
   }
   const phaseOffset = start.phase === "entitlements" ? start.offset - buyerCount : start.offset;
   const end = phaseOffset + limit;
