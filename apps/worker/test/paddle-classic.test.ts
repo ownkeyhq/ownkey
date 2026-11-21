@@ -947,10 +947,23 @@ it("applies late payment facts without replacing a newer cancellation and retrie
 it("tests a vendor connection with a bounded read and handles a rejected vendor credential", async () => {
   const world = await fixture();
   const fetchStub = vi.spyOn(globalThis, "fetch");
-  fetchStub.mockImplementationOnce(async () => Response.json({ success: true, response: [] }));
+  fetchStub.mockImplementationOnce(async (input, init) => {
+    const request = new Request(input, init);
+    const body = new URLSearchParams(await request.text());
+    return Response.json({
+      success: body.get("vendor_auth_code") === world.input.api_key,
+      response: [],
+    });
+  });
   fetchStub.mockImplementationOnce(async () =>
     Response.json({ success: false, error: { message: world.input.api_key } }),
   );
+  fetchStub.mockImplementationOnce(async (input, init) => {
+    const request = new Request(input, init);
+    return request.redirect === "manual"
+      ? Response.redirect("https://example.test/redirect", 307)
+      : Response.json({ success: true, response: [] });
+  });
   const path = `/v1/connections/${world.connection}/test`;
   expect(await api(world.seller.admin, "POST", path)).toMatchObject({
     status: 200,
@@ -964,6 +977,10 @@ it("tests a vendor connection with a bounded read and handles a rejected vendor 
     vendor_auth_code: world.input.api_key,
     results_per_page: "1",
     page: "1",
+  });
+  expect(await api(world.seller.admin, "POST", path)).toMatchObject({
+    status: 200,
+    body: { ok: false, store: null, error: "Could not verify the Paddle Classic vendor" },
   });
   expect(await api(world.seller.admin, "POST", path)).toMatchObject({
     status: 200,

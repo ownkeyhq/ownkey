@@ -403,13 +403,14 @@ export const connectionOps = [
               results_per_page: "1",
               page: "1",
             }),
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.timeout(2000),
           });
+          if (!response.ok) return failure;
           const result = z
             .object({ success: z.literal(true), response: z.array(z.unknown()) })
             .safeParse(await response.json());
-          if (!response.ok || !result.success) return failure;
+          if (!result.success) return failure;
           return {
             ok: true,
             store: { id: vendorId, name: "Paddle Classic", url: null },
