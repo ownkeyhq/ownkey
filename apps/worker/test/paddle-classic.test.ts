@@ -8,6 +8,7 @@ import {
   licensePeriods,
   licenses,
   payments,
+  subscriptions,
 } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -149,17 +150,16 @@ async function fixture(secondBrand = false) {
   expect(created.text).not.toContain("BEGIN PUBLIC KEY");
   const connection = created.body.id as string;
   const path = `/v1/connections/${connection}/paddle-classic/subscriptions`;
-  const binding = {
+  const identity = {
     license: ids.license,
     imported_payment: ids.payment,
     subscription_id: ids.subscription,
     order_id: ids.order,
-    recurring_amount: 3900,
-    currency: "USD",
     status: "active",
     observed_at: "2026-01-01T00:00:00Z",
     current_period_end: expiry,
   };
+  const binding = { ...identity, recurring_amount: 3900, currency: "USD" };
 
   function fields(alertId: string, overrides: Record<string, string> = {}) {
     return {
@@ -195,14 +195,14 @@ async function fixture(secondBrand = false) {
     if (!row) throw new Error("Missing event");
     return consumeEvents([row.id]);
   }
-  return { seller, connection, ids, input, binding, path, fields, post, event, deliver };
+  return { seller, connection, ids, input, identity, binding, path, fields, post, event, deliver };
 }
 
-it("keeps a covered signed Classic renewal on historical EDD payment and extends once after coverage", async () => {
+it("keeps a covered signed Classic renewal on its historical EDD payment without a price lock", async () => {
   const world = await fixture();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   const { ids, seller } = world;
-  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  expect((await api(seller.admin, "POST", world.path, world.identity)).status).toBe(200);
   const licensePath = `/v1/licenses/${ids.license}`;
   const { body: before } = await api(seller.admin, "GET", licensePath);
   const caughtUpExpiry = "2027-06-01T00:00:00.000Z";
@@ -479,6 +479,104 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
   ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
 });
 
+it("binds without a price, keeps the EDD renewal hold and settles a signed renewal once", async () => {
+  const world = await fixture();
+  const { seller, ids } = world;
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const lock = { lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" };
+  await db.update(licenses).set(lock).where(eq(licenses.id, ids.license));
+  const identity = { ...world.identity, status: "ended" };
+  const bind = (input: object) => api(seller.admin, "POST", world.path, input);
+  const bound = await bind(identity);
+  expect(bound.status, bound.text).toBe(200);
+  expect(await bind(identity)).toMatchObject({ status: 200, body: bound.body });
+  const storedSubscription = () =>
+    db.select().from(subscriptions).where(eq(subscriptions.connectionId, world.connection));
+  expect(await storedSubscription()).toMatchObject([
+    { id: bound.body.subscription, licenseId: ids.license, amount: null, currency: null },
+  ]);
+
+  const session = await api(seller.admin, "POST", `/v1/customers/${ids.customer}/sessions`);
+  expect(session.status).toBe(200);
+  const token = String(session.body.token);
+  expect(await api(token, "GET", `/v1/account?brand=${world.input.brand}`)).toMatchObject({
+    status: 200,
+    body: { licenses: [{ id: ids.license, renewable: false, renew_blocked_by: null }] },
+  });
+  for (const [key, path] of [
+    [seller.admin, `/v1/licenses/${ids.license}/renewal-checkout`],
+    [token, `/v1/account/licenses/${ids.license}/renew`],
+  ] as const) {
+    expect(await api(key, "POST", path)).toMatchObject({
+      status: 409,
+      body: { error: { code: "not_renewable", message: expect.stringContaining("EDD") } },
+    });
+  }
+
+  const alert = world.fields("60");
+  await world.deliver(alert);
+  await world.deliver({ ...alert, alert_id: "61" });
+  expect(await world.event("60")).toMatchObject({ status: "processed" });
+  expect(await world.event("61")).toMatchObject({ status: "processed" });
+  expect(
+    await db.select().from(payments).where(eq(payments.connectionId, world.connection)),
+  ).toMatchObject([
+    {
+      externalPaymentId: "302",
+      licenseId: ids.license,
+      amount: 5400,
+      taxAmount: 1080,
+      currency: "USD",
+    },
+  ]);
+  expect(
+    await db
+      .select()
+      .from(licensePeriods)
+      .where(eq(licensePeriods.licenseId, ids.license))
+      .orderBy(licensePeriods.startsAt),
+  ).toMatchObject([{ endsAt: expiry }, { startsAt: expiry, endsAt: "2027-06-01T00:00:00.000Z" }]);
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
+    { ...lock, key: fixtureKey, activationLimit: 3, paidUntil: "2027-06-01T00:00:00.000Z" },
+  ]);
+  expect(
+    await db.select().from(activations).where(eq(activations.licenseId, ids.license)),
+  ).toMatchObject([
+    { instanceId: "edd-instance", siteUrl: "https://example.test", lastSeenAt: imported },
+  ]);
+  expect(await storedSubscription()).toMatchObject([
+    { status: "active", amount: null, currency: null },
+  ]);
+});
+
+it("rejects incomplete price pairs and mismatched EDD purchase evidence", async () => {
+  const { seller, ids, path, identity, connection } = await fixture();
+  const bind = (input: object) => api(seller.admin, "POST", path, input);
+  for (const price of [
+    { recurring_amount: 0 },
+    { currency: "USD" },
+    { recurring_amount: null, currency: null },
+  ]) {
+    expect(await bind({ ...identity, ...price })).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid_input" } },
+    });
+  }
+  await db.update(payments).set({ licenseId: null }).where(eq(payments.id, ids.payment));
+  expect((await bind(identity)).status).toBe(409);
+  expect(
+    await db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection)),
+  ).toEqual([]);
+  await db.update(payments).set({ licenseId: ids.license }).where(eq(payments.id, ids.payment));
+  expect((await bind(identity)).status).toBe(200);
+  expect((await bind({ ...identity, subscription_id: "999" })).status).toBe(409);
+  expect((await bind({ ...identity, order_id: "9999-1" })).status).toBe(409);
+  expect((await bind({ ...identity, imported_payment: "pay_unknown" })).status).toBe(409);
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
+  ).toMatchObject([{ externalId: ids.order, targetId: ids.payment }]);
+});
+
 it("binds and renews a second brand's EDD license through the same Classic connection", async () => {
   const world = await fixture(true);
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
@@ -565,7 +663,7 @@ it("binds and renews a second brand's EDD license through the same Classic conne
 it("applies late payment facts without replacing a newer cancellation and retries an early refund", async () => {
   const world = await fixture();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
-  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  expect((await api(world.seller.admin, "POST", world.path, world.identity)).status).toBe(200);
   await world.deliver(
     world.fields("30", {
       alert_name: "subscription_payment_failed",

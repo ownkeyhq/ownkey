@@ -292,7 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply the current recurring price before tax from Paddle Classic, in minor units. */
+        /** Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply both the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown. */
         post: operations["connections.bindPaddleClassicSubscription"];
         delete?: never;
         options?: never;
@@ -2685,8 +2685,8 @@ export interface operations {
                     imported_payment: string;
                     subscription_id: string;
                     order_id: string;
-                    recurring_amount: number;
-                    currency: string;
+                    recurring_amount?: number;
+                    currency?: string;
                     /** @enum {string} */
                     status: "active" | "past_due" | "canceled" | "ended";
                     /** Format: date-time */

@@ -4880,7 +4880,7 @@
     "/v1/connections/{connection}/paddle-classic/subscriptions": {
       "post": {
         "operationId": "connections.bindPaddleClassicSubscription",
-        "summary": "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply the current recurring price before tax from Paddle Classic, in minor units.",
+        "summary": "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply both the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
         "tags": [
           "connections"
         ],
@@ -4966,12 +4966,18 @@
                   "imported_payment",
                   "subscription_id",
                   "order_id",
-                  "recurring_amount",
-                  "currency",
                   "status",
                   "observed_at",
                   "current_period_end"
-                ]
+                ],
+                "dependentRequired": {
+                  "recurring_amount": [
+                    "currency"
+                  ],
+                  "currency": [
+                    "recurring_amount"
+                  ]
+                }
               }
             }
           }
