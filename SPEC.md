@@ -247,7 +247,7 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 
 * **Legacy release access:** the operator-registered proxy key can call `releases.latest` and `releases.downloadLink` over REST within its own seller. It can request a download link with an omitted or null `license_id`. These calls share the proxy admission limit and the IP limit with public forwarding. A missing or invalid forwarded IP uses the connection IP.
 
-* **Legacy EDD updater bridge (OWNKEY-222):** `licenses.eddLegacy` accepts only the operator-registered proxy over REST and only for products belonging to its seller. It shares the public license-key limit and the registered proxy and client IP limits. It remains disabled unless the API Worker sets `EDD_LEGACY_ENABLED=true`.
+* **Legacy EDD updater bridge (OWNKEY-222):** `licenses.eddLegacy` accepts the shared `TRUSTED_PROXY_KEY_SHA256` registration. The API Worker can also register `EDD_LEGACY_PROXY_KEY_SHA256` for this operation alone. Each digest is lowercase SHA-256 hex. A match still requires a non-revoked D1 key with `proxy` scope in the environment's live or test mode. The product must belong to the key's seller. The bridge shares the public license-key limit and applies the proxy limit to the matching digest before key lookup and the client IP limit after authentication. It remains disabled unless the API Worker sets `EDD_LEGACY_ENABLED=true`.
 
 ## 8. Public endpoints
 

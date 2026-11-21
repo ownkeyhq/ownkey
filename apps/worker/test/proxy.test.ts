@@ -72,6 +72,7 @@ async function sellerRequest(
     limits = limiters(),
     db = env.DB,
     originHeader,
+    eddKey,
   }: {
     method?: string;
     body?: string;
@@ -79,6 +80,7 @@ async function sellerRequest(
     limits?: ReturnType<typeof limiters>;
     db?: D1Database;
     originHeader?: string;
+    eddKey?: string;
   } = {},
 ) {
   const ctx = createExecutionContext();
@@ -93,7 +95,13 @@ async function sellerRequest(
       },
       ...(body === undefined ? {} : { body }),
     }),
-    { ...env, ...limits, DB: db, TRUSTED_PROXY_KEY_SHA256: await hashApiKey(registered) },
+    {
+      ...env,
+      ...limits,
+      DB: db,
+      TRUSTED_PROXY_KEY_SHA256: await hashApiKey(registered),
+      ...(eddKey ? { EDD_LEGACY_PROXY_KEY_SHA256: await hashApiKey(eddKey) } : {}),
+    },
     ctx,
   );
   await waitOnExecutionContext(ctx);
@@ -138,6 +146,30 @@ describe("registered proxy seller operations", () => {
     }
     expect((await api(fixture.seller.admin, "POST", fixture.yank)).status).toBe(200);
     expect((await sellerRequest(fixture.link, key, key, { method: "POST" })).status).toBe(403);
+  });
+
+  it("keeps a registered EDD proxy out of release operations, admin routes and MCP", async () => {
+    const fixture = await releaseFixture("-edd-proxy");
+    const shared = (await issueProxy(fixture.seller.admin)).key;
+    const dedicated = (await issueProxy(fixture.seller.admin)).key;
+    const limits = limiters();
+    const options = { eddKey: dedicated, forwarded: client, limits };
+    for (const [method, path] of [
+      ["GET", fixture.latest],
+      ["POST", fixture.link],
+      ["POST", fixture.yank],
+      ["POST", "/mcp"],
+    ] as const) {
+      const denied = await sellerRequest(path, dedicated, shared, { ...options, method });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: { code: "forbidden" } });
+    }
+    expect(limits.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
+    expect(limits.PUBLIC_IP_LIMIT.limit).not.toHaveBeenCalled();
+    expect((await sellerRequest(fixture.latest, shared, shared, options)).status).toBe(200);
+    expect(
+      (await sellerRequest(fixture.link, shared, shared, { ...options, method: "POST" })).status,
+    ).toBe(200);
   });
 
   it("refuses foreign products and assets, bound links, other operations and MCP", async () => {
@@ -249,6 +281,7 @@ async function update(
     forwarded,
     ip = connectionIp,
     trustedKey,
+    eddKey,
     db = env.DB,
     withoutLicense = false,
   }: {
@@ -256,6 +289,7 @@ async function update(
     forwarded?: string | undefined;
     ip?: string;
     trustedKey?: string;
+    eddKey?: string;
     db?: D1Database;
     withoutLicense?: boolean;
   } = {},
@@ -277,6 +311,7 @@ async function update(
       ...limits,
       DB: db,
       ...(trustedKey ? { TRUSTED_PROXY_KEY_SHA256: await hashApiKey(trustedKey) } : {}),
+      ...(eddKey ? { EDD_LEGACY_PROXY_KEY_SHA256: await hashApiKey(eddKey) } : {}),
     },
     ctx,
   );
@@ -289,6 +324,7 @@ describe("public forwarding", () => {
     const seller = await seedSeller();
     const otherSeller = await seedSeller();
     const proxy = await issueProxy(seller.admin);
+    const dedicated = await issueProxy(seller.admin);
     const revoked = await issueProxy(seller.admin);
     expect((await api(seller.admin, "POST", `/v1/api-keys/${revoked.id}/revoke`)).status).toBe(200);
 
@@ -298,25 +334,31 @@ describe("public forwarding", () => {
     expect(directResponse.status).toBe(200);
 
     const fallback = limiters();
-    for (const key of [
+    const untrusted = [
       undefined,
       seller.read,
       seller.admin,
+      dedicated.key,
       revoked.key,
       (await issueProxy(otherSeller.admin)).key,
       generateApiKey("test"),
       proxy.key.replace("ok_test_", "ok_live_"),
-    ]) {
+    ];
+    for (const key of untrusted) {
       const response = await update(route, fallback, {
         key,
         forwarded: client,
         trustedKey: proxy.key,
+        eddKey: dedicated.key,
       });
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(directBody);
     }
     expect(fallback.PUBLIC_IP_LIMIT.limit.mock.calls).toEqual(
-      Array(7).fill(direct.PUBLIC_IP_LIMIT.limit.mock.calls[0]),
+      Array(untrusted.length).fill(direct.PUBLIC_IP_LIMIT.limit.mock.calls[0]),
+    );
+    expect(fallback.PUBLIC_KEY_LIMIT.limit.mock.calls).toEqual(
+      Array(untrusted.length).fill(direct.PUBLIC_KEY_LIMIT.limit.mock.calls[0]),
     );
     expect(fallback.PUBLIC_PROXY_LIMIT.limit).not.toHaveBeenCalled();
 
@@ -335,6 +377,7 @@ describe("public forwarding", () => {
     const accepted = await update(route, forwarded, {
       key: proxy.key,
       trustedKey: proxy.key,
+      eddKey: dedicated.key,
       forwarded: client,
     });
     expect(accepted.status).toBe(200);
