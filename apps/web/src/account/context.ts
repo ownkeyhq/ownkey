@@ -73,7 +73,7 @@ export function listenToParent(page: Page): void {
   if (page.parentOrigin === null) return;
   window.addEventListener("message", (event) => {
     const message = readParentMessage(event, page.parentOrigin, window.parent);
-    if (message === null || (message.type === "purchase" && !page.waitingForPurchase)) return;
+    if (message === null || (message.type === "purchase" && page.purchaseUrl === null)) return;
     if (deliver === null) inbox.push(message);
     else deliver(message);
   });

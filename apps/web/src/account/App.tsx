@@ -1,3 +1,4 @@
+import { takeAccountFragment } from "@ownkey/embed";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { type Account, api } from "./api.ts";
@@ -57,7 +58,7 @@ export function App({ page }: { page: Page }) {
     () =>
       onParentMessage((message) => {
         if (message.type === "code") exchange(message.code);
-        else if (message.type === "purchase") setPurchase((current) => current ?? message.scope);
+        else if (message.type === "purchase") setPurchase(message.scope);
         else {
           codeInProgress.current = null;
           setSession({ kind: "signedIn", token: message.token });
@@ -65,6 +66,20 @@ export function App({ page }: { page: Page }) {
       }),
     [exchange],
   );
+
+  useEffect(() => {
+    if (page.embedded) return;
+    const onHashChange = () => {
+      const taken = takeAccountFragment(location.href);
+      if (taken === null) return;
+      history.replaceState(history.state, "", taken.href);
+      if (taken.purchase !== null && page.purchaseUrl !== null) setPurchase(taken.purchase);
+      if (taken.code !== null) exchange(taken.code);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    onHashChange();
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [exchange, page.embedded, page.purchaseUrl]);
 
   const signOut = useCallback((notice: Notice) => {
     codeInProgress.current = null;
@@ -96,7 +111,7 @@ export function App({ page }: { page: Page }) {
           )}
         </header>
         <PurchaseView
-          key={token ?? "signed-out"}
+          key={JSON.stringify([token, purchase])}
           brand={page.brand.id}
           scope={purchase}
           token={token}

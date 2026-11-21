@@ -1,7 +1,10 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { hasCheckoutOffers } from "../../billing/checkout-offers";
 import {
+  type CheckoutOffer,
   type ConnectionRow,
+  checkoutOffers,
   checkouts,
   customers,
   plans,
@@ -30,6 +33,8 @@ import { polarPaymentMoney } from "./money";
 
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
 const metadata = z.record(z.string(), z.unknown()).default({});
+export const checkoutOffersMetadataKey = "ownkey_checkout_offers";
+const ownkeyCheckoutId = z.string().regex(/^chk_[0-9a-z]{1,40}$/);
 
 const polarCustomer = z.object({
   id: z.string().min(1).max(100),
@@ -122,6 +127,7 @@ interface PlanRef {
   activationLimit: number | null;
   renewalAmount: number | null;
   currency: string | null;
+  interval: "month" | "year" | null;
   supportInterval: "month" | "year" | null;
   supportIntervalCount: number | null;
 }
@@ -136,6 +142,7 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
       activationLimit: plans.activationLimit,
       renewalAmount: plans.renewalAmount,
       currency: plans.currency,
+      interval: plans.interval,
       supportInterval: plans.supportInterval,
       supportIntervalCount: plans.supportIntervalCount,
     })
@@ -173,8 +180,7 @@ async function checkoutOf(
   meta: Record<string, unknown>,
   providerCheckoutId: string | null | undefined,
 ): Promise<CheckoutRow | null> {
-  const id = meta.ownkey_checkout_id;
-  const byId = typeof id === "string" && /^chk_[0-9a-z]{1,40}$/.test(id) ? id : null;
+  const byId = ownkeyCheckoutId.safeParse(meta.ownkey_checkout_id).data ?? null;
   if (byId === null && !providerCheckoutId) return null;
   const [row] = await ctx.db
     .select()
@@ -190,6 +196,72 @@ async function checkoutOf(
     )
     .limit(1);
   return row ?? null;
+}
+
+async function paidCheckout(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  order: PolarOrder,
+): Promise<{ checkout: CheckoutRow | null; offer: CheckoutOffer | null }> {
+  const { metadata, checkout_id: providerId } = order;
+  let checkout = await checkoutOf(ctx, connection, metadata, providerId);
+  if (order.billing_reason !== "purchase" && order.billing_reason !== "subscription_create") {
+    return { checkout, offer: null };
+  }
+
+  const localId = metadata.ownkey_checkout_id;
+  const marked =
+    Object.hasOwn(metadata, checkoutOffersMetadataKey) ||
+    Object.hasOwn(order.subscription?.metadata ?? {}, checkoutOffersMetadataKey);
+  const validLocalId = ownkeyCheckoutId.safeParse(localId).data;
+  if (providerId && localId !== undefined && providerId !== checkout?.externalCheckoutId) {
+    const byProvider = await checkoutOf(ctx, connection, {}, providerId);
+    if (byProvider?.id === localId) checkout = byProvider;
+    else if (byProvider?.kind === "new") {
+      throw new PermanentError("Paid order checkout identities disagree");
+    }
+  }
+  if (!checkout) {
+    if (marked && !validLocalId && !providerId) {
+      throw new PermanentError("Paid offer has no checkout identity");
+    }
+    if (marked || validLocalId) throw new Error("Paid order checkout is not available yet");
+    return { checkout, offer: null };
+  }
+  if (checkout.kind !== "new") {
+    if (marked) throw new PermanentError("Paid offer did not match a new checkout");
+    return { checkout, offer: null };
+  }
+  if (
+    (localId !== undefined && localId !== checkout.id) ||
+    (providerId != null && providerId !== checkout.externalCheckoutId)
+  ) {
+    throw new PermanentError("Paid order checkout identities disagree");
+  }
+
+  const [snapshot] = (await hasCheckoutOffers(ctx.d1))
+    ? await ctx.db
+        .select()
+        .from(checkoutOffers)
+        .where(
+          and(eq(checkoutOffers.id, checkout.id), eq(checkoutOffers.sellerId, connection.sellerId)),
+        )
+    : [];
+  if (!snapshot) {
+    if (marked) throw new Error("Paid checkout offers are not available yet");
+    return { checkout, offer: null };
+  }
+  const offer =
+    order.product_id === null && snapshot.offers.length === 1
+      ? snapshot.offers[0]
+      : snapshot.offers.find((offered) => offered.productId === order.product_id);
+  if (!offer || offer.currency !== currencyCode(order.currency)) {
+    throw new PermanentError("Paid order did not select an offered product and currency");
+  }
+  if (checkout.status === "paid" && offer.planId !== checkout.planId) {
+    throw new PermanentError("Paid order selection differs from the recorded plan");
+  }
+  return { checkout, offer };
 }
 
 function statusOf(sub: PolarSubscription): "active" | "past_due" | "canceled" | "ended" {
@@ -413,7 +485,7 @@ async function orderPaid(
   reported: PolarOrder,
 ) {
   if (!reported.paid) return { statements: [], followUp: null };
-  const checkout = await checkoutOf(ctx, connection, reported.metadata, reported.checkout_id);
+  const { checkout, offer } = await paidCheckout(ctx, connection, reported);
   const order =
     checkout?.kind === "new" &&
     checkout.customerId === null &&
@@ -443,11 +515,22 @@ async function orderPaid(
         ? order.product_id === null
           ? null
           : await planOfPolarProduct(ctx, connection.id, order.product_id)
-        : await planRef(ctx, eq(plans.id, checkout.planId));
+        : await planRef(
+            ctx,
+            and(
+              eq(plans.id, offer?.planId ?? checkout.planId),
+              eq(plans.sellerId, s.sellerId),
+              eq(products.brandId, checkout.brandId),
+            ) as SQL,
+          );
     if (plan === null) {
       throw new PermanentError(`order ${order.id}: product ${order.product_id} has no plan`);
     }
-    out.push(...issueLicense(s, order, plan, paidAt));
+    const selected =
+      offer && plan.interval !== null
+        ? { ...plan, renewalAmount: offer.amount, currency: offer.currency }
+        : plan;
+    out.push(...issueLicense(s, order, selected, paidAt));
     license = licenseOfPolarOrder(s.sellerId, order.id);
   }
 
@@ -484,6 +567,7 @@ async function orderPaid(
       statement(
         s.d1,
         sql`UPDATE checkouts SET status = 'paid',
+            ${offer ? sql`plan_id = ${offer.planId}, amount = ${offer.amount}, currency = ${offer.currency},` : sql``}
             customer_id = coalesce(customer_id, ${customerOf(s, order.customer)}),
             license_id = coalesce(license_id, ${license}),
             updated_at = ${s.now}

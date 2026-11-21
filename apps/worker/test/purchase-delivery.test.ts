@@ -28,6 +28,7 @@ const buyer = "buyer@example.test";
 let world: PolarWorld;
 let queued: MailMessage[];
 let send: ReturnType<typeof captureMail>;
+let checkoutCalls: ReturnType<typeof fakeProviders>["calls"];
 let seq = 0;
 
 function captureMail() {
@@ -36,7 +37,7 @@ function captureMail() {
 
 beforeEach(async () => {
   world = await seedPolarWorld();
-  fakeProviders();
+  checkoutCalls = fakeProviders().calls;
   queued = [];
   seq = 0;
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
@@ -90,6 +91,9 @@ async function buy(email = buyer) {
   seq += 1;
   const result = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`);
   expect(result.status).toBe(200);
+  const product = checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body
+    .products[0];
+  if (typeof product !== "string") throw new Error("No product was offered by checkout");
   const at = new Date().toISOString();
   const orderId = `ord_purchase_${seq}`;
   const paid = event(
@@ -98,6 +102,7 @@ async function buy(email = buyer) {
       email,
       customerId: `pcus_${email}`,
       createdAt: at,
+      product,
       subscription: subscription(`sub_purchase_${seq}`, {
         modifiedAt: at,
         periodEnd: addInterval(at, "year", 1),
@@ -367,6 +372,7 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
 it.each([
   { account_url: destination, embed_origins: [`${site}:444`] },
   { account_url: "https://other.example/purchase/", embed_origins: ["https://other.example"] },
+  { account_url: `${destination}#`, embed_origins: [site] },
 ])("keeps the account email unless both brand and exact origin opt in", async (patch) => {
   expect(
     (await api(world.seller.admin, "PATCH", `/v1/brands/${world.brand.id}`, patch)).status,
@@ -381,4 +387,21 @@ it.each([
     headers: { "CF-Connecting-IP": clientIp() },
   });
   expect(await hosted.text()).not.toContain('"purchase_account_url"');
+});
+
+it("delivers a purchase email to the explicitly configured www domain", async () => {
+  const www = "https://www.ghostkit.example";
+  expect(
+    (
+      await api(world.seller.admin, "PATCH", `/v1/brands/${world.brand.id}`, {
+        account_url: `${www}/purchase/`,
+        embed_origins: [www],
+      })
+    ).status,
+  ).toBe(200);
+  const { mail } = await buy();
+  await consumeEmails([mail]);
+  const { link, scope } = mailLink();
+  expect(link.origin + link.pathname).toBe(`${www}/purchase/`);
+  expect(scope).not.toBe("");
 });

@@ -7,10 +7,10 @@ type Brand = typeof brands.$inferSelect;
 export function purchaseAccountUrl(brand: Brand): string | null {
   const url = URL.parse(brand.accountUrl ?? "");
   return url?.protocol === "https:" &&
-    url.hostname === brand.domain &&
+    url.hostname.replace(/^www\./, "") === brand.domain?.toLowerCase().replace(/^www\./, "") &&
     url.username === "" &&
     url.password === "" &&
-    url.hash === "" &&
+    !url.href.includes("#") &&
     brand.embedOrigins.includes(url.origin)
     ? url.href
     : null;

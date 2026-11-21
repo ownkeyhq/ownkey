@@ -58,11 +58,22 @@ export const checkoutOps = [
   defineOp({
     name: "checkouts.createForPlan",
     summary:
-      "Create a checkout for a new purchase on the brand's checkout connection. Omit email to let the buyer enter it in Polar. The paid order issues a new key.",
+      "Create a new Polar checkout with the path plan selected by default. The buyer can select any offered plan. Omit email to let the buyer enter it in Polar.",
     scope: "admin",
     input: z
       .object({
         plan: id("plan"),
+        alternate_plan_ids: z
+          .array(id("plan"))
+          .optional()
+          .describe("Ordered alternative plans of the same product. Exclude the default plan."),
+        return_url: z
+          .url({ protocol: /^https$/ })
+          .max(500)
+          .optional()
+          .describe(
+            "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
+          ),
         email: z
           .email()
           .max(254)
@@ -78,11 +89,14 @@ export const checkoutOps = [
     http: { method: "POST", path: "/v1/plans/{plan}/checkouts" },
     handler: async (ctx, input) =>
       toCheckout(
-        await createPlanCheckout(
-          ctx,
-          input.plan,
-          input.email === undefined ? undefined : { email: input.email, name: input.name ?? null },
-        ),
+        await createPlanCheckout(ctx, input.plan, {
+          alternatePlanIds: input.alternate_plan_ids,
+          returnUrl: input.return_url,
+          buyer:
+            input.email === undefined
+              ? undefined
+              : { email: input.email, name: input.name ?? null },
+        }),
       ),
   }),
   defineOp({

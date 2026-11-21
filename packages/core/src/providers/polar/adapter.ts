@@ -1,15 +1,16 @@
 import type { connections } from "../../db/schema";
 import { log } from "../../log";
 import type { Polar } from "./client";
-import { type PolarSubscription, polarSubscription } from "./events";
+import { checkoutOffersMetadataKey, type PolarSubscription, polarSubscription } from "./events";
 
 export interface PolarCheckoutInput {
   kind: "new" | "renewal";
-  productId: string;
-  price: { amount: number; currency: string };
+  offers: readonly { productId: string; amount: number; currency: string }[];
+  snapshot?: boolean;
   customer?: { id: string; email: string; name: string | null } | undefined;
   ownkeyCheckoutId: string;
   successUrl: string | null;
+  returnUrl?: string | undefined;
 }
 
 export interface PolarCheckout {
@@ -22,9 +23,24 @@ export async function createPolarCheckout(
   polar: Polar,
   input: PolarCheckoutInput,
 ): Promise<PolarCheckout> {
-  const body: Record<string, unknown> = {
-    products: [input.productId],
-    metadata: { ownkey_checkout_id: input.ownkeyCheckoutId },
+  const body = {
+    products: input.offers.map((offer) => offer.productId),
+    prices: Object.fromEntries(
+      input.offers.map((offer) => [
+        offer.productId,
+        [
+          {
+            amount_type: "fixed",
+            price_amount: offer.amount,
+            price_currency: offer.currency.toLowerCase(),
+          },
+        ],
+      ]),
+    ),
+    metadata: {
+      ownkey_checkout_id: input.ownkeyCheckoutId,
+      ...(input.snapshot ? { [checkoutOffersMetadataKey]: 1 } : {}),
+    },
     allow_discount_codes: input.kind === "new",
     allow_trial: false,
     ...(input.customer
@@ -35,17 +51,15 @@ export async function createPolarCheckout(
         }
       : {}),
     ...(input.successUrl ? { success_url: input.successUrl } : {}),
+    ...(input.returnUrl ? { return_url: input.returnUrl } : {}),
   };
-  body.prices = {
-    [input.productId]: [
-      {
-        amount_type: "fixed",
-        price_amount: input.price.amount,
-        price_currency: input.price.currency.toLowerCase(),
-      },
-    ],
-  };
-  const out = await polar.request<PolarCheckout>("POST", "/v1/checkouts/", body);
+  const out = await polar.request<PolarCheckout>(
+    "POST",
+    "/v1/checkouts/",
+    body,
+    undefined,
+    input.kind === "new" ? "2026-04" : undefined,
+  );
   return { id: out.id, url: out.url, expires_at: out.expires_at };
 }
 

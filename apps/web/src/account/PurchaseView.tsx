@@ -12,8 +12,7 @@ type Load =
 const install = {
   plugin:
     "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
-  theme:
-    "In WordPress, go to Appearance → Themes → Add New Theme → Upload Theme. Upload the ZIP and activate the theme.",
+  theme: "Open your site's theme settings, upload the ZIP, and activate the theme.",
   app: "Unzip the download and follow the product’s installation instructions.",
 };
 

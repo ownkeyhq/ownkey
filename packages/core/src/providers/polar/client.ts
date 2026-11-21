@@ -19,6 +19,7 @@ export class Polar {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
+    version?: "2026-04",
   ): Promise<T> {
     const url = `${bases[this.mode]}${path}`;
     for (let attempt = 0; ; attempt++) {
@@ -29,6 +30,7 @@ export class Polar {
         headers: {
           Authorization: `Bearer ${this.token}`,
           Accept: "application/json",
+          ...(version === undefined ? {} : { "Polar-Version": version }),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
