@@ -608,6 +608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/imports/edd/licenses/{license}/activations/{source_site}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a verified cutover observation to one imported EDD site activation. */
+        post: operations["imports.edd.reconcileActivation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/products/{product_id}/edd-legacy": {
         parameters: {
             query?: never;
@@ -3893,6 +3910,72 @@ export interface operations {
                         at: string;
                         /** Format: date-time */
                         payment_covered_through: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome: "applied" | "replayed";
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "imports.edd.reconcileActivation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+                source_site: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description EDD source id */
+                    source: string;
+                    /** @description brand id */
+                    brand: string;
+                    store_slug: string;
+                    source_license: string;
+                    /** @description product id */
+                    product: string;
+                    expected: {
+                        /** @description activation id */
+                        id: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        deactivated_at: string | null;
+                    } | null;
+                    observed: {
+                        site_url: string;
+                        active: boolean;
+                        /** Format: date-time */
+                        at: string;
                     };
                 };
             };
