@@ -1,5 +1,5 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
-import { hashApiKey } from "@ownkey/core";
+import { generateApiKey, hashApiKey } from "@ownkey/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { app } from "../src/app";
 import edge from "../src/edd-legacy-edge";
@@ -15,7 +15,8 @@ const item = "101";
 const zip = "synthetic plugin ZIP";
 const noPackage = { new_version: "2.0.0", sections: {}, package: "", download_link: "" };
 let admin: string;
-let proxy: string;
+let shared: string;
+let dedicated: string;
 let unregistered: string;
 let path: string;
 let foreignPath: string;
@@ -44,7 +45,10 @@ function rest(token: string | null, overrides = {}, route = path, bindings = wor
   return app.fetch(
     new Request(`${origin}${route}`, {
       method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: {
+        "X-Ownkey-Client-IP": "203.0.113.10",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ action: "get_version", key, site_url: site, ...overrides }),
     }),
     bindings,
@@ -70,20 +74,23 @@ beforeAll(async () => {
   const foreign = await seedCatalog(await seedSeller(), "-bridge-foreign");
   path = `/v1/products/${product.id}/edd-legacy`;
   foreignPath = `/v1/products/${foreign.product.id}/edd-legacy`;
-  proxy = (await api(admin, "POST", "/v1/api-keys", { name: "Bridge", scope: "proxy" })).body.key;
+  shared = (await api(admin, "POST", "/v1/api-keys", { name: "Shared", scope: "proxy" })).body.key;
+  dedicated = (await api(admin, "POST", "/v1/api-keys", { name: "Bridge", scope: "proxy" })).body
+    .key;
   unregistered = (await api(admin, "POST", "/v1/api-keys", { name: "Other", scope: "proxy" })).body
     .key;
   workerEnv = {
     ...env,
     EDD_LEGACY_ENABLED: "true",
-    TRUSTED_PROXY_KEY_SHA256: await hashApiKey(proxy),
+    TRUSTED_PROXY_KEY_SHA256: await hashApiKey(shared),
+    EDD_LEGACY_PROXY_KEY_SHA256: await hashApiKey(dedicated),
   };
   edgeEnv = {
     EDD_LEGACY_ENABLED: "true",
     EDD_LEGACY_ORIGIN: legacyOrigin,
     EDD_LEGACY_API_ORIGIN: origin,
     EDD_LEGACY_PRODUCTS: JSON.stringify({ [item]: product.id }),
-    EDD_LEGACY_PROXY_KEY: proxy,
+    EDD_LEGACY_PROXY_KEY: dedicated,
   };
   await env.DB.batch([
     env.DB.prepare(
@@ -120,22 +127,55 @@ it("ships with both bridge entry points off and the legacy edge log sinks disabl
   });
 });
 
-it("restricts the disabled-by-default REST operation to the registered same-seller proxy", async () => {
-  expect((await rest(null)).status).toBe(401);
-  expect((await rest(admin)).status).toBe(403);
-  expect((await rest(unregistered)).status).toBe(403);
-  expect((await rest(proxy, {}, path, { ...workerEnv, EDD_LEGACY_ENABLED: "false" })).status).toBe(
-    404,
-  );
-  const foreign = await rest(proxy, {}, foreignPath);
-  expect(foreign.status).toBe(404);
-  expect(await foreign.json()).toEqual({ error: { code: "not_found", message: "Not found" } });
+it("accepts shared and dedicated registrations only for their seller with the bridge enabled", async () => {
+  for (const token of [shared, dedicated]) {
+    const allowed = await rest(token);
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toEqual(noPackage);
+    expect(
+      (await rest(token, {}, path, { ...workerEnv, EDD_LEGACY_ENABLED: "false" })).status,
+    ).toBe(404);
+    const foreign = await rest(token, {}, foreignPath);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toEqual({ error: { code: "not_found", message: "Not found" } });
+  }
+  expect(
+    (await rest(dedicated, {}, path, { ...workerEnv, TRUSTED_PROXY_KEY_SHA256: "" })).status,
+  ).toBe(200);
+});
+
+it("requires a registered, current proxy bearer even when the forwarded IP is present", async () => {
+  const revoked = await api(admin, "POST", "/v1/api-keys", { name: "Revoked", scope: "proxy" });
+  expect(revoked.status).toBe(200);
+  expect((await api(admin, "POST", `/v1/api-keys/${revoked.body.id}/revoke`)).status).toBe(200);
+
+  const unknown = generateApiKey("test");
+  const wrongMode = dedicated.replace("ok_test_", "ok_live_");
+  const dedicatedHash = await hashApiKey(dedicated);
+  for (const [token, registration, status, code] of [
+    [null, dedicatedHash, 401, "missing_key"],
+    [unregistered, dedicatedHash, 403, "forbidden"],
+    ["invalid", await hashApiKey("invalid"), 401, "invalid_key"],
+    [dedicated, "disabled", 403, "forbidden"],
+    [dedicated, `${dedicatedHash} `, 403, "forbidden"],
+    [admin, await hashApiKey(admin), 403, "forbidden"],
+    [unknown, await hashApiKey(unknown), 401, "invalid_key"],
+    [revoked.body.key, await hashApiKey(revoked.body.key), 401, "invalid_key"],
+    [wrongMode, await hashApiKey(wrongMode), 401, "wrong_key_mode"],
+  ] as const) {
+    const result = await rest(token, {}, path, {
+      ...workerEnv,
+      EDD_LEGACY_PROXY_KEY_SHA256: registration,
+    });
+    expect(result.status).toBe(status);
+    expect(await result.json()).toMatchObject({ error: { code } });
+  }
 });
 
 it("shares the public WordPress key limiter for whitespace and case variants", async () => {
   const limit = vi.fn(async (_: { key: string }) => ({ success: false }));
   const bindings = { ...workerEnv, PUBLIC_KEY_LIMIT: { limit } };
-  expect((await rest(proxy, { key: " synthetic-edd- key " }, path, bindings)).status).toBe(429);
+  expect((await rest(dedicated, { key: " synthetic-edd- key " }, path, bindings)).status).toBe(429);
   const wp = await app.fetch(
     new Request(
       `${origin}${path.replace("/v1/products/", "/wp/v1/").replace("/edd-legacy", "/update")}`,
@@ -150,6 +190,37 @@ it("shares the public WordPress key limiter for whitespace and case variants", a
   expect(wp.status).toBe(429);
   expect(limit.mock.calls).toHaveLength(2);
   expect(limit.mock.calls[0]).toEqual(limit.mock.calls[1]);
+});
+
+it("limits the dedicated proxy before D1 and uses the forwarded client IP after admission", async () => {
+  const proxyLimit = vi.fn(async (_: { key: string }) => ({ success: false }));
+  const ipLimit = vi.fn(async (_: { key: string }) => ({ success: false }));
+  const bindings = { ...workerEnv, PUBLIC_IP_LIMIT: { limit: ipLimit } };
+  const prepare = vi.fn(() => {
+    throw new Error("Rate-limited requests must not reach D1");
+  });
+  const db = new Proxy(env.DB, {
+    get: (target, property) => (property === "prepare" ? prepare : Reflect.get(target, property)),
+  });
+  const denied = await rest(dedicated, {}, path, {
+    ...bindings,
+    DB: db,
+    PUBLIC_PROXY_LIMIT: { limit: proxyLimit },
+  });
+  expect(denied.status).toBe(429);
+  expect(proxyLimit).toHaveBeenCalledOnce();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(ipLimit).not.toHaveBeenCalled();
+
+  expect((await rest(dedicated, {}, path, bindings)).status).toBe(429);
+  const publicUpdate = new Request(`${origin}${path.replace("/edd-legacy", "/update")}`, {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "203.0.113.10" },
+    body: JSON.stringify({ key }),
+  });
+  expect((await app.fetch(publicUpdate, bindings, createExecutionContext())).status).toBe(429);
+  expect(ipLimit.mock.calls).toHaveLength(2);
+  expect(ipLimit.mock.calls[0]).toEqual(ipLimit.mock.calls[1]);
 });
 
 it("issues an EDD package after activation and revalidates the exact row on redemption", async () => {

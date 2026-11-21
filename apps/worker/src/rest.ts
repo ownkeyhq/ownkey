@@ -92,7 +92,6 @@ async function customerAuth(c: Context<AppEnv>): Promise<Refusal | null> {
 }
 
 export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): void {
-  const authorize = which === "proxy" ? secretKeyAuth(true) : null;
   for (const op of registry.values()) {
     if (mountOf(op) !== which) continue;
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
@@ -121,7 +120,9 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
         throw error;
       }
     };
-    if (authorize) app.on(op.http.method, honoPath, authorize, handle);
-    else app.on(op.http.method, honoPath, handle);
+    if (which === "proxy") {
+      const authorize = secretKeyAuth(op.name === "licenses.eddLegacy" ? "eddLegacy" : "shared");
+      app.on(op.http.method, honoPath, authorize, handle);
+    } else app.on(op.http.method, honoPath, handle);
   }
 }

@@ -544,11 +544,21 @@ for the full configured 72-hour lifetime after the last EDD package link is issu
 
 Configure the legacy HTTPS origin and the canonical Ownkey API HTTPS origin as
 different origins. Set `EDD_LEGACY_PRODUCTS` to a JSON object mapping EDD item IDs
-to Ownkey product IDs owned by one seller. The edge Worker uses the
-`EDD_LEGACY_PROXY_KEY` secret. The API Worker authenticates that seller's proxy key
-against its existing `TRUSTED_PROXY_KEY_SHA256` registration. The adapter copies
-Cloudflare's incoming client IP to the registered forwarding header. Cloudflare can
-substitute its own IP on a Worker request crossing zones.
+to Ownkey product IDs owned by one seller. Issue a separate seller API key with
+scope `proxy` in the matching environment. Keep its one-time value in the secret
+store and configure it as `EDD_LEGACY_PROXY_KEY` on the edge Worker. Compute the
+lowercase SHA-256 hex digest of the exact key bytes with no trailing newline.
+Pass the value and the digest through secret input or a protected pipe, with
+shell tracing off. For the production API deployment, store only the digest in
+the GitHub Actions secret `EDD_LEGACY_PROXY_KEY_SHA256`. For staging, pass the
+digest in the environment of `scripts/deploy.sh staging`. An empty digest
+disables the separate registration. The API accepts it only for
+`licenses.eddLegacy` and checks the key's mode, proxy scope, revocation status
+and product ownership. Keep the existing `TRUSTED_PROXY_KEY_SHA256` registration
+in place for its current clients. The bridge also accepts that shared proxy.
+
+The adapter copies Cloudflare's incoming client IP to the registered forwarding
+header. Cloudflare can substitute its own IP on a Worker request crossing zones.
 [Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
 
 Use a Cloudflare Worker Route over the existing legacy origin. The adapter preserves
