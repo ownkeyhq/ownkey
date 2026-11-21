@@ -565,8 +565,8 @@ pnpm install --frozen-lockfile
 pnpm --dir apps/worker exec wrangler deploy --config wrangler.edd-legacy.jsonc --dry-run
 ```
 
-For the dormant release, use the protected environment described below and run
-**Deploy EDD Worker** from `main` in GitHub Actions with `mode=dormant`.
+For the first dormant release, run **Deploy EDD Worker** from `main` in GitHub Actions
+with `mode=dormant`. The workflow reads the repository Actions secrets.
 Dispatch a new run if `main` advances before deployment. The workflow publishes only when
 Cloudflare confirms that the Worker is absent. This prevents the dormant configuration from
 replacing a running bridge. After the run succeeds, open
