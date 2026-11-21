@@ -45,12 +45,13 @@ try {
 if (
   !products || typeof products !== "object" || Array.isArray(products) ||
   Object.keys(products).length !== 3 ||
+  new Set(Object.values(products)).size !== 3 ||
   !Object.entries(products).every(([item, product]) =>
     /^[1-9][0-9]{0,15}$/.test(item) &&
     typeof product === "string" && /^prd_[0-9a-z]{1,40}$/.test(product)
   )
 ) {
-  process.stderr.write("EDD_LEGACY_PRODUCTS must map exactly three EDD item IDs to Ownkey product IDs.\n");
+  process.stderr.write("EDD_LEGACY_PRODUCTS must map three EDD item IDs to three distinct Ownkey products.\n");
   process.exit(1);
 }
 fs.writeFileSync(process.argv[2], JSON.stringify({
