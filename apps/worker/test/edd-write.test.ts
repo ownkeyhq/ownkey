@@ -3003,6 +3003,275 @@ describe("rule-18: EDD cutover catch-up", () => {
   );
 });
 
+describe("rule-18: EDD activation reconciliation", () => {
+  const observedAt = "2026-05-17T00:00:00.000Z";
+  const conflict = { status: 409, body: { error: { code: "conflict" } } };
+
+  async function fixture() {
+    const world = await seed();
+    await world.write();
+    const before = await stored(world.sellerId);
+    const [[license]] = before;
+    if (!license) throw new Error("Missing fixture license");
+    const request = {
+      source: world.connectionId,
+      brand: world.brandId,
+      store_slug: "edd-fixture",
+      source_license: "10",
+      product: world.productId,
+      expected: null as { id: string; updated_at: string; deactivated_at: string | null } | null,
+      observed: {
+        site_url: "https://www.synthetic.example.com/Site/",
+        active: true,
+        at: observedAt,
+      },
+    };
+    const path = (sourceSite = "3") =>
+      `/v1/imports/edd/licenses/${license.id}/activations/${sourceSite}/reconcile`;
+    return {
+      world,
+      license,
+      before,
+      request,
+      path,
+      submit: (input: unknown = request, sourceSite?: string) =>
+        api(world.seller.admin, "POST", path(sourceSite), input),
+      state: () => stored(world.sellerId),
+    };
+  }
+
+  it.each([
+    {
+      active: true,
+      url: "https://www.synthetic.example.com/Site/",
+      normalized: "synthetic.example.com/Site",
+      kind: "production",
+    },
+    {
+      active: false,
+      url: "localhost:8080/test/",
+      normalized: "localhost:8080/test",
+      kind: "local",
+    },
+  ])(
+    "inserts and replays one exact source row with active=$active",
+    async ({ active, url, normalized, kind }) => {
+      const f = await fixture();
+      const updated = snapshot().input;
+      updated.activations.push({
+        id: "3",
+        license_id: "10",
+        site_name: url,
+        activated: active ? "1" : "0",
+        is_local: "0",
+      });
+      expect(
+        await f.world.write({ ...f.world.request, snapshot: JSON.stringify(updated) }),
+      ).toMatchObject({
+        licenses: [{ outcome: "replayed", licenseId: f.license.id }],
+      });
+      expect(await f.state()).toEqual(f.before);
+
+      const request = { ...f.request, observed: { ...f.request.observed, site_url: url, active } };
+      const results = await Promise.all([f.submit(request), f.submit(request)]);
+      expect(results.map(({ status }) => status)).toEqual([200, 200]);
+      expect(results.map(({ body }) => body.outcome).sort()).toEqual(["applied", "replayed"]);
+      const after = await f.state();
+      expect(after).toEqual([
+        ...f.before.slice(0, 3),
+        [
+          ...f.before[3],
+          {
+            id: expect.stringMatching(/^act_/),
+            sellerId: f.world.sellerId,
+            licenseId: f.license.id,
+            productId: f.world.productId,
+            instanceId: "edd-3",
+            kind,
+            siteUrl: url,
+            siteUrlNormalized: normalized,
+            fingerprintHash: null,
+            reportedEnvironment: null,
+            firstSeenAt: observedAt,
+            lastSeenAt: observedAt,
+            createdAt: observedAt,
+            updatedAt: observedAt,
+            deactivatedAt: active ? null : observedAt,
+          },
+        ],
+        ...f.before.slice(4),
+      ]);
+      expect(await f.submit(request)).toMatchObject({ status: 200, body: { outcome: "replayed" } });
+      expect(await f.state()).toEqual(after);
+    },
+  );
+
+  it.each([
+    { sourceSite: "1", active: false },
+    { sourceSite: "2", active: true },
+  ])(
+    "changes only the exact historical edd-$sourceSite row to active=$active",
+    async ({ sourceSite, active }) => {
+      const f = await fixture();
+      const prior = f.before[3].find((row) => row.instanceId === `edd-${sourceSite}`);
+      if (!prior) throw new Error("Missing fixture activation");
+      const request = {
+        ...f.request,
+        expected: {
+          id: prior.id,
+          updated_at: prior.updatedAt,
+          deactivated_at: prior.deactivatedAt,
+        },
+        observed: { ...f.request.observed, site_url: `http://${prior.siteUrlNormalized}`, active },
+      };
+      expect(await f.submit(request, sourceSite)).toMatchObject({
+        status: 200,
+        body: { outcome: "applied" },
+      });
+      const after = await f.state();
+      expect(after).toEqual([
+        ...f.before.slice(0, 3),
+        f.before[3].map((row) =>
+          row.id === prior.id
+            ? {
+                ...row,
+                lastSeenAt: observedAt,
+                updatedAt: observedAt,
+                deactivatedAt: active ? null : observedAt,
+              }
+            : row,
+        ),
+        ...f.before.slice(4),
+      ]);
+      expect(await f.submit(request, sourceSite)).toMatchObject({
+        status: 200,
+        body: { outcome: "replayed" },
+      });
+      expect(await f.state()).toEqual(after);
+    },
+  );
+
+  it("refuses stale evidence and an intervening write without touching any row", async () => {
+    const f = await fixture();
+    const [prior] = f.before[3];
+    if (!prior) throw new Error("Missing fixture activation");
+    const request = {
+      ...f.request,
+      expected: { id: prior.id, updated_at: prior.updatedAt, deactivated_at: prior.deactivatedAt },
+      observed: { site_url: prior.siteUrl, active: false, at: observedAt },
+    };
+    expect(await f.submit({ ...f.request, observed: { ...f.request.observed, at } })).toMatchObject(
+      conflict,
+    );
+    expect(
+      await f.submit({ ...request, observed: { ...request.observed, at } }, "1"),
+    ).toMatchObject(conflict);
+    expect(await f.state()).toEqual(f.before);
+    await db
+      .update(activations)
+      .set({ updatedAt: "2026-05-18T00:00:00.000Z" })
+      .where(eq(activations.id, prior.id));
+    const changed = await f.state();
+    expect(await f.submit(request, "1")).toMatchObject(conflict);
+    expect(await f.state()).toEqual(changed);
+  });
+
+  it("refuses a changed instance identity and another active row for the normalized URL", async () => {
+    const f = await fixture();
+    const [active, inactive] = f.before[3];
+    if (!active || !inactive) throw new Error("Missing fixture activations");
+    expect(await f.submit(f.request, "1")).toMatchObject(conflict);
+    for (const desired of [true, false]) {
+      const observed = {
+        ...f.request.observed,
+        site_url: `http://${active.siteUrlNormalized}`,
+        active: desired,
+      };
+      expect(await f.submit({ ...f.request, observed })).toMatchObject(conflict);
+    }
+    expect(
+      await f.submit(
+        {
+          ...f.request,
+          expected: {
+            id: inactive.id,
+            updated_at: inactive.updatedAt,
+            deactivated_at: inactive.deactivatedAt,
+          },
+        },
+        "2",
+      ),
+    ).toMatchObject(conflict);
+    expect(await f.state()).toEqual(f.before);
+  });
+
+  it("requires the exact registered source, license and product under an admin key", async () => {
+    const f = await fixture();
+    const foreign = await seedSeller();
+    expect(await api(foreign.admin, "POST", f.path(), f.request)).toMatchObject(conflict);
+    expect(await api(f.world.seller.read, "POST", f.path(), f.request)).toMatchObject({
+      status: 403,
+    });
+    const otherSource = await f.world.otherStore();
+    for (const difference of [
+      { source: otherSource, store_slug: "other-edd-fixture" },
+      { brand: "brd_other" },
+      { store_slug: "other-slug" },
+      { source_license: "11" },
+      { product: "prd_other" },
+    ]) {
+      expect(await f.submit({ ...f.request, ...difference })).toMatchObject(conflict);
+    }
+    expect(await f.state()).toEqual(f.before);
+    await db.insert(externalRefs).values({
+      sellerId: f.world.sellerId,
+      connectionId: f.world.connectionId,
+      kind: "edd-license",
+      externalId: "11",
+      targetId: f.license.id,
+    });
+    const ambiguous = await f.state();
+    expect(await f.submit()).toMatchObject(conflict);
+    expect(await f.state()).toEqual(ambiguous);
+  });
+
+  it("commits only one of two distinct source IDs claimed for the same active site", async () => {
+    const f = await fixture();
+    const requests = ["3", "4"];
+    const results = await Promise.all(requests.map((id) => f.submit(f.request, id)));
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const winner = requests.find((_, i) => results[i]?.status === 200);
+    const loser = requests.find((_, i) => results[i]?.status === 409);
+    const after = await f.state();
+    const added = after[3].slice(f.before[3].length);
+    expect(added).toMatchObject([{ instanceId: `edd-${winner}`, deactivatedAt: null }]);
+    expect(await f.submit(f.request, winner)).toMatchObject({
+      status: 200,
+      body: { outcome: "replayed" },
+    });
+    expect(await f.submit(f.request, loser)).toMatchObject(conflict);
+    expect(await f.state()).toEqual(after);
+  });
+
+  it("rejects missing, unsafe and future observations at the REST boundary", async () => {
+    const f = await fixture();
+    for (const request of [
+      {},
+      {
+        ...f.request,
+        observed: { ...f.request.observed, site_url: "https://example.test/?private=value" },
+      },
+      { ...f.request, observed: { ...f.request.observed, at: "2099-01-01T00:00:00.000Z" } },
+    ]) {
+      expect(await f.submit(request)).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid_input" } },
+      });
+    }
+    expect(await f.state()).toEqual(f.before);
+  });
+});
+
 describe("EDD import registry boundary", () => {
   it("plans without writes and provisions only selected buyers on the job seller", async () => {
     const world = await seed();
