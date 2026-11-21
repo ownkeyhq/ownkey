@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { publicBrand, purchaseAccountUrl } from "../account/brand";
-import { findPurchase, purchaseAsset, validatePurchaseScope } from "../account/purchase";
+import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../account/downloads";
+import { findPurchase, validatePurchaseScope } from "../account/purchase";
 import { checkDownload } from "../downloads/access";
 import type { OpContext } from "./context";
 import { createRegistry, defineOp, Refusal } from "./registry";
@@ -30,6 +31,7 @@ export const purchaseRegistry = createRegistry([
           reference: z.string(),
           state: linkState,
           download_url: z.string().nullable(),
+          bundle_downloads: z.array(bundleDownloadOut.extend({ url: z.string() })).nullable(),
         })
         .nullable(),
     }),
@@ -43,7 +45,19 @@ export const purchaseRegistry = createRegistry([
       if (scope === null) return { purchase: null };
       const row = await findPurchase(ctx, scope.brand, scope.licenseId);
       if (row === null) return { purchase: null };
-      const zip = scope.zip;
+      const download = scope.download;
+      const bundle =
+        download?.kind === "bundle" && row.plan.kind === "bundle"
+          ? await Promise.all(
+              (download.valid ? await bundleDownloads(ctx, row.license, row.plan, now) : []).map(
+                async ({ assetId, file }) => ({
+                  ...file,
+                  url: await downloadUrl(ctx, scope.licenseId, assetId, download.expiresAt),
+                }),
+              ),
+            )
+          : null;
+      const zip = download?.kind === "zip" ? download : null;
       const access = zip?.valid
         ? await checkDownload(ctx.db, zip.assetId, scope.licenseId, now, scope.brand.sellerId)
         : null;
@@ -52,17 +66,19 @@ export const purchaseRegistry = createRegistry([
         access.asset.productId === row.license.productId &&
         access.asset.filename.toLowerCase().endsWith(".zip") &&
         (await ctx.files.head(access.asset.r2Key)) !== null;
-      const state: z.infer<typeof linkState> = available
-        ? "ready"
-        : zip?.valid === false
-          ? "expired"
-          : "unavailable";
+      const state: z.infer<typeof linkState> =
+        available || (bundle !== null && bundle.length > 0)
+          ? "ready"
+          : download?.valid === false
+            ? "expired"
+            : "unavailable";
       return {
         purchase: {
           product: { name: row.name, kind: row.kind },
           reference: scope.reference,
           state,
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
+          bundle_downloads: bundle,
         },
       };
     },
@@ -79,6 +95,7 @@ export const purchaseRegistry = createRegistry([
           id: z.string(),
           key: z.string(),
           downloadable: z.boolean(),
+          bundle_downloads: z.array(bundleDownloadOut).nullable(),
         })
         .nullable(),
     }),
@@ -91,13 +108,20 @@ export const purchaseRegistry = createRegistry([
       }
       const row = await findPurchase(ctx, scope.brand, scope.licenseId, ctx.auth.customerId);
       if (row === null) return { purchase: null };
-      const asset = await purchaseAsset(ctx, row.license, now);
+      const bundle =
+        row.plan.kind === "bundle" ? await bundleDownloads(ctx, row.license, row.plan, now) : null;
+      const asset =
+        bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
       return {
         purchase: {
           product: { name: row.name, kind: row.kind },
           id: row.license.id,
           key: row.license.key,
-          downloadable: asset !== null && (await ctx.files.head(asset.r2Key)) !== null,
+          downloadable:
+            bundle === null
+              ? asset !== null && (await ctx.files.head(asset.r2Key)) !== null
+              : bundle.length > 0,
+          bundle_downloads: bundle?.map(({ file }) => file) ?? null,
         },
       };
     },

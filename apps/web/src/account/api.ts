@@ -3,6 +3,7 @@ import { parseResponse } from "../shared/errors.ts";
 
 export type Account = Output<"account.get">;
 export type License = Account["licenses"][number];
+export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
 
 type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
 export type PurchaseLink = {
@@ -10,12 +11,14 @@ export type PurchaseLink = {
   reference: string;
   state: "ready" | "expired" | "unavailable";
   download_url: string | null;
+  bundle_downloads: (BundleDownload & { url: string })[] | null;
 };
 export type PurchaseLicense = {
   product: PurchaseProduct;
   id: string;
   key: string;
   downloadable: boolean;
+  bundle_downloads: BundleDownload[] | null;
 };
 
 async function call(method: "GET" | "POST", path: string, token: string | null, body?: object) {
@@ -52,10 +55,10 @@ export const api = {
     call("POST", `/v1/account/activations/${id(activation)}/deactivate`, token, {}) as Promise<
       Output<"account.deactivateSite">
     >,
-  downloadLink: (token: string, license: string) =>
-    call("POST", `/v1/account/licenses/${id(license)}/download-link`, token, {}) as Promise<
-      Output<"account.downloadLink">
-    >,
+  downloadLink: (token: string, license: string, product?: string) =>
+    call("POST", `/v1/account/licenses/${id(license)}/download-link`, token, {
+      product,
+    }) as Promise<Output<"account.downloadLink">>,
   renew: (token: string, license: string) =>
     call("POST", `/v1/account/licenses/${id(license)}/renew`, token, {}) as Promise<
       Output<"account.renew">

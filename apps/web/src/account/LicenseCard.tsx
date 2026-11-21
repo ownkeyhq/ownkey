@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { formatDate } from "../shared/format.ts";
 import { api, type License } from "./api.ts";
+import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
 
 const statusWord = {
@@ -12,7 +13,7 @@ const statusWord = {
 
 const kindWord = { production: "Production", staging: "Staging", local: "Local" } as const;
 
-type Action = "download" | "renew" | "manage" | `site:${string}`;
+type Action = "download" | "renew" | "manage" | `site:${string}` | `download:${string}`;
 type Blocked = { url: string; label: string } | null;
 
 export function LicenseCard({
@@ -129,6 +130,20 @@ export function LicenseCard({
           </ul>
         )}
       </div>
+
+      {license.bundle_downloads && license.bundle_downloads.length > 0 && (
+        <BundleDownloads
+          downloads={license.bundle_downloads}
+          busy={busy?.startsWith("download:") ? busy.slice("download:".length) : null}
+          disabled={busy !== null}
+          onDownload={(product) =>
+            run(`download:${product}`, async () => {
+              const { url } = await api.downloadLink(token, license.id, product);
+              location.assign(url);
+            })
+          }
+        />
+      )}
 
       {hasActions && (
         <div className="row license-actions">

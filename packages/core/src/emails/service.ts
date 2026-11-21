@@ -2,7 +2,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { accountUrlOf, purchaseAccountUrl } from "../account/brand";
 import { purchaseEmailUrl } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
-import { brands, emails, licenses, products } from "../db/schema";
+import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
@@ -101,9 +101,10 @@ async function render(
     if (row.licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
     const [license] = await ctx.db
-      .select({ license: licenses, productName: products.name })
+      .select({ license: licenses, productName: products.name, planKind: plans.kind })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
+      .innerJoin(plans, eq(plans.id, licenses.planId))
       .where(
         and(
           eq(licenses.id, row.licenseId),
@@ -120,8 +121,9 @@ async function render(
         brandName: brand.name,
         productName: license.productName,
         key: license.license.key,
-        url: await purchaseEmailUrl(ctx, brand, destination, license.license),
+        url: await purchaseEmailUrl(ctx, brand, destination, license.license, license.planKind),
         canReply: brand.fromEmail !== null,
+        bundle: license.planKind === "bundle",
       });
     }
     return licenseIssued({

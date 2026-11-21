@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
 import { api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
+import { BundleDownloads } from "./BundleDownloads.tsx";
 
 type Load =
   | { kind: "loading" }
@@ -30,7 +31,7 @@ export function PurchaseView({
   signIn: (reference: string, secondary: boolean) => ReactNode;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const action = useRef<AbortController | null>(null);
   const loading = load.kind === "loading";
@@ -65,18 +66,20 @@ export function PurchaseView({
 
   const recheck = () => setLoad({ kind: "loading" });
 
-  const download = async () => {
+  const download = async (productId?: string) => {
     if (action.current !== null || load.kind === "loading" || load.kind === "failed") return;
     const controller = new AbortController();
     action.current = controller;
-    setBusy(true);
+    setBusy(productId ?? "single");
     setDownloadFailed(false);
     try {
       const url =
         load.kind === "license" && load.purchase !== null && token !== null
-          ? (await api.downloadLink(token, load.purchase.id)).url
+          ? (await api.downloadLink(token, load.purchase.id, productId)).url
           : load.kind === "link"
-            ? load.purchase?.download_url
+            ? productId === undefined
+              ? load.purchase?.download_url
+              : load.purchase?.bundle_downloads?.find((file) => file.product_id === productId)?.url
             : null;
       if (!url || controller.signal.aborted) return;
       const response = await fetch(url, {
@@ -100,7 +103,7 @@ export function PurchaseView({
       }
     } finally {
       action.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setBusy(null);
     }
   };
 
@@ -138,6 +141,7 @@ export function PurchaseView({
   }
 
   const product = load.purchase.product;
+  const bundle = load.purchase.bundle_downloads;
   const available =
     load.kind === "link" ? load.purchase.state === "ready" : load.purchase.downloadable;
   return (
@@ -145,14 +149,23 @@ export function PurchaseView({
       <h1 className="wrap">{product.name}</h1>
       {available ? (
         <div>
-          <button
-            type="button"
-            className="btn btn-primary purchase-download"
-            disabled={busy}
-            onClick={download}
-          >
-            {busy ? "Preparing download…" : `Download ${product.name}`}
-          </button>
+          {bundle ? (
+            <BundleDownloads
+              downloads={bundle}
+              busy={busy}
+              disabled={busy !== null}
+              onDownload={download}
+            />
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary purchase-download"
+              disabled={busy !== null}
+              onClick={() => download()}
+            >
+              {busy ? "Preparing download…" : `Download ${product.name}`}
+            </button>
+          )}
           {downloadFailed && (
             <p role="status" className="muted">
               The download did not start. Try again.
@@ -163,7 +176,9 @@ export function PurchaseView({
         <p role="status" className="notice">
           {load.kind === "link" && load.purchase.state === "expired"
             ? "This download link expired."
-            : "The ZIP is currently unavailable."}
+            : bundle
+              ? "The bundle downloads are currently unavailable."
+              : "The ZIP is currently unavailable."}
         </p>
       )}
       {available && (

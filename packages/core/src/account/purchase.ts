@@ -1,16 +1,17 @@
 import { and, eq } from "drizzle-orm";
 import { open, seal } from "../crypto/secretbox";
-import { type brands, licenses, products } from "../db/schema";
-import { checkDownload } from "../downloads/access";
+import { type brands, licenses, plans, products } from "../db/schema";
 import { downloadLinkSeconds, signDownload, verifyDownload } from "../downloads/token";
 import type { OpContext } from "../ops/context";
-import { latestFor } from "../ops/releases";
 import { purchaseAccountUrl } from "./brand";
+import { latestZip } from "./downloads";
 
 type Brand = typeof brands.$inferSelect;
 
 const referenceShape = /^v1\.[a-zA-Z0-9_-]{16}\.[a-zA-Z0-9_-]{1,120}$/;
 const referenceContext = (brandId: string) => `ownkey:purchase:v1:${brandId}`;
+const bundleContext = (brandId: string) => `ownkey:purchase-bundle:v1:${brandId}`;
+const bundlePrefix = "b1.";
 const purchaseParam = "ownkey_purchase";
 const seconds = (now: Date) => Math.floor(now.getTime() / 1000);
 
@@ -31,15 +32,17 @@ export async function findPurchase(
   customerId?: string,
 ) {
   const [row] = await ctx.db
-    .select({ license: licenses, name: products.name, kind: products.kind })
+    .select({ license: licenses, plan: plans, name: products.name, kind: products.kind })
     .from(licenses)
     .innerJoin(products, eq(products.id, licenses.productId))
+    .innerJoin(plans, eq(plans.id, licenses.planId))
     .where(
       and(
         eq(licenses.id, licenseId),
         eq(licenses.sellerId, brand.sellerId),
         eq(products.sellerId, brand.sellerId),
         eq(products.brandId, brand.id),
+        eq(plans.sellerId, brand.sellerId),
         customerId === undefined ? undefined : eq(licenses.customerId, customerId),
       ),
     )
@@ -47,38 +50,48 @@ export async function findPurchase(
   return row ?? null;
 }
 
-export async function purchaseAsset(
-  ctx: OpContext,
-  license: typeof licenses.$inferSelect,
-  now: Date,
-) {
-  const scoped = { ...ctx, auth: { ...ctx.auth, sellerId: license.sellerId }, cache: null };
-  const { asset } = await latestFor(scoped, license.productId, license.planId);
-  if (!asset?.filename.toLowerCase().endsWith(".zip")) return null;
-  const access = await checkDownload(ctx.db, asset.id, license.id, now, license.sellerId);
-  return access.ok && access.asset.productId === license.productId ? access.asset : null;
-}
-
 export async function purchaseEmailUrl(
   ctx: OpContext,
   brand: Brand,
   destination: string,
   license: typeof licenses.$inferSelect,
+  planKind: typeof plans.$inferSelect.kind,
 ): Promise<string> {
   const now = ctx.now();
-  const [reference, asset] = await Promise.all([
+  const expiresAt = seconds(now) + downloadLinkSeconds;
+  const [reference, proof] = await Promise.all([
     seal(ctx.secrets.credentialsKey, license.id, referenceContext(brand.id)),
-    purchaseAsset(ctx, license, now),
+    planKind === "bundle"
+      ? seal(
+          ctx.secrets.credentialsKey,
+          JSON.stringify([license.id, expiresAt]),
+          bundleContext(brand.id),
+        ).then((box) => bundlePrefix + box)
+      : latestZip(ctx, license, license.productId, now).then((asset) =>
+          asset
+            ? signDownload(ctx.secrets.downloadHmacKey, {
+                assetId: asset.assetId,
+                licenseId: license.id,
+                expiresAt,
+              })
+            : null,
+        ),
   ]);
-  const token = asset
-    ? await signDownload(ctx.secrets.downloadHmacKey, {
-        assetId: asset.assetId,
-        licenseId: license.id,
-        expiresAt: seconds(now) + downloadLinkSeconds,
-      })
-    : null;
-  const scope = token === null ? reference : `${reference}~${token}`;
+  const scope = proof === null ? reference : `${reference}~${proof}`;
   return `${destination}#${new URLSearchParams({ [purchaseParam]: scope })}`;
+}
+
+async function bundleExpiry(ctx: OpContext, brand: Brand, box: string, licenseId: string) {
+  if (!referenceShape.test(box)) return null;
+  try {
+    const plain = await open(ctx.secrets.credentialsKey, box, bundleContext(brand.id));
+    const grant: unknown = JSON.parse(plain);
+    if (!Array.isArray(grant) || grant.length !== 2 || grant[0] !== licenseId) return null;
+    const expiresAt: unknown = grant[1];
+    return typeof expiresAt === "number" && Number.isSafeInteger(expiresAt) ? expiresAt : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function validatePurchaseScope(
@@ -91,15 +104,29 @@ export async function validatePurchaseScope(
   if (!reference || extra !== undefined) return null;
   const licenseId = await readReference(ctx, brand, reference);
   if (licenseId === null) return null;
-  if (token === undefined) return { reference, licenseId, zip: null };
-  const verdict = await verifyDownload(ctx.secrets.downloadHmacKey, token, seconds(now));
+  if (token === undefined) return { reference, licenseId, download: null };
+  const nowSeconds = seconds(now);
+  if (token.startsWith(bundlePrefix)) {
+    const expiresAt = await bundleExpiry(ctx, brand, token.slice(bundlePrefix.length), licenseId);
+    if (expiresAt === null) return null;
+    return {
+      reference,
+      licenseId,
+      download: {
+        kind: "bundle" as const,
+        expiresAt,
+        valid: expiresAt > nowSeconds && expiresAt <= nowSeconds + downloadLinkSeconds,
+      },
+    };
+  }
+  const verdict = await verifyDownload(ctx.secrets.downloadHmacKey, token, nowSeconds);
   if ((!verdict.ok && verdict.reason !== "expired") || verdict.claim.licenseId !== licenseId) {
     return null;
   }
   return {
     reference,
     licenseId,
-    zip: { token, assetId: verdict.claim.assetId, valid: verdict.ok },
+    download: { kind: "zip" as const, token, assetId: verdict.claim.assetId, valid: verdict.ok },
   };
 }
 

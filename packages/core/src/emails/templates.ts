@@ -61,10 +61,11 @@ export function purchaseReady(input: {
   key: string;
   url: string;
   canReply: boolean;
+  bundle: boolean;
 }): Rendered {
-  const { brandName, productName, key, url, canReply } = input;
+  const { brandName, productName, key, url, canReply, bundle } = input;
   const subject = `${productName} is ready`;
-  const action = `Download ${productName}`;
+  const action = bundle ? "View downloads" : `Download ${productName}`;
   const help = "Questions? Reply to this email.";
   const wrappedKey = escapeHtml(key).replaceAll("-", "-<wbr>");
   return {

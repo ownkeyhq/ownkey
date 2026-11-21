@@ -13780,7 +13780,7 @@
     "/v1/account": {
       "get": {
         "operationId": "account.get",
-        "summary": "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and the latest version.",
+        "summary": "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads.",
         "tags": [
           "account"
         ],
@@ -14026,6 +14026,41 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "bundle_downloads": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "product_id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "version": {
+                                      "type": "string"
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "product_id",
+                                    "name",
+                                    "version",
+                                    "filename"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "eligible ZIPs included in a bundle plan"
                           }
                         },
                         "required": [
@@ -14041,7 +14076,8 @@
                           "renewable",
                           "renew_blocked_by",
                           "subscription",
-                          "latest_version"
+                          "latest_version",
+                          "bundle_downloads"
                         ],
                         "additionalProperties": false
                       }
@@ -14183,7 +14219,7 @@
     "/v1/account/licenses/{license}/download-link": {
       "post": {
         "operationId": "account.downloadLink",
-        "summary": "A one-hour download link for the latest version the signed-in customer's license gets.",
+        "summary": "A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle.",
         "tags": [
           "account"
         ],
@@ -14212,7 +14248,14 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "product": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "product id"
+                  }
+                },
                 "required": []
               }
             }
