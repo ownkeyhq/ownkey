@@ -514,6 +514,34 @@ The Ownkey API uses its own `EDD_LEGACY_ENABLED` flag and defaults to off.
 The operator connects the legacy route after the affected licenses, site activations
 and product assets are present in Ownkey.
 
+### Publish the dormant Worker
+
+From the repository root, verify the bundle locally without Cloudflare credentials.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --dir apps/worker exec wrangler deploy --config wrangler.edd-legacy.jsonc --dry-run
+```
+
+For the dormant release, run **Deploy dormant EDD Worker** from `main` in GitHub Actions.
+Dispatch a new run if `main` advances before deployment. The workflow publishes only when
+Cloudflare confirms that the Worker is absent. This prevents the dormant configuration from
+replacing a running bridge. After the run succeeds, open
+`ownkey-edd-legacy` in Cloudflare Workers & Pages and confirm an active deployment. Under
+**Settings → Domains & Routes**, confirm there are no attached routes or custom domains and
+that `workers.dev` and preview URLs are disabled. Confirm observability and Logpush are off
+and `EDD_LEGACY_ENABLED=false`.
+
+### Verify before cutover
+
+Verify that the canonical API registers `POST /v1/products/{product_id}/edd-legacy`. Once the
+API bridge is enabled for cutover, verify the seller's registered proxy key with a controlled
+`check_license` request before routing live traffic. Match each legacy item ID to the seller's
+Ownkey product and verify the imported entitlements and assets. Keep credentials, live mappings
+and package URLs out of logs and tracked files. Verify that a still-valid EDD package GET passes
+through to the legacy origin and succeeds. Keep that origin and its package handling available
+for the full configured 72-hour lifetime after the last EDD package link is issued.
+
 Configure the legacy HTTPS origin and the canonical Ownkey API HTTPS origin as
 different origins. Set `EDD_LEGACY_PRODUCTS` to a JSON object mapping EDD item IDs
 to Ownkey product IDs owned by one seller. The edge Worker uses the
