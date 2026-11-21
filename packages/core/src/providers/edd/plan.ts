@@ -82,7 +82,7 @@ function bySourceId<T extends { id: string }>(rows: readonly T[]) {
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-function projectSite(raw: string) {
+export function projectSite(raw: string) {
   const siteUrl = raw.trim();
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(siteUrl)?.[0];
   const authority = siteUrl.slice(scheme?.length ?? 0);

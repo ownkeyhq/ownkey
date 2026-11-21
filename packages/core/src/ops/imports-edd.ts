@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { connections } from "../db/schema";
 import { newId } from "../ids";
+import { eddActivationInput, reconcileEddActivation } from "../providers/edd/activation";
 import { catchUpEddLicense, eddCatchUpInput } from "../providers/edd/catch-up";
 import { eddSource, eddSourceFields, selectEddSources } from "../providers/edd/connection";
 import {
@@ -124,5 +125,18 @@ export const eddImportOps = [
     mcp: false,
     http: { method: "POST", path: "/v1/imports/edd/licenses/{license}/catch-up" },
     handler: catchUpEddLicense,
+  }),
+  defineOp({
+    name: "imports.edd.reconcileActivation",
+    summary: "Apply a verified cutover observation to one imported EDD site activation.",
+    scope: "admin",
+    input: eddActivationInput,
+    output: z.object({ outcome: z.enum(["applied", "replayed"]) }),
+    mcp: false,
+    http: {
+      method: "POST",
+      path: "/v1/imports/edd/licenses/{license}/activations/{source_site}/reconcile",
+    },
+    handler: reconcileEddActivation,
   }),
 ];

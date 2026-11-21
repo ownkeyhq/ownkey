@@ -243,11 +243,53 @@ Example body with synthetic values for `POST /v1/imports/edd/licenses/lic_exampl
 ```
 
 The operation writes only the finite expiry and coverage of the original imported period and the
-matching license expiry. Hold licenses with added, removed, moved or status-changed EDD sites,
-changed limits, lifetime or shortened expiry, or disable or re-enable evidence for separate
-reconciliation. Existing Ownkey activations keep their identities and state. A mismatched mapping,
-an open checkout, another period, an adjustment, or a payment already applied by Ownkey also
-requires reconciliation.
+matching license expiry. Changed limits, lifetime or shortened expiry, disable or re-enable
+evidence, a mismatched mapping, an open checkout, another period, an adjustment, or a payment
+already applied by Ownkey require separate reconciliation.
+
+### Reconcile exact EDD site rows
+
+After stopping EDD activation writes and draining accepted requests, take a verified read-only
+snapshot. Compare its site IDs, parent license IDs, URLs and activation flags with the Ownkey
+rows for the registered source and mapped product. Keep the evidence private. Submit only IDs
+for absent rows or state changes on the same normalized site. Hold removed, moved, ambiguous or
+conflicting IDs for manual reconciliation. A missing source row gives no deactivation evidence.
+
+Use `POST /v1/imports/edd/licenses/{license}/activations/{source_site}/reconcile` with an admin
+key. Here is a synthetic request body for a new row:
+
+```json
+{
+  "source": "con_example",
+  "brand": "brd_example",
+  "store_slug": "example-store",
+  "source_license": "10",
+  "product": "prd_example",
+  "expected": null,
+  "observed": {
+    "site_url": "https://example.test/subsite/",
+    "active": true,
+    "at": "2026-05-17T00:00:00.000Z"
+  }
+}
+```
+
+For an existing row, supply its Ownkey `id`, `updated_at` and `deactivated_at` in `expected`.
+An active row has `deactivated_at: null`. Use the verified UTC snapshot observation time with
+millisecond precision. It must be newer than the original import and the prior row timestamps
+and must be at or before the Worker clock. EDD supplies no event time for activation rows.
+`last_seen_at` and `updated_at` record this operational observation. On insert, `created_at`
+and `first_seen_at` record it too. An inactive row's `deactivated_at` records when the operator
+observed it inactive. Reactivation clears `deactivated_at` and preserves `first_seen_at`.
+
+`applied` confirms the activation change. Retry the exact request after a lost response.
+`replayed` confirms the latest committed request for the source site, including its expected
+row and observed URL. A `409` means to re-read both sides and verify the evidence before
+submitting a new request. Inactive history can share a normalized URL. Another active row for
+that license, product and normalized URL blocks the request. Verify the final activation state
+before redirecting activation traffic to Ownkey.
+
+### Bind verified Classic history
 
 Before resuming Classic alert processing, verify the subscription and historical payment bindings
 for the affected licenses. Use `connections.bindPaddleClassicSubscription` with the exact
