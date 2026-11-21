@@ -178,11 +178,13 @@ export async function planEddImportForSeller(
     maxMappingQueries,
     maxConflictQueries = Infinity,
     expectedSource,
+    historyAt,
   }: {
     checkConflicts?: boolean;
     maxMappingQueries?: number;
     maxConflictQueries?: number;
     expectedSource?: { connectionId: string; brandId: string; storeSlug: string };
+    historyAt?: string;
   } = {},
 ) {
   if (auth.scope !== "admin") {
@@ -239,7 +241,7 @@ export async function planEddImportForSeller(
     storeSlug: source.data.slug,
     ...plan,
     buyers: buyers.map(({ customerId }) => customerId),
-    historicalSales: projectEddHistoricalSales(snapshot, plan),
+    historicalSales: projectEddHistoricalSales(snapshot, plan, historyAt),
     issues: [...plan.issues, ...conflicts],
   };
 }

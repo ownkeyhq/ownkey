@@ -25,6 +25,7 @@ import {
 } from "../../../packages/core/src/providers/edd/connection";
 import {
   advanceEddJob,
+  planEddJob,
   reserveEddJob,
   statusOfEddJob,
   sweepEddSnapshots,
@@ -724,7 +725,322 @@ function historyOutcome(outcome: "imported" | "replayed" | "skipped", code?: str
   };
 }
 
+function variantHistory() {
+  const payload = saleSnapshot();
+  const { input, item } = payload;
+  const renewal = input.orders[2]!;
+  const renewalItem = input.order_items[1]!;
+  item.price_id = "1";
+  renewal.mode = "live";
+  const historyLink = {
+    id: "7",
+    license_id: "10",
+    meta_key: "_edd_sl_payment_id",
+    meta_value: renewal.id,
+  };
+  input.license_meta.push(historyLink);
+  return { ...payload, renewal, renewalItem, historyLink };
+}
+
+function undatedVariantHistory() {
+  const payload = variantHistory();
+  const transaction = payload.input.transactions[1]!;
+  payload.renewal.date_completed = null;
+  transaction.date_created = "2024-04-04 14:59:59";
+  return { ...payload, transaction };
+}
+
 describe("EDD historical sales writer", () => {
+  it("recovers the original variant purchase and preserves the existing entitlement and renewal", async () => {
+    const world = await seed();
+    const payload = variantHistory();
+    const verifiedRequest = historyRequest(world, payload);
+    payload.input.license_meta.pop();
+    const earlier = await world.write(historyRequest(world, payload));
+    expect(earlier).toMatchObject({
+      historicalPayments: [
+        { orderIndex: 1, outcome: "skipped", code: "unresolved_order_licenses" },
+        testOrders[1],
+        { orderIndex: 3, outcome: "imported" },
+      ],
+    });
+    const before = await stored(world.sellerId);
+    expect(before[0]).toMatchObject([{ planId: world.planId, paidUntil: endsAt }]);
+    expect(before[1]).toMatchObject([{ paymentId: null, endsAt }]);
+    expect(before[3]).toHaveLength(2);
+
+    const ctx = { ...world.ctx, files: env.FILES };
+    const { connectionId, ...envelope } = verifiedRequest;
+    const job = await reserveEddJob(ctx, connectionId);
+    const body = new Blob([JSON.stringify(envelope)]);
+    await uploadEddJob(ctx, job.id, { stream: body.stream(), length: body.size });
+    expect(await planEddJob(ctx, job.id)).toMatchObject({
+      counts: { historicalSales: 2 },
+      historySkipped: { test_order: 1 },
+    });
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({ phase: "history" });
+    expect(await advanceEddJob(ctx, job.id)).toMatchObject({
+      status: "done",
+      counts: { history: 2 },
+    });
+    const after = await stored(world.sellerId);
+    expect(after[4]).toEqual(
+      expect.arrayContaining([
+        ...before[4],
+        expect.objectContaining({
+          externalOrderId: payload.order.id,
+          customerId: world.customerId,
+          licenseId: before[0][0]?.id,
+          kind: "new",
+          amount: 2000,
+          currency: "USD",
+          paidAt: "2022-04-04T15:00:01.000Z",
+        }),
+      ]),
+    );
+    expect(after[4]).toHaveLength(2);
+    expect(after[2]).toEqual(expect.arrayContaining(before[2]));
+    expect([after[0], after[1], after[3], after[5]]).toEqual([
+      before[0],
+      before[1],
+      before[3],
+      before[5],
+    ]);
+    expect(await world.write(verifiedRequest)).toMatchObject({
+      historicalPayments: [
+        { orderIndex: 1, outcome: "replayed" },
+        testOrders[1],
+        { orderIndex: 3, outcome: "replayed" },
+      ],
+    });
+    expect(await stored(world.sellerId)).toEqual(after);
+  });
+
+  it("uses the completed renewal transaction for lineage while leaving its missing payment date unresolved", async () => {
+    const world = await seed();
+    const payload = undatedVariantHistory();
+    const request = historyRequest(world, payload);
+    expect(await world.write(request)).toMatchObject({
+      historicalPayments: [
+        { orderIndex: 1, outcome: "imported" },
+        testOrders[1],
+        { orderIndex: 3, outcome: "skipped", code: "unresolved_payment_date" },
+      ],
+    });
+    const [licenseRows, periods, refs, , payments] = await stored(world.sellerId);
+    expect(payments).toMatchObject([
+      {
+        externalOrderId: payload.order.id,
+        licenseId: licenseRows[0]?.id,
+        customerId: world.customerId,
+        kind: "new",
+        amount: 2000,
+        currency: "USD",
+        paidAt: "2022-04-04T15:00:01.000Z",
+      },
+    ]);
+    expect(refs.filter(({ kind }) => kind === "edd-order-license")).toMatchObject([
+      { externalId: `${payload.order.id}:10` },
+    ]);
+    expect(periods).toMatchObject([{ paymentId: null, endsAt }]);
+  });
+
+  it.each<readonly [string, (payload: ReturnType<typeof undatedVariantHistory>) => void]>([
+    [
+      "no transaction date",
+      ({ transaction }) => {
+        transaction.date_created = null;
+      },
+    ],
+    [
+      "transaction before the purchase",
+      ({ transaction }) => {
+        transaction.date_created = "2022-04-04 15:00:00";
+      },
+    ],
+    [
+      "transaction after snapshot acceptance",
+      ({ transaction }) => {
+        transaction.date_created = "2027-04-04 15:00:00";
+      },
+    ],
+    [
+      "completion before order creation",
+      ({ renewal, transaction }) => {
+        renewal.date_completed = transaction.date_created;
+      },
+    ],
+    [
+      "unsettled transaction",
+      ({ transaction }) => {
+        transaction.status = "pending";
+      },
+    ],
+    [
+      "conflicting transaction amount",
+      ({ transaction }) => {
+        transaction.total = "31";
+      },
+    ],
+    [
+      "conflicting payment kind",
+      ({ input, renewalItem }) => {
+        input.order_item_meta.push({
+          id: "801",
+          order_item_id: renewalItem.id,
+          meta_key: "_option_is_upgrade",
+          meta_value: "1",
+        });
+      },
+    ],
+    [
+      "missing license history",
+      ({ input }) => {
+        input.license_meta.pop();
+      },
+    ],
+    [
+      "different renewal product",
+      ({ renewalItem }) => {
+        renewalItem.product_id = "42";
+      },
+    ],
+    [
+      "different renewal customer",
+      ({ renewal }) => {
+        renewal.customer_id = "10";
+      },
+    ],
+  ])(
+    "leaves the purchase unresolved with undated renewal evidence and %s",
+    async (_case, alter) => {
+      const world = await seed();
+      const payload = undatedVariantHistory();
+      alter(payload);
+      const request = historyRequest(world, payload);
+      request.customers = [
+        ...request.customers,
+        { sourceCustomerId: "10", customerId: world.customerId },
+      ];
+      expect(await world.write(request)).toMatchObject({
+        historicalPayments: [
+          { orderIndex: 1, outcome: "skipped", code: "unresolved_order_licenses" },
+          testOrders[1],
+          { orderIndex: 3, outcome: "skipped" },
+        ],
+      });
+      expect((await stored(world.sellerId))[4]).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "duplicate renewal history reference",
+      ({ input, historyLink }) => {
+        input.license_meta.push({ ...historyLink, id: "8" });
+      },
+    ],
+    [
+      "multiple renewal lines",
+      ({ input, renewalItem }) => {
+        input.order_items.push({ ...renewalItem, id: "404", cart_index: "1" });
+      },
+    ],
+    [
+      "multiple renewal entitlements",
+      ({ input, historyLink }) => {
+        input.licenses.push({
+          ...input.licenses[0]!,
+          id: "15",
+          license_key: anotherKey,
+          payment_id: null,
+        });
+        input.license_meta.push({ ...historyLink, id: "8", license_id: "15" });
+      },
+    ],
+    [
+      "different renewal customer",
+      ({ renewal }) => {
+        renewal.customer_id = "10";
+      },
+    ],
+    [
+      "different renewal product",
+      ({ renewalItem }) => {
+        renewalItem.product_id = "42";
+      },
+    ],
+    [
+      "different purchase product",
+      ({ item }) => {
+        item.product_id = "42";
+      },
+    ],
+    [
+      "different purchase cart index",
+      ({ item }) => {
+        item.cart_index = "1";
+      },
+    ],
+    [
+      "different original payment ID",
+      ({ input, order, historyLink }) => {
+        input.licenses[0]!.payment_id = "302";
+        input.license_meta.push({ ...historyLink, id: "8", meta_value: order.id });
+      },
+    ],
+    [
+      "different renewal variant",
+      ({ renewalItem }) => {
+        renewalItem.price_id = "1";
+      },
+    ],
+    [
+      "missing purchase variant",
+      ({ item }) => {
+        item.price_id = null;
+      },
+    ],
+    [
+      "unpaid renewal",
+      ({ renewal }) => {
+        renewal.status = "pending";
+      },
+    ],
+    [
+      "future renewal",
+      ({ renewal }) => {
+        renewal.date_completed = "2027-04-04 15:00:00";
+      },
+    ],
+    [
+      "earlier renewal",
+      ({ renewal }) => {
+        renewal.date_created = "2022-04-01 15:00:00";
+        renewal.date_completed = "2022-04-01 15:00:01";
+      },
+    ],
+  ] as const satisfies ReadonlyArray<
+    readonly [string, (payload: ReturnType<typeof variantHistory>) => void]
+  >)("leaves the original variant purchase for review with %s", async (_case, alter) => {
+    const world = await seed();
+    const payload = variantHistory();
+    alter(payload);
+    const request = historyRequest(world, payload);
+    request.customers = [
+      ...request.customers,
+      { sourceCustomerId: "10", customerId: world.customerId },
+    ];
+    const result = await world.write(request);
+    expect(result.ok && result.historicalPayments[0]).toMatchObject({
+      orderIndex: 1,
+      outcome: "skipped",
+    });
+    expect(
+      (await stored(world.sellerId))[4].map(({ externalOrderId }) => externalOrderId),
+    ).not.toContain(payload.order.id);
+  });
+
   it("imports an order with matching EDD Paddle Classic extension evidence", async () => {
     const world = await seed();
     const payload = saleSnapshot();
