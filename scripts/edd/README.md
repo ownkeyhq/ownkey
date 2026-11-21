@@ -251,15 +251,30 @@ requires reconciliation.
 
 Before resuming Classic alert processing, verify the subscription and historical payment bindings
 for the affected licenses. Use `connections.bindPaddleClassicSubscription` with the exact
-Classic subscription, initial paid order, imported EDD payment and imported EDD license. Defer
-bindings with missing or conflicting identities, including shared EDD purchases whose imported
-payment has no single license owner.
+Classic subscription, initial paid order, imported EDD payment and imported EDD license. Reconcile
+the verified provider inventory by Ownkey license before sending any bindings. Hold every profile
+in a group with multiple active Classic profiles, as well as profiles with a missing initial
+payment or an ambiguous match. Shared EDD payments without one license owner require reconciliation.
 
-Send both `recurring_amount` in minor units and `currency` only with verified current pre-tax
-price evidence. Omit both fields if only the billing identity is verified. The new subscription
-then has a null amount and currency, and the license keeps its existing price lock. A repeated
-binding resolves to the original binding. Checkout and reminders remain held pending a separate
-verified billing release.
+- For a verified first purchase, omit `anchor_mode` or send `initial_purchase`. The exact imported
+  EDD payment has `kind: new`.
+- For a verified first charge on a replacement profile, send `anchor_mode: replacement_renewal`
+  and the payment for that charge, already imported as `kind: renewal` on the older license.
+  Verify the provider subscription and first paid order against the exact EDD sale. Check the
+  payment's seller, customer, license, and live EDD source for the product's brand. The same EDD
+  source must hold the license reference and a single immutable `edd-order-license` reference for
+  that order and license. Keep the source evidence in the private migration record.
+
+In either mode, send `recurring_amount` in minor units and `currency` only with verified evidence
+of the current recurring price before tax. Omit both fields when the price is unknown, including
+when Paddle Classic supplies only the next-payment gross amount. Record the missing price evidence.
+The verified identity can still bind. The subscription has a null amount and currency and the
+license keeps its current price lock.
+
+A repeat with the same mode and identities resolves to the original binding. Submit verified
+bindings independently for distinct licenses. An initial paid alert for that subscription and
+order adds no payment or period. Checkout and reminders remain held pending a separate verified
+billing release. Provider routing is handled separately.
 
 Use `connections.bindPaddleClassicPayment` with the exact Classic order and subscription payment
 IDs for each covered EDD renewal. A covered renewal waits for its historical payment binding and

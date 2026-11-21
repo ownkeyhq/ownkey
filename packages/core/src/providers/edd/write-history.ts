@@ -20,7 +20,7 @@ export type EddEntitlementIdentity = {
 };
 export type EddEntitlementBinding = EddEntitlementIdentity & { licenseId: string };
 
-const orderLicenseRef = "edd-order-license";
+export const eddOrderLicenseRef = "edd-order-license";
 
 function expectedBindings(rows: string) {
   return sql`SELECT
@@ -120,7 +120,7 @@ export async function writeEddHistoricalSale(
       AND external_order_id = ${sourceId} AND external_payment_id <> ${externalPaymentId}
   )`;
   const orderRefs = sql`SELECT seller_id, external_id, target_id FROM external_refs
-    WHERE connection_id = ${connectionId} AND kind = ${orderLicenseRef}
+    WHERE connection_id = ${connectionId} AND kind = ${eddOrderLicenseRef}
       AND external_id >= ${`${sourceId}:`} AND external_id < ${`${sourceId};`}
     LIMIT ${bindings.length + 1}`;
   try {
@@ -141,7 +141,7 @@ export async function writeEddHistoricalSale(
         sql`WITH expected AS (${expected})
         INSERT INTO external_refs
           (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
-        SELECT ref_id, ${sellerId}, ${connectionId}, ${orderLicenseRef}, ref_key, license_id, ${at}, ${at}
+        SELECT ref_id, ${sellerId}, ${connectionId}, ${eddOrderLicenseRef}, ref_key, license_id, ${at}, ${at}
         FROM expected WHERE EXISTS (SELECT 1 FROM payments WHERE id = ${paymentId})`,
       ),
       statement(

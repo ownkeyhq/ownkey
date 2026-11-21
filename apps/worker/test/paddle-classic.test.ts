@@ -10,9 +10,10 @@ import {
   payments,
   subscriptions,
 } from "@ownkey/core/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
+import { writeEddHistoricalSale } from "../../../packages/core/src/providers/edd/write-history";
 import { api, seedCatalog, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
 
@@ -195,7 +196,21 @@ async function fixture(secondBrand = false) {
     if (!row) throw new Error("Missing event");
     return consumeEvents([row.id]);
   }
-  return { seller, connection, ids, input, identity, binding, path, fields, post, event, deliver };
+  return {
+    seller,
+    connection,
+    ids,
+    input,
+    product,
+    plan,
+    identity,
+    binding,
+    path,
+    fields,
+    post,
+    event,
+    deliver,
+  };
 }
 
 it("keeps a covered signed Classic renewal on its historical EDD payment without a price lock", async () => {
@@ -547,6 +562,229 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
   expect(await storedSubscription()).toMatchObject([
     { status: "active", amount: null, currency: null },
   ]);
+});
+
+const replacementPrices = [
+  {
+    evidence: "without a verified price",
+    price: null,
+    expectedLock: { lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" },
+  },
+  {
+    evidence: "with a verified price",
+    price: { recurring_amount: 3900, currency: "USD" },
+    expectedLock: { lockedRenewalAmount: 3900, lockedRenewalCurrency: "USD" },
+  },
+];
+
+it.each(replacementPrices)("anchors a replacement profile $evidence", async (testCase) => {
+  const { price, expectedLock } = testCase;
+  const world = await fixture();
+  const { seller, ids, connection, path } = world;
+  const sellerId = seller.sellerId;
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  await db
+    .update(licenses)
+    .set({ lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" })
+    .where(eq(licenses.id, ids.license));
+  const paidAt = "2025-05-15T00:00:00.000Z";
+  const source = { connectionId: ids.source, brandId: world.input.brand, storeSlug: "wordpress" };
+  const sale = {
+    sourceId: "21",
+    customerId: ids.customer,
+    sourceLicenseIds: ["10"],
+    kind: "renewal" as const,
+    amount: 2600,
+    currency: "USD",
+    paidAt,
+  };
+  const entitlements = [
+    {
+      sourceId: "10",
+      licenseId: ids.license,
+      keyNormalized: fixtureKey,
+      productId: world.product.id,
+      planId: world.plan.id,
+    },
+  ];
+  expect(
+    await writeEddHistoricalSale(
+      { db, d1: env.DB, auth: { sellerId, scope: "admin", apiKeyId: "fixture" } },
+      source,
+      sale,
+      entitlements,
+      imported,
+    ),
+  ).toEqual({ outcome: "imported" });
+  const [payment] = await db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.connectionId, ids.source), eq(payments.externalOrderId, sale.sourceId)));
+  if (!payment) throw new Error("Missing imported renewal");
+
+  const bind = (input: object) => api(seller.admin, "POST", path, input);
+  const input = { ...world.identity, imported_payment: payment.id };
+  const replacement = { ...input, ...price, anchor_mode: "replacement_renewal" };
+  expect((await bind(input)).status).toBe(409);
+  expect((await bind({ ...input, anchor_mode: "initial_purchase" })).status).toBe(409);
+  expect((await bind({ ...world.binding, anchor_mode: replacement.anchor_mode })).status).toBe(409);
+  for (const partialPrice of [{ recurring_amount: 3900 }, { currency: "USD" }]) {
+    expect(
+      await bind({ ...input, ...partialPrice, anchor_mode: replacement.anchor_mode }),
+    ).toMatchObject({ status: 400, body: { error: { code: "invalid_input" } } });
+  }
+  expect((await api(seller.read, "POST", path, replacement)).status).toBe(403);
+
+  const initial = world.fields("80", {
+    initial_payment: "1",
+    order_id: ids.order,
+    subscription_payment_id: "301",
+    event_time: "2025-05-15 00:00:00",
+  });
+  await world.deliver(initial);
+  expect(await world.event("80")).toMatchObject({ status: "pending" });
+  const [bound, repeated] = await Promise.all([bind(replacement), bind(replacement)]);
+  expect(bound.status, bound.text).toBe(200);
+  expect(repeated).toMatchObject({ status: 200, body: bound.body });
+  expect((await bind(input)).status).toBe(409);
+  expect((await bind({ ...replacement, subscription_id: "999", order_id: "9999-1" })).status).toBe(
+    409,
+  );
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
+  ).toMatchObject([{ externalId: ids.order, targetId: payment.id, note: "replacement_renewal" }]);
+  const storedSubscription = () =>
+    db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection));
+  const expectedPrice = {
+    amount: price?.recurring_amount ?? null,
+    currency: price?.currency ?? null,
+  };
+  expect(await storedSubscription()).toMatchObject([
+    { id: bound.body.subscription, licenseId: ids.license, ...expectedPrice },
+  ]);
+  const storedLicense = () => db.select().from(licenses).where(eq(licenses.id, ids.license));
+  expect(await storedLicense()).toMatchObject([
+    { key: fixtureKey, paidUntil: expiry, ...expectedLock },
+  ]);
+  expect(
+    (
+      await api(seller.admin, "POST", `/v1/connections/${connection}/paddle-classic/payments`, {
+        imported_payment: payment.id,
+        subscription_id: ids.subscription,
+        order_id: "9100-9",
+        subscription_payment_id: "399",
+      })
+    ).status,
+  ).toBe(409);
+
+  const periods = () =>
+    db
+      .select()
+      .from(licensePeriods)
+      .where(eq(licensePeriods.licenseId, ids.license))
+      .orderBy(licensePeriods.startsAt);
+  const before = await periods();
+  await world.deliver(initial);
+  await world.deliver({ ...initial, alert_id: "81" });
+  expect(await world.event("80")).toMatchObject({ status: "processed" });
+  expect(await world.event("81")).toMatchObject({ status: "processed" });
+  expect(await periods()).toEqual(before);
+  const classicPayments = () =>
+    db.select().from(payments).where(eq(payments.connectionId, connection));
+  expect(await classicPayments()).toEqual([]);
+  expect(await db.select().from(payments).where(eq(payments.id, payment.id))).toEqual([payment]);
+
+  expect(
+    (await api(seller.admin, "POST", `/v1/licenses/${ids.license}/renewal-checkout`)).body.error
+      .code,
+  ).toBe("not_renewable");
+  const later = world.fields("82");
+  await world.deliver(later);
+  await world.deliver({ ...later, alert_id: "83" });
+  expect(await world.event("82")).toMatchObject({ status: "processed" });
+  expect(await world.event("83")).toMatchObject({ status: "processed" });
+  expect(await classicPayments()).toMatchObject([
+    {
+      externalPaymentId: "302",
+      licenseId: ids.license,
+      amount: 5400,
+      taxAmount: 1080,
+      currency: "USD",
+    },
+  ]);
+  expect(await periods()).toMatchObject([
+    { paymentId: null, endsAt: expiry },
+    { startsAt: expiry, endsAt: "2027-06-01T00:00:00.000Z" },
+  ]);
+  expect(await storedSubscription()).toMatchObject([expectedPrice]);
+  expect(await storedLicense()).toMatchObject([
+    { key: fixtureKey, paidUntil: "2027-06-01T00:00:00.000Z", ...expectedLock },
+  ]);
+});
+
+it("holds replacement Classic anchors with missing, mismatched or ambiguous EDD provenance", async () => {
+  const { seller, ids, path, connection, identity, input } = await fixture();
+  const bind = () =>
+    api(seller.admin, "POST", path, { ...identity, anchor_mode: "replacement_renewal" });
+  const updatePayment = (changes: Partial<typeof payments.$inferInsert>) =>
+    db.update(payments).set(changes).where(eq(payments.id, ids.payment));
+  await updatePayment({ kind: "renewal" });
+  expect((await bind()).status).toBe(409);
+
+  const sourceRef = {
+    sellerId: seller.sellerId,
+    connectionId: ids.source,
+    kind: "edd-order-license",
+    targetId: ids.license,
+  };
+  await db.insert(externalRefs).values({ ...sourceRef, externalId: "20:11" });
+  expect((await bind()).status).toBe(409);
+  await db.insert(externalRefs).values({ ...sourceRef, externalId: "20:10" });
+  expect((await bind()).status).toBe(409);
+  await env.DB.prepare(
+    "DELETE FROM external_refs WHERE connection_id = ? AND external_id = '20:11'",
+  )
+    .bind(ids.source)
+    .run();
+
+  const [otherSource] = await db
+    .insert(connections)
+    .values({
+      sellerId: seller.sellerId,
+      brandId: input.brand,
+      provider: "edd",
+      mode: "live",
+      state: "legacy",
+      credentials: "",
+      externalStoreId: "another-edd-store",
+    })
+    .returning({ id: connections.id });
+  if (!otherSource) throw new Error("Missing alternate EDD source");
+  await updatePayment({ connectionId: otherSource.id });
+  await db.insert(externalRefs).values({
+    ...sourceRef,
+    connectionId: otherSource.id,
+    externalId: "20:10",
+  });
+  expect((await bind()).status).toBe(409);
+  await updatePayment({ connectionId: ids.source, licenseId: null });
+  expect((await bind()).status).toBe(409);
+  const [otherCustomer] = await db
+    .insert(customers)
+    .values({
+      sellerId: seller.sellerId,
+      email: "other@example.test",
+    })
+    .returning({ id: customers.id });
+  if (!otherCustomer) throw new Error("Missing alternate customer");
+  await updatePayment({ licenseId: ids.license, customerId: otherCustomer.id });
+  expect((await bind()).status).toBe(409);
+  expect(
+    await db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection)),
+  ).toEqual([]);
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
+  ).toEqual([]);
 });
 
 it("rejects incomplete price pairs and mismatched EDD purchase evidence", async () => {
