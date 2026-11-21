@@ -283,6 +283,7 @@ export async function planEddJob(ctx: JobContext, id: string) {
       },
       maxMappingQueries: maxEddMappingQueries,
       maxConflictQueries: maxPreflightConflictQueries,
+      historyAt: job.row.startedAt,
     });
     if (!eddPlanFitsWriteBudget(ctx, plan, job.row.startedAt)) {
       throw new Refusal("slice_item_limit", "An EDD item exceeds the import limit", 422);

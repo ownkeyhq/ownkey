@@ -385,6 +385,13 @@ entry in `external_refs`, scoped to the same connection. Its external ID is
 `<EDD order ID>:<EDD license ID>` and its target is the bound Ownkey license. Retain these
 references with the payment for future portability work.
 
+An original purchase with a different recorded price ID can be imported when the license's
+`payment_id` identifies that purchase and its single line matches the license's EDD customer,
+product and cart index. The same license's explicit EDD payment history must identify a later
+completed renewal with one line for the exact current price ID. Both sales must pass the payment
+checks above. The purchase keeps its own recorded amount and the entitlement keeps its current
+plan.
+
 The payment keeps the recorded completion date as `paid_at` and the first import time as
 `imported_at`. The writer leaves the imported period detached and leaves settlement,
 subscriptions, locked prices and renewal eligibility to their existing paths. A repeat verifies

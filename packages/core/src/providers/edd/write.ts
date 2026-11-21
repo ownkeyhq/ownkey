@@ -230,10 +230,16 @@ async function writeLicense(
   }
 }
 
-async function planWrite(ctx: Context, request: unknown, provenance?: EddWriteProvenance) {
+async function planWrite(
+  ctx: Context,
+  request: unknown,
+  at: string,
+  provenance?: EddWriteProvenance,
+) {
   try {
     const plan = await planEddImportForSeller(ctx, request, {
       checkConflicts: false,
+      historyAt: at,
       ...(provenance && { maxMappingQueries: maxEddMappingQueries, expectedSource: provenance }),
     });
     return { ok: true as const, plan };
@@ -249,12 +255,12 @@ async function planWrite(ctx: Context, request: unknown, provenance?: EddWritePr
 }
 
 export async function writeEddImportForSeller(ctx: Context, request: unknown) {
-  const planned = await planWrite(ctx, request);
+  const at = ctx.now().toISOString();
+  const planned = await planWrite(ctx, request, at);
   if (!planned.ok) return planned;
   const { plan } = planned;
   if (plan.buyers.length > 0) return { ok: false as const, code: "invalid_input" };
 
-  const at = ctx.now().toISOString();
   const issues = issuesById(plan, "license");
   const { sites, issues: siteIssues } = importSites(plan);
   const results: (WriteResult & { sourceId: string })[] = [];
@@ -474,10 +480,10 @@ export async function writeEddImportSliceForSeller(
   });
   if (start.phase === "complete") return advanced(start);
 
-  const planned = await planWrite(ctx, request, provenance);
+  const at = new Date(provenance.acceptedAt).toISOString();
+  const planned = await planWrite(ctx, request, at, provenance);
   if (!planned.ok) return sliceFailure(planned.code, planned.code === "planning_failed");
   const { plan } = planned;
-  const at = new Date(provenance.acceptedAt).toISOString();
   if (!previous && !eddPlanFitsWriteBudget(ctx, plan, at)) return sliceFailure("slice_item_limit");
   const issues = issuesById(plan, "license");
   const buyerCount = plan.buyers.length;

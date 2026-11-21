@@ -30,7 +30,7 @@ function indexRows<T>(rows: T[], key: (row: T) => string) {
   return index;
 }
 
-export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>) {
+export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>, at?: string) {
   const items = indexRows(snapshot.order_items, (row) => row.order_id);
   const metadata = indexRows(snapshot.order_item_meta, (row) => row.order_item_id);
   const transactions = indexRows(snapshot.transactions, (row) => row.order_id);
@@ -40,6 +40,7 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>)
   );
   const orderIssues = new Map<string, string>();
   const itemIssues = new Map<string, string>();
+  const duplicateHistoryOrders = new Set<string>();
   for (const { entity, id, code, relatedIds } of plan.issues) {
     if (entity === "order" && code === "reused_transaction_id") {
       for (const orderId of relatedIds) orderIssues.set(orderId, code);
@@ -47,17 +48,15 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>)
       if (!orderIssues.has(id)) orderIssues.set(id, code);
     } else if (entity === "order_item" && !itemIssues.has(id)) {
       itemIssues.set(id, code);
+    } else if (entity === "license" && code === "duplicate_order_reference") {
+      for (const orderId of relatedIds) duplicateHistoryOrders.add(orderId);
     }
   }
 
-  function verify({
-    source,
-    payment,
-    customerId,
-    licenseLinks,
-    transactionIds,
-    itemIds,
-  }: Order<T>): { sale: EddHistoricalSale<T> } | { code: string } {
+  function verify(
+    { source, payment, customerId, licenseLinks, transactionIds, itemIds }: Order<T>,
+    hasLaterRenewal?: (licenseId: string, paidAt: string) => boolean,
+  ): { sale: EddHistoricalSale<T> } | { code: string } {
     const { id, type, status, mode, gateway, subtotal, discount, tax, currency } = source;
     if (type === "refund" || adjustments.has(status) || adjustedOrders.has(id))
       return { code: "unresolved_order_adjustment" };
@@ -129,18 +128,24 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>)
       if (!license) return { code: "unresolved_order_licenses" };
 
       const matches = orderItems.filter((item) => {
-        if (
-          item.product_id !== license.download_id ||
-          (item.price_id || null) !== (license.price_id || null)
-        )
-          return false;
+        if (item.product_id !== license.download_id) return false;
+        if (kind === "new" && item.cart_index !== license.cart_index) return false;
         const itemLicense = metadata
           .get(item.id)
           ?.find((meta) => meta.meta_key === "_option_license_id");
-        if (kind === "new" && item.cart_index !== license.cart_index) return false;
-        return itemLicense
+        const linked = itemLicense
           ? itemLicense.meta_value === licenseId
           : kind === "new" || via.includes("license_history");
+        if (!linked) return false;
+        if ((item.price_id || null) === (license.price_id || null)) return true;
+        return (
+          kind === "new" &&
+          license.payment_id === id &&
+          licenseLinks.length === 1 &&
+          orderItems.length === 1 &&
+          item.quantity === "1" &&
+          Boolean(item.price_id && license.price_id && hasLaterRenewal?.(licenseId, payment.paidAt))
+        );
       });
       const bundleChild =
         kind === "new" &&
@@ -163,5 +168,32 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>)
     return { sale: { ...payment, sourceId: id, customerId, sourceLicenseIds } };
   }
 
-  return plan.orders.map((order, index) => ({ orderIndex: index + 1, ...verify(order) }));
+  const renewalCandidates = indexRows(
+    plan.orders.flatMap((order) => {
+      const { source, payment, licenseLinks } = order;
+      const [link] = licenseLinks;
+      const orderItems = items.get(source.id);
+      return at &&
+        payment?.kind === "renewal" &&
+        payment.paidAt <= at &&
+        licenseLinks.length === 1 &&
+        link?.via.includes("license_history") &&
+        !duplicateHistoryOrders.has(source.id) &&
+        orderItems?.length === 1 &&
+        orderItems[0]?.quantity === "1"
+        ? [{ licenseId: link.licenseId, order }]
+        : [];
+    }),
+    ({ licenseId }) => licenseId,
+  );
+  const hasLaterRenewal = (licenseId: string, paidAt: string) =>
+    renewalCandidates.get(licenseId)?.some(({ order }) => {
+      const createdAt = eddUtcDate(order.source.date_created);
+      return createdAt !== null && createdAt > paidAt && "sale" in verify(order);
+    }) ?? false;
+
+  return plan.orders.map((order, index) => ({
+    orderIndex: index + 1,
+    ...verify(order, hasLaterRenewal),
+  }));
 }
