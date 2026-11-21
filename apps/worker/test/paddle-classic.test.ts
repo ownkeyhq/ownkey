@@ -330,7 +330,8 @@ it("verifies the output of PHP ksort and serialize with blank and UTF-8 form val
 it("keeps a Classic renewal pending if EDD coverage changes before the batch commits", async () => {
   const world = await fixture();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
-  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const binding = { ...world.binding, status: "paused", current_period_end: null };
+  expect((await api(world.seller.admin, "POST", world.path, binding)).status).toBe(200);
   const renewal = world.fields("75");
   expect((await world.post(await signed(renewal))).status).toBe(200);
   const queued = await world.event("75");
@@ -348,6 +349,9 @@ it("keeps a Classic renewal pending if EDD coverage changes before the batch com
   await consumeEvents([queued.id]);
 
   expect(await world.event("75")).toMatchObject({ status: "pending" });
+  expect(
+    await db.select().from(subscriptions).where(eq(subscriptions.connectionId, world.connection)),
+  ).toMatchObject([{ status: "paused", currentPeriodEnd: null }]);
   expect(
     await db
       .select({ id: payments.id })
@@ -494,13 +498,13 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
   ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
 });
 
-it("binds without a price, keeps the EDD renewal hold and settles a signed renewal once", async () => {
+it("binds a paused profile without a price, keeps the EDD hold and settles a signed resumption once", async () => {
   const world = await fixture();
   const { seller, ids } = world;
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   const lock = { lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" };
   await db.update(licenses).set(lock).where(eq(licenses.id, ids.license));
-  const identity = { ...world.identity, status: "ended" };
+  const identity = { ...world.identity, status: "paused", current_period_end: null };
   const bind = (input: object) => api(seller.admin, "POST", world.path, input);
   const bound = await bind(identity);
   expect(bound.status, bound.text).toBe(200);
@@ -508,7 +512,15 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
   const storedSubscription = () =>
     db.select().from(subscriptions).where(eq(subscriptions.connectionId, world.connection));
   expect(await storedSubscription()).toMatchObject([
-    { id: bound.body.subscription, licenseId: ids.license, amount: null, currency: null },
+    {
+      id: bound.body.subscription,
+      licenseId: ids.license,
+      amount: null,
+      currency: null,
+      status: "paused",
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    },
   ]);
 
   const session = await api(seller.admin, "POST", `/v1/customers/${ids.customer}/sessions`);
@@ -516,7 +528,28 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
   const token = String(session.body.token);
   expect(await api(token, "GET", `/v1/account?brand=${world.input.brand}`)).toMatchObject({
     status: 200,
-    body: { licenses: [{ id: ids.license, renewable: false, renew_blocked_by: null }] },
+    body: {
+      licenses: [
+        {
+          id: ids.license,
+          key: fixtureKey,
+          paid_until: expiry,
+          renewable: false,
+          renew_blocked_by: null,
+          subscription: {
+            status: "paused",
+            current_period_end: null,
+            cancel_at_period_end: false,
+            manageable: false,
+          },
+        },
+      ],
+    },
+  });
+  const licensePath = `/v1/licenses/${ids.license}`;
+  expect(await api(seller.admin, "GET", licensePath)).toMatchObject({
+    status: 200,
+    body: { subscriptions: [{ status: "paused", current_period_end: null }] },
   });
   for (const [key, path] of [
     [seller.admin, `/v1/licenses/${ids.license}/renewal-checkout`],
@@ -530,9 +563,24 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
 
   const alert = world.fields("60");
   await world.deliver(alert);
+  await world.deliver(alert);
   await world.deliver({ ...alert, alert_id: "61" });
   expect(await world.event("60")).toMatchObject({ status: "processed" });
   expect(await world.event("61")).toMatchObject({ status: "processed" });
+  expect(await api(token, "GET", `/v1/account?brand=${world.input.brand}`)).toMatchObject({
+    status: 200,
+    body: {
+      licenses: [
+        {
+          id: ids.license,
+          key: fixtureKey,
+          paid_until: "2027-06-01T00:00:00.000Z",
+          renewable: false,
+          subscription: { status: "active", current_period_end: "2027-05-15T00:00:00.000Z" },
+        },
+      ],
+    },
+  });
   expect(
     await db.select().from(payments).where(eq(payments.connectionId, world.connection)),
   ).toMatchObject([
@@ -561,6 +609,43 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
   ]);
   expect(await storedSubscription()).toMatchObject([
     { status: "active", amount: null, currency: null },
+  ]);
+});
+
+it("clears a Classic billing date on pause and applies only a strictly newer status snapshot", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const sub = () =>
+    db.select().from(subscriptions).where(eq(subscriptions.connectionId, world.connection));
+  const update = (id: string, time: string, status: string, date: string) =>
+    world.fields(id, {
+      alert_name: "subscription_updated",
+      event_time: time,
+      status,
+      next_bill_date: date,
+    });
+  const pausedAt = "2026-05-15 00:00:00";
+  const pause = update("62", pausedAt, "paused", "");
+  await world.deliver(pause);
+  expect(await world.event("62")).toMatchObject({ status: "processed" });
+  await world.deliver(update("63", "2026-05-14 00:00:00", "past_due", "2026-06-01"));
+  await world.deliver(update("64", pausedAt, "active", "2026-06-01"));
+  expect(await sub()).toMatchObject([
+    { status: "paused", currentPeriodEnd: null, providerUpdatedAt: "2026-05-15T00:00:00.000Z" },
+  ]);
+
+  await world.deliver(update("65", "2026-05-16 00:00:00", "active", "2027-05-16"));
+  await world.deliver({ ...pause, alert_id: "66" });
+  expect(await sub()).toMatchObject([
+    {
+      status: "active",
+      currentPeriodEnd: "2027-05-16T00:00:00.000Z",
+      providerUpdatedAt: "2026-05-16T00:00:00.000Z",
+    },
+  ]);
+  expect(await db.select().from(licenses).where(eq(licenses.id, world.ids.license))).toMatchObject([
+    { key: fixtureKey, paidUntil: expiry, lockedRenewalAmount: 3900, lockedRenewalCurrency: "USD" },
   ]);
 });
 
