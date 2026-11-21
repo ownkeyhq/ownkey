@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { publicBrand, signInTarget } from "../account/brand";
+import { bundleDownloadOut, bundleDownloads, downloadUrl } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
 import {
   claimSignInCode,
@@ -23,7 +24,7 @@ import {
   products,
   subscriptions,
 } from "../db/schema";
-import { downloadLinkSeconds, signDownload } from "../downloads/token";
+import { downloadLinkSeconds } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
@@ -77,6 +78,10 @@ const accountLicenseOut = z.object({
     })
     .nullable(),
   latest_version: z.string().nullable().describe("the version a download gives, when allowed"),
+  bundle_downloads: z
+    .array(bundleDownloadOut)
+    .nullable()
+    .describe("eligible ZIPs included in a bundle plan"),
 });
 
 async function brandOrRefuse(ctx: OpContext, ref: string): Promise<BrandRow> {
@@ -233,7 +238,7 @@ export const accountOps = [
   defineOp({
     name: "account.get",
     summary:
-      "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and the latest version.",
+      "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads.",
     scope: "customer",
     input: z.object({ brand: z.string().min(1).max(80) }),
     output: z.object({
@@ -289,12 +294,13 @@ export const accountOps = [
           downloads: plan.downloads,
         };
         const status = stateOf(state, now);
-        const [r, live, latest] = await Promise.all([
+        const [r, live, latest, bundle] = await Promise.all([
           renewability(ctx, license.id),
           liveSubscription(ctx, license.id),
-          mayDownload(state, now)
+          plan.kind === "single" && mayDownload(state, now)
             ? latestFor(ctx, license.productId, license.planId)
             : Promise.resolve(null),
+          plan.kind === "bundle" ? bundleDownloads(ctx, license, plan, now) : Promise.resolve(null),
         ]);
         out.push({
           id: license.id,
@@ -326,6 +332,7 @@ export const accountOps = [
               }
             : null,
           latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
+          bundle_downloads: bundle?.map(({ file }) => file) ?? null,
         });
       }
       return { customer: { email: customer.email, name: customer.name }, licenses: out };
@@ -364,9 +371,9 @@ export const accountOps = [
   defineOp({
     name: "account.downloadLink",
     summary:
-      "A one-hour download link for the latest version the signed-in customer's license gets.",
+      "A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle.",
     scope: "customer",
-    input: z.object({ license: id("license") }),
+    input: z.object({ license: id("license"), product: id("product").optional() }),
     output: z.object({ url: z.string(), version: z.string(), filename: z.string() }),
     http: { method: "POST", path: "/v1/account/licenses/{license}/download-link" },
     handler: async (ctx, input) => {
@@ -375,15 +382,20 @@ export const accountOps = [
       if (!mayDownload({ ...license, freeSites: 0, downloads: plan.downloads }, now)) {
         throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
       }
+      const expiresAt = Math.floor(now.getTime() / 1000) + downloadLinkSeconds;
+      if (input.product !== undefined) {
+        const [download] = await bundleDownloads(ctx, license, plan, now, input.product);
+        if (!download) throw new Refusal("not_found", "No release yet", 404);
+        return {
+          url: await downloadUrl(ctx, license.id, download.assetId, expiresAt),
+          version: download.file.version,
+          filename: download.file.filename,
+        };
+      }
       const latest = await latestFor(ctx, license.productId, license.planId);
       if (!latest.release || !latest.asset) throw new Refusal("not_found", "No release yet", 404);
-      const token = await signDownload(ctx.secrets.downloadHmacKey, {
-        assetId: latest.asset.id,
-        licenseId: license.id,
-        expiresAt: Math.floor(now.getTime() / 1000) + downloadLinkSeconds,
-      });
       return {
-        url: `${ctx.apiOrigin}/download/${token}`,
+        url: await downloadUrl(ctx, license.id, latest.asset.id, expiresAt),
         version: latest.release.version,
         filename: latest.asset.filename,
       };

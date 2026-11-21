@@ -1,5 +1,5 @@
 import { env, SELF } from "cloudflare:test";
-import { addInterval, type MailMessage, verifyDownload } from "@ownkey/core";
+import { addInterval, type MailMessage, signDownload, verifyDownload } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, clientIp, origin, seedCatalog, seedSeller, upload } from "./helpers";
 import {
@@ -76,13 +76,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function publishZip() {
+async function publishZip(
+  product = world.product.id,
+  name = filename,
+  version = "1.2.3",
+  body = zip,
+) {
   const release = await api(world.seller.admin, "POST", "/v1/releases", {
-    product: world.product.id,
-    version: "1.2.3",
+    product,
+    version,
   });
   expect(release.status).toBe(200);
-  const asset = await upload(world.seller.admin, release.body.id, filename, zip);
+  const asset = await upload(world.seller.admin, release.body.id, name, body);
   expect(asset.status).toBe(200);
   return asset.body;
 }
@@ -146,6 +151,33 @@ async function signInRequest(email: string, returnUrl?: string) {
 }
 
 const exchange = (code: string | null) => api(null, "POST", "/v1/account/sessions", { code });
+
+async function theme(slug: string, name: string) {
+  const created = await api(world.seller.admin, "POST", "/v1/products", {
+    brand: world.brand.id,
+    slug,
+    name,
+    kind: "theme",
+  });
+  expect(created.status).toBe(200);
+  return created.body.id as string;
+}
+
+function setGrants(products: string[]) {
+  return api(world.seller.admin, "PUT", `/v1/plans/${world.plan.id}/grants`, { products });
+}
+
+function accountDownload(token: string, license: string, product: string) {
+  return api(token, "POST", `/v1/account/licenses/${license}/download-link`, { product });
+}
+
+async function storedFile(assetId: string) {
+  const key = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
+    .bind(assetId)
+    .first<string>("r2_key");
+  if (key === null) throw new Error("ZIP was not stored");
+  return key;
+}
 
 it("delivers the scoped email once from a signed Polar purchase and serves the exact ZIP on demand", async () => {
   const asset = await publishZip();
@@ -351,10 +383,7 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
   expect((await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/enable`)).status).toBe(
     200,
   );
-  const object = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
-    .bind(asset.id)
-    .first<string>("r2_key");
-  if (!object) throw new Error("ZIP was not stored");
+  const object = await storedFile(asset.id);
   await env.FILES.delete(object);
   expect((await inspect(ready.scope)).body.purchase).toMatchObject({ state: "unavailable" });
   expect((await SELF.fetch(downloadUrl, { method: "HEAD" })).status).toBe(404);
@@ -367,6 +396,197 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
   expect(send).toHaveBeenCalledTimes(3);
   expect((await inspect(ready.scope)).body.purchase.state).toBe("expired");
   expect((await inspect(mailLink().scope)).body.purchase.state).toBe("ready");
+});
+
+it("delivers each granted theme ZIP from one email and enforces the original bundle expiry", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const start = Date.now();
+  expect(
+    (
+      await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
+        kind: "bundle",
+        downloads: "lifetime",
+      })
+    ).status,
+  ).toBe(200);
+  const aggregate = await publishZip();
+  const included = [];
+  for (let index = 1; index <= 9; index += 1) {
+    const name = `Fixture Theme ${index}`;
+    const product_id = await theme(`fixture-theme-${index}`, name);
+    const filename = `fixture-theme-${index}.zip`;
+    const body = new Uint8Array([...zip, index]);
+    const asset = await publishZip(product_id, filename, "2.0.0", body);
+    included.push({ file: { product_id, name, version: "2.0.0", filename }, asset, body });
+  }
+  const unavailable = await theme("missing-file", "Missing file");
+  const missing = await publishZip(unavailable, "missing-file.zip");
+  await env.FILES.delete(await storedFile(missing.id));
+  const yanked = await theme("yanked-release", "Yanked release");
+  const yankedAsset = await publishZip(yanked, "yanked-release.zip");
+  expect(
+    (await api(world.seller.admin, "POST", `/v1/releases/${yankedAsset.release_id}/yank`)).status,
+  ).toBe(200);
+  const ungranted = await theme("another-theme", "Another theme");
+  await publishZip(ungranted, "another-theme.zip");
+  const products = included.map(({ file }) => file.product_id);
+  expect((await setGrants([...products, unavailable, yanked])).status).toBe(200);
+
+  const { license } = await buy();
+  const otherPurchase = await buy();
+  await buy("other@example.test");
+  await consumeEmails(queued);
+  const { message, link, scope } = mailLink(0);
+  expect(link.origin + link.pathname).toBe(destination);
+  expect(message.html?.match(/href="[^"]+"/g)).toEqual([`href="${link.href}"`]);
+  expect(message.text?.match(/^https:\/\/\S+$/gm)).toEqual([link.href]);
+  expect(message.text).not.toContain(".zip");
+  const [reference, grant] = scope.split("~") as [string, string];
+  const next = mailLink(1).scope.split("~")[1];
+  expect((await inspect(`${reference}~${next}`)).body).toEqual({ purchase: null });
+  expect((await inspect(`${reference}~${grant}.`)).body).toEqual({ purchase: null });
+  expect((await inspect(reference)).body).toMatchObject({
+    purchase: { state: "unavailable", download_url: null, bundle_downloads: null },
+  });
+  const otherSeller = await seedSeller();
+  const tenant = await seedCatalog(otherSeller, "-bundle");
+  expect(
+    (
+      await api(otherSeller.admin, "PATCH", `/v1/brands/${tenant.brand.id}`, {
+        domain: "ghostkit.example",
+        account_url: destination,
+        embed_origins: [site],
+      })
+    ).status,
+  ).toBe(200);
+  expect((await inspect(scope, tenant.brand.id)).body).toEqual({ purchase: null });
+
+  vi.setSystemTime(start + 1800_000);
+  const lookup = await inspect(scope);
+  const files = lookup.body.purchase.bundle_downloads;
+  expect(lookup).toMatchObject({
+    status: 200,
+    body: { purchase: { state: "ready", download_url: null, bundle_downloads: expect.any(Array) } },
+  });
+  expect(lookup.headers.get("cache-control")).toBe("no-store");
+  expect(lookup.text).not.toContain(license.key);
+  expect(lookup.text).not.toContain(otherPurchase.license.id);
+  expect(files).toHaveLength(9);
+  for (const [index, { file, asset, body }] of included.entries()) {
+    const item = files[index];
+    expect(item).toMatchObject(file);
+    const part = new URL(item.url).pathname.split("/").at(-1) as string;
+    expect(
+      await verifyDownload(env.DOWNLOAD_HMAC_KEY, part, Math.floor(Date.now() / 1000)),
+    ).toEqual({
+      ok: true,
+      claim: {
+        assetId: asset.id,
+        licenseId: license.id,
+        expiresAt: Math.floor(start / 1000) + 3600,
+      },
+    });
+    const downloaded = await SELF.fetch(item.url);
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.headers.get("content-disposition")).toContain(file.filename);
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(body);
+  }
+
+  expect((await setGrants([])).status).toBe(200);
+  expect((await inspect(scope)).body.purchase).toMatchObject({
+    state: "unavailable",
+    bundle_downloads: [],
+  });
+  expect((await SELF.fetch(files[0].url)).status).toBe(403);
+  expect((await setGrants(products)).status).toBe(200);
+
+  const oldToken = await signDownload(env.DOWNLOAD_HMAC_KEY, {
+    assetId: aggregate.id,
+    licenseId: license.id,
+    expiresAt: Math.floor(start / 1000) + 3600,
+  });
+  const oldScope = `${reference}~${oldToken}`;
+  const oldUrl = `${origin}/download/${oldToken}`;
+  expect((await inspect(oldScope)).body.purchase).toMatchObject({
+    state: "ready",
+    download_url: oldUrl,
+    bundle_downloads: null,
+  });
+  expect((await SELF.fetch(oldUrl, { method: "HEAD" })).status).toBe(200);
+  expect((await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/disable`)).status).toBe(
+    200,
+  );
+  expect((await inspect(scope)).body.purchase.bundle_downloads).toEqual([]);
+  expect((await inspect(oldScope)).body.purchase.state).toBe("unavailable");
+  expect((await SELF.fetch(oldUrl, { method: "HEAD" })).status).toBe(403);
+  expect((await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/enable`)).status).toBe(
+    200,
+  );
+  await env.FILES.delete(await storedFile(aggregate.id));
+  expect((await inspect(oldScope)).body.purchase).toMatchObject({
+    state: "unavailable",
+    download_url: null,
+  });
+
+  vi.setSystemTime(start + 3600_000);
+  expect((await inspect(scope)).body.purchase).toMatchObject({
+    state: "expired",
+    download_url: null,
+    bundle_downloads: [],
+  });
+  expect((await SELF.fetch(files[0].url)).status).toBe(403);
+  expect((await inspect(oldScope)).body.purchase.state).toBe("expired");
+  const owner = await signInRequest(buyer, `${destination}#ownkey_purchase=${reference}`);
+  expect(owner.params.get("ownkey_purchase")).toBe(reference);
+  const { token } = (await exchange(owner.params.get("ownkey_code"))).body;
+  expect((await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/disable`)).status).toBe(
+    200,
+  );
+  expect((await recover(token, oldScope)).body.purchase.bundle_downloads).toEqual([]);
+  expect((await accountDownload(token, license.id, products[0]!)).status).toBe(403);
+  expect((await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/enable`)).status).toBe(
+    200,
+  );
+  await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+    .bind(new Date(start).toISOString(), license.id)
+    .run();
+
+  for (const proof of [reference, scope, oldScope]) {
+    const recovered = await recover(token, proof);
+    expect(recovered.body.purchase).toMatchObject({
+      id: license.id,
+      key: license.key,
+      downloadable: true,
+      bundle_downloads: included.map(({ file }) => file),
+    });
+    expect(recovered.text).not.toContain(otherPurchase.license.key);
+  }
+  const wrong = await signInRequest(
+    "other@example.test",
+    `${destination}#ownkey_purchase=${reference}`,
+  );
+  const wrongToken = (await exchange(wrong.params.get("ownkey_code"))).body.token;
+  expect((await recover(wrongToken, scope)).body).toEqual({ purchase: null });
+  expect((await accountDownload(wrongToken, license.id, products[0]!)).status).toBe(404);
+  const account = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+  expect(
+    account.body.licenses.find((card: { id: string }) => card.id === license.id),
+  ).toMatchObject({
+    latest_version: null,
+    status: "expired",
+    bundle_downloads: included.map(({ file }) => file),
+  });
+  for (const product of [world.product.id, ungranted, unavailable, yanked, tenant.product.id]) {
+    expect((await accountDownload(token, license.id, product)).status).toBe(404);
+  }
+  const issued = await accountDownload(token, license.id, products[8]!);
+  expect(issued).toMatchObject({
+    status: 200,
+    body: { filename: included[8]!.file.filename, version: "2.0.0" },
+  });
+  expect(new Uint8Array(await (await SELF.fetch(issued.body.url)).arrayBuffer())).toEqual(
+    included[8]!.body,
+  );
 });
 
 it.each([

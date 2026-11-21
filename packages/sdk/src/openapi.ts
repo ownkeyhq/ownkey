@@ -1142,7 +1142,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and the latest version. */
+        /** The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads. */
         get: operations["account.get"];
         put?: never;
         post?: never;
@@ -1178,7 +1178,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A one-hour download link for the latest version the signed-in customer's license gets. */
+        /** A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle. */
         post: operations["account.downloadLink"];
         delete?: never;
         options?: never;
@@ -5783,6 +5783,13 @@ export interface operations {
                             } | null;
                             /** @description the version a download gives, when allowed */
                             latest_version: string | null;
+                            /** @description eligible ZIPs included in a bundle plan */
+                            bundle_downloads: {
+                                product_id: string;
+                                name: string;
+                                version: string;
+                                filename: string;
+                            }[] | null;
                         }[];
                     };
                 };
@@ -5856,7 +5863,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description product id */
+                    product?: string;
+                };
             };
         };
         responses: {
