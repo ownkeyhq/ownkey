@@ -292,7 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. In either mode, supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown. */
+        /** Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown. */
         post: operations["connections.bindPaddleClassicSubscription"];
         delete?: never;
         options?: never;
@@ -2684,10 +2684,10 @@ export interface operations {
                     /** @description payment id */
                     imported_payment: string;
                     /**
-                     * @description Defaults to initial_purchase. Use replacement_renewal for an initial Classic charge imported as a verified EDD renewal on the existing license.
+                     * @description Defaults to initial_purchase. Use replacement_renewal or replacement_upgrade when the initial Classic charge was imported as the corresponding verified EDD renewal or upgrade on the existing license.
                      * @enum {string}
                      */
-                    anchor_mode?: "initial_purchase" | "replacement_renewal";
+                    anchor_mode?: "initial_purchase" | "replacement_renewal" | "replacement_upgrade";
                     subscription_id: string;
                     order_id: string;
                     recurring_amount?: number;

@@ -16,6 +16,11 @@ import { defineOp, Refusal } from "./registry";
 import { findPaymentConnection, id, isoTime, nowIso } from "./shared";
 
 const replacementRenewal = "replacement_renewal";
+const anchorPaymentKinds = {
+  initial_purchase: "new",
+  [replacementRenewal]: "renewal",
+  replacement_upgrade: "upgrade",
+} as const;
 
 async function liveClassicConnection(ctx: OpContext, connectionId: string) {
   const connection = await findPaymentConnection(ctx, connectionId);
@@ -33,7 +38,7 @@ export const paddleClassicOps = [
   defineOp({
     name: "connections.bindPaddleClassicSubscription",
     summary:
-      "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. In either mode, supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
+      "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
     scope: "admin",
     input: z
       .object({
@@ -41,10 +46,10 @@ export const paddleClassicOps = [
         license: id("license"),
         imported_payment: id("payment"),
         anchor_mode: z
-          .enum(["initial_purchase", replacementRenewal])
+          .enum(["initial_purchase", replacementRenewal, "replacement_upgrade"])
           .optional()
           .describe(
-            "Defaults to initial_purchase. Use replacement_renewal for an initial Classic charge imported as a verified EDD renewal on the existing license.",
+            "Defaults to initial_purchase. Use replacement_renewal or replacement_upgrade when the initial Classic charge was imported as the corresponding verified EDD renewal or upgrade on the existing license.",
           ),
         subscription_id: classicSubscriptionId,
         order_id: classicOrderId,
@@ -72,8 +77,10 @@ export const paddleClassicOps = [
       const connection = await liveClassicConnection(ctx, input.connection);
       const { sellerId } = connection;
       const now = nowIso(ctx);
-      const replacement = input.anchor_mode === replacementRenewal;
-      const note = replacement ? replacementRenewal : null;
+      const anchorMode = input.anchor_mode ?? "initial_purchase";
+      const replacement = anchorMode !== "initial_purchase";
+      const note = replacement ? anchorMode : null;
+      const paymentKind = anchorPaymentKinds[anchorMode];
       const amount = input.recurring_amount ?? null;
       const currency = input.currency ?? null;
       const checkedAt = new Date(input.observed_at).toISOString();
@@ -118,7 +125,7 @@ export const paddleClassicOps = [
         SELECT 1 FROM payments p JOIN connections src ON src.id = p.connection_id
         WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
           AND p.customer_id = licenses.customer_id AND p.imported_at IS NOT NULL
-          AND p.kind = ${replacement ? "renewal" : "new"}
+          AND p.kind = ${paymentKind}
           AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
           AND src.brand_id = product.brand_id
           AND p.license_id = licenses.id AND p.external_payment_id = 'edd-order:' || p.external_order_id
@@ -169,7 +176,7 @@ export const paddleClassicOps = [
         throw new Refusal(
           "conflict",
           replacement
-            ? "The EDD replacement renewal evidence or Paddle Classic binding does not match"
+            ? `The EDD replacement ${paymentKind} evidence or Paddle Classic binding does not match`
             : "The EDD purchase evidence or Paddle Classic binding does not match",
           409,
         );

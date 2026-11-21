@@ -259,22 +259,25 @@ payment or an ambiguous match. Shared EDD payments without one license owner req
 - For a verified first purchase, omit `anchor_mode` or send `initial_purchase`. The exact imported
   EDD payment has `kind: new`.
 - For a verified first charge on a replacement profile, send `anchor_mode: replacement_renewal`
-  and the payment for that charge, already imported as `kind: renewal` on the older license.
-  Verify the provider subscription and first paid order against the exact EDD sale. Check the
-  payment's seller, customer, license, and live EDD source for the product's brand. The same EDD
-  source must hold the license reference and a single immutable `edd-order-license` reference for
-  that order and license. Keep the source evidence in the private migration record.
+  for an imported EDD payment with `kind: renewal`, or `anchor_mode: replacement_upgrade` for
+  `kind: upgrade` on the existing license. Verify the provider subscription and first paid order
+  against the exact EDD sale. Check the payment's seller, customer, license and live EDD source for
+  the product's brand. The same EDD source must hold the license reference and a single immutable
+  `edd-order-license` reference for that order and license. Hold any competing Classic profiles,
+  payments or references for reconciliation. Keep the source evidence in the private migration
+  record.
 
-In either mode, send `recurring_amount` in minor units and `currency` only with verified evidence
+In all modes, send `recurring_amount` in minor units and `currency` only with verified evidence
 of the current recurring price before tax. Omit both fields when the price is unknown, including
 when Paddle Classic supplies only the next-payment gross amount. Record the missing price evidence.
 The verified identity can still bind. The subscription has a null amount and currency and the
 license keeps its current price lock.
 
 A repeat with the same mode and identities resolves to the original binding. Submit verified
-bindings independently for distinct licenses. An initial paid alert for that subscription and
-order adds no payment or period. Checkout and reminders remain held pending a separate verified
-billing release. Provider routing is handled separately.
+bindings independently for distinct licenses. Binding and processing the initial paid alert for
+that subscription and order preserve the imported payment, paid period, customer, plan, key and
+activations. Checkout and reminders remain held pending a separate verified billing release.
+Provider routing is handled separately.
 
 Use `connections.bindPaddleClassicPayment` with the exact Classic order and subscription payment
 IDs for each covered EDD renewal. A covered renewal waits for its historical payment binding and
