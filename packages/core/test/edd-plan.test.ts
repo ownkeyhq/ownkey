@@ -362,11 +362,14 @@ describe("EDD snapshot plan", () => {
     });
   });
 
-  it("preserves Paddle profile hints and requires verified evidence even if the EDD table has a recurring amount", () => {
+  it.each(["paddle", "owp_edd_paddle"])("requires verified renewal prices for %s", (gateway) => {
+    const orders = fixture.orders.map((row) => ({ ...row, gateway }));
     const result = plan({
       ...fixture,
+      orders,
       subscriptions: fixture.subscriptions.map((row) => ({
         ...row,
+        gateway,
         customer_id: "9",
         currency: "USD",
       })),
@@ -389,7 +392,7 @@ describe("EDD snapshot plan", () => {
       relatedIds: [],
     });
     expect(plan().subscriptions?.[0]).toMatchObject({ licenseId: null });
-    const without = plan({ ...fixture, subscriptions: null });
+    const without = plan({ ...fixture, orders, subscriptions: null });
     expect(without.subscriptions).toBeNull();
     expect(without.billingIssues).toContainEqual({
       entity: "order",

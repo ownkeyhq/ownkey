@@ -720,6 +720,18 @@ function historyOutcome(outcome: "imported" | "replayed" | "skipped", code?: str
 }
 
 describe("EDD historical sales writer", () => {
+  it("imports an order with matching EDD Paddle Classic extension evidence", async () => {
+    const world = await seed();
+    const payload = saleSnapshot();
+    payload.order.gateway = payload.input.transactions[0]!.gateway = "owp_edd_paddle";
+    expect(await world.write(historyRequest(world, payload))).toMatchObject(
+      historyOutcome("imported"),
+    );
+    expect((await stored(world.sellerId))[4]).toMatchObject([
+      { amount: 2000, currency: "USD", kind: "new" },
+    ]);
+  });
+
   it.each([
     [
       "missing completion",
@@ -862,20 +874,24 @@ describe("EDD historical sales writer", () => {
     expect((await stored(world.sellerId))[4]).toEqual([]);
   });
 
-  it("leaves both orders for review when a transaction ID appears on two live sales", async () => {
-    const world = await seed();
-    const payload = saleSnapshot();
-    payload.input.orders[2]!.mode = "live";
-    payload.input.transactions[1]!.transaction_id = payload.input.transactions[0]!.transaction_id;
-    expect(await world.write(historyRequest(world, payload))).toMatchObject({
-      historicalPayments: [
-        { orderIndex: 1, outcome: "skipped", code: "reused_transaction_id" },
-        testOrders[1],
-        { orderIndex: 3, outcome: "skipped", code: "reused_transaction_id" },
-      ],
-    });
-    expect((await stored(world.sellerId))[4]).toEqual([]);
-  });
+  it.each(["paddle", "owp_edd_paddle"])(
+    "holds duplicate Paddle transactions across %s orders",
+    async (gateway) => {
+      const world = await seed();
+      const payload = saleSnapshot();
+      payload.input.orders[2]!.mode = "live";
+      payload.input.orders[2]!.gateway = payload.input.transactions[1]!.gateway = gateway;
+      payload.input.transactions[1]!.transaction_id = payload.input.transactions[0]!.transaction_id;
+      expect(await world.write(historyRequest(world, payload))).toMatchObject({
+        historicalPayments: [
+          { orderIndex: 1, outcome: "skipped", code: "reused_transaction_id" },
+          testOrders[1],
+          { orderIndex: 3, outcome: "skipped", code: "reused_transaction_id" },
+        ],
+      });
+      expect((await stored(world.sellerId))[4]).toEqual([]);
+    },
+  );
 
   it("records verified purchases, upgrades and renewals as separate orders without creating paid periods", async () => {
     const world = await seed();

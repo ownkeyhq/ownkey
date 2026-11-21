@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeKey } from "../../licenses/access";
 import { normalizeSiteUrl, siteKind } from "../../sites/patterns";
+import { isEddPaddleClassicGateway } from "./gateways";
 import type { EddExport } from "./source";
 import { eddAmountBeforeTax, eddEpochDate, eddLocalDateConverter, eddUtcDate } from "./values";
 
@@ -482,8 +483,9 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
         transactions.map((tx) => tx.id),
       );
     if (row.type === "sale") {
+      const gateway = isEddPaddleClassicGateway(row.gateway) ? "paddle_classic" : row.gateway;
       for (const txId of transactionIds)
-        add(transactionOrders, JSON.stringify([row.gateway, row.mode, txId]), id);
+        add(transactionOrders, JSON.stringify([gateway, row.mode, txId]), id);
     }
 
     const paidSale = row.type === "sale" && row.mode === "live" && paidStatuses.has(row.status);
@@ -580,11 +582,7 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
     if (row.gateway && purchase?.gateway && row.gateway !== purchase.gateway) {
       report("subscription", row.id, "conflicting_subscription_gateway", [purchase.id]);
     }
-    if (
-      [row.gateway, purchase?.gateway].some(
-        (gateway) => gateway === "paddle" || gateway === "paddle_classic",
-      )
-    ) {
+    if ([row.gateway, purchase?.gateway].some(isEddPaddleClassicGateway)) {
       reportBilling("subscription", row.id, "missing_verified_paddle_classic_price");
     }
     return { source: row, customerId, licenseId: resolvedLicense?.id ?? null, candidateLicenseIds };
@@ -605,10 +603,7 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
   }
 
   for (const { source } of orders) {
-    if (
-      source.status === "edd_subscription" &&
-      ["paddle", "paddle_classic"].includes(source.gateway)
-    ) {
+    if (source.status === "edd_subscription" && isEddPaddleClassicGateway(source.gateway)) {
       reportBilling("order", source.id, "missing_verified_paddle_classic_price");
     }
   }
