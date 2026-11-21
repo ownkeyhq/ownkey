@@ -248,6 +248,338 @@ describe("Polar hosted checkout without a buyer email", () => {
   );
 });
 
+describe("Polar plan selection", () => {
+  const monthlyProduct = "prod-monthly";
+  const annualProduct = "prod-annual";
+  let monthly: string;
+  let annual: string;
+
+  function selectionIds() {
+    const id = crypto.randomUUID();
+    return { order: `ord_${id}`, sub: `sub_${id}`, email: `${id}@example.com` };
+  }
+
+  const createCheckout = (input: Json = {}) =>
+    api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, input);
+  const checkoutRow = async (id: string) =>
+    (await rows("SELECT * FROM checkouts WHERE id = ?", id))[0];
+  const checkoutCall = () =>
+    providers.calls.find((call) => call.method === "POST" && call.path.endsWith("/v1/checkouts/"));
+
+  const map = (plan: string, product: string, price: string, amount: number, interval: string) =>
+    api(world.seller.admin, "POST", `/v1/plans/${plan}/provider-prices`, {
+      connection_id: world.connection,
+      kind: "new",
+      amount,
+      currency: "USD",
+      interval,
+      interval_count: 1,
+      external_product_id: product,
+      external_price_id: price,
+    });
+
+  async function createPlan(name: string, interval: string, amount: number, limit: number) {
+    const res = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name,
+      interval,
+      price_amount: amount,
+      renewal_amount: amount,
+      currency: "USD",
+      activation_limit: limit,
+    });
+    expect(res.status).toBe(200);
+    return res.body.id as string;
+  }
+
+  beforeAll(async () => {
+    monthly = await createPlan("Monthly", "month", 1900, 5);
+    annual = await createPlan("Annual", "year", 9900, 20);
+    expect((await map(monthly, monthlyProduct, "price-monthly", 1900, "month")).status).toBe(200);
+    expect((await map(annual, annualProduct, "price-annual", 9900, "year")).status).toBe(200);
+  });
+
+  it("issues the selected plan at its saved recurring base after catalog edits, coupon and tax", async () => {
+    const returnUrl = "https://storefront.example/pricing?from=checkout#plans";
+    const res = await createCheckout({
+      alternate_plan_ids: [annual, monthly],
+      return_url: returnUrl,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ plan_id: world.plan.id, amount: 4900, status: "open" });
+    expect(checkoutCall()?.body).toMatchObject({
+      products: ["prod-personal-1", annualProduct, monthlyProduct],
+      prices: {
+        "prod-personal-1": [{ amount_type: "fixed", price_amount: 4900, price_currency: "usd" }],
+        [annualProduct]: [{ amount_type: "fixed", price_amount: 9900, price_currency: "usd" }],
+        [monthlyProduct]: [{ amount_type: "fixed", price_amount: 1900, price_currency: "usd" }],
+      },
+      metadata: { ownkey_checkout_id: res.body.id, ownkey_checkout_offers: 1 },
+      success_url: expect.stringContaining(`/account/${world.brand.slug}`),
+      return_url: returnUrl,
+      allow_discount_codes: true,
+      allow_trial: false,
+    });
+    const headers = new Headers(providers.spy.mock.calls.at(-1)?.[1]?.headers);
+    expect(headers.get("Polar-Version")).toBe("2026-04");
+    const [snapshot] = await rows("SELECT offers FROM checkout_offers WHERE id = ?", res.body.id);
+    expect(JSON.parse(snapshot.offers)).toEqual([
+      { productId: "prod-personal-1", planId: world.plan.id, amount: 4900, currency: "USD" },
+      { productId: annualProduct, planId: annual, amount: 9900, currency: "USD" },
+      { productId: monthlyProduct, planId: monthly, amount: 1900, currency: "USD" },
+    ]);
+
+    const open = await checkoutRow(res.body.id);
+    const id = selectionIds();
+    const sub = subscription(id.sub, { product: monthlyProduct, amount: 1500 });
+    const metadata = checkoutCall()?.body.metadata;
+    const paid = {
+      ...order(id.order, {
+        subscription: sub,
+        product: monthlyProduct,
+        email: id.email,
+        customerId: id.order,
+      }),
+      checkout_id: open.external_checkout_id,
+      metadata,
+      subtotal_amount: 1900,
+      discount_amount: 400,
+      net_amount: 1500,
+      tax_amount: 300,
+      total_amount: 1800,
+    };
+    const first = event("order.paid", paid);
+    expect(
+      (await map(monthly, "prod-monthly-replacement", "price-monthly", 2400, "month")).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(world.seller.admin, "PATCH", `/v1/plans/${monthly}`, {
+          price_amount: 2400,
+          renewal_amount: 2400,
+        })
+      ).status,
+    ).toBe(200);
+    try {
+      await deliverPolar(world.connection, first);
+      expect((await postPolar(world.connection, first)).body.duplicate).toBe(true);
+      const [{ id: eventId }] = await rows(
+        "SELECT id FROM provider_events WHERE external_event_id = ?",
+        first.id,
+      );
+      const replay = await api(world.seller.admin, "POST", `/v1/provider-events/${eventId}/replay`);
+      expect(replay.body).toMatchObject({ id: eventId, status: "pending" });
+      await consumeEvents([eventId]);
+      await deliverPolar(world.connection, event("order.paid", { ...paid, metadata: {} }));
+      const events = await api(
+        world.seller.read,
+        "GET",
+        `/v1/provider-events?connection=${world.connection}&status=processed`,
+      );
+      expect(events.body.events).toContainEqual(expect.objectContaining({ id: eventId }));
+      const license = await licenseOfOrder(world.seller.sellerId, id.order);
+      expect(license).toMatchObject({
+        plan_id: monthly,
+        activation_limit: 5,
+        paid_until: "2026-12-18T10:00:00.000Z",
+        locked_renewal_amount: 1900,
+        locked_renewal_currency: "USD",
+      });
+      expect(await checkoutRow(open.id)).toMatchObject({
+        plan_id: monthly,
+        amount: 1900,
+        currency: "USD",
+        status: "paid",
+        license_id: license.id,
+      });
+      expect(
+        await rows(
+          "SELECT license_id, amount, tax_amount FROM payments WHERE checkout_id = ?",
+          open.id,
+        ),
+      ).toEqual([{ license_id: license.id, amount: 1500, tax_amount: 300 }]);
+
+      const cycle = order(`${id.order}_cycle`, {
+        reason: "subscription_cycle",
+        subscription: sub,
+        product: monthlyProduct,
+        customerId: id.order,
+        email: id.email,
+        metadata,
+        createdAt: "2026-12-18T10:00:00Z",
+      });
+      await deliverPolar(world.connection, event("order.paid", cycle));
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        id: license.id,
+        plan_id: monthly,
+        paid_until: "2027-01-18T10:00:00.000Z",
+        locked_renewal_amount: 1900,
+      });
+    } finally {
+      await map(monthly, monthlyProduct, "price-monthly", 1900, "month");
+      await api(world.seller.admin, "PATCH", `/v1/plans/${monthly}`, {
+        price_amount: 1900,
+        renewal_amount: 1900,
+      });
+    }
+  });
+
+  it("offers a single plan with Back and rejects unsafe URLs and ineligible alternatives", async () => {
+    for (const return_url of [
+      "http://storefront.example/pricing",
+      "https://storefront.example.attacker.example/",
+      "https://storefront.example:444/pricing",
+      "https://user@storefront.example/pricing",
+    ]) {
+      expect((await createCheckout({ return_url })).status).toBe(400);
+    }
+    expect((await createCheckout({ alternate_plan_ids: [world.plan.id] })).status).toBe(400);
+    expect((await createCheckout({ alternate_plan_ids: [monthly, monthly] })).status).toBe(400);
+    expect((await createCheckout({ alternate_plan_ids: ["pln_missing"] })).status).toBe(404);
+    const other = await seedPolarWorld();
+    expect((await createCheckout({ alternate_plan_ids: [other.plan.id] })).status).toBe(404);
+    expect(
+      (
+        await api(world.seller.admin, "PATCH", `/v1/plans/${annual}`, {
+          price_amount: 9000,
+        })
+      ).status,
+    ).toBe(200);
+    try {
+      expect((await createCheckout({ alternate_plan_ids: [annual] })).body.error.code).toBe(
+        "price_differs",
+      );
+    } finally {
+      await api(world.seller.admin, "PATCH", `/v1/plans/${annual}`, { price_amount: 9900 });
+    }
+    const unmapped = await createPlan("Unmapped", "year", 8400, 10);
+    expect((await createCheckout({ alternate_plan_ids: [unmapped] })).body.error.code).toBe(
+      "plan_not_mapped",
+    );
+    await map(unmapped, monthlyProduct, "price-duplicate-product", 8400, "year");
+    expect(
+      (await createCheckout({ alternate_plan_ids: [monthly, unmapped] })).body.error.code,
+    ).toBe("ambiguous_plan_mapping");
+    await map(unmapped, "prod-unmapped", "price-duplicate-mapping", 8400, "year");
+    expect((await createCheckout({ alternate_plan_ids: [unmapped] })).body.error.code).toBe(
+      "ambiguous_plan_mapping",
+    );
+    expect(checkoutCall()).toBeUndefined();
+    const return_url = "https://lazyblocks.example/pricing";
+    expect((await createCheckout({ return_url })).status).toBe(200);
+    expect(checkoutCall()?.body).toMatchObject({ products: ["prod-personal-1"], return_url });
+  });
+
+  it.each([
+    "missing product",
+    "unoffered product",
+    "wrong currency",
+    "conflicting ids",
+    "missing ids",
+  ])("leaves the checkout open with %s in a signed order", async (invalid) => {
+    const res = await createCheckout({ alternate_plan_ids: [monthly] });
+    expect(res.status).toBe(200);
+    const open = await checkoutRow(res.body.id);
+    const id = selectionIds();
+    const paid = {
+      ...order(id.order, { product: monthlyProduct, email: id.email }),
+      checkout_id: open.external_checkout_id,
+      metadata: checkoutCall()?.body.metadata,
+      ...{
+        "missing product": { product_id: null },
+        "unoffered product": { product_id: annualProduct },
+        "wrong currency": { currency: "eur" },
+        "conflicting ids": { checkout_id: "pchk_other" },
+        "missing ids": { checkout_id: null, metadata: { ownkey_checkout_offers: 1 } },
+      }[invalid],
+    };
+    const delivered = event("order.paid", paid);
+    await deliverPolar(world.connection, delivered);
+    expect(await checkoutRow(open.id)).toEqual(open);
+    expect(await licenseOfOrder(world.seller.sellerId, id.order)).toBeNull();
+    expect(await rows("SELECT id FROM payments WHERE external_payment_id = ?", id.order)).toEqual(
+      [],
+    );
+    expect(
+      await rows("SELECT status FROM provider_events WHERE external_event_id = ?", delivered.id),
+    ).toEqual([{ status: "failed" }]);
+  });
+
+  it("retries a signed paid event that arrives before the provider returns the new checkout", async () => {
+    const id = selectionIds();
+    const providerId = "pchk_early";
+    let early: ReturnType<typeof event> | undefined;
+    providers.spy.mockImplementationOnce(async (_input, init) => {
+      const { metadata } = JSON.parse(String(init?.body));
+      early = event("order.paid", {
+        ...order(id.order, { product: monthlyProduct, email: id.email, customerId: id.order }),
+        checkout_id: providerId,
+        metadata,
+      });
+      await deliverPolar(world.connection, early);
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toBeNull();
+      expect(
+        await rows(
+          "SELECT status, attempts FROM provider_events WHERE external_event_id = ?",
+          early.id,
+        ),
+      ).toEqual([{ status: "pending", attempts: 1 }]);
+      return Response.json({
+        id: providerId,
+        url: "https://sandbox.polar.sh/checkout/early",
+        expires_at: "2027-01-01T00:00:00Z",
+      });
+    });
+    const res = await createCheckout({ alternate_plan_ids: [monthly] });
+    expect(res.status).toBe(200);
+    if (!early) throw new Error("the signed event did not arrive");
+    await deliverPolar(world.connection, early);
+    expect(await checkoutRow(res.body.id)).toMatchObject({ status: "paid", plan_id: monthly });
+  });
+
+  it("creates a legacy single-plan session on the previous schema and honors it after migration", async () => {
+    async function pay(checkout: Json) {
+      const id = selectionIds();
+      await deliverPolar(
+        world.connection,
+        event("order.paid", {
+          ...order(id.order, {
+            email: id.email,
+            customerId: id.order,
+            metadata: { ownkey_checkout_id: checkout.id },
+          }),
+          product_id: null,
+        }),
+      );
+      expect(await checkoutRow(checkout.id)).toMatchObject({
+        status: "paid",
+        plan_id: world.plan.id,
+      });
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: world.plan.id,
+      });
+    }
+    await env.DB.prepare("ALTER TABLE checkout_offers RENAME TO checkout_offers_unavailable").run();
+    let checkout: Json;
+    try {
+      expect((await createCheckout({ alternate_plan_ids: [monthly] })).status).toBe(503);
+      expect(checkoutCall()).toBeUndefined();
+      const res = await createCheckout();
+      expect(res.status).toBe(200);
+      checkout = res.body;
+      expect(checkoutCall()?.body.metadata).toEqual({ ownkey_checkout_id: checkout.id });
+      const paidBeforeMigration = await createCheckout();
+      expect(paidBeforeMigration.status).toBe(200);
+      await pay(paidBeforeMigration.body);
+    } finally {
+      await env.DB.prepare(
+        "ALTER TABLE checkout_offers_unavailable RENAME TO checkout_offers",
+      ).run();
+    }
+    await pay(checkout);
+  });
+});
+
 describe("Polar webhook endpoint", () => {
   it("takes a Standard Webhooks signature and refuses a wrong, old or missing one", async () => {
     const e = event("subscription.updated", subscription("sub_sig", {}));
