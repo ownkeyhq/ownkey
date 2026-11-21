@@ -13,9 +13,17 @@ import {
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError } from "../lemonsqueezy/events";
-import { confirmedRenewalRef, initialOrderRef, renewalOrderRef, renewalPaymentRef } from "./refs";
+import {
+  confirmedRenewalRef,
+  hasOneOffOrder,
+  initialOrderRef,
+  oneOffOrderRef,
+  renewalOrderRef,
+  renewalPaymentRef,
+} from "./refs";
 
 export const classicOrderId = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
+export const classicOneOffOrderId = z.string().regex(/^[1-9][0-9]{0,79}$/);
 export const classicSubscriptionId = z.string().regex(/^[1-9][0-9]{0,19}$/);
 
 const common = {
@@ -125,8 +133,8 @@ async function applyAdjustment(
   const subscriptionRefund = event.alert_name === "subscription_payment_refunded";
   const chargeback = event.alert_name === "payment_dispute_created";
   const paymentFilter = subscriptionRefund
-    ? sql`p.external_subscription_id = ${event.subscription_id} AND p.external_payment_id =
-        ${event.initial_payment === "1" ? event.order_id : event.subscription_payment_id}`
+    ? sql`p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}
+        AND p.external_payment_id = ${event.initial_payment === "1" ? event.order_id : event.subscription_payment_id}`
     : sql`p.external_order_id = ${event.order_id}`;
   const orderKind =
     subscriptionRefund && event.initial_payment === "1"
@@ -140,6 +148,14 @@ async function applyAdjustment(
             AND x.target_id = p.id
         ))`
     : sql``;
+  const oneOffPayment =
+    !subscriptionRefund && classicOneOffOrderId.safeParse(event.order_id).success
+      ? sql`UNION
+        SELECT p.id, p.license_id AS licenseId, p.amount, p.currency
+          FROM external_refs r JOIN payments p ON p.id = r.target_id AND p.seller_id = r.seller_id
+          WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId}
+            AND r.kind = ${oneOffOrderRef} AND r.external_id = ${event.order_id}`
+      : sql``;
   const result = await statement(
     d1,
     sql`
@@ -152,6 +168,7 @@ async function applyAdjustment(
       JOIN subscriptions s ON s.connection_id = r.connection_id AND s.license_id = p.license_id
       WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId}
         AND ${orderKind} AND r.external_id = ${event.order_id} ${subscriptionFilter}
+    ${oneOffPayment}
     LIMIT 2`,
   ).all<{ id: string; licenseId: string | null; amount: number; currency: string }>();
   const [payment] = result.results;
@@ -254,17 +271,23 @@ export async function applyPaddleClassicAlert(
   }
   if (sub.orderId === event.order_id)
     throw new PermanentError("Paddle Classic renewal matches the initial order");
+  const oneOffOrder = hasOneOffOrder(connectionId, event.order_id);
   const importedPayment = sql`SELECT p.id FROM external_refs r
     JOIN payments p ON p.id = r.target_id AND p.license_id = ${sub.licenseId}
     WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
       AND r.external_id = ${event.subscription_payment_id}`;
-  const renewalPersisted = sql`EXISTS (${importedPayment}) OR EXISTS (
+  const renewalPersisted = sql`NOT ${oneOffOrder} AND (EXISTS (${importedPayment}) OR EXISTS (
     SELECT 1 FROM payments p WHERE p.connection_id = ${connectionId}
       AND p.seller_id = ${sellerId} AND p.license_id = ${sub.licenseId} AND p.kind = 'renewal'
       AND p.external_payment_id = ${event.subscription_payment_id}
       AND p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}
-  )`;
-  const alreadyImported = await statement(d1, importedPayment).first();
+  ))`;
+  const evidence = await statement(
+    d1,
+    sql`SELECT EXISTS (${importedPayment}) AS imported, ${oneOffOrder} AS oneOff`,
+  ).first<{ imported: number; oneOff: number }>();
+  if (evidence?.oneOff) throw new PermanentError("Paddle Classic renewal matches a one-off order");
+  const alreadyImported = evidence?.imported;
   if (!alreadyImported && sub.paymentCutoff !== null && time <= sub.paymentCutoff) {
     throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
   }
@@ -277,7 +300,7 @@ export async function applyPaddleClassicAlert(
     SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
       p.id, p.id, ${now}, ${now}
     FROM payments p WHERE p.id = (${importedPayment})
-      AND p.paid_at > ${cutoff}
+      AND p.paid_at > ${cutoff} AND NOT ${oneOffOrder}
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
   const applied = [confirmImported, snapshot(renewalPersisted), ...settle(d1, license, now)];
@@ -313,7 +336,7 @@ export async function applyPaddleClassicAlert(
         paidAt: time,
         importedAt: null,
         onlyIf: sql`NOT EXISTS (${importedPayment})
-        AND NOT coalesce(${cutoff} >= ${time}, 0)`,
+        AND NOT coalesce(${cutoff} >= ${time}, 0) AND NOT ${oneOffOrder}`,
       },
       now,
     ),
