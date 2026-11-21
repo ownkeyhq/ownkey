@@ -342,14 +342,28 @@ substitute its own IP on a Worker request crossing zones.
 Use a Cloudflare Worker Route over the existing legacy origin. The adapter preserves
 the request URL and forwards redirects to the client. The origin still handles
 cached EDD package GETs and unrelated traffic. The adapter inspects up to 16 KiB
-of a root form POST. It rejects oversized or malformed updater forms and forwards
-unrelated requests with their original body. An allowlisted
+of a root form POST. It rejects oversized or malformed forms that it can identify
+as updater requests and forwards other requests with their original body. An allowlisted
 action and item must come from the form body without competing query parameters.
 An Ownkey failure returns a non-200 response without retrying the action at the
 legacy origin. The adapter accepts package links only from the configured Ownkey
 HTTPS origin and the EDD grant path. It omits form values and download links from
 logs and marks bridge replies private and non-cacheable.
 [Cloudflare Worker Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+
+Install [`legacy-origin-fence.php`](legacy-origin-fence.php) as a must-use plugin
+on the legacy WordPress origin. It does nothing until the operator defines
+`OWNKEY_DISABLE_EDD_LICENSE_API` as boolean `true`. At the final cutover, once
+the shared plugin APIs use Ownkey for their imported keys, enable the fence and
+verify that the origin rejects remote EDD license operations before enabling
+the edge bridge. The fence runs at WordPress's EDD action hooks after request
+parsing. Requests outside the edge parser's supported form can still reach the
+origin, where the fence prevents further remote license decisions across the
+store. Already issued EDD package URLs and other WordPress actions still use
+the existing origin. Test these paths on the installed EDD version before
+changing live traffic. Enable the fence only once all products still using
+those actions have a replacement. Disable the fence when restoring EDD as the
+authoritative backend after reconciling any changes made in Ownkey.
 
 The Worker contract test exercises the adapter, Ownkey REST and D1/R2 redemption
 with synthetic data. Before connecting the route, verify the actual legacy host's

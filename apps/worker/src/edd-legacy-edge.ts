@@ -116,11 +116,8 @@ export default {
       return fetch(request, { redirect: "manual" });
     }
     const legacyOrigin = httpsOrigin(env.EDD_LEGACY_ORIGIN);
-    if (!legacyOrigin) return failure(503);
-    if (url.origin !== legacyOrigin) {
-      return url.hostname === new URL(legacyOrigin).hostname
-        ? failure(400)
-        : fetch(request, { redirect: "manual" });
+    if (legacyOrigin && url.hostname !== new URL(legacyOrigin).hostname) {
+      return fetch(request, { redirect: "manual" });
     }
 
     let form: Awaited<ReturnType<typeof readForm>>;
@@ -152,7 +149,8 @@ export default {
     try {
       const product = products.parse(JSON.parse(env.EDD_LEGACY_PRODUCTS ?? "{}"))[item];
       if (product === undefined) return fetch(request, { redirect: "manual" });
-      if (url.search !== "") return failure(400);
+      if (!legacyOrigin) return failure(503);
+      if (url.origin !== legacyOrigin || url.search !== "") return failure(400);
       const apiOrigin = httpsOrigin(env.EDD_LEGACY_API_ORIGIN);
       if (!apiOrigin || apiOrigin === legacyOrigin || !env.EDD_LEGACY_PROXY_KEY) {
         return failure(503);
