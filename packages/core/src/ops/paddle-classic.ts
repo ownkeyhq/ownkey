@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
+import { subscriptions } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import { eddLicenseRef } from "../providers/edd/connection";
@@ -58,9 +59,9 @@ export const paddleClassicOps = [
           .string()
           .regex(/^[A-Z]{3}$/)
           .optional(),
-        status: z.enum(["active", "past_due", "canceled", "ended"]),
+        status: z.enum(subscriptions.status.enumValues),
         observed_at: isoTime,
-        current_period_end: isoTime.nullable(),
+        current_period_end: isoTime.nullable().describe("Use null for a paused profile"),
       })
       .refine(
         (input) => (input.recurring_amount === undefined) === (input.currency === undefined),
@@ -85,7 +86,9 @@ export const paddleClassicOps = [
       const currency = input.currency ?? null;
       const checkedAt = new Date(input.observed_at).toISOString();
       const end =
-        input.current_period_end === null ? null : new Date(input.current_period_end).toISOString();
+        input.status === "paused" || input.current_period_end === null
+          ? null
+          : new Date(input.current_period_end).toISOString();
       if (checkedAt > now)
         throw new Refusal("invalid_input", "Observation time is in the future", 400);
       const subscription = newId("sub");

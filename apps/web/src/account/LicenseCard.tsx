@@ -82,6 +82,9 @@ export function LicenseCard({
               .filter((part) => part !== null)
               .join(" · ")}
           </p>
+          {license.subscription?.status === "paused" && (
+            <p className="muted small">Subscription paused</p>
+          )}
         </div>
         <span className={`status ${statusClass}`}>{status}</span>
       </div>

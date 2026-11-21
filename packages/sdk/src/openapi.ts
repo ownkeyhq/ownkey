@@ -2693,9 +2693,10 @@ export interface operations {
                     recurring_amount?: number;
                     currency?: string;
                     /** @enum {string} */
-                    status: "active" | "past_due" | "canceled" | "ended";
+                    status: "active" | "past_due" | "canceled" | "ended" | "paused";
                     /** Format: date-time */
                     observed_at: string;
+                    /** @description Use null for a paused profile */
                     current_period_end: string | null;
                 };
             };
@@ -4542,7 +4543,7 @@ export interface operations {
                             connection_id: string;
                             external_subscription_id: string;
                             /** @enum {string} */
-                            status: "active" | "past_due" | "canceled" | "ended";
+                            status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
                             amount: number | null;
                             currency: string | null;
@@ -4716,7 +4717,7 @@ export interface operations {
                             connection_id: string;
                             external_subscription_id: string;
                             /** @enum {string} */
-                            status: "active" | "past_due" | "canceled" | "ended";
+                            status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
                             amount: number | null;
                             currency: string | null;
@@ -5777,10 +5778,10 @@ export interface operations {
                                 last_seen_at: string;
                             }[];
                             renewable: boolean;
-                            renew_blocked_by: ("disabled" | "lifetime" | "subscription_active" | "past_due") | null;
+                            renew_blocked_by: ("disabled" | "lifetime" | "subscription_active" | "past_due" | "subscription_paused") | null;
                             subscription: {
                                 /** @enum {string} */
-                                status: "active" | "past_due" | "canceled" | "ended";
+                                status: "active" | "past_due" | "canceled" | "ended" | "paused";
                                 cancel_at_period_end: boolean;
                                 current_period_end: string | null;
                                 /** @description the provider offers a page to manage it */

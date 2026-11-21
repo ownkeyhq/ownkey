@@ -73,10 +73,12 @@ const accountLicenseOut = z.object({
   activation_limit: z.int().nullable(),
   sites: z.array(siteOut),
   renewable: z.boolean(),
-  renew_blocked_by: z.enum(["disabled", "lifetime", "subscription_active", "past_due"]).nullable(),
+  renew_blocked_by: z
+    .enum(["disabled", "lifetime", "subscription_active", "past_due", "subscription_paused"])
+    .nullable(),
   subscription: z
     .object({
-      status: z.enum(["active", "past_due", "canceled", "ended"]),
+      status: z.enum(subscriptions.status.enumValues),
       cancel_at_period_end: z.boolean(),
       current_period_end: z.string().nullable(),
       manageable: z.boolean().describe("the provider offers a page to manage it"),
@@ -134,7 +136,7 @@ async function liveSubscription(ctx: OpContext, licenseId: string) {
     .orderBy(asc(subscriptions.createdAt));
   const retrying = rows.find((row) => row.sub.status === "past_due" && row.state !== "closed");
   if (retrying) return retrying;
-  const rank = { active: 0, past_due: 1, canceled: 2, ended: 3 } as const;
+  const rank = { active: 0, paused: 1, past_due: 2, canceled: 3, ended: 4 } as const;
   return rows.sort((a, b) => rank[a.sub.status] - rank[b.sub.status])[0] ?? null;
 }
 

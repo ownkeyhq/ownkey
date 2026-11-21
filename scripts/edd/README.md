@@ -273,6 +273,12 @@ when Paddle Classic supplies only the next-payment gross amount. Record the miss
 The verified identity can still bind. The subscription has a null amount and currency and the
 license keeps its current price lock.
 
+Bind a verified paused profile with `status: paused` and `current_period_end: null`. Keep
+checkout and reminders held. Paddle Classic can resume the profile and collect a payment
+without a next charge date on the paused snapshot. A later signed status update can restore
+the active status. A paid renewal follows the same coverage and payment identity checks as an
+uninterrupted renewal.
+
 A repeat with the same mode and identities resolves to the original binding. Submit verified
 bindings independently for distinct licenses. Binding and processing the initial paid alert for
 that subscription and order preserve the imported payment, paid period, customer, plan, key and
@@ -285,6 +291,13 @@ retains the EDD payment without adding a period once matched. Replay held delive
 checks. Verify that later signed paid renewals advance the original license once and record the
 amount and tax from the alert. Apply the legacy updater fence and routing separately when all
 affected site state is ready.
+
+Before any paused snapshots are written, this change requires no database migration or data
+cleanup to roll back. Once a binding or signed alert stores `paused`, keep a build that can read
+that status, clear its scheduled date and block checkout while it can resume. Older builds can
+fail account and license responses when validating a paused row, and can misclassify later
+pause alerts. Use a forward fix that preserves the paused rows, payment coverage and renewal
+holds.
 
 ## Planning the import
 
