@@ -37,6 +37,14 @@ JS
   deploy_args+=(--secrets-file "$ownkey_secrets_file")
 fi
 
+if [ "$env" = production ]; then
+  edd_legacy_enabled=${EDD_LEGACY_ENABLED:-false}
+  case "$edd_legacy_enabled" in
+    true|false) deploy_args+=(--var "EDD_LEGACY_ENABLED:$edd_legacy_enabled") ;;
+    *) echo "EDD_LEGACY_ENABLED must be true or false." >&2; exit 2 ;;
+  esac
+fi
+
 pnpm --filter @ownkey/web build
 pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 pnpm exec wrangler deploy "${deploy_args[@]}"
