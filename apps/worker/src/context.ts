@@ -17,6 +17,7 @@ import { z } from "zod";
 
 type WorkerBindings = Env & {
   TRUSTED_PROXY_KEY_SHA256?: string;
+  EDD_LEGACY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_ENABLED?: string;
   BRAND_EMAIL_SENDERS?: string;
 };
@@ -146,9 +147,15 @@ async function requireRateLimit(c: Context<AppEnv>, bucket: "ip" | "proxy", key:
   }
 }
 
-async function admitRegisteredProxy(c: Context<AppEnv>, key: string): Promise<boolean> {
-  const hash = c.env.TRUSTED_PROXY_KEY_SHA256;
-  if (!hash || (await hashApiKey(key)) !== hash) return false;
+async function admitRegisteredProxy(
+  c: Context<AppEnv>,
+  key: string,
+  eddHash?: string,
+): Promise<boolean> {
+  const sharedHash = c.env.TRUSTED_PROXY_KEY_SHA256;
+  if (!sharedHash && !eddHash) return false;
+  const hash = await hashApiKey(key);
+  if (hash !== sharedHash && hash !== eddHash) return false;
   await requireRateLimit(c, "proxy", hash);
   return true;
 }
@@ -178,7 +185,7 @@ export function publicOpContext(c: Context<AppEnv>): OpContext {
 }
 
 export const secretKeyAuth =
-  (allowProxy = false): MiddlewareHandler<AppEnv> =>
+  (proxy?: "shared" | "eddLegacy"): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     try {
       if (c.req.header("origin") !== undefined) {
@@ -190,7 +197,8 @@ export const secretKeyAuth =
       }
       secretsOf(c.env);
       const key = bearerKey(c.req.header("authorization"));
-      const admitted = allowProxy && key !== null && (await admitRegisteredProxy(c, key));
+      const eddHash = proxy === "eddLegacy" ? c.env.EDD_LEGACY_PROXY_KEY_SHA256 : undefined;
+      const admitted = proxy && key !== null && (await admitRegisteredProxy(c, key, eddHash));
       const { auth, touch } = await authenticate(
         drizzle(c.env.DB),
         key,
@@ -203,6 +211,8 @@ export const secretKeyAuth =
         const forwarded = c.req.header("x-ownkey-client-ip");
         const ip = forwarded === undefined ? null : canonicalIp(forwarded);
         await requireRateLimit(c, "ip", ip ?? connectionIp(c) ?? "unknown");
+      } else if (proxy === "eddLegacy") {
+        throw new Refusal("forbidden", "This endpoint needs the registered proxy", 403);
       }
       touchKey(c, touch);
       c.set("auth", auth);

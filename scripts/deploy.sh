@@ -15,22 +15,27 @@ fi
 sha=$(git rev-parse HEAD)
 
 deploy_args=(--env "$env" --var "COMMIT_SHA:$sha")
-if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ]; then
+if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ] || [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ]; then
   ownkey_secrets_file=$(mktemp)
   trap 'rm -f "$ownkey_secrets_file"' EXIT
   node - "$ownkey_secrets_file" <<'JS'
 const fs = require("node:fs");
-const { BRAND_EMAIL_SENDERS, TRUSTED_PROXY_KEY_SHA256 } = process.env;
+const { BRAND_EMAIL_SENDERS } = process.env;
 const secrets = {};
 if (BRAND_EMAIL_SENDERS !== undefined) {
   secrets.BRAND_EMAIL_SENDERS = BRAND_EMAIL_SENDERS || "{}";
 }
-if (TRUSTED_PROXY_KEY_SHA256 !== undefined) {
-  if (TRUSTED_PROXY_KEY_SHA256 && !/^[0-9a-f]{64}$/.test(TRUSTED_PROXY_KEY_SHA256)) {
-    process.stderr.write("Invalid trusted proxy key hash. Expected lowercase SHA-256 hex.\n");
+for (const [name, label] of [
+  ["TRUSTED_PROXY_KEY_SHA256", "trusted proxy key hash"],
+  ["EDD_LEGACY_PROXY_KEY_SHA256", "EDD legacy proxy key hash"],
+]) {
+  const hash = process.env[name];
+  if (hash === undefined) continue;
+  if (hash && !/^[0-9a-f]{64}$/.test(hash)) {
+    process.stderr.write(`Invalid ${label}. Expected lowercase SHA-256 hex.\n`);
     process.exit(1);
   }
-  secrets.TRUSTED_PROXY_KEY_SHA256 = TRUSTED_PROXY_KEY_SHA256 || "disabled";
+  secrets[name] = hash || "disabled";
 }
 fs.writeFileSync(process.argv[2], JSON.stringify(secrets));
 JS
