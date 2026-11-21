@@ -312,6 +312,35 @@ it("verifies the output of PHP ksort and serialize with blank and UTF-8 form val
   expect(await authenticatePaddleClassic(`${raw}&alert_id=42`, publicKey)).toBeNull();
 });
 
+it("keeps a Classic renewal pending if EDD coverage changes before the batch commits", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const renewal = world.fields("75");
+  expect((await world.post(await signed(renewal))).status).toBe(200);
+  const queued = await world.event("75");
+  if (!queued) throw new Error("Missing event");
+
+  const batch = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+    await env.DB.prepare(
+      "UPDATE license_periods SET edd_payment_covered_through = ? WHERE license_id = ?",
+    )
+      .bind("2026-05-15T00:00:00.000Z", world.ids.license)
+      .run();
+    return batch(statements);
+  });
+  await consumeEvents([queued.id]);
+
+  expect(await world.event("75")).toMatchObject({ status: "pending" });
+  expect(
+    await db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(eq(payments.connectionId, world.connection)),
+  ).toEqual([]);
+});
+
 it("reads the original Classic cutoff and settles renewals before the EDD coverage migration", async () => {
   const world = await fixture();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ConnectionRow } from "../../db/schema";
 import { newId } from "../../ids";
@@ -6,6 +6,7 @@ import {
   hasPaymentMoneyColumns,
   importedPaymentCutoff,
   insertPayment,
+  type Statement,
   settle,
   statement,
 } from "../../licenses/ledger";
@@ -185,7 +186,7 @@ export async function applyPaddleClassicAlert(
   ctx: OpContext,
   connection: ConnectionRow,
   event: ClassicAlert,
-) {
+): Promise<{ statements: Statement[]; renewalPersisted?: SQL }> {
   const { d1 } = ctx;
   const now = ctx.now().toISOString();
   const time = alertTime(event.event_time);
@@ -195,7 +196,7 @@ export async function applyPaddleClassicAlert(
     event.alert_name === "payment_dispute_created" ||
     event.alert_name === "subscription_payment_refunded"
   ) {
-    return applyAdjustment(ctx, connection, event, time, now);
+    return { statements: await applyAdjustment(ctx, connection, event, time, now) };
   }
   const { id: connectionId, sellerId } = connection;
   const [sub] = (
@@ -240,11 +241,11 @@ export async function applyPaddleClassicAlert(
     WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
   `,
   );
-  if (event.alert_name !== "subscription_payment_succeeded") return [snapshot];
+  if (event.alert_name !== "subscription_payment_succeeded") return { statements: [snapshot] };
   if (event.initial_payment === "1") {
     if (sub.orderId !== event.order_id)
       throw new PermanentError("Paddle Classic initial order does not match the EDD binding");
-    return [];
+    return { statements: [] };
   }
   if (sub.orderId === event.order_id)
     throw new PermanentError("Paddle Classic renewal matches the initial order");
@@ -252,6 +253,12 @@ export async function applyPaddleClassicAlert(
     JOIN payments p ON p.id = r.target_id AND p.license_id = ${sub.licenseId}
     WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
       AND r.external_id = ${event.subscription_payment_id}`;
+  const renewalPersisted = sql`EXISTS (${importedPayment}) OR EXISTS (
+    SELECT 1 FROM payments p WHERE p.connection_id = ${connectionId}
+      AND p.seller_id = ${sellerId} AND p.license_id = ${sub.licenseId} AND p.kind = 'renewal'
+      AND p.external_payment_id = ${event.subscription_payment_id}
+      AND p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}
+  )`;
   const alreadyImported = await statement(d1, importedPayment).first();
   if (!alreadyImported && sub.paymentCutoff !== null && time <= sub.paymentCutoff) {
     throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
@@ -269,10 +276,10 @@ export async function applyPaddleClassicAlert(
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
   const applied = [confirmImported, snapshot, ...settle(d1, license, now)];
-  if (alreadyImported) return applied;
+  if (alreadyImported) return { statements: applied, renewalPersisted };
   const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");
-  return [
+  const statements = [
     insertPayment(
       d1,
       {
@@ -301,10 +308,11 @@ export async function applyPaddleClassicAlert(
         paidAt: time,
         importedAt: null,
         onlyIf: sql`NOT EXISTS (${importedPayment})
-          AND NOT coalesce(${cutoff} >= ${time}, 0)`,
+        AND NOT coalesce(${cutoff} >= ${time}, 0)`,
       },
       now,
     ),
     ...applied,
   ];
+  return { statements, renewalPersisted };
 }
