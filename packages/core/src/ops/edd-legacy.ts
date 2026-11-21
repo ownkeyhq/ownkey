@@ -1,8 +1,15 @@
 import { z } from "zod";
 import { checkEddDownload } from "../downloads/access";
 import { sealEddDownloadGrant } from "../downloads/edd-grant";
-import { licenseForProduct, mayDownload, normalizeKey, publicProduct } from "../licenses/access";
+import {
+  licenseForProduct,
+  mayDownload,
+  normalizeKey,
+  publicProduct,
+  stateOf,
+} from "../licenses/access";
 import { activate, deactivate, findActivation } from "../licenses/activations";
+import { eddLegacyAction, eddLegacyCheck } from "../providers/edd/legacy-contract";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { latestFor } from "./releases";
@@ -15,6 +22,7 @@ const activationErrors = {
 } as const;
 
 const output = z.union([
+  eddLegacyCheck,
   z.object({ success: z.literal(true), license: z.enum(["valid", "deactivated"]) }),
   z.object({
     success: z.literal(false),
@@ -32,7 +40,7 @@ const output = z.union([
 
 const inputSchema = z.strictObject({
   product_id: z.string().regex(/^prd_[0-9a-z]{1,40}$/),
-  action: z.enum(["activate_license", "deactivate_license", "get_version"]),
+  action: eddLegacyAction,
   key: z.string().max(200),
   site_url: z.string().max(500),
   version: z.string().max(80).optional(),
@@ -107,6 +115,19 @@ async function respond(
   }
 
   const target = { siteUrl: input.site_url };
+  if (input.action === "check_license") {
+    if (!license) return { success: false, license: "invalid" };
+    const state = stateOf(license, now);
+    const inactive =
+      state === "valid" &&
+      (!validSite || !(await findActivation(ctx.d1, license, product.id, target)));
+    return {
+      success: true,
+      license: inactive ? "site_inactive" : state,
+      expires: license.paidUntil ?? "lifetime",
+    };
+  }
+
   if (input.action === "deactivate_license") {
     if (!license || !validSite || !(await deactivate(ctx.d1, license, product.id, target, now))) {
       throw new Refusal("site_inactive", "No active license for this site", 404);

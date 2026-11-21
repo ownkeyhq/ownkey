@@ -1,3 +1,4 @@
+import { eddLegacyAction, eddLegacyCheck } from "@ownkey/core/edd/legacy-contract";
 import { z } from "zod";
 
 interface EdgeEnv {
@@ -11,7 +12,6 @@ interface EdgeEnv {
 const maxBodyBytes = 16_384;
 const itemId = z.string().regex(/^[1-9][0-9]{0,15}$/);
 const products = z.record(itemId, z.string().regex(/^prd_[0-9a-z]{1,40}$/));
-const actions = z.enum(["activate_license", "deactivate_license", "get_version"]);
 
 function httpsOrigin(raw: string | undefined): string | null {
   const url = raw && URL.parse(raw);
@@ -58,7 +58,8 @@ async function readForm(request: Request): Promise<{
 function hasUpdaterAction(bytes: Uint8Array): boolean {
   const candidates = new URLSearchParams(new TextDecoder().decode(bytes));
   for (const [name, value] of candidates) {
-    if (/^edd[_. ]action(?:$|\[)/.test(name) && actions.safeParse(value).success) return true;
+    if (/^edd[_. ]action(?:$|\[)/.test(name) && eddLegacyAction.safeParse(value).success)
+      return true;
   }
   return false;
 }
@@ -138,7 +139,7 @@ export default {
       return hasUpdaterAction(form.bytes) ? failure(400) : fetch(request, { redirect: "manual" });
     }
 
-    const action = actions.safeParse(fields.get("edd_action"));
+    const action = eddLegacyAction.safeParse(fields.get("edd_action"));
     if (!action.success) return fetch(request, { redirect: "manual" });
     const item = fields.get("item_id");
     if (item === undefined || item === "" || item === "0") {
@@ -185,6 +186,10 @@ export default {
 
       const data: unknown = await response.json();
       if (action.data === "get_version") return updateResponse(data, apiOrigin);
+      if (action.data === "check_license") {
+        const checked = eddLegacyCheck.safeParse(data);
+        return checked.success ? json(checked.data) : failure(502);
+      }
       const expected = action.data === "activate_license" ? "valid" : "deactivated";
       const success = z.object({ success: z.literal(true), license: z.literal(expected) });
       const accepted = success.safeParse(data);

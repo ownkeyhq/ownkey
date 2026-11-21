@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./db/schema": "./src/db/schema.ts"
+    "./db/schema": "./src/db/schema.ts",
+    "./edd/legacy-contract": "./src/providers/edd/legacy-contract.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

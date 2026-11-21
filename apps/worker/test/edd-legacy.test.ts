@@ -155,6 +155,15 @@ it("shares the public WordPress key limiter for whitespace and case variants", a
 it("issues an EDD package after activation and revalidates the exact row on redemption", async () => {
   connectEdge();
   const call = (action: string, params = {}) => edge.fetch(request(action, params), edgeEnv);
+  expect(await (await call("check_license", { license: "unknown" })).json()).toEqual({
+    success: false,
+    license: "invalid",
+  });
+  expect(await (await call("check_license")).json()).toEqual({
+    success: true,
+    license: "site_inactive",
+    expires: "lifetime",
+  });
   const update = await call("get_version");
   expect(update.status).toBe(200);
   expect(await update.json()).toEqual(noPackage);
@@ -162,6 +171,9 @@ it("issues an EDD package after activation and revalidates the exact row on rede
   const activated = await call("activate_license");
   expect(activated.status).toBe(200);
   expect(await activated.json()).toEqual({ success: true, license: "valid" });
+  const checked = await call("check_license", { url: "http://LICENSED.example.org/" });
+  expect(checked.status).toBe(200);
+  expect(await checked.json()).toEqual({ success: true, license: "valid", expires: "lifetime" });
   const capped = await call("activate_license", { url: "https://second.example.org" });
   expect(capped.status).toBe(200);
   expect(await capped.json()).toEqual({
@@ -189,6 +201,7 @@ it("issues an EDD package after activation and revalidates the exact row on rede
   expect(await deactivated.json()).toEqual({ success: true, license: "deactivated" });
   expect((await call("deactivate_license")).status).toBe(404);
   expect(await (await call("get_version")).json()).toEqual(noPackage);
+  expect(await (await call("check_license")).json()).toMatchObject({ license: "site_inactive" });
   expect((await SELF.fetch(data.package)).status).toBe(403);
 });
 
@@ -212,6 +225,9 @@ it("returns boolean activation refusals and version metadata for an expired lice
       expires,
     });
     expect(await (await edge.fetch(request("get_version"), edgeEnv)).json()).toEqual(noPackage);
+    const checked = await edge.fetch(request("check_license"), edgeEnv);
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({ success: true, license: "expired", expires });
   } finally {
     await env.DB.prepare("UPDATE licenses SET paid_until = NULL WHERE id = ?").bind(license).run();
     expect((await edge.fetch(request("deactivate_license"), edgeEnv)).status).toBe(200);

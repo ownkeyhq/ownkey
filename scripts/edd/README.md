@@ -345,6 +345,8 @@ cached EDD package GETs and unrelated traffic. The adapter inspects up to 16 KiB
 of a root form POST. It rejects oversized or malformed forms that it can identify
 as updater requests and forwards other requests with their original body. An allowlisted
 action and item must come from the form body without competing query parameters.
+The exact bridge actions are `activate_license`, `deactivate_license`,
+`check_license` and `get_version`.
 An Ownkey failure returns a non-200 response without retrying the action at the
 legacy origin. The adapter accepts package links only from the configured Ownkey
 HTTPS origin and the EDD grant path. It omits form values and download links from

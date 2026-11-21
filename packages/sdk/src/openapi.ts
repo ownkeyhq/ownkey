@@ -3765,7 +3765,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    action: "activate_license" | "deactivate_license" | "get_version";
+                    action: "activate_license" | "deactivate_license" | "check_license" | "get_version";
                     key: string;
                     site_url: string;
                     version?: string;
@@ -3780,7 +3780,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
+                    "application/json": ({
+                        /** @constant */
+                        success: true;
+                        /** @enum {string} */
+                        license: "valid" | "expired" | "disabled" | "site_inactive";
+                        expires: string | "lifetime";
+                    } | {
+                        /** @constant */
+                        success: false;
+                        /** @constant */
+                        license: "invalid";
+                    }) | {
                         /** @constant */
                         success: true;
                         /** @enum {string} */
