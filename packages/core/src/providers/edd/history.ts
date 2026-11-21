@@ -5,7 +5,8 @@ import { eddAmountBeforeTax, eddOrderTotalsMatch, eddUtcDate } from "./values";
 
 type Plan<T> = ReturnType<typeof planEddImport<T>>;
 type Order<T> = Plan<T>["orders"][number];
-export type EddHistoricalSale<T = string> = NonNullable<Order<T>["payment"]> & {
+type Payment = NonNullable<Order<unknown>["payment"]>;
+export type EddHistoricalSale<T = string> = Payment & {
   sourceId: string;
   customerId: T;
   sourceLicenseIds: string[];
@@ -39,13 +40,18 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
     snapshot.orders.flatMap((row) => (row.type !== "sale" && row.parent ? [row.parent] : [])),
   );
   const orderIssues = new Map<string, string>();
+  const undatedRenewalConflicts = new Set<string>();
   const itemIssues = new Map<string, string>();
   const duplicateHistoryOrders = new Set<string>();
   for (const { entity, id, code, relatedIds } of plan.issues) {
     if (entity === "order" && code === "reused_transaction_id") {
-      for (const orderId of relatedIds) orderIssues.set(orderId, code);
+      for (const orderId of relatedIds) {
+        orderIssues.set(orderId, code);
+        undatedRenewalConflicts.add(orderId);
+      }
     } else if (entity === "order" && code !== "multiple_order_licenses") {
       if (!orderIssues.has(id)) orderIssues.set(id, code);
+      if (code !== "unresolved_payment_date") undatedRenewalConflicts.add(id);
     } else if (entity === "order_item" && !itemIssues.has(id)) {
       itemIssues.set(id, code);
     } else if (entity === "license" && code === "duplicate_order_reference") {
@@ -53,11 +59,11 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
     }
   }
 
-  function verify(
-    { source, payment, customerId, licenseLinks, transactionIds, itemIds }: Order<T>,
-    hasLaterRenewal?: (licenseId: string, paidAt: string) => boolean,
-  ): { sale: EddHistoricalSale<T> } | { code: string } {
-    const { id, type, status, mode, gateway, subtotal, discount, tax, currency } = source;
+  function verifyOrder(
+    { source, customerId, itemIds }: Order<T>,
+    issue: string | undefined,
+  ): { customerId: T } | { code: string } {
+    const { id, type, status, mode } = source;
     if (type === "refund" || adjustments.has(status) || adjustedOrders.has(id))
       return { code: "unresolved_order_adjustment" };
     if (type !== "sale" || !["live", "test"].includes(mode))
@@ -66,24 +72,28 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
     if (!completed.has(status))
       return {
         code:
-          orderIssues.get(id) === "unsupported_order_state"
-            ? "unsupported_order_state"
-            : "order_not_completed",
+          issue === "unsupported_order_state" ? "unsupported_order_state" : "order_not_completed",
       };
     if (!eddUtcDate(source.date_created)) return { code: "unresolved_payment_date" };
     if (!customerId) return { code: "missing_customer_mapping" };
 
-    const issue = orderIssues.get(id);
     if (issue) return { code: issue };
     for (const itemId of itemIds) {
       const itemIssue = itemIssues.get(itemId);
       if (itemIssue) return { code: itemIssue };
     }
-    if (!payment || licenseLinks.length === 0) return { code: "unresolved_payment_evidence" };
+    return { customerId };
+  }
 
+  function verifyEvidence(
+    { source, licenseLinks, transactionIds }: Order<T>,
+    { amount, kind }: Pick<Payment, "amount" | "kind">,
+    hasLaterRenewal?: (licenseId: string) => boolean,
+  ): { sourceLicenseIds: string[] } | { code: string } {
+    const { id, status, gateway, subtotal, discount, tax, currency } = source;
+    if (licenseLinks.length === 0) return { code: "unresolved_payment_evidence" };
     const charged = eddAmountBeforeTax(subtotal, discount, currency);
-    if (payment.amount <= 0 || charged?.amount !== payment.amount)
-      return { code: "unresolved_payment_amount" };
+    if (amount <= 0 || charged?.amount !== amount) return { code: "unresolved_payment_amount" };
 
     const [transaction, ...otherTransactions] = transactions.get(id) ?? [];
     if (
@@ -97,11 +107,10 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
     )
       return { code: "unresolved_payment_gateway" };
     if (transaction.status !== "complete") return { code: "unresolved_payment_evidence" };
-    if (eddAmountBeforeTax(transaction.total, tax, currency)?.amount !== payment.amount)
+    if (eddAmountBeforeTax(transaction.total, tax, currency)?.amount !== amount)
       return { code: "unresolved_payment_amount" };
 
     const orderItems = items.get(id) ?? [];
-    const { kind } = payment;
     if (
       orderItems.length === 0 ||
       orderItems.some((item) => {
@@ -144,7 +153,7 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
           licenseLinks.length === 1 &&
           orderItems.length === 1 &&
           item.quantity === "1" &&
-          Boolean(item.price_id && license.price_id && hasLaterRenewal?.(licenseId, payment.paidAt))
+          Boolean(item.price_id && license.price_id && hasLaterRenewal?.(licenseId))
         );
       });
       const bundleChild =
@@ -165,17 +174,19 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
       }
     }
     if (assigned.size !== orderItems.length) return { code: "unresolved_order_licenses" };
-    return { sale: { ...payment, sourceId: id, customerId, sourceLicenseIds } };
+    return { sourceLicenseIds };
   }
 
   const renewalCandidates = indexRows(
     plan.orders.flatMap((order) => {
+      if (!at) return [];
       const { source, payment, licenseLinks } = order;
       const [link] = licenseLinks;
       const orderItems = items.get(source.id);
-      return at &&
-        payment?.kind === "renewal" &&
-        payment.paidAt <= at &&
+      const eligible = payment
+        ? payment.kind === "renewal" && payment.paidAt <= at
+        : source.date_completed === null && !undatedRenewalConflicts.has(source.id);
+      return eligible &&
         licenseLinks.length === 1 &&
         link?.via.includes("license_history") &&
         !duplicateHistoryOrders.has(source.id) &&
@@ -186,14 +197,45 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>,
     }),
     ({ licenseId }) => licenseId,
   );
-  const hasLaterRenewal = (licenseId: string, paidAt: string) =>
-    renewalCandidates.get(licenseId)?.some(({ order }) => {
-      const createdAt = eddUtcDate(order.source.date_created);
-      return createdAt !== null && createdAt > paidAt && "sale" in verify(order);
-    }) ?? false;
+  const hasLaterRenewal = (licenseId: string, paidAt: string) => {
+    if (at === undefined) return false;
+    return (
+      renewalCandidates.get(licenseId)?.some(({ order }) => {
+        const { source, payment } = order;
+        const createdAt = eddUtcDate(source.date_created);
+        if (createdAt === null || createdAt <= paidAt || createdAt > at) return false;
+        if (payment) {
+          return (
+            "customerId" in verifyOrder(order, orderIssues.get(source.id)) &&
+            "sourceLicenseIds" in verifyEvidence(order, payment)
+          );
+        }
 
-  return plan.orders.map((order, index) => ({
-    orderIndex: index + 1,
-    ...verify(order, hasLaterRenewal),
-  }));
+        const transaction = transactions.get(source.id)?.[0];
+        const recordedAt = eddUtcDate(transaction?.date_created ?? null);
+        const money = eddAmountBeforeTax(source.total, source.tax, source.currency);
+        return (
+          recordedAt !== null &&
+          recordedAt > paidAt &&
+          recordedAt <= at &&
+          money !== null &&
+          "customerId" in verifyOrder(order, undefined) &&
+          "sourceLicenseIds" in verifyEvidence(order, { amount: money.amount, kind: "renewal" })
+        );
+      }) ?? false
+    );
+  };
+
+  return plan.orders.map((order, index) => {
+    const orderIndex = index + 1;
+    const { source, payment } = order;
+    const checked = verifyOrder(order, orderIssues.get(source.id));
+    if ("code" in checked) return { orderIndex, ...checked };
+    if (!payment) return { orderIndex, code: "unresolved_payment_evidence" };
+    const evidence = verifyEvidence(order, payment, (licenseId) =>
+      hasLaterRenewal(licenseId, payment.paidAt),
+    );
+    if ("code" in evidence) return { orderIndex, ...evidence };
+    return { orderIndex, sale: { ...payment, sourceId: source.id, ...checked, ...evidence } };
+  });
 }
