@@ -9,6 +9,7 @@ import {
   licenses,
   payments,
 } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, seedCatalog, seedSeller } from "./helpers";
@@ -51,9 +52,10 @@ async function signed(fields: Record<string, string>, payload?: string) {
 
 afterEach(() => vi.restoreAllMocks());
 
-async function fixture() {
+async function fixture(secondBrand = false) {
   const seller = await seedSeller();
   const { brand, product, plan } = await seedCatalog(seller);
+  const connectionBrand = secondBrand ? (await seedCatalog(seller, "-classic")).brand : brand;
   const n = ++sequence;
   const ids = {
     customer: `cus_paddle${n}`,
@@ -133,7 +135,7 @@ async function fixture() {
     }),
   ]);
   const input = {
-    brand: brand.id,
+    brand: connectionBrand.id,
     provider: "paddle_classic",
     mode: "live",
     api_key: "synthetic-vendor-auth-code",
@@ -315,6 +317,89 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
         .all()
     ).results,
   ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
+});
+
+it("binds and renews a second brand's EDD license through the same Classic connection", async () => {
+  const world = await fixture(true);
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const sellerId = world.seller.sellerId;
+  const wrongSource = "con_wrong_edd_brand";
+  await db.insert(connections).values({
+    id: wrongSource,
+    sellerId,
+    brandId: world.input.brand,
+    provider: "edd",
+    mode: "live",
+    state: "legacy",
+    credentials: "",
+    externalStoreId: "other-wordpress",
+  });
+  await db
+    .update(payments)
+    .set({ connectionId: wrongSource })
+    .where(eq(payments.id, world.ids.payment));
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(409);
+  await db
+    .update(payments)
+    .set({ connectionId: world.ids.source })
+    .where(eq(payments.id, world.ids.payment));
+  const bound = await api(world.seller.admin, "POST", world.path, world.binding);
+  expect(bound.status, bound.text).toBe(200);
+
+  const historyId = `${world.ids.payment}_renewal`;
+  await db.insert(payments).values({
+    id: historyId,
+    sellerId,
+    customerId: world.ids.customer,
+    licenseId: world.ids.license,
+    connectionId: wrongSource,
+    externalPaymentId: "edd-order:21",
+    externalOrderId: "21",
+    kind: "renewal",
+    amount: 5400,
+    currency: "USD",
+    paidAt: "2025-05-15T00:00:00.000Z",
+    importedAt: imported,
+  });
+  const history = world.fields("40", { event_time: "2025-05-15 00:00:00" });
+  const path = `/v1/connections/${world.connection}/paddle-classic/payments`;
+  const evidence = {
+    subscription_id: world.ids.subscription,
+    imported_payment: historyId,
+    order_id: history.order_id,
+    subscription_payment_id: history.subscription_payment_id,
+  };
+  const foreign = await seedSeller();
+  expect((await api(foreign.admin, "POST", path, evidence)).status).toBe(404);
+  expect((await api(world.seller.admin, "POST", path, evidence)).status).toBe(409);
+  await db
+    .update(payments)
+    .set({ connectionId: world.ids.source })
+    .where(eq(payments.id, historyId));
+  expect(await api(world.seller.admin, "POST", path, evidence)).toMatchObject({
+    status: 200,
+    body: { payment: historyId },
+  });
+  await world.deliver(history);
+  expect(await world.event("40")).toMatchObject({ status: "processed" });
+
+  const renewal = world.fields("41", { order_id: "9100-2", subscription_payment_id: "303" });
+  await world.deliver(renewal);
+  expect(await world.event("41")).toMatchObject({ status: "processed" });
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT license_id, external_payment_id FROM payments WHERE connection_id = ?",
+      )
+        .bind(world.connection)
+        .all()
+    ).results,
+  ).toEqual([{ license_id: world.ids.license, external_payment_id: "303" }]);
+  expect(
+    await env.DB.prepare("SELECT key, paid_until FROM licenses WHERE id = ?")
+      .bind(world.ids.license)
+      .first(),
+  ).toEqual({ key: fixtureKey, paid_until: "2027-06-01T00:00:00.000Z" });
 });
 
 it("applies late payment facts without replacing a newer cancellation and retries an early refund", async () => {
