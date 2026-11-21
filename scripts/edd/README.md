@@ -79,10 +79,10 @@ The export leaves separate, undocumented gateway tables out of scope.
 
 For Paddle Classic, the EDD recurring amount is a local observation. Ownkey needs the verified
 current recurring amount before tax and its currency from Paddle Classic to set a locked price.
-If Paddle Classic details are unavailable, surface the missing evidence during planning. Leave the
-locked price unresolved and keep checkout at that price blocked until the evidence is available.
-An old payment, the current product price, the store currency, and any one-time balance do not
-establish the recurring price. [Paddle Classic data mapping](https://developer.paddle.com/migrate/plan/data-mapping/),
+Record missing price evidence during planning. A next-payment gross amount from Classic List
+Users, an old payment, the current product price, the store currency, and any one-time balance
+are insufficient evidence of the current pre-tax recurring price.
+[Paddle Classic data mapping](https://developer.paddle.com/migrate/plan/data-mapping/),
 [Paddle subscription migration](https://developer.paddle.com/migrate/start/port-data/)
 
 ## Run an import
@@ -249,11 +249,24 @@ reconciliation. Existing Ownkey activations keep their identities and state. A m
 an open checkout, another period, an adjustment, or a payment already applied by Ownkey also
 requires reconciliation.
 
-Before releasing the Classic hold, verify the subscription and historical payment bindings for
-the affected licenses. A covered Classic renewal without its historical payment binding waits for
-that binding. A covered renewal with its binding retains the EDD payment and adds no period.
-Replay held deliveries after the checks, then verify that later renewals advance their licenses
-once. Apply the legacy updater fence and routing separately when all affected site state is ready.
+Before resuming Classic alert processing, verify the subscription and historical payment bindings
+for the affected licenses. Use `connections.bindPaddleClassicSubscription` with the exact
+Classic subscription, initial paid order, imported EDD payment and imported EDD license. Defer
+bindings with missing or conflicting identities, including shared EDD purchases whose imported
+payment has no single license owner.
+
+Send both `recurring_amount` in minor units and `currency` only with verified current pre-tax
+price evidence. Omit both fields if only the billing identity is verified. The new subscription
+then has a null amount and currency, and the license keeps its existing price lock. A repeated
+binding resolves to the original binding. Checkout and reminders remain held pending a separate
+verified billing release.
+
+Use `connections.bindPaddleClassicPayment` with the exact Classic order and subscription payment
+IDs for each covered EDD renewal. A covered renewal waits for its historical payment binding and
+retains the EDD payment without adding a period once matched. Replay held deliveries after the
+checks. Verify that later signed paid renewals advance the original license once and record the
+amount and tax from the alert. Apply the legacy updater fence and routing separately when all
+affected site state is ready.
 
 ## Planning the import
 

@@ -29,26 +29,41 @@ export const paddleClassicOps = [
   defineOp({
     name: "connections.bindPaddleClassicSubscription",
     summary:
-      "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply the current recurring price before tax from Paddle Classic, in minor units.",
+      "Bind a verified Paddle Classic subscription and its initial order to an imported EDD license and payment. Supply both the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
     scope: "admin",
-    input: z.object({
-      connection: id("connection"),
-      license: id("license"),
-      imported_payment: id("payment"),
-      subscription_id: classicSubscriptionId,
-      order_id: classicOrderId,
-      recurring_amount: z.int().nonnegative(),
-      currency: z.string().regex(/^[A-Z]{3}$/),
-      status: z.enum(["active", "past_due", "canceled", "ended"]),
-      observed_at: isoTime,
-      current_period_end: isoTime.nullable(),
-    }),
+    input: z
+      .object({
+        connection: id("connection"),
+        license: id("license"),
+        imported_payment: id("payment"),
+        subscription_id: classicSubscriptionId,
+        order_id: classicOrderId,
+        recurring_amount: z.int().nonnegative().optional(),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .optional(),
+        status: z.enum(["active", "past_due", "canceled", "ended"]),
+        observed_at: isoTime,
+        current_period_end: isoTime.nullable(),
+      })
+      .refine(
+        (input) => (input.recurring_amount === undefined) === (input.currency === undefined),
+        {
+          message: "Supply both recurring_amount and currency, or omit both",
+        },
+      )
+      .meta({
+        dependentRequired: { recurring_amount: ["currency"], currency: ["recurring_amount"] },
+      }),
     output: z.object({ subscription: id("subscription") }),
     http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/subscriptions" },
     handler: async (ctx, input) => {
       const connection = await liveClassicConnection(ctx, input.connection);
       const { sellerId } = connection;
       const now = nowIso(ctx);
+      const amount = input.recurring_amount ?? null;
+      const currency = input.currency ?? null;
       const checkedAt = new Date(input.observed_at).toISOString();
       const end =
         input.current_period_end === null ? null : new Date(input.current_period_end).toISOString();
@@ -76,7 +91,7 @@ export const paddleClassicOps = [
             external_order_id, status, cancel_at_period_end, amount, currency, current_period_end,
             provider_updated_at, created_at, updated_at)
           SELECT ${subscription}, ${sellerId}, licenses.id, con.id, ${input.subscription_id}, ${input.order_id},
-            ${input.status}, ${input.status === "canceled" ? 1 : 0}, ${input.recurring_amount}, ${input.currency},
+            ${input.status}, ${input.status === "canceled" ? 1 : 0}, ${amount}, ${currency},
             ${end}, ${checkedAt}, ${now}, ${now}
           FROM licenses
           JOIN products product ON product.id = licenses.product_id AND product.seller_id = licenses.seller_id
@@ -102,9 +117,10 @@ export const paddleClassicOps = [
         statement(
           ctx.d1,
           sql`
-          UPDATE licenses SET locked_renewal_amount = ${input.recurring_amount},
-            locked_renewal_currency = ${input.currency}, updated_at = ${now}
-          WHERE id = ${input.license} AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
+          UPDATE licenses SET locked_renewal_amount = ${amount},
+            locked_renewal_currency = ${currency}, updated_at = ${now}
+          WHERE id = ${input.license} AND ${amount} IS NOT NULL
+            AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
         ),
         statement(ctx.d1, sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias})`),
       ]);
