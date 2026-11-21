@@ -225,9 +225,10 @@ After the entitlement phase, the local writer records completed live sales with 
 kind, exact positive pre-tax money and a valid EDD UTC completion date. The order's subtotal
 minus discount must agree with its total minus tax. The completed download items must reconcile
 to the order's gross and tax totals. The supported gateway slugs are `paddle`, `paddle_classic`,
-`paypal`, `paypal_commerce`, `square` and `stripe`. The snapshot must contain one completed
-transaction with the same gateway and amount. A transaction ID provides evidence within the
-snapshot. The payment identity is `edd-order:<EDD order ID>` in the selected EDD connection.
+`owp_edd_paddle`, `paypal`, `paypal_commerce`, `square` and `stripe`. The snapshot must contain one
+completed transaction with the same gateway and amount. The three Paddle Classic gateway slugs
+share transaction identity for duplicate detection. The payment identity is
+`edd-order:<EDD order ID>` in the selected EDD connection.
 
 Every source license link must resolve to an exact imported entitlement for the mapped buyer
 under that connection, and every order line needs a proven license link. The writer rechecks

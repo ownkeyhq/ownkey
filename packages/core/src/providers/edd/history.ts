@@ -1,3 +1,4 @@
+import { isEddPaddleClassicGateway } from "./gateways";
 import type { planEddImport } from "./plan";
 import type { EddExport } from "./source";
 import { eddAmountBeforeTax, eddOrderTotalsMatch, eddUtcDate } from "./values";
@@ -12,14 +13,7 @@ export type EddHistoricalSale<T = string> = NonNullable<Order<T>["payment"]> & {
 
 const completed = new Set(["complete", "completed", "publish", "edd_subscription"]);
 const adjustments = new Set(["refunded", "partially_refunded", "on_hold", "revoked"]);
-const gateways = new Set([
-  "paddle",
-  "paddle_classic",
-  "paypal",
-  "paypal_commerce",
-  "square",
-  "stripe",
-]);
+const gateways = new Set(["paypal", "paypal_commerce", "square", "stripe"]);
 const itemFlags = {
   renewal: "_option_is_renewal",
   upgrade: "_option_is_upgrade",
@@ -94,7 +88,7 @@ export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>)
 
     const [transaction, ...otherTransactions] = transactions.get(id) ?? [];
     if (
-      !gateways.has(gateway) ||
+      (!gateways.has(gateway) && !isEddPaddleClassicGateway(gateway)) ||
       !transaction ||
       otherTransactions.length !== 0 ||
       transaction.gateway !== gateway ||
