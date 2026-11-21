@@ -1,7 +1,12 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { publicBrand, signInTarget } from "../account/brand";
-import { bundleDownloadOut, bundleDownloads, downloadUrl } from "../account/downloads";
+import {
+  bundleDownloadOut,
+  bundleDownloads,
+  bundleDownloadsFor,
+  downloadUrl,
+} from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
 import {
   claimSignInCode,
@@ -286,6 +291,7 @@ export const accountOps = [
               )
               .orderBy(asc(activations.firstSeenAt));
       const now = ctx.now();
+      const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
       const out = [];
       for (const { license, plan, product } of rows) {
         const state = {
@@ -294,13 +300,12 @@ export const accountOps = [
           downloads: plan.downloads,
         };
         const status = stateOf(state, now);
-        const [r, live, latest, bundle] = await Promise.all([
+        const [r, live, latest] = await Promise.all([
           renewability(ctx, license.id),
           liveSubscription(ctx, license.id),
           plan.kind === "single" && mayDownload(state, now)
             ? latestFor(ctx, license.productId, license.planId)
             : Promise.resolve(null),
-          plan.kind === "bundle" ? bundleDownloads(ctx, license, plan, now) : Promise.resolve(null),
         ]);
         out.push({
           id: license.id,
@@ -332,7 +337,10 @@ export const accountOps = [
               }
             : null,
           latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
-          bundle_downloads: bundle?.map(({ file }) => file) ?? null,
+          bundle_downloads:
+            plan.kind === "bundle"
+              ? (bundleFiles.get(license.id) ?? []).map(({ file }) => file)
+              : null,
         });
       }
       return { customer: { email: customer.email, name: customer.name }, licenses: out };

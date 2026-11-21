@@ -1,6 +1,7 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { addInterval, type MailMessage, signDownload, verifyDownload } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { api, clientIp, origin, seedCatalog, seedSeller, upload } from "./helpers";
 import {
   consumeEmails,
@@ -414,9 +415,24 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   for (let index = 1; index <= 9; index += 1) {
     const name = `Fixture Theme ${index}`;
     const product_id = await theme(`fixture-theme-${index}`, name);
-    const filename = `fixture-theme-${index}.zip`;
+    const sharedName = `fixture-theme-${index}.zip`;
     const body = new Uint8Array([...zip, index]);
-    const asset = await publishZip(product_id, filename, "2.0.0", body);
+    const shared = await publishZip(product_id, sharedName, "2.0.0", body);
+    let asset = shared;
+    if (index === 1) {
+      expect((await setGrants([product_id])).status).toBe(200);
+      const restricted = await upload(
+        world.seller.admin,
+        shared.release_id,
+        "bundle-theme-1.zip",
+        body,
+        [world.plan.id],
+        sharedName,
+      );
+      expect(restricted.status).toBe(200);
+      asset = restricted.body;
+    }
+    const filename = asset.filename;
     included.push({ file: { product_id, name, version: "2.0.0", filename }, asset, body });
   }
   const unavailable = await theme("missing-file", "Missing file");
@@ -439,6 +455,8 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   const { message, link, scope } = mailLink(0);
   expect(link.origin + link.pathname).toBe(destination);
   expect(message.html?.match(/href="[^"]+"/g)).toEqual([`href="${link.href}"`]);
+  expect(message.html).toContain(">View downloads</a>");
+  expect(message.text).toContain(`\nView downloads\n${link.href}\n`);
   expect(message.text?.match(/^https:\/\/\S+$/gm)).toEqual([link.href]);
   expect(message.text).not.toContain(".zip");
   const [reference, grant] = scope.split("~") as [string, string];
@@ -587,6 +605,144 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   expect(new Uint8Array(await (await SELF.fetch(issued.body.url)).arrayBuffer())).toEqual(
     included[8]!.body,
   );
+});
+
+it("lists two full bundles within a fixed D1 budget and bounds R2 requests in flight", async () => {
+  const admin = world.seller.admin;
+  expect((await api(admin, "PATCH", `/v1/plans/${world.plan.id}`, { kind: "bundle" })).status).toBe(
+    200,
+  );
+  const second = await api(admin, "POST", "/v1/plans", {
+    product: world.product.id,
+    name: "Second bundle",
+    kind: "bundle",
+    interval: null,
+    activation_limit: null,
+  });
+  expect(second.status).toBe(200);
+  const firstLicense = (await buy()).license;
+  const secondLicense = (await buy()).license;
+  const seller = world.seller.sellerId;
+  const plans = [world.plan.id, second.body.id];
+  const entries = plans.flatMap((plan, bundle) =>
+    Array.from({ length: 200 }, (_, index) => ({
+      plan,
+      suffix: `budget${bundle}${String(index).padStart(3, "0")}`,
+    })),
+  );
+  const seed = JSON.stringify(entries);
+  const at = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?").bind(plans[1], secondLicense.id),
+    env.DB.prepare(
+      `INSERT INTO products (id, seller_id, brand_id, slug, name, kind)
+       SELECT 'prd_' || (value ->> '$.suffix'), ?, ?, value ->> '$.suffix', value ->> '$.suffix', 'theme'
+       FROM json_each(?)`,
+    ).bind(seller, world.brand.id, seed),
+    env.DB.prepare(
+      `INSERT INTO plan_grants (id, seller_id, plan_id, product_id)
+       SELECT 'pgr_' || (value ->> '$.suffix'), ?, value ->> '$.plan', 'prd_' || (value ->> '$.suffix')
+       FROM json_each(?)`,
+    ).bind(seller, seed),
+    env.DB.prepare(
+      `INSERT INTO releases (id, seller_id, product_id, version, released_at)
+       SELECT 'rel_' || (value ->> '$.suffix'), ?, 'prd_' || (value ->> '$.suffix'), '2.0.0', ?
+       FROM json_each(?)`,
+    ).bind(seller, at, seed),
+    env.DB.prepare(
+      `INSERT INTO release_assets (id, seller_id, release_id, filename, r2_key, sha256, size)
+       SELECT 'ast_' || (value ->> '$.suffix'), ?, 'rel_' || (value ->> '$.suffix'),
+              (value ->> '$.suffix') || '.zip', value ->> '$.suffix', ?, ?
+       FROM json_each(?)`,
+    ).bind(seller, "0".repeat(64), zip.length, seed),
+    env.DB.prepare(
+      `WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 128)
+       INSERT INTO releases (id, seller_id, product_id, version, released_at)
+       SELECT 'rel_history' || n, ?, 'prd_budget0000', '1.' || n || '.0', ? FROM history`,
+    ).bind(seller, at),
+    env.DB.prepare(
+      `INSERT INTO release_assets (id, seller_id, release_id, filename, r2_key, sha256, size)
+       SELECT replace(id, 'rel_', 'ast_'), ?, id, 'history.zip', id, ?, ?
+       FROM releases WHERE seller_id = ? AND product_id = 'prd_budget0000' AND version <> '2.0.0'`,
+    ).bind(seller, "0".repeat(64), zip.length, seller),
+  ]);
+  for (const { suffix } of entries) await env.FILES.put(suffix, zip);
+  const session = await api(admin, "POST", `/v1/customers/${firstLicense.customer_id}/sessions`);
+  expect(session.status).toBe(200);
+
+  let d1Calls = 0;
+  // D1 charges one invocation query per batch, regardless of the prepared statement count.
+  const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  function countStatement(statement: D1PreparedStatement): D1PreparedStatement {
+    const wrapped = new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind")
+          return (...values: unknown[]) => countStatement(target.bind(...values));
+        if (
+          property === "first" ||
+          property === "all" ||
+          property === "raw" ||
+          property === "run"
+        ) {
+          return (...args: unknown[]) => {
+            d1Calls += 1;
+            return Reflect.apply(target[property], target, args);
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    statements.set(wrapped, statement);
+    return wrapped;
+  }
+  const database = new Proxy(env.DB, {
+    get(target, property) {
+      if (property === "prepare") return (sql: string) => countStatement(target.prepare(sql));
+      if (property === "batch") {
+        return (batch: D1PreparedStatement[]) => {
+          d1Calls += 1;
+          return target.batch(batch.map((statement) => statements.get(statement) ?? statement));
+        };
+      }
+      return Reflect.get(target, property);
+    },
+  });
+  let pendingHeads = 0;
+  let peakHeads = 0;
+  const files = new Proxy(env.FILES, {
+    get(target, property) {
+      if (property !== "head") return Reflect.get(target, property);
+      return async (key: string) => {
+        pendingHeads += 1;
+        peakHeads = Math.max(peakHeads, pendingHeads);
+        try {
+          return await target.head(key);
+        } finally {
+          pendingHeads -= 1;
+        }
+      };
+    },
+  });
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(
+    new Request(`${origin}/v1/account?brand=${world.brand.id}`, {
+      headers: { Authorization: `Bearer ${session.body.token}`, "CF-Connecting-IP": clientIp() },
+    }),
+    { ...env, DB: database, FILES: files },
+    ctx,
+  );
+  await waitOnExecutionContext(ctx);
+  expect(response.status).toBe(200);
+  const data = (await response.json()) as {
+    licenses: { id: string; bundle_downloads: { filename: string }[] }[];
+  };
+  for (const [index, id] of [firstLicense.id, secondLicense.id].entries()) {
+    expect(
+      data.licenses.find((entry) => entry.id === id)?.bundle_downloads.map((file) => file.filename),
+    ).toEqual(entries.slice(index * 200, (index + 1) * 200).map(({ suffix }) => `${suffix}.zip`));
+  }
+  expect(d1Calls, `D1 calls: ${d1Calls}, peak R2 HEADs: ${peakHeads}`).toBe(13);
+  expect(peakHeads).toBeLessThanOrEqual(6);
 });
 
 it.each([

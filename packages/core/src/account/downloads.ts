@@ -1,14 +1,15 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type licenses, planGrants, type plans, products } from "../db/schema";
-import { checkDownload } from "../downloads/access";
+import { type licenses, planGrants, plans, products } from "../db/schema";
+import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
 import { mayDownload } from "../licenses/access";
 import type { OpContext } from "../ops/context";
-import { latestFor } from "../ops/releases";
+import { latestFor, latestIn, stableCatalog } from "../ops/releases";
 
 type License = typeof licenses.$inferSelect;
-type Plan = Pick<typeof plans.$inferSelect, "kind" | "productId" | "downloads">;
+type Plan = Pick<typeof plans.$inferSelect, "kind" | "downloads">;
+type Purchase = { license: License; plan: Plan };
 
 export const bundleDownloadOut = z.object({
   product_id: z.string(),
@@ -16,6 +17,8 @@ export const bundleDownloadOut = z.object({
   version: z.string(),
   filename: z.string(),
 });
+
+type BundleDownload = { assetId: string; file: z.infer<typeof bundleDownloadOut> };
 
 export async function latestZip(ctx: OpContext, license: License, productId: string, now: Date) {
   const scoped = { ...ctx, auth: { ...ctx.auth, sellerId: license.sellerId }, cache: null };
@@ -32,42 +35,102 @@ export async function bundleDownloads(
   now: Date,
   productId?: string,
 ) {
-  if (
-    plan.kind !== "bundle" ||
-    !mayDownload({ ...license, freeSites: 0, downloads: plan.downloads }, now)
-  ) {
-    return [];
-  }
+  const result = await bundleDownloadsFor(
+    ctx,
+    license.sellerId,
+    [{ license, plan }],
+    now,
+    productId,
+  );
+  return result.get(license.id) ?? [];
+}
+
+export async function bundleDownloadsFor(
+  ctx: OpContext,
+  sellerId: string,
+  purchases: Purchase[],
+  now: Date,
+  productId?: string,
+) {
+  const eligible = purchases.filter(
+    ({ license, plan }) =>
+      plan.kind === "bundle" &&
+      mayDownload({ ...license, freeSites: 0, downloads: plan.downloads }, now),
+  );
+  const result = new Map<string, BundleDownload[]>();
+  if (eligible.length === 0) return result;
+  const planIds = [...new Set(eligible.map(({ license }) => license.planId))];
   const granted = await ctx.db
-    .select({ id: products.id, name: products.name })
+    .select({ id: products.id, name: products.name, planId: planGrants.planId })
     .from(planGrants)
+    .innerJoin(plans, eq(plans.id, planGrants.planId))
     .innerJoin(products, eq(products.id, planGrants.productId))
     .where(
       and(
-        eq(planGrants.planId, license.planId),
-        eq(planGrants.sellerId, license.sellerId),
-        eq(products.sellerId, license.sellerId),
-        ne(products.id, plan.productId),
+        inArray(planGrants.planId, sql`(SELECT value FROM json_each(${JSON.stringify(planIds)}))`),
+        eq(planGrants.sellerId, sellerId),
+        eq(products.sellerId, sellerId),
+        ne(products.id, plans.productId),
         productId === undefined ? undefined : eq(products.id, productId),
       ),
     )
     .orderBy(asc(products.name), asc(products.id));
-  const downloads = await Promise.all(
-    granted.map(async (product) => {
-      const asset = await latestZip(ctx, license, product.id, now);
-      if (asset === null || (await ctx.files.head(asset.r2Key)) === null) return null;
-      return {
-        assetId: asset.assetId,
+  const catalog = await stableCatalog(ctx.db, sellerId, [...new Set(granted.map(({ id }) => id))]);
+  const candidatesByPlan = new Map<
+    string,
+    { product: (typeof granted)[number]; assetId: string }[]
+  >();
+  for (const product of granted) {
+    const { asset } = latestIn(catalog.get(product.id) ?? [], product.planId);
+    if (!asset?.filename.toLowerCase().endsWith(".zip")) continue;
+    const candidates = candidatesByPlan.get(product.planId) ?? [];
+    candidates.push({ product, assetId: asset.id });
+    candidatesByPlan.set(product.planId, candidates);
+  }
+  const access = await checkDownloadBatch(
+    ctx.db,
+    new Map(
+      eligible.map(({ license }) => [
+        license.id,
+        candidatesByPlan.get(license.planId)?.map(({ assetId }) => assetId) ?? [],
+      ]),
+    ),
+    now,
+    sellerId,
+  );
+  const keys = new Set<string>();
+  for (const assets of access.values()) {
+    for (const asset of assets.values()) keys.add(asset.r2Key);
+  }
+  const existing = new Set<string>();
+  const paths = [...keys];
+  // Workers allow six simultaneous outgoing connections per invocation.
+  const parallelHeads = 6;
+  for (let start = 0; start < paths.length; start += parallelHeads) {
+    await Promise.all(
+      paths.slice(start, start + parallelHeads).map(async (key) => {
+        if ((await ctx.files.head(key)) !== null) existing.add(key);
+      }),
+    );
+  }
+  for (const { license } of eligible) {
+    const downloads = [];
+    for (const { product, assetId } of candidatesByPlan.get(license.planId) ?? []) {
+      const asset = access.get(license.id)?.get(assetId);
+      if (!asset || asset.productId !== product.id || !existing.has(asset.r2Key)) continue;
+      downloads.push({
+        assetId,
         file: {
           product_id: product.id,
           name: product.name,
           version: asset.version,
           filename: asset.filename,
         },
-      };
-    }),
-  );
-  return downloads.filter((download) => download !== null);
+      });
+    }
+    result.set(license.id, downloads);
+  }
+  return result;
 }
 
 export async function downloadUrl(

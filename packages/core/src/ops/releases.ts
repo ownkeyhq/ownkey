@@ -4,10 +4,16 @@ import { planGrants, plans, releaseAssets, releases } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
 import { newId } from "../ids";
-import { type AssetTarget, chooseAsset, chooseTargetAsset, visibleTo } from "../releases/choose";
+import {
+  type AssetTarget,
+  type ChoosableAsset,
+  chooseAsset,
+  chooseTargetAsset,
+  visibleTo,
+} from "../releases/choose";
 import { compareVersions, isVersion } from "../releases/semver";
 import { putOnce, storedSha256 } from "../releases/store";
-import type { OpContext } from "./context";
+import type { Db, OpContext } from "./context";
 import { defineOp, Refusal, type Upload } from "./registry";
 import { chunks, findProduct, id, isoTime, nowIso, ref, timestamps, unique } from "./shared";
 
@@ -55,7 +61,7 @@ type AssetRow = typeof releaseAssets.$inferSelect;
 type AssetOut = z.input<typeof assetOut>;
 type ReleaseOut = z.input<typeof releaseOut>;
 
-function newestFirst(a: ReleaseRow, b: ReleaseRow): number {
+function newestFirst(a: { version: string }, b: { version: string }): number {
   return compareVersions(b.version, a.version);
 }
 
@@ -159,13 +165,66 @@ async function stableReleases(ctx: OpContext, productId: string): Promise<Releas
 }
 
 export async function latestFor(ctx: OpContext, productId: string, planId: string | null) {
-  for (const release of await stableReleases(ctx, productId)) {
+  return latestIn(await stableReleases(ctx, productId), planId);
+}
+
+export function latestIn<R extends { assets: ChoosableAsset[] }>(
+  releases: R[],
+  planId: string | null,
+): { release: R | null; asset: R["assets"][number] | null } {
+  for (const release of releases) {
     if (planId === null) return { release, asset: chooseAsset(release.assets, null) };
     const visible = visibleTo(release.assets, planId);
     const asset = chooseAsset(visible, planId);
     if (asset !== null) return { release: { ...release, assets: visible }, asset };
   }
   return { release: null, asset: null };
+}
+
+type CatalogRelease = {
+  version: string;
+  assets: Pick<AssetOut, "id" | "filename" | "plan_ids" | "replaces">[];
+};
+
+export async function stableCatalog(db: Db, sellerId: string, productIds: string[]) {
+  const [first, ...rest] = chunks(productIds, 1).map((ids) =>
+    db
+      .select({
+        productId: releases.productId,
+        version: releases.version,
+        id: releaseAssets.id,
+        filename: releaseAssets.filename,
+        plan_ids: releaseAssets.planIds,
+        replaces: releaseAssets.replaces,
+      })
+      .from(releases)
+      .innerJoin(releaseAssets, eq(releaseAssets.releaseId, releases.id))
+      .where(
+        and(
+          inArray(releases.productId, ids),
+          eq(releases.channel, "stable"),
+          eq(releases.sellerId, sellerId),
+          isNull(releases.yankedAt),
+          eq(releaseAssets.sellerId, sellerId),
+        ),
+      )
+      .orderBy(releases.productId, releases.version),
+  );
+  const products = new Map<string, Map<string, CatalogRelease>>();
+  if (first) {
+    for (const rows of await db.batch([first, ...rest])) {
+      for (const { productId, version, ...asset } of rows) {
+        const versions = products.get(productId) ?? new Map<string, CatalogRelease>();
+        const release = versions.get(version) ?? { version, assets: [] };
+        release.assets.push(asset);
+        versions.set(version, release);
+        products.set(productId, versions);
+      }
+    }
+  }
+  return new Map(
+    [...products].map(([product, versions]) => [product, [...versions.values()].sort(newestFirst)]),
+  );
 }
 
 export async function latestPublicRelease(

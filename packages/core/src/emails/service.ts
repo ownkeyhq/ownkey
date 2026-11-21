@@ -123,6 +123,7 @@ async function render(
         key: license.license.key,
         url: await purchaseEmailUrl(ctx, brand, destination, license.license, license.planKind),
         canReply: brand.fromEmail !== null,
+        bundle: license.planKind === "bundle",
       });
     }
     return licenseIssued({
