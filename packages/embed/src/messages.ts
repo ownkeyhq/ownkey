@@ -4,24 +4,50 @@ export interface MessageLike {
   data: unknown;
 }
 
-export type FrameMessage = { type: "resize"; height: number } | { type: "close" };
-export type ParentMessage = { type: "code"; code: string } | { type: "session"; token: string };
+export type FrameMessage =
+  | { type: "resize"; height: number }
+  | { type: "close" }
+  | { type: "purchase-ready" };
+export type ParentMessage =
+  | { type: "code"; code: string }
+  | { type: "session"; token: string }
+  | { type: "purchase"; scope: string };
 
 const codeParam = "ownkey_code";
+const purchaseParam = "ownkey_purchase";
+const maxPurchaseScope = 600;
 const maxHeight = 20_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function takeCode(href: string): { code: string; href: string } | null {
+function takeFragment(
+  href: string,
+  allowPurchase: boolean,
+): { code: string | null; purchase: string | null; href: string } | null {
   const url = new URL(href);
   const params = new URLSearchParams(url.hash.slice(1));
   const code = params.get(codeParam);
-  if (code === null) return null;
+  const purchase = allowPurchase ? params.get(purchaseParam) : null;
+  if (code === null && purchase === null) return null;
   params.delete(codeParam);
+  if (allowPurchase) params.delete(purchaseParam);
   url.hash = params.toString();
-  return { code, href: url.href };
+  return {
+    code,
+    purchase: purchase !== null && purchase.length > maxPurchaseScope ? "" : purchase,
+    href: url.href,
+  };
+}
+
+export function takeCode(href: string): { code: string; href: string } | null {
+  const taken = takeFragment(href, false);
+  return taken !== null && taken.code !== null ? { code: taken.code, href: taken.href } : null;
+}
+
+export function takeAccountFragment(href: string) {
+  return takeFragment(href, true);
 }
 
 export function withoutHash(href: string): string {
@@ -35,11 +61,13 @@ export function frameSrc(
   brand: string,
   parentOrigin: string,
   returnUrl: string,
+  purchase = false,
 ): string {
   const url = new URL(`/account/${encodeURIComponent(brand)}`, ownkeyOrigin);
   url.searchParams.set("embed", "1");
   url.searchParams.set("parent", parentOrigin);
   url.searchParams.set("return", returnUrl);
+  if (purchase) url.searchParams.set("purchase", "1");
   return url.href;
 }
 
@@ -62,6 +90,7 @@ export function readFrameMessage(
     return { type: "resize", height: clampHeight(data.height) };
   }
   if (data.type === "ownkey:close") return { type: "close" };
+  if (data.type === "ownkey:purchase-ready") return { type: "purchase-ready" };
   return null;
 }
 
@@ -85,6 +114,13 @@ export function readParentMessage(
   }
   if (data.type === "ownkey:session" && typeof data.token === "string" && data.token !== "") {
     return { type: "session", token: data.token };
+  }
+  if (
+    data.type === "ownkey:purchase" &&
+    typeof data.scope === "string" &&
+    data.scope.length <= maxPurchaseScope
+  ) {
+    return { type: "purchase", scope: data.scope };
   }
   return null;
 }

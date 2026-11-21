@@ -55,6 +55,51 @@ export function licenseIssued(input: {
   };
 }
 
+export function purchaseReady(input: {
+  brandName: string;
+  productName: string;
+  key: string;
+  url: string;
+  canReply: boolean;
+}): Rendered {
+  const { brandName, productName, key, url, canReply } = input;
+  const subject = `${productName} is ready`;
+  const action = `Download ${productName}`;
+  const help = "Questions? Reply to this email.";
+  const wrappedKey = escapeHtml(key).replaceAll("-", "-<wbr>");
+  return {
+    subject,
+    text: [
+      brandName,
+      "",
+      subject,
+      "",
+      action,
+      url,
+      "",
+      "License key",
+      key,
+      ...(canReply ? ["", help] : []),
+    ].join("\n"),
+    html: `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title>
+<style>html,body{margin:0;padding:0}*{box-sizing:border-box}.btn-cell a:focus-visible{outline:2px solid #18181b;outline-offset:3px}@media(max-width:480px){.card-cell{padding:28px 20px!important}.btn-table{width:100%!important}.btn-cell a{display:block!important;text-align:center}}</style></head>
+<body style="margin:0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr><td align="center" style="padding:0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px">
+<tr><td class="card-cell" style="padding:36px 32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
+  <p style="margin:0 0 28px;font-size:14px;font-weight:500;color:#52525b">${escapeHtml(brandName)}</p>
+  <h1 style="margin:0 0 24px;font-size:20px;line-height:1.3;font-weight:600">${escapeHtml(subject)}</h1>
+  <table role="presentation" class="btn-table" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 32px"><tr><td class="btn-cell" bgcolor="#18181b" style="border-radius:8px"><a href="${escapeHtml(url)}" style="display:inline-block;min-height:44px;padding:13px 22px;font-size:15px;line-height:18px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(action)}</a></td></tr></table>
+  <p style="margin:0 0 6px;font-size:13px;color:#71717a">License key</p>
+  <p style="margin:0;padding:12px 14px;background:#f4f4f5;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;line-height:1.5;color:#18181b;overflow-wrap:anywhere;word-wrap:break-word;-webkit-hyphens:none;hyphens:none">${wrappedKey}</p>
+  ${canReply ? `<p style="margin:32px 0 0;font-size:13px;line-height:1.5;color:#71717a">${help}</p>` : ""}
+</td></tr></table>
+</td></tr></table>
+</body></html>`,
+  };
+}
+
 export function loginLink(input: { brandName: string; link: string; signup?: boolean }): Rendered {
   const { brandName, link, signup } = input;
   const subject = signup ? "Start your Ownkey trial" : `Sign in to ${brandName}`;

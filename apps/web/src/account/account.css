@@ -42,6 +42,22 @@
   max-width: 400px;
 }
 
+.purchase-download {
+  min-height: 44px;
+  max-width: 100%;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.purchase-sign-in summary {
+  cursor: pointer;
+}
+
+.purchase-sign-in > .sign-in {
+  margin-top: 16px;
+}
+
 .license {
   display: flex;
   flex-direction: column;

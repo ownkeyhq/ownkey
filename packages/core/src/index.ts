@@ -1,4 +1,4 @@
-export { publicBrand } from "./account/brand";
+export { publicBrand, purchaseAccountUrl } from "./account/brand";
 export { authenticate, bearerKey, generateApiKey, hashApiKey, keyModeFor } from "./auth/api-keys";
 export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
@@ -26,6 +26,7 @@ export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { dashboardRegistry, registry } from "./ops/index";
 export { buildOpenApi, inputSchema, nonPathInput, usesQuery } from "./ops/openapi";
+export { purchaseRegistry } from "./ops/purchase";
 export {
   type Op,
   pathParams,

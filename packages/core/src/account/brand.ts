@@ -4,6 +4,18 @@ import type { OpContext } from "../ops/context";
 
 type Brand = typeof brands.$inferSelect;
 
+export function purchaseAccountUrl(brand: Brand): string | null {
+  const url = URL.parse(brand.accountUrl ?? "");
+  return url?.protocol === "https:" &&
+    url.hostname === brand.domain &&
+    url.username === "" &&
+    url.password === "" &&
+    url.hash === "" &&
+    brand.embedOrigins.includes(url.origin)
+    ? url.href
+    : null;
+}
+
 export async function publicBrand(ctx: OpContext, ref: string): Promise<Brand | null> {
   if (!/^[a-z0-9_-]{1,80}$/.test(ref)) return null;
   const [brand] = await ctx.db

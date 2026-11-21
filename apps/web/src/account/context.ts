@@ -1,4 +1,9 @@
-import { allowedParent, type ParentMessage, readParentMessage, takeCode } from "@ownkey/embed";
+import {
+  allowedParent,
+  type ParentMessage,
+  readParentMessage,
+  takeAccountFragment,
+} from "@ownkey/embed";
 import { readConfig } from "../shared/config.ts";
 
 export interface Brand {
@@ -14,6 +19,9 @@ export interface Page {
   parentOrigin: string | null;
   returnUrl: string | null;
   initialCode: string | null;
+  initialPurchase: string | null;
+  purchaseUrl: string | null;
+  waitingForPurchase: boolean;
 }
 
 function text(value: unknown): string {
@@ -29,9 +37,18 @@ export function readPage(): Page {
     : [];
   const search = new URLSearchParams(location.search);
   const embedded = search.get("embed") === "1";
-  const taken = takeCode(location.href);
+  const taken = takeAccountFragment(location.href);
   if (taken !== null) history.replaceState(history.state, "", taken.href);
   const back = embedded ? search.get("return") : location.href;
+  const parentOrigin =
+    embedded && window.parent !== window ? allowedParent(location.search, embedOrigins) : null;
+  const purchaseUrl = text(config.purchase_account_url);
+  const purchaseAllowed =
+    purchaseUrl !== "" &&
+    (!embedded ||
+      (parentOrigin !== null &&
+        back === purchaseUrl &&
+        new URL(purchaseUrl).origin === parentOrigin));
   return {
     brand: {
       id: text(brand.id),
@@ -40,22 +57,29 @@ export function readPage(): Page {
       primary: colors.primary,
     },
     embedded,
-    parentOrigin: embedded ? allowedParent(location.search, embedOrigins) : null,
+    parentOrigin,
     returnUrl: back !== null && back !== "" && back.length <= 1000 ? back : null,
     initialCode: taken?.code ?? null,
+    initialPurchase: purchaseAllowed && !embedded ? (taken?.purchase ?? null) : null,
+    purchaseUrl: purchaseAllowed ? purchaseUrl : null,
+    waitingForPurchase: purchaseAllowed && embedded && search.get("purchase") === "1",
   };
 }
 
 const inbox: ParentMessage[] = [];
 let deliver: ((message: ParentMessage) => void) | null = null;
 
-export function listenToParent(parentOrigin: string | null): void {
+export function listenToParent(page: Page): void {
+  if (page.parentOrigin === null) return;
   window.addEventListener("message", (event) => {
-    const message = readParentMessage(event, parentOrigin, window.parent);
-    if (message === null) return;
+    const message = readParentMessage(event, page.parentOrigin, window.parent);
+    if (message === null || (message.type === "purchase" && !page.waitingForPurchase)) return;
     if (deliver === null) inbox.push(message);
     else deliver(message);
   });
+  if (page.waitingForPurchase) {
+    window.parent.postMessage({ type: "ownkey:purchase-ready" }, page.parentOrigin);
+  }
 }
 
 export function onParentMessage(handler: (message: ParentMessage) => void): () => void {

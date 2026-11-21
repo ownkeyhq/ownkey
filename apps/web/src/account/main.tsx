@@ -7,7 +7,7 @@ import { App } from "./App.tsx";
 import { listenToParent, readPage, reportHeight } from "./context.ts";
 
 const page = readPage();
-listenToParent(page.parentOrigin);
+listenToParent(page);
 
 const accent = accentColors(page.brand.primary);
 if (accent !== null) {

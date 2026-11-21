@@ -4,6 +4,8 @@ import {
   exchangeUserCode,
   log,
   publicBrand,
+  purchaseAccountUrl,
+  purchaseRegistry,
   Refusal,
   runOp,
   sendUserSignIn,
@@ -13,6 +15,7 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
+import { mountRest } from "./rest";
 
 const cookieName = "ownkey_session";
 const maxJsonBytes = 1_000_000;
@@ -133,6 +136,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
     const brand = await publicBrand(ctx, c.req.param("brand"));
     if (brand === null) return notFound(c);
     const ancestors = brand.embedOrigins.length === 0 ? "'none'" : brand.embedOrigins.join(" ");
+    const purchaseUrl = purchaseAccountUrl(brand);
     return page(
       c,
       "/account.html",
@@ -145,11 +149,21 @@ export function mountWeb(app: Hono<AppEnv>): void {
           colors: brand.colors ?? {},
         },
         embed_origins: brand.embedOrigins,
+        ...(purchaseUrl === null ? {} : { purchase_account_url: purchaseUrl }),
         api_origin: c.env.API_ORIGIN,
       },
       ancestors,
     );
   });
+
+  app.use("/app/account/:brand/purchase/*", async (c, next) => {
+    if (!onApi(c)) return notFound(c);
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    await next();
+  });
+  mountRest(app, purchaseRegistry, "public");
+  mountRest(app, purchaseRegistry, "customer");
 
   const dashboard = async (c: Context<AppEnv>) => {
     const enabled = signupEnabled(c.env);

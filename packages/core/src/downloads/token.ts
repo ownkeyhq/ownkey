@@ -34,7 +34,8 @@ export async function signDownload(secret: string, claim: DownloadClaim): Promis
 
 type DownloadVerdict =
   | { ok: true; claim: DownloadClaim }
-  | { ok: false; reason: "malformed" | "signature" | "expired" };
+  | { ok: false; reason: "malformed" | "signature" }
+  | { ok: false; reason: "expired"; claim: DownloadClaim };
 
 export async function verifyDownload(
   secret: string,
@@ -70,8 +71,9 @@ export async function verifyDownload(
   if (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt)) {
     return { ok: false, reason: "malformed" };
   }
+  const claim = { assetId, licenseId, expiresAt };
   if (expiresAt <= nowSeconds || expiresAt > nowSeconds + downloadLinkSeconds) {
-    return { ok: false, reason: "expired" };
+    return { ok: false, reason: "expired", claim };
   }
-  return { ok: true, claim: { assetId, licenseId, expiresAt } };
+  return { ok: true, claim };
 }

@@ -5,7 +5,7 @@ import {
   getQueueResult,
   SELF,
 } from "cloudflare:test";
-import { signStandardWebhook } from "@ownkey/core";
+import { type MailMessage, signStandardWebhook } from "@ownkey/core";
 import { vi } from "vitest";
 import worker from "../src/index";
 import {
@@ -308,17 +308,17 @@ export async function deliverPolar(connection: string, e: { id: string; raw: str
 }
 
 export async function consumeEmails(
-  emailIds: string[],
+  emails: (string | MailMessage)[],
   emailFrom = sharedEmailFrom,
   brandSenders?: string,
 ) {
   const batch = createMessageBatch(
     "ownkey-email-staging",
-    emailIds.map((emailId, i) => ({
+    emails.map((email, i) => ({
       id: `mail-${i}`,
       timestamp: new Date(),
       attempts: 1,
-      body: { emailId },
+      body: typeof email === "string" ? { emailId: email } : email,
     })),
   );
   const ctx = createExecutionContext();

@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { publicBrand, signInTarget } from "../account/brand";
+import { purchaseSignInReference } from "../account/purchase";
 import {
   claimSignInCode,
   customerSessionMs,
@@ -170,6 +171,7 @@ export const accountOps = [
           .limit(1);
         if (!customer) return;
         const target = await signInTarget(ctx, brand, input.return_url);
+        const purchase = await purchaseSignInReference(ctx, brand, input.return_url);
         const { token } = await issueSession(
           ctx.d1,
           "signin_code",
@@ -185,7 +187,10 @@ export const accountOps = [
             customerId: customer.id,
             brandId: brand.id,
             to: customer.email,
-            link: `${target}#ownkey_code=${token}`,
+            link: `${target}#${new URLSearchParams({
+              ownkey_code: token,
+              ...(purchase === null ? {} : { ownkey_purchase: purchase }),
+            })}`,
           },
           true,
         );
