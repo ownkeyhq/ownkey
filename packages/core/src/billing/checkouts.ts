@@ -2,6 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { accountUrlOf } from "../account/brand";
 import {
   brands,
+  type CheckoutOffer,
+  checkoutOffers,
   checkouts,
   connectionColumns,
   connections,
@@ -16,7 +18,9 @@ import { hasConnectionTaxBehavior, polarFor } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { isUniqueViolation } from "../ops/shared";
+import { currencyCode, minorUnits } from "../providers/money";
 import { createPolarCheckout, ensurePrice } from "../providers/polar/adapter";
+import { hasCheckoutOffers } from "./checkout-offers";
 import { eddLicenseBinding } from "./import-bindings";
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
@@ -254,8 +258,7 @@ export async function createRenewalCheckout(
   const polar = await polarFor(ctx, connection);
   const created = await createPolarCheckout(polar, {
     kind: "renewal",
-    productId: mapping.productId,
-    price: ensurePrice(amount, currency, connection),
+    offers: [{ productId: mapping.productId, ...ensurePrice(amount, currency, connection) }],
     customer: row.customer,
     ownkeyCheckoutId: id,
     successUrl: await accountUrlOf(ctx, brand),
@@ -295,20 +298,76 @@ async function brandOfProduct(ctx: OpContext, productId: string): Promise<string
   return row.brand_id;
 }
 
-export async function createPlanCheckout(
+async function offersForPlans(
   ctx: OpContext,
-  planId: string,
-  buyer?: { email: string; name: string | null },
-): Promise<CheckoutRow> {
-  const [plan] = await ctx.db
-    .select()
+  productId: string,
+  planIds: string[],
+  connection: typeof connections.$inferSelect,
+): Promise<CheckoutOffer[]> {
+  const { sellerId } = ctx.auth;
+  const wanted = new Set(planIds);
+  if (wanted.size !== planIds.length) {
+    throw new Refusal("duplicate_plan", "Each offered plan must appear once", 400);
+  }
+  const rows = await ctx.db
+    .select({ plan: plans, mapping: providerPrices })
     .from(plans)
-    .where(and(eq(plans.sellerId, ctx.auth.sellerId), eq(plans.id, planId)))
-    .limit(1);
-  if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
-  const brandId = await brandOfProduct(ctx, plan.productId);
-  const { brand, connection } = await checkoutConnection(ctx, brandId);
-  const mapping = await productMapping(ctx, connection.id, plan.id);
+    .leftJoin(
+      providerPrices,
+      and(
+        eq(providerPrices.sellerId, sellerId),
+        eq(providerPrices.connectionId, connection.id),
+        eq(providerPrices.planId, plans.id),
+        eq(providerPrices.kind, "new"),
+      ),
+    )
+    .where(and(eq(plans.sellerId, sellerId), eq(plans.productId, productId)));
+  const byPlan = new Map<string, (typeof rows)[number]>();
+  const offeredProducts = new Set<string>();
+  for (const row of rows) {
+    if (!wanted.has(row.plan.id)) continue;
+    if (byPlan.has(row.plan.id)) {
+      throw new Refusal(
+        "ambiguous_plan_mapping",
+        "An offered plan has multiple new prices on Polar",
+        409,
+      );
+    }
+    byPlan.set(row.plan.id, row);
+  }
+  return planIds.map((planId) => {
+    const row = byPlan.get(planId);
+    if (!row)
+      throw new Refusal("not_found", "An offered plan does not belong to this product", 404);
+    const { plan, mapping } = row;
+    if (!mapping?.externalProductId) {
+      throw new Refusal(
+        "plan_not_mapped",
+        "The plan has no product on the brand's checkout connection",
+        409,
+      );
+    }
+    if (offeredProducts.has(mapping.externalProductId)) {
+      throw new Refusal(
+        "ambiguous_plan_mapping",
+        "Each offered plan requires a distinct Polar product",
+        409,
+      );
+    }
+    offeredProducts.add(mapping.externalProductId);
+    return {
+      productId: mapping.externalProductId,
+      planId,
+      ...offerPrice(plan, mapping, connection),
+    };
+  });
+}
+
+function offerPrice(
+  plan: typeof plans.$inferSelect,
+  mapping: Pick<typeof providerPrices.$inferSelect, "amount" | "currency">,
+  connection: typeof connections.$inferSelect,
+) {
   // Polar uses the inline price as the recurring base price, including after a coupon expires.
   if (
     plan.priceAmount !== null &&
@@ -321,12 +380,78 @@ export async function createPlanCheckout(
       409,
     );
   }
-  if (plan.interval !== null && plan.renewalAmount === null) {
-    throw new Refusal("no_price", "This plan has no renewal price to lock", 409);
+  const amount = minorUnits(
+    plan.interval !== null ? plan.renewalAmount : (plan.priceAmount ?? mapping.amount),
+  );
+  const currency = currencyCode(plan.currency ?? mapping.currency);
+  if (amount === null || currency === null) {
+    throw new Refusal("no_price", "An offered plan has no fixed checkout price and currency", 409);
   }
-  const amount =
-    plan.interval !== null ? (plan.renewalAmount as number) : (plan.priceAmount ?? mapping.amount);
-  const currency = plan.currency ?? mapping.currency;
+  return ensurePrice(amount, currency, connection);
+}
+
+function checkoutReturnUrl(brand: typeof brands.$inferSelect, returnUrl: string): string {
+  const url = new URL(returnUrl);
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !(
+      (brand.domain !== null && url.origin === `https://${brand.domain}`) ||
+      brand.embedOrigins.includes(url.origin)
+    )
+  ) {
+    throw new Refusal(
+      "invalid_return_url",
+      "The return URL must be on the brand's HTTPS site",
+      400,
+    );
+  }
+  return url.href;
+}
+
+export async function createPlanCheckout(
+  ctx: OpContext,
+  planId: string,
+  options: {
+    alternatePlanIds?: string[] | undefined;
+    returnUrl?: string | undefined;
+    buyer?: { email: string; name: string | null } | undefined;
+  },
+): Promise<CheckoutRow> {
+  const [plan] = await ctx.db
+    .select()
+    .from(plans)
+    .where(and(eq(plans.sellerId, ctx.auth.sellerId), eq(plans.id, planId)))
+    .limit(1);
+  if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
+  const brandId = await brandOfProduct(ctx, plan.productId);
+  const { brand, connection } = await checkoutConnection(ctx, brandId);
+  const { alternatePlanIds = [], buyer } = options;
+  const returnUrl =
+    options.returnUrl === undefined ? undefined : checkoutReturnUrl(brand, options.returnUrl);
+  const snapshot = await hasCheckoutOffers(ctx.d1);
+  if (!snapshot && alternatePlanIds.length > 0) {
+    throw new Refusal(
+      "checkout_offers_unavailable",
+      "Checkout offers are temporarily unavailable",
+      503,
+    );
+  }
+  const singleMapping =
+    alternatePlanIds.length === 0 ? await productMapping(ctx, connection.id, planId) : null;
+  const offers = singleMapping
+    ? [
+        {
+          productId: singleMapping.productId,
+          planId,
+          ...offerPrice(plan, singleMapping, connection),
+        },
+      ]
+    : await offersForPlans(ctx, plan.productId, [planId, ...alternatePlanIds], connection);
+  const [defaultOffer] = offers;
+  if (!defaultOffer) throw new Error("checkout has no default offer");
+  const { amount, currency } = defaultOffer;
   const now = ctx.now().toISOString();
   let customer: { id: string; email: string; name: string | null } | undefined;
   if (buyer) {
@@ -349,29 +474,41 @@ export async function createPlanCheckout(
   const id = newId("chk");
   const created = await createPolarCheckout(await polarFor(ctx, connection), {
     kind: "new",
-    productId: mapping.productId,
-    price: ensurePrice(amount, currency, connection),
+    offers,
+    snapshot,
     customer,
     ownkeyCheckoutId: id,
     successUrl: await accountUrlOf(ctx, brand),
+    returnUrl,
   });
-  await ctx.db.insert(checkouts).values({
-    id,
-    sellerId: ctx.auth.sellerId,
-    brandId: brand.id,
-    connectionId: connection.id,
-    customerId: customer?.id ?? null,
-    licenseId: null,
-    planId: plan.id,
-    kind: "new",
-    amount,
-    currency,
-    externalCheckoutId: created.id,
-    url: created.url,
-    status: "open",
-    expiresAt: new Date(created.expires_at).toISOString(),
-    createdAt: now,
-    updatedAt: now,
-  });
-  return (await ctx.db.select().from(checkouts).where(eq(checkouts.id, id)))[0] as CheckoutRow;
+  const insert = ctx.db
+    .insert(checkouts)
+    .values({
+      id,
+      sellerId: ctx.auth.sellerId,
+      brandId: brand.id,
+      connectionId: connection.id,
+      customerId: customer?.id ?? null,
+      licenseId: null,
+      planId,
+      kind: "new",
+      amount,
+      currency,
+      externalCheckoutId: created.id,
+      url: created.url,
+      status: "open",
+      expiresAt: new Date(created.expires_at).toISOString(),
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  if (snapshot) {
+    const [[checkout]] = await ctx.db.batch([
+      insert,
+      ctx.db.insert(checkoutOffers).values({ id, sellerId: ctx.auth.sellerId, offers }),
+    ]);
+    return checkout as CheckoutRow;
+  }
+  const [checkout] = await insert;
+  return checkout as CheckoutRow;
 }

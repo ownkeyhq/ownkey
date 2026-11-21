@@ -430,6 +430,21 @@ export const checkouts = sqliteTable(
   ],
 );
 
+export interface CheckoutOffer {
+  productId: string;
+  planId: string;
+  amount: number;
+  currency: string;
+}
+
+export const checkoutOffers = sqliteTable("checkout_offers", {
+  ...owned("chk"),
+  id: text("id")
+    .primaryKey()
+    .references(() => checkouts.id),
+  offers: text("offers", { mode: "json" }).$type<CheckoutOffer[]>().notNull(),
+});
+
 export const matchQueue = sqliteTable("match_queue", {
   ...owned("mtq"),
   connectionId: text("connection_id")
