@@ -365,7 +365,7 @@ async function offersForPlans(
 
 function offerPrice(
   plan: typeof plans.$inferSelect,
-  mapping: typeof providerPrices.$inferSelect,
+  mapping: Pick<typeof providerPrices.$inferSelect, "amount" | "currency">,
   connection: typeof connections.$inferSelect,
 ) {
   // Polar uses the inline price as the recurring base price, including after a coupon expires.
@@ -420,7 +420,7 @@ export async function createPlanCheckout(
   },
 ): Promise<CheckoutRow> {
   const [plan] = await ctx.db
-    .select({ productId: plans.productId })
+    .select()
     .from(plans)
     .where(and(eq(plans.sellerId, ctx.auth.sellerId), eq(plans.id, planId)))
     .limit(1);
@@ -438,12 +438,17 @@ export async function createPlanCheckout(
       503,
     );
   }
-  const offers = await offersForPlans(
-    ctx,
-    plan.productId,
-    [planId, ...alternatePlanIds],
-    connection,
-  );
+  const singleMapping =
+    alternatePlanIds.length === 0 ? await productMapping(ctx, connection.id, planId) : null;
+  const offers = singleMapping
+    ? [
+        {
+          productId: singleMapping.productId,
+          planId,
+          ...offerPrice(plan, singleMapping, connection),
+        },
+      ]
+    : await offersForPlans(ctx, plan.productId, [planId, ...alternatePlanIds], connection);
   const [defaultOffer] = offers;
   if (!defaultOffer) throw new Error("checkout has no default offer");
   const { amount, currency } = defaultOffer;
