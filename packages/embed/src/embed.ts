@@ -23,7 +23,6 @@ class OwnkeyAccount extends HTMLElement {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
     } else if (this.#purchase !== null) {
       this.#post({ type: "ownkey:purchase", scope: this.#purchase });
-      this.#purchase = null;
     }
   };
 
