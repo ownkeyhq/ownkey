@@ -1,6 +1,14 @@
-name: Deploy dormant EDD Worker
+name: Deploy EDD Worker
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: First publish dormant or deploy an enabled version without changing routes
+        type: choice
+        options: [dormant, enabled]
+        default: dormant
+        required: true
 
 concurrency:
   group: deploy-edd-legacy
@@ -27,6 +35,7 @@ jobs:
         working-directory: apps/worker
         run: pnpm exec wrangler deploy --config wrangler.edd-legacy.jsonc --dry-run
       - name: Deploy only the current head of main
+        if: inputs.mode == 'dormant'
         working-directory: apps/worker
         shell: bash
         run: |
@@ -48,3 +57,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy enabled version
+        if: inputs.mode == 'enabled'
+        run: scripts/deploy-edd-legacy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EDD_LEGACY_PROXY_KEY: ${{ secrets.EDD_LEGACY_PROXY_KEY }}
+          EDD_LEGACY_PRODUCTS: ${{ secrets.EDD_LEGACY_PRODUCTS }}
