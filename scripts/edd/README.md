@@ -363,37 +363,45 @@ ledger and the normal refund and chargeback rules apply. Continue matching
 ### Switch the legacy Paddle Classic callback
 
 Install [`paddle-classic-webhook-bridge.php`](paddle-classic-webhook-bridge.php) directly in
-`wp-content/mu-plugins/` on every origin serving the legacy callback. Both mode constants below
-default to off and require boolean `true` in `wp-config.php`. During hold and initial forwarding,
+`wp-content/mu-plugins/` on every origin serving the legacy callback. The checkout and callback
+mode constants below default to off and require boolean `true` in `wp-config.php`. During hold and initial forwarding,
 keep the Classic destination at `/index.php?edd-listener=owp-paddle`. The MU plugin matches that
 query listener at `init` priority 0,
 before nk Paddle Gateway 1.1.5's priority-10 handler and its `add_payment` and `renew` writes.
 Verify this ordering on a private copy of the installed version. Check that an existing cached
 ZIP GET and an unrelated legacy request still follow their normal paths with each mode enabled.
 
-1. Set `OWNKEY_HOLD_PADDLE_CLASSIC_WEBHOOK` to `true` on every origin before the final export.
+1. Close the old EDD checkout to new Classic purchases while keeping existing Classic billing
+   active. Disable Paddle as a new-payment option in EDD and set
+   `OWNKEY_CLOSE_PADDLE_CLASSIC_CHECKOUT` to `true`. This also stops the installed gateway's direct
+   buy-now and payment-reservation AJAX actions without disabling the plugin or its callback.
+   Verify the checkout is closed and reconcile all payable hosted links and incomplete purchases.
+   Ownkey renews bound subscriptions and settles adjustments to imported payments. The temporary
+   bridge withholds acknowledgment of `payment_succeeded` so a standalone sale can be investigated.
+   Keep checkout closed through the callback switch and any billing rollback.
+2. Set `OWNKEY_HOLD_PADDLE_CLASSIC_WEBHOOK` to `true` on every origin before the final export.
    Check that the callback returns an empty, non-cacheable `503` and that the old writer stays
    idle. Drain EDD callbacks already in flight and confirm failed Classic deliveries are available
    for retry or replay. Keep Ownkey ingestion and processing for these deliveries held while
    completing the final snapshot, catch-up, and Classic history binding above.
-2. While hold is active, set `OWNKEY_PADDLE_CLASSIC_WEBHOOK_URL` to the verified live connection's
+3. While hold is active, set `OWNKEY_PADDLE_CLASSIC_WEBHOOK_URL` to the verified live connection's
    exact `https://api.ownkey.dev/webhooks/paddle-classic/con_<id>` URL. Verify PHP cURL and TLS
    connectivity from each origin. Set `OWNKEY_FORWARD_PADDLE_CLASSIC_WEBHOOK` to `true`. Hold
    takes precedence while both flags are set. When reconciliation is complete and Ownkey's
    ingestion and queue are ready, unset hold or set it to `false` on every origin.
-3. Check that a controlled unsigned form receives `503`. Verify exact signed forwarding on a
+4. Check that a controlled unsigned form receives `503`. Verify exact signed forwarding on a
    private copy. When a pending signed Classic retry arrives at the old production address,
    confirm it receives `200` and Ownkey processes it once, with no corresponding EDD write.
    The bridge forwards up to 1,000,000 bytes. A `200` confirms an exact Ownkey acknowledgment.
    Check the event outcome separately. Keep payloads out of logs and record only delivery status
    and reconciliation evidence in the private migration record.
-4. Point the primary Classic destination at the exact Ownkey endpoint and verify the existing
+5. Point the primary Classic destination at the exact Ownkey endpoint and verify the existing
    analytics destination still receives the selected events. Keep forwarding on the old
    callback for retries addressed to it. Check the first real production delivery and reconcile
    the event and payment against the affected license. Keep the old callback available for the
    provider retry window and verify there are no remaining deliveries to the old address before
    removing its compatibility handler.
-5. To stop forwarding, re-enable hold everywhere and drain in-flight requests. Restore the old
+6. To stop forwarding, re-enable hold everywhere and drain in-flight requests. Restore the old
    primary destination while that address is still held. Keep hold while reconciling all
    accepted Ownkey alerts, including queued events and ambiguous timeouts, with Classic delivery
    history and EDD payments and expiries. Reconcile Ownkey-only payments and expiry changes into

@@ -7,6 +7,17 @@ if (!defined('ABSPATH')) {
     return;
 }
 
+if (defined('OWNKEY_CLOSE_PADDLE_CLASSIC_CHECKOUT') && OWNKEY_CLOSE_PADDLE_CLASSIC_CHECKOUT === true) {
+    $rejectClassicCheckout = static function (): void {
+        nocache_headers();
+        wp_send_json_error('This checkout is closed.', 410);
+    };
+    foreach (['nk_edd_paddle_buy_now', 'nk_edd_paddle_reserve_payment'] as $action) {
+        add_action('wp_ajax_' . $action, $rejectClassicCheckout, 0, 0);
+        add_action('wp_ajax_nopriv_' . $action, $rejectClassicCheckout, 0, 0);
+    }
+}
+
 $ownkeyPaddleClassicHold = defined('OWNKEY_HOLD_PADDLE_CLASSIC_WEBHOOK') && OWNKEY_HOLD_PADDLE_CLASSIC_WEBHOOK === true;
 $ownkeyPaddleClassicForward = defined('OWNKEY_FORWARD_PADDLE_CLASSIC_WEBHOOK') && OWNKEY_FORWARD_PADDLE_CLASSIC_WEBHOOK === true;
 if (!$ownkeyPaddleClassicHold && !$ownkeyPaddleClassicForward) {
@@ -30,6 +41,11 @@ function ownkey_forward_paddle_classic_webhook(): bool
 
     $body = file_get_contents('php://input', false, null, 0, $maxBodyBytes + 1);
     if ($body === false || $body === '' || strlen($body) > $maxBodyBytes) {
+        return false;
+    }
+
+    parse_str($body, $fields);
+    if (($fields['alert_name'] ?? null) === 'payment_succeeded') {
         return false;
     }
 
