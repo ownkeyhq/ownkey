@@ -223,7 +223,8 @@ it("passes the original legacy GET, unknown items and disabled requests through"
   const unknown = request("get_version", { item_id: "102" });
   const disabled = request("activate_license");
   const checkout = request("purchase", { "cart[]": "synthetic" });
-  const expected = [get, unknown, disabled, checkout];
+  const longCheckout = request("purchase", { note: "x".repeat(20_000) });
+  const expected = [get, unknown, disabled, checkout, longCheckout];
   const fetchOrigin = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const actual = new Request(input, init);
     expect(actual.url).toBe(expected.shift()?.url);
@@ -238,7 +239,9 @@ it("passes the original legacy GET, unknown items and disabled requests through"
   );
   const checkoutBody = new TextDecoder().decode(await checkout.clone().arrayBuffer());
   expect(await (await edge.fetch(checkout, edgeEnv)).text()).toBe(checkoutBody);
-  expect(fetchOrigin).toHaveBeenCalledTimes(4);
+  const longCheckoutBody = new TextDecoder().decode(await longCheckout.clone().arrayBuffer());
+  expect(await (await edge.fetch(longCheckout, edgeEnv)).text()).toBe(longCheckoutBody);
+  expect(fetchOrigin).toHaveBeenCalledTimes(5);
 });
 
 it("rejects ambiguous forms, excessive bodies and insecure matching origins", async () => {

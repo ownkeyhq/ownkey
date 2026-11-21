@@ -341,8 +341,9 @@ substitute its own IP on a Worker request crossing zones.
 
 Use a Cloudflare Worker Route over the existing legacy origin. The adapter preserves
 the request URL and forwards redirects to the client. The origin still handles
-cached EDD package GETs and unrelated traffic. The adapter reads at most 16 KiB of
-a root form POST and rejects malformed updater forms or repeated fields. An allowlisted
+cached EDD package GETs and unrelated traffic. The adapter inspects up to 16 KiB
+of a root form POST. It rejects oversized or malformed updater forms and forwards
+unrelated requests with their original body. An allowlisted
 action and item must come from the form body without competing query parameters.
 An Ownkey failure returns a non-200 response without retrying the action at the
 legacy origin. The adapter accepts package links only from the configured Ownkey

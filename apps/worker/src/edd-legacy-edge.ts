@@ -29,18 +29,23 @@ function failure(status: number): Response {
   return json({ success: false, license: "failed" }, status);
 }
 
-async function readForm(request: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+async function readForm(request: Request): Promise<{
+  bytes: Uint8Array<ArrayBuffer>;
+  tooLarge: boolean;
+}> {
   const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return { bytes: new Uint8Array(), tooLarge: false };
   const bytes = new Uint8Array(maxBodyBytes);
   let length = 0;
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) return bytes.subarray(0, length);
+      if (done) return { bytes: bytes.subarray(0, length), tooLarge: false };
       if (length + value.length > bytes.length) {
-        await reader.cancel();
-        return null;
+        bytes.set(value.subarray(0, bytes.length - length), length);
+        // A cloned body's cancellation waits for the original branch to close.
+        void reader.cancel().catch(() => {});
+        return { bytes, tooLarge: true };
       }
       bytes.set(value, length);
       length += value.length;
@@ -48,6 +53,14 @@ async function readForm(request: Request): Promise<Uint8Array<ArrayBuffer> | nul
   } finally {
     reader.releaseLock();
   }
+}
+
+function hasUpdaterAction(bytes: Uint8Array): boolean {
+  const candidates = new URLSearchParams(new TextDecoder().decode(bytes));
+  for (const [name, value] of candidates) {
+    if (/^edd[_. ]action(?:$|\[)/.test(name) && actions.safeParse(value).success) return true;
+  }
+  return false;
 }
 
 function parseForm(bytes: Uint8Array): Map<string, string> {
@@ -110,39 +123,35 @@ export default {
         : fetch(request, { redirect: "manual" });
     }
 
-    let bytes: Uint8Array<ArrayBuffer>;
+    let form: Awaited<ReturnType<typeof readForm>>;
     try {
-      const body = await readForm(request);
-      if (body === null) return failure(413);
-      bytes = body;
+      form = await readForm(request.clone());
     } catch {
       return failure(400);
     }
 
+    if (form.tooLarge) {
+      return hasUpdaterAction(form.bytes) ? failure(413) : fetch(request, { redirect: "manual" });
+    }
+
     let fields: Map<string, string>;
     try {
-      fields = parseForm(bytes);
+      fields = parseForm(form.bytes);
     } catch {
-      const candidates = new URLSearchParams(new TextDecoder().decode(bytes));
-      for (const [name, value] of candidates) {
-        if (/^edd[_. ]action(?:$|\[)/.test(name) && actions.safeParse(value).success) {
-          return failure(400);
-        }
-      }
-      return fetch(request, { body: bytes, redirect: "manual" });
+      return hasUpdaterAction(form.bytes) ? failure(400) : fetch(request, { redirect: "manual" });
     }
 
     const action = actions.safeParse(fields.get("edd_action"));
-    if (!action.success) return fetch(request, { body: bytes, redirect: "manual" });
+    if (!action.success) return fetch(request, { redirect: "manual" });
     const item = fields.get("item_id");
     if (item === undefined || item === "" || item === "0") {
-      return fetch(request, { body: bytes, redirect: "manual" });
+      return fetch(request, { redirect: "manual" });
     }
     if (!itemId.safeParse(item).success) return failure(400);
 
     try {
       const product = products.parse(JSON.parse(env.EDD_LEGACY_PRODUCTS ?? "{}"))[item];
-      if (product === undefined) return fetch(request, { body: bytes, redirect: "manual" });
+      if (product === undefined) return fetch(request, { redirect: "manual" });
       if (url.search !== "") return failure(400);
       const apiOrigin = httpsOrigin(env.EDD_LEGACY_API_ORIGIN);
       if (!apiOrigin || apiOrigin === legacyOrigin || !env.EDD_LEGACY_PROXY_KEY) {
