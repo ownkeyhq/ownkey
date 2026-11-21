@@ -257,17 +257,19 @@ in a group with multiple active Classic profiles, as well as profiles with a mis
 payment or an ambiguous match. Shared EDD payments without one license owner require reconciliation.
 
 - For a verified first purchase, omit `anchor_mode` or send `initial_purchase`. The exact imported
-  EDD payment has `kind: new`. Send `recurring_amount` in minor units and `currency` when the
-  current pre-tax price is verified. With both fields omitted, the subscription has a null amount
-  and currency and the license keeps its current price lock.
+  EDD payment has `kind: new`.
 - For a verified first charge on a replacement profile, send `anchor_mode: replacement_renewal`
   and the payment for that charge, already imported as `kind: renewal` on the older license.
   Verify the provider subscription and first paid order against the exact EDD sale. Check the
   payment's seller, customer, license, and live EDD source for the product's brand. The same EDD
   source must hold the license reference and a single immutable `edd-order-license` reference for
-  that order and license. Supply both the verified current recurring amount before tax in minor
-  units and its currency. Hold the profile if either price field lacks evidence. Keep the source
-  evidence in the private migration record.
+  that order and license. Keep the source evidence in the private migration record.
+
+In either mode, send `recurring_amount` in minor units and `currency` only with verified evidence
+of the current recurring price before tax. Omit both fields when the price is unknown, including
+when Paddle Classic supplies only the next-payment gross amount. Record the missing price evidence.
+The verified identity can still bind. The subscription has a null amount and currency and the
+license keeps its current price lock.
 
 A repeat with the same mode and identities resolves to the original binding. Submit verified
 bindings independently for distinct licenses. An initial paid alert for that subscription and

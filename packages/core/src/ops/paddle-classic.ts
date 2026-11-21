@@ -33,7 +33,7 @@ export const paddleClassicOps = [
   defineOp({
     name: "connections.bindPaddleClassicSubscription",
     summary:
-      "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Use replacement_renewal only for a verified initial charge on a replacement profile with a verified current recurring price.",
+      "Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. In either mode, supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown.",
     scope: "admin",
     input: z
       .object({
@@ -63,22 +63,8 @@ export const paddleClassicOps = [
           message: "Supply both recurring_amount and currency, or omit both",
         },
       )
-      .refine(
-        (input) =>
-          input.anchor_mode !== replacementRenewal ||
-          (input.recurring_amount !== undefined && input.currency !== undefined),
-        { message: "A replacement profile requires a verified recurring amount and currency" },
-      )
       .meta({
         dependentRequired: { recurring_amount: ["currency"], currency: ["recurring_amount"] },
-        dependentSchemas: {
-          anchor_mode: {
-            anyOf: [
-              { properties: { anchor_mode: { const: "initial_purchase" } } },
-              { required: ["recurring_amount", "currency"] },
-            ],
-          },
-        },
       }),
     output: z.object({ subscription: id("subscription") }),
     http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/subscriptions" },

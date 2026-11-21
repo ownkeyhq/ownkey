@@ -564,11 +564,29 @@ it("binds without a price, keeps the EDD renewal hold and settles a signed renew
   ]);
 });
 
-it("anchors a replacement Classic profile to a verified EDD renewal and settles only the next charge", async () => {
+const replacementPrices = [
+  {
+    evidence: "without a verified price",
+    price: null,
+    expectedLock: { lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" },
+  },
+  {
+    evidence: "with a verified price",
+    price: { recurring_amount: 3900, currency: "USD" },
+    expectedLock: { lockedRenewalAmount: 3900, lockedRenewalCurrency: "USD" },
+  },
+];
+
+it.each(replacementPrices)("anchors a replacement profile $evidence", async (testCase) => {
+  const { price, expectedLock } = testCase;
   const world = await fixture();
   const { seller, ids, connection, path } = world;
   const sellerId = seller.sellerId;
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  await db
+    .update(licenses)
+    .set({ lockedRenewalAmount: 2500, lockedRenewalCurrency: "EUR" })
+    .where(eq(licenses.id, ids.license));
   const paidAt = "2025-05-15T00:00:00.000Z";
   const source = { connectionId: ids.source, brandId: world.input.brand, storeSlug: "wordpress" };
   const sale = {
@@ -605,20 +623,16 @@ it("anchors a replacement Classic profile to a verified EDD renewal and settles 
   if (!payment) throw new Error("Missing imported renewal");
 
   const bind = (input: object) => api(seller.admin, "POST", path, input);
-  const input = { ...world.binding, imported_payment: payment.id };
-  const replacement = { ...input, anchor_mode: "replacement_renewal" };
+  const input = { ...world.identity, imported_payment: payment.id };
+  const replacement = { ...input, ...price, anchor_mode: "replacement_renewal" };
   expect((await bind(input)).status).toBe(409);
   expect((await bind({ ...input, anchor_mode: "initial_purchase" })).status).toBe(409);
-  expect((await bind({ ...replacement, imported_payment: ids.payment })).status).toBe(409);
-  expect(
-    (
-      await bind({
-        ...world.identity,
-        imported_payment: payment.id,
-        anchor_mode: replacement.anchor_mode,
-      })
-    ).status,
-  ).toBe(400);
+  expect((await bind({ ...world.binding, anchor_mode: replacement.anchor_mode })).status).toBe(409);
+  for (const partialPrice of [{ recurring_amount: 3900 }, { currency: "USD" }]) {
+    expect(
+      await bind({ ...input, ...partialPrice, anchor_mode: replacement.anchor_mode }),
+    ).toMatchObject({ status: 400, body: { error: { code: "invalid_input" } } });
+  }
   expect((await api(seller.read, "POST", path, replacement)).status).toBe(403);
 
   const initial = world.fields("80", {
@@ -639,10 +653,18 @@ it("anchors a replacement Classic profile to a verified EDD renewal and settles 
   expect(
     await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
   ).toMatchObject([{ externalId: ids.order, targetId: payment.id, note: "replacement_renewal" }]);
-  expect(
-    await db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection)),
-  ).toMatchObject([
-    { id: bound.body.subscription, licenseId: ids.license, amount: 3900, currency: "USD" },
+  const storedSubscription = () =>
+    db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection));
+  const expectedPrice = {
+    amount: price?.recurring_amount ?? null,
+    currency: price?.currency ?? null,
+  };
+  expect(await storedSubscription()).toMatchObject([
+    { id: bound.body.subscription, licenseId: ids.license, ...expectedPrice },
+  ]);
+  const storedLicense = () => db.select().from(licenses).where(eq(licenses.id, ids.license));
+  expect(await storedLicense()).toMatchObject([
+    { key: fixtureKey, paidUntil: expiry, ...expectedLock },
   ]);
   expect(
     (
@@ -694,15 +716,16 @@ it("anchors a replacement Classic profile to a verified EDD renewal and settles 
     { paymentId: null, endsAt: expiry },
     { startsAt: expiry, endsAt: "2027-06-01T00:00:00.000Z" },
   ]);
-  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
-    { key: fixtureKey, paidUntil: "2027-06-01T00:00:00.000Z", lockedRenewalAmount: 3900 },
+  expect(await storedSubscription()).toMatchObject([expectedPrice]);
+  expect(await storedLicense()).toMatchObject([
+    { key: fixtureKey, paidUntil: "2027-06-01T00:00:00.000Z", ...expectedLock },
   ]);
 });
 
 it("holds replacement Classic anchors with missing, mismatched or ambiguous EDD provenance", async () => {
-  const { seller, ids, path, connection, binding, input } = await fixture();
+  const { seller, ids, path, connection, identity, input } = await fixture();
   const bind = () =>
-    api(seller.admin, "POST", path, { ...binding, anchor_mode: "replacement_renewal" });
+    api(seller.admin, "POST", path, { ...identity, anchor_mode: "replacement_renewal" });
   const updatePayment = (changes: Partial<typeof payments.$inferInsert>) =>
     db.update(payments).set(changes).where(eq(payments.id, ids.payment));
   await updatePayment({ kind: "renewal" });

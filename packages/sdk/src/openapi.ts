@@ -292,7 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. Use replacement_renewal only for a verified initial charge on a replacement profile with a verified current recurring price. */
+        /** Bind a verified Paddle Classic subscription and initial order to its imported EDD payment. In either mode, supply the verified current recurring amount before tax in minor units and its currency, or omit both if the price is unknown. */
         post: operations["connections.bindPaddleClassicSubscription"];
         delete?: never;
         options?: never;
