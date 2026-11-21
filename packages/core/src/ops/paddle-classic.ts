@@ -1,14 +1,21 @@
-import { sql } from "drizzle-orm";
+import { isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
-import { subscriptions } from "../db/schema";
+import { connections, subscriptions } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
-import { eddLicenseRef } from "../providers/edd/connection";
+import { eddLicenseRef, selectEddSources } from "../providers/edd/connection";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
-import { classicOrderId, classicSubscriptionId } from "../providers/paddle-classic/events";
 import {
+  classicOneOffOrderId,
+  classicOrderId,
+  classicSubscriptionId,
+} from "../providers/paddle-classic/events";
+import {
+  confirmedRenewalRef,
+  hasOneOffOrder,
   initialOrderRef,
+  oneOffOrderRef,
   renewalOrderRef,
   renewalPaymentRef,
 } from "../providers/paddle-classic/refs";
@@ -98,6 +105,7 @@ export const paddleClassicOps = [
       const alias = sql`SELECT 1 FROM external_refs WHERE connection_id = ${connection.id}
         AND kind = ${initialOrderRef} AND external_id = ${input.order_id}
         AND target_id = ${input.imported_payment} AND note IS ${note}`;
+      const oneOffOrder = hasOneOffOrder(connection.id, input.order_id, input.imported_payment);
       const replacementEvidence = replacement
         ? sql`AND src.external_store_id IS NOT NULL AND EXISTS (
           SELECT 1 FROM external_refs source_license
@@ -149,6 +157,7 @@ export const paddleClassicOps = [
           JOIN connections con ON con.id = ${connection.id} AND con.state <> 'closed'
           WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId}
             AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${anchorPayment})
+            AND NOT ${oneOffOrder}
             AND NOT EXISTS (
               SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
               WHERE c.provider = 'paddle_classic' AND
@@ -172,7 +181,10 @@ export const paddleClassicOps = [
           WHERE id = ${input.license} AND ${amount} IS NOT NULL
             AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ${subscription})`,
         ),
-        statement(ctx.d1, sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias})`),
+        statement(
+          ctx.d1,
+          sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias}) AND NOT ${oneOffOrder}`,
+        ),
       ]);
       const row = read?.results[0];
       if (!row)
@@ -203,6 +215,7 @@ export const paddleClassicOps = [
     handler: async (ctx, input) => {
       const { id: connectionId, sellerId } = await liveClassicConnection(ctx, input.connection);
       const now = nowIso(ctx);
+      const oneOffOrder = hasOneOffOrder(connectionId, input.order_id, input.imported_payment);
       const pair = sql`
         SELECT ${newId("xrf")} AS id, ${renewalOrderRef} AS kind, ${input.order_id} AS external_id
         UNION ALL SELECT ${newId("xrf")}, ${renewalPaymentRef}, ${input.subscription_payment_id}`;
@@ -225,6 +238,7 @@ export const paddleClassicOps = [
             AND p.external_payment_id = 'edd-order:' || p.external_order_id
             AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
             AND src.brand_id = product.brand_id
+            AND NOT ${oneOffOrder}
             AND NOT EXISTS (
               SELECT 1 FROM payments existing WHERE existing.connection_id = s.connection_id
                 AND (existing.external_payment_id = ${input.subscription_payment_id} OR existing.external_order_id = ${input.order_id})
@@ -252,6 +266,7 @@ export const paddleClassicOps = [
           WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
             AND s.seller_id = ${sellerId} AND s.connection_id = ${connectionId}
             AND s.external_subscription_id = ${input.subscription_id}
+            AND NOT ${oneOffOrder}
             AND (SELECT count(*) FROM external_refs WHERE connection_id = s.connection_id AND target_id = p.id
               AND ((kind = ${renewalOrderRef} AND external_id = ${input.order_id})
                 OR (kind = ${renewalPaymentRef} AND external_id = ${input.subscription_payment_id}))) = 2`,
@@ -262,6 +277,110 @@ export const paddleClassicOps = [
         throw new Refusal(
           "conflict",
           "The EDD renewal evidence or Paddle Classic payment binding does not match",
+          409,
+        );
+      return { payment: payment.id };
+    },
+  }),
+  defineOp({
+    name: "connections.bindPaddleClassicOneOffOrder",
+    summary: "Bind a verified standalone Paddle Classic order to its exact imported EDD payment.",
+    scope: "admin",
+    input: z.object({
+      connection: id("connection"),
+      license: id("license"),
+      imported_payment: id("payment"),
+      order_id: classicOneOffOrderId,
+      order_mode: z
+        .enum(["purchase", "manual_renewal"])
+        .optional()
+        .describe(
+          "Defaults to purchase. Use manual_renewal only for a verified standalone order that EDD imported as a manual renewal.",
+        ),
+    }),
+    output: z.object({ payment: id("payment") }),
+    http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/one-off-orders" },
+    handler: async (ctx, input) => {
+      const { id: connectionId, sellerId } = await liveClassicConnection(ctx, input.connection);
+      const now = nowIso(ctx);
+      const mode = input.order_mode ?? "purchase";
+      const kind = mode === "purchase" ? "new" : "renewal";
+      const sources = selectEddSources(ctx.db, sellerId, isNotNull(connections.externalStoreId));
+      const exactRef = sql`r.connection_id = ${connectionId} AND r.kind = ${oneOffOrderRef}
+        AND r.external_id = ${input.order_id} AND r.target_id = ${input.imported_payment}
+        AND r.seller_id = ${sellerId} AND r.note IS ${mode}`;
+      const candidate = sql`
+        SELECT p.id FROM payments p
+        JOIN licenses l ON l.id = p.license_id AND l.seller_id = p.seller_id
+        JOIN customers c ON c.id = p.customer_id AND c.seller_id = p.seller_id
+        JOIN products product ON product.id = l.product_id AND product.seller_id = l.seller_id
+        JOIN (${sources}) src ON src.id = p.connection_id AND src.brand_id = product.brand_id
+        JOIN connections con ON con.id = ${connectionId} AND con.seller_id = p.seller_id
+        WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
+          AND l.id = ${input.license} AND l.customer_id = c.id AND l.source = 'edd'
+          AND con.provider = 'paddle_classic' AND con.mode = 'live' AND con.state <> 'closed'
+          AND p.kind = ${kind} AND p.amount > 0
+          AND p.checkout_id IS NULL AND p.external_subscription_id IS NULL
+          AND p.imported_at = p.created_at AND p.imported_at >= p.paid_at
+          AND p.external_order_id GLOB '[1-9]*' AND p.external_order_id NOT GLOB '*[^0-9]*'
+          AND instr(p.external_order_id, char(0)) = 0
+          AND p.external_payment_id = 'edd-order:' || p.external_order_id
+          AND (
+            SELECT count(*) = 1 AND max(
+              source_license.seller_id = ${sellerId}
+              AND source_license.external_id GLOB '[1-9]*'
+              AND source_license.external_id NOT GLOB '*[^0-9]*'
+              AND instr(source_license.external_id, char(0)) = 0
+              AND (l.external_license_id IS NULL OR l.external_license_id = source_license.external_id)
+              AND (
+                SELECT count(*) = 1 AND max(r.seller_id = ${sellerId} AND r.target_id = l.id
+                  AND r.external_id = p.external_order_id || ':' || source_license.external_id)
+                FROM external_refs r WHERE r.connection_id = src.id AND r.kind = ${eddOrderLicenseRef}
+                  AND r.external_id >= p.external_order_id || ':' AND r.external_id < p.external_order_id || ';'
+              )
+            )
+            FROM external_refs source_license WHERE source_license.connection_id = src.id
+              AND source_license.kind = ${eddLicenseRef} AND source_license.target_id = l.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM payments other WHERE other.connection_id = p.connection_id
+              AND other.external_order_id = p.external_order_id AND other.id <> p.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM payments native WHERE native.connection_id = con.id
+              AND (native.external_order_id = ${input.order_id}
+                OR (native.external_order_id IS NULL AND native.external_payment_id = ${input.order_id}))
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM subscriptions s WHERE s.connection_id = con.id AND s.external_order_id = ${input.order_id}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM external_refs r WHERE (
+              (r.kind IN (${initialOrderRef}, ${renewalOrderRef}, ${oneOffOrderRef})
+                AND r.connection_id = con.id AND r.external_id = ${input.order_id})
+              OR (r.kind IN (${initialOrderRef}, ${renewalOrderRef}, ${renewalPaymentRef}, ${confirmedRenewalRef}, ${oneOffOrderRef})
+                AND r.target_id = p.id)
+            ) AND NOT (${exactRef})
+          )`;
+      const [, matched] = await ctx.d1.batch<{ id: string }>([
+        statement(
+          ctx.d1,
+          sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
+          SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffOrderRef}, ${input.order_id}, p.id, ${mode}, ${now}, ${now}
+          FROM (${candidate}) p
+          WHERE true
+          ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+        ),
+        statement(
+          ctx.d1,
+          sql`SELECT id FROM (${candidate}) WHERE EXISTS (SELECT 1 FROM external_refs r WHERE ${exactRef})`,
+        ),
+      ]);
+      const payment = matched?.results[0];
+      if (!payment)
+        throw new Refusal(
+          "conflict",
+          "The imported EDD payment evidence or Paddle Classic one-off order binding does not match",
           409,
         );
       return { payment: payment.id };

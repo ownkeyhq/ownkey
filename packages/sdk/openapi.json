@@ -5162,6 +5162,124 @@
         }
       }
     },
+    "/v1/connections/{connection}/paddle-classic/one-off-orders": {
+      "post": {
+        "operationId": "connections.bindPaddleClassicOneOffOrder",
+        "summary": "Bind a verified standalone Paddle Classic order to its exact imported EDD payment.",
+        "tags": [
+          "connections"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "license": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "license id"
+                  },
+                  "imported_payment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "payment id"
+                  },
+                  "order_id": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,79}$"
+                  },
+                  "order_mode": {
+                    "description": "Defaults to purchase. Use manual_renewal only for a verified standalone order that EDD imported as a manual renewal.",
+                    "type": "string",
+                    "enum": [
+                      "purchase",
+                      "manual_renewal"
+                    ]
+                  }
+                },
+                "required": [
+                  "license",
+                  "imported_payment",
+                  "order_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payment": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "payment id"
+                    }
+                  },
+                  "required": [
+                    "payment"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/releases": {
       "post": {
         "operationId": "releases.create",
