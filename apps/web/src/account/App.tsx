@@ -1,8 +1,10 @@
+import { takeAccountFragment } from "@ownkey/embed";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { type Account, api } from "./api.ts";
 import { type Brand, onParentMessage, type Page } from "./context.ts";
 import { LicenseCard } from "./LicenseCard.tsx";
+import { PurchaseView } from "./PurchaseView.tsx";
 
 type Notice = "expired" | "ended" | "failed" | null;
 type Session =
@@ -17,19 +19,31 @@ const notices: Record<Exclude<Notice, null>, string> = {
 };
 
 export function App({ page }: { page: Page }) {
+  const [purchase, setPurchase] = useState(page.initialPurchase);
   const [session, setSession] = useState<Session>(
     page.initialCode === null ? { kind: "signedOut", notice: null } : { kind: "exchanging" },
   );
 
+  const codeInProgress = useRef<string | null>(null);
   const exchange = useCallback((code: string) => {
-    setSession({ kind: "exchanging" });
+    if (codeInProgress.current === code) return;
+    codeInProgress.current = code;
+    setSession((current) => (current.kind === "signedIn" ? current : { kind: "exchanging" }));
     api.createSession(code).then(
-      (issued) => setSession({ kind: "signedIn", token: issued.token }),
-      (error: unknown) =>
-        setSession({
-          kind: "signedOut",
-          notice: error instanceof ApiError && error.status === 401 ? "expired" : "failed",
-        }),
+      (issued) => {
+        if (codeInProgress.current === code) setSession({ kind: "signedIn", token: issued.token });
+      },
+      (error: unknown) => {
+        if (codeInProgress.current !== code) return;
+        setSession((current) =>
+          current.kind === "signedIn"
+            ? current
+            : {
+                kind: "signedOut",
+                notice: error instanceof ApiError && error.status === 401 ? "expired" : "failed",
+              },
+        );
+      },
     );
   }, []);
 
@@ -44,12 +58,82 @@ export function App({ page }: { page: Page }) {
     () =>
       onParentMessage((message) => {
         if (message.type === "code") exchange(message.code);
-        else setSession({ kind: "signedIn", token: message.token });
+        else if (message.type === "purchase") setPurchase(message.scope);
+        else {
+          codeInProgress.current = null;
+          setSession({ kind: "signedIn", token: message.token });
+        }
       }),
     [exchange],
   );
 
-  const signOut = useCallback((notice: Notice) => setSession({ kind: "signedOut", notice }), []);
+  useEffect(() => {
+    if (page.embedded) return;
+    const onHashChange = () => {
+      const taken = takeAccountFragment(location.href);
+      if (taken === null) return;
+      history.replaceState(history.state, "", taken.href);
+      if (taken.purchase !== null && page.purchaseUrl !== null) setPurchase(taken.purchase);
+      if (taken.code !== null) exchange(taken.code);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    onHashChange();
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [exchange, page.embedded, page.purchaseUrl]);
+
+  const signOut = useCallback((notice: Notice) => {
+    codeInProgress.current = null;
+    setSession({ kind: "signedOut", notice });
+  }, []);
+  const endSession = useCallback(() => signOut("ended"), [signOut]);
+
+  if (page.waitingForPurchase && purchase === null) {
+    return (
+      <main className="account">
+        <p className="muted" role="status">
+          Loading your purchase…
+        </p>
+      </main>
+    );
+  }
+
+  if (purchase !== null && page.purchaseUrl !== null) {
+    const token = session.kind === "signedIn" ? session.token : null;
+    const purchaseUrl = page.purchaseUrl;
+    return (
+      <main className="account">
+        <header className="account-header">
+          <BrandMark brand={page.brand} />
+          {token !== null && (
+            <button type="button" className="btn btn-small" onClick={() => signOut(null)}>
+              Sign out
+            </button>
+          )}
+        </header>
+        <PurchaseView
+          key={JSON.stringify([token, purchase])}
+          brand={page.brand.id}
+          scope={purchase}
+          token={token}
+          endSession={endSession}
+          signIn={(reference, secondary) =>
+            session.kind === "exchanging" ? (
+              <p className="muted" aria-live="polite">
+                Signing you in…
+              </p>
+            ) : (
+              <SignInForm
+                page={page}
+                notice={session.kind === "signedOut" ? session.notice : null}
+                purchaseReturn={`${purchaseUrl}#${new URLSearchParams({ ownkey_purchase: reference })}`}
+                secondary={secondary}
+              />
+            )
+          }
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="account">
@@ -88,7 +172,17 @@ function BrandMark({ brand }: { brand: Brand }) {
   return <span className="brand-name wrap">{brand.name}</span>;
 }
 
-function SignInForm({ page, notice }: { page: Page; notice: Notice }) {
+function SignInForm({
+  page,
+  notice,
+  purchaseReturn,
+  secondary = false,
+}: {
+  page: Page;
+  notice: Notice;
+  purchaseReturn?: string;
+  secondary?: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +195,8 @@ function SignInForm({ page, notice }: { page: Page; notice: Notice }) {
       brand: page.brand.id,
       email: email.trim(),
     };
-    if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
+    if (purchaseReturn !== undefined) input.return_url = purchaseReturn;
+    else if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
     api.requestSignIn(input).then(
       () => setState("sent"),
       (failure: unknown) => {
@@ -130,7 +225,7 @@ function SignInForm({ page, notice }: { page: Page; notice: Notice }) {
 
   return (
     <form className="stack sign-in" onSubmit={submit}>
-      <h1>Sign in</h1>
+      {purchaseReturn === undefined ? <h1>Sign in</h1> : <h2>Sign in with your purchase email</h2>}
       {notice !== null && (
         <p className="notice" role="status">
           {notices[notice]}
@@ -155,7 +250,11 @@ function SignInForm({ page, notice }: { page: Page; notice: Notice }) {
         </p>
       )}
       <div>
-        <button type="submit" className="btn btn-primary" disabled={state === "sending"}>
+        <button
+          type="submit"
+          className={secondary ? "btn" : "btn btn-primary"}
+          disabled={state === "sending"}
+        >
           {state === "sending" ? "Sending…" : "Email me a sign-in link"}
         </button>
       </div>

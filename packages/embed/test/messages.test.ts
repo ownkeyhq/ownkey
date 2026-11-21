@@ -4,7 +4,7 @@ import {
   frameSrc,
   readFrameMessage,
   readParentMessage,
-  takeCode,
+  takeAccountFragment,
 } from "../src/messages.ts";
 
 const ownkey = "https://api.ownkey.dev";
@@ -101,22 +101,24 @@ describe("rule-15: the account iframe accepts messages only from its allowed par
 
 describe("rule-15: the sign-in code is taken from the hash and removed", () => {
   it("returns the code and the URL without it", () => {
-    expect(takeCode(`${site}/account?x=1#ownkey_code=abc123`)).toEqual({
+    expect(takeAccountFragment(`${site}/account?x=1#ownkey_code=abc123`)).toEqual({
       code: "abc123",
+      purchase: null,
       href: `${site}/account?x=1`,
     });
   });
 
   it("keeps the rest of the hash", () => {
-    expect(takeCode(`${site}/account#ownkey_code=abc123&tab=sites`)).toEqual({
+    expect(takeAccountFragment(`${site}/account#ownkey_code=abc123&tab=sites`)).toEqual({
       code: "abc123",
+      purchase: null,
       href: `${site}/account#tab=sites`,
     });
   });
 
   it("leaves a URL without a code alone", () => {
-    expect(takeCode(`${site}/account#pricing`)).toBeNull();
-    expect(takeCode(`${site}/account`)).toBeNull();
+    expect(takeAccountFragment(`${site}/account#pricing`)).toBeNull();
+    expect(takeAccountFragment(`${site}/account`)).toBeNull();
   });
 
   it("builds the iframe URL with the parent origin and the page without its hash", () => {
@@ -127,5 +129,51 @@ describe("rule-15: the sign-in code is taken from the hash and removed", () => {
       parent: site,
       return: `${site}/account?x=1`,
     });
+  });
+});
+
+describe("rule-15: purchase delivery uses the same exact frame and parent boundaries", () => {
+  it("removes the purchase scope and recovery code without losing the rest of the fragment", () => {
+    const href = `${site}/purchase/?from=email#ownkey_purchase=scope%7Ezip&ownkey_code=abc&tab=help`;
+    const taken = takeAccountFragment(href);
+    expect(taken).toEqual({
+      code: "abc",
+      purchase: "scope~zip",
+      href: `${site}/purchase/?from=email#tab=help`,
+    });
+    const src = new URL(frameSrc(ownkey, "lazy-blocks", site, taken!.href.split("#")[0]!, true));
+    expect(src.searchParams.get("purchase")).toBe("1");
+    expect(src.searchParams.get("return")).toBe(`${site}/purchase/?from=email`);
+    expect(src.href).not.toMatch(/scope|abc/);
+    expect(takeAccountFragment(`${site}/purchase/#ownkey_purchase=${"a".repeat(601)}`)).toEqual({
+      code: null,
+      purchase: "",
+      href: `${site}/purchase/`,
+    });
+  });
+
+  it("accepts readiness and scope only from their exact trusted source", () => {
+    const ready = { type: "ownkey:purchase-ready" };
+    const delivery = { type: "ownkey:purchase", scope: "reference~token" };
+    const cases = [
+      { origin: ownkey, source: frameWindow, data: ready },
+      { origin: ownkey, source: otherWindow, data: ready },
+      { origin: site, source: frameWindow, data: ready },
+    ];
+    expect(cases.map((message) => readFrameMessage(message, ownkey, frameWindow))).toEqual([
+      { type: "purchase-ready" },
+      null,
+      null,
+    ]);
+    const parentCases = [
+      { origin: site, source: otherWindow, data: delivery },
+      { origin: site, source: frameWindow, data: delivery },
+      { origin: `${site}:404`, source: otherWindow, data: delivery },
+    ];
+    expect(parentCases.map((message) => readParentMessage(message, site, otherWindow))).toEqual([
+      { type: "purchase", scope: "reference~token" },
+      null,
+      null,
+    ]);
   });
 });

@@ -1,11 +1,12 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { accountUrlOf } from "../account/brand";
+import { accountUrlOf, purchaseAccountUrl } from "../account/brand";
+import { purchaseEmailUrl } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, products } from "../db/schema";
 import { newId } from "../ids";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
-import { licenseIssued, loginLink, type Rendered } from "./templates";
+import { licenseIssued, loginLink, purchaseReady, type Rendered } from "./templates";
 
 interface SellerMailMessage {
   emailId: string;
@@ -100,7 +101,7 @@ async function render(
     if (row.licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
     const [license] = await ctx.db
-      .select({ key: licenses.key, productName: products.name })
+      .select({ license: licenses, productName: products.name })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
       .where(
@@ -113,10 +114,20 @@ async function render(
       )
       .limit(1);
     if (!license) throw new PermanentMailError("the license is gone");
+    const destination = purchaseAccountUrl(brand);
+    if (destination !== null) {
+      return purchaseReady({
+        brandName: brand.name,
+        productName: license.productName,
+        key: license.license.key,
+        url: await purchaseEmailUrl(ctx, brand, destination, license.license),
+        canReply: brand.fromEmail !== null,
+      });
+    }
     return licenseIssued({
       brandName: brand.name,
       productName: license.productName,
-      key: license.key,
+      key: license.license.key,
       accountUrl: await accountUrlOf(ctx, brand),
     });
   }

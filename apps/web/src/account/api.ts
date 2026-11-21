@@ -4,6 +4,20 @@ import { parseResponse } from "../shared/errors.ts";
 export type Account = Output<"account.get">;
 export type License = Account["licenses"][number];
 
+type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
+export type PurchaseLink = {
+  product: PurchaseProduct;
+  reference: string;
+  state: "ready" | "expired" | "unavailable";
+  download_url: string | null;
+};
+export type PurchaseLicense = {
+  product: PurchaseProduct;
+  id: string;
+  key: string;
+  downloadable: boolean;
+};
+
 async function call(method: "GET" | "POST", path: string, token: string | null, body?: object) {
   const headers: Record<string, string> = {};
   if (token !== null) headers.Authorization = `Bearer ${token}`;
@@ -26,6 +40,14 @@ export const api = {
     >,
   get: (token: string, brand: string) =>
     call("GET", `/v1/account?brand=${id(brand)}`, token) as Promise<Account>,
+  purchaseLink: (brand: string, scope: string) =>
+    call("POST", `/app/account/${id(brand)}/purchase/link`, null, { scope }) as Promise<{
+      purchase: PurchaseLink | null;
+    }>,
+  purchaseLicense: (token: string, brand: string, scope: string) =>
+    call("POST", `/app/account/${id(brand)}/purchase/license`, token, { scope }) as Promise<{
+      purchase: PurchaseLicense | null;
+    }>,
   deactivateSite: (token: string, activation: string) =>
     call("POST", `/v1/account/activations/${id(activation)}/deactivate`, token, {}) as Promise<
       Output<"account.deactivateSite">
