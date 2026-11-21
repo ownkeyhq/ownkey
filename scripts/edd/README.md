@@ -89,10 +89,18 @@ text of the version 1 export. The other fields come from `mappings.json`.
 ```json
 {
   "customers": [{"sourceCustomerId": "9", "customerId": "cus_example"}],
+  "provisionCustomers": ["10"],
   "products": [{"downloadId": "41", "priceId": "0", "productId": "prd_example", "planId": "pln_example"}],
   "licenseDates": {"timeZone": "Europe/Berlin", "expiration": "unix"}
 }
 ```
+
+`provisionCustomers` is an optional list of source customer IDs. Omit it to use only explicit
+customer mappings. Each selected ID must be present exactly once in the list and refer to a buyer
+with a valid email after trimming and lowercasing. The email must occur only once across all
+source customers, including those outside the selection. A selected source ID or normalized email
+cannot overlap an explicit mapping's source ID or target email. Plan and run reject the job on
+an invalid selection and return a diagnostic code.
 
 Reserve a job after preparing the envelope. Use the source ID returned by registration and the
 job ID returned by reservation.
@@ -119,8 +127,11 @@ candidate rows and historical sales with matching export evidence. It reports is
 orders separately. If the envelope is invalid, correct the file and reserve another job.
 
 The run receipt reports committed progress. A run advances one slice and can change the phase
-from `entitlements` to `history`. Repeat run until `status` is `done`. After a lost response,
-read status and continue with the same job ID. A `503` can be retried within the 24-hour window.
+from `entitlements` to `history`. When opted in, the first slices resolve buyers within the
+seller and report progress in `counts.buyers`. A newly created customer starts with its email.
+An existing customer keeps its profile and timestamps. Repeat run until `status` is `done`.
+After a lost response, read status and continue with the same job ID. A `503` can be retried
+within the 24-hour window.
 After expiration, use the saved receipt to check progress. Start a new job for the same source
 to import any remaining rows. Rows committed by the expired job stay in place and are matched
 on replay.
