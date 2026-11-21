@@ -6,6 +6,7 @@ import { statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { isoTime } from "../../ops/shared";
+import { type EddBuyer, eddBuyerCustomer, provisionEddBuyers } from "./buyers";
 import { eddLicenseRef, selectEddSources } from "./connection";
 import { maxEddMappingQueries, planEddImportForSeller } from "./preflight";
 import {
@@ -21,7 +22,7 @@ type Candidate = Plan["licenses"][number];
 type Site = NonNullable<Plan["activations"][number]["site"]>;
 type Activation = Site & { instanceId: string; active: boolean };
 type Entitlement = {
-  customerId: string;
+  customerId: string | EddBuyer;
   productId: string;
   planId: string;
   createdAt: string;
@@ -116,12 +117,22 @@ async function writeLicense(
   { db, d1, auth: { sellerId } }: Context,
   { connectionId, brandId, storeSlug }: Plan,
   row: Candidate,
-  { customerId, productId, planId, createdAt, endsAt, activationLimit, disabledAt }: Entitlement,
+  {
+    customerId: buyer,
+    productId,
+    planId,
+    createdAt,
+    endsAt,
+    activationLimit,
+    disabledAt,
+  }: Entitlement,
   sites: Activation[],
   at: string,
 ): Promise<WriteResult> {
   const sourceId = row.source.id;
   const licenseId = newId("lic");
+  const customerId =
+    typeof buyer === "string" ? sql`${buyer}` : sql`(${eddBuyerCustomer(db, sellerId, buyer)})`;
   const source = selectEddSources(
     db,
     sellerId,
@@ -241,6 +252,7 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
   const planned = await planWrite(ctx, request);
   if (!planned.ok) return planned;
   const { plan } = planned;
+  if (plan.buyers.length > 0) return { ok: false as const, code: "invalid_input" };
 
   const at = ctx.now().toISOString();
   const issues = issuesById(plan, "license");
@@ -269,7 +281,9 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
       historicalPayments.push({ orderIndex, outcome: "skipped" as const, code: projected.code });
       continue;
     }
-    const { sale } = projected;
+    const {
+      sale: { customerId, ...sale },
+    } = projected;
     const matched = sale.sourceLicenseIds.flatMap((id) => bindings.get(id) ?? []);
     const code =
       sale.paidAt > at
@@ -277,9 +291,10 @@ export async function writeEddImportForSeller(ctx: Context, request: unknown) {
         : matched.length !== sale.sourceLicenseIds.length
           ? "unresolved_entitlement_binding"
           : null;
-    const result = code
-      ? { outcome: "skipped" as const, code }
-      : await writeEddHistoricalSale(ctx, plan, sale, matched, at);
+    const result =
+      code || typeof customerId !== "string"
+        ? { outcome: "skipped" as const, code: code ?? "missing_customer_mapping" }
+        : await writeEddHistoricalSale(ctx, plan, { ...sale, customerId }, matched, at);
     historicalPayments.push({ orderIndex, ...result });
   }
   return {
@@ -355,7 +370,8 @@ function* historyItems(
       yield { code: "unresolved_payment_date" };
       continue;
     }
-    const work = 4 + sale.sourceLicenseIds.length;
+    const { customerId: buyer } = sale;
+    const work = 4 + sale.sourceLicenseIds.length + Number(typeof buyer !== "string");
     if (work > maxSliceWork || sale.sourceId.length > maxSourceIdLength) {
       yield { code: "slice_item_limit" };
       continue;
@@ -372,9 +388,23 @@ function* historyItems(
     yield {
       work,
       async write() {
-        const bindings = await findEddEntitlementBindings(ctx, plan, sale.customerId, expected);
+        const customerId =
+          typeof buyer === "string"
+            ? buyer
+            : (await eddBuyerCustomer(ctx.db, ctx.auth.sellerId, buyer))[0]?.id;
+        if (customerId === undefined) {
+          return { outcome: "skipped", code: "source_or_mapping_changed" };
+        }
+        const bindings = await findEddEntitlementBindings(ctx, plan, customerId, expected);
         return bindings
-          ? writeEddHistoricalSale(ctx, plan, sale, bindings, at, maxHistoryBindingBytes)
+          ? writeEddHistoricalSale(
+              ctx,
+              plan,
+              { ...sale, customerId },
+              bindings,
+              at,
+              maxHistoryBindingBytes,
+            )
           : { outcome: "skipped", code: "unresolved_entitlement_binding" };
       },
     };
@@ -450,16 +480,32 @@ export async function writeEddImportSliceForSeller(
   const at = new Date(provenance.acceptedAt).toISOString();
   if (!previous && !eddPlanFitsWriteBudget(ctx, plan, at)) return sliceFailure("slice_item_limit");
   const issues = issuesById(plan, "license");
+  const buyerCount = plan.buyers.length;
   const length =
-    start.phase === "entitlements" ? plan.licenses.length : plan.historicalSales.length;
+    start.phase === "entitlements"
+      ? buyerCount + plan.licenses.length
+      : plan.historicalSales.length;
   if (!Number.isSafeInteger(start.offset) || start.offset < 0 || start.offset > length) {
     return sliceFailure("invalid_slice_cursor");
   }
-  const end = start.offset + limit;
+  if (start.phase === "entitlements" && start.offset < buyerCount) {
+    const end = Math.min(start.offset + limit, buyerCount);
+    try {
+      await provisionEddBuyers(ctx.db, ctx.auth.sellerId, plan.buyers.slice(start.offset, end), at);
+    } catch {
+      return sliceFailure("buyer_provisioning_failed", true);
+    }
+    return {
+      ...advanced({ phase: start.phase, offset: end }),
+      summary: { ...summary, phase: "buyers" as const, applied: end - start.offset },
+    };
+  }
+  const phaseOffset = start.phase === "entitlements" ? start.offset - buyerCount : start.offset;
+  const end = phaseOffset + limit;
   const items =
     start.phase === "entitlements"
-      ? entitlementItems(ctx, plan, at, issues, plan.licenses.slice(start.offset, end))
-      : historyItems(ctx, plan, at, issues, plan.historicalSales.slice(start.offset, end));
+      ? entitlementItems(ctx, plan, at, issues, plan.licenses.slice(phaseOffset, end))
+      : historyItems(ctx, plan, at, issues, plan.historicalSales.slice(phaseOffset, end));
 
   let offset = start.offset;
   let remainingWork = maxSliceWork;

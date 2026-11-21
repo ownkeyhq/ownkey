@@ -47,7 +47,7 @@ export const paddleClassicOps = [
     http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/subscriptions" },
     handler: async (ctx, input) => {
       const connection = await liveClassicConnection(ctx, input.connection);
-      const { sellerId, brandId } = connection;
+      const { sellerId } = connection;
       const now = nowIso(ctx);
       const checkedAt = new Date(input.observed_at).toISOString();
       const end =
@@ -66,7 +66,7 @@ export const paddleClassicOps = [
         WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
           AND p.customer_id = licenses.customer_id AND p.imported_at IS NOT NULL AND p.kind = 'new'
           AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
-          AND src.brand_id = ${brandId}
+          AND src.brand_id = product.brand_id
           AND p.license_id = licenses.id AND p.external_payment_id = 'edd-order:' || p.external_order_id`;
       const [, , , read] = await ctx.d1.batch<{ id: string }>([
         statement(
@@ -79,10 +79,10 @@ export const paddleClassicOps = [
             ${input.status}, ${input.status === "canceled" ? 1 : 0}, ${input.recurring_amount}, ${input.currency},
             ${end}, ${checkedAt}, ${now}, ${now}
           FROM licenses
-          JOIN products p ON p.id = licenses.product_id AND p.seller_id = licenses.seller_id
+          JOIN products product ON product.id = licenses.product_id AND product.seller_id = licenses.seller_id
           JOIN plans pl ON pl.id = licenses.plan_id AND pl.interval IS NOT NULL
           JOIN connections con ON con.id = ${connection.id} AND con.state <> 'closed'
-          WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId} AND p.brand_id = ${brandId}
+          WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId}
             AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${buyingOrder})
             AND NOT EXISTS (
               SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
@@ -133,11 +133,7 @@ export const paddleClassicOps = [
     output: z.object({ payment: id("payment") }),
     http: { method: "POST", path: "/v1/connections/{connection}/paddle-classic/payments" },
     handler: async (ctx, input) => {
-      const {
-        id: connectionId,
-        sellerId,
-        brandId,
-      } = await liveClassicConnection(ctx, input.connection);
+      const { id: connectionId, sellerId } = await liveClassicConnection(ctx, input.connection);
       const now = nowIso(ctx);
       const pair = sql`
         SELECT ${newId("xrf")} AS id, ${renewalOrderRef} AS kind, ${input.order_id} AS external_id
@@ -149,14 +145,18 @@ export const paddleClassicOps = [
           WITH pair AS (${pair})
           INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
           SELECT pair.id, p.seller_id, s.connection_id, pair.kind, pair.external_id, p.id, ${now}, ${now}
-          FROM subscriptions s JOIN payments p ON p.license_id = s.license_id AND p.seller_id = s.seller_id
+          FROM subscriptions s
+          JOIN licenses l ON l.id = s.license_id AND l.seller_id = s.seller_id
+          JOIN products product ON product.id = l.product_id AND product.seller_id = l.seller_id
+          JOIN payments p ON p.license_id = l.id AND p.seller_id = l.seller_id
           JOIN connections src ON src.id = p.connection_id JOIN connections con ON con.id = s.connection_id
           CROSS JOIN pair
           WHERE con.state <> 'closed' AND s.connection_id = ${connectionId}
             AND s.external_subscription_id = ${input.subscription_id} AND s.seller_id = ${sellerId}
             AND p.id = ${input.imported_payment} AND p.kind = 'renewal' AND p.imported_at IS NOT NULL
             AND p.external_payment_id = 'edd-order:' || p.external_order_id
-            AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId} AND src.brand_id = ${brandId}
+            AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
+            AND src.brand_id = product.brand_id
             AND NOT EXISTS (
               SELECT 1 FROM payments existing WHERE existing.connection_id = s.connection_id
                 AND (existing.external_payment_id = ${input.subscription_payment_id} OR existing.external_order_id = ${input.order_id})
