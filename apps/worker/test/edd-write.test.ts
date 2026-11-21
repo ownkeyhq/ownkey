@@ -3077,8 +3077,18 @@ describe("rule-18: EDD activation reconciliation", () => {
       expect(results.map(({ status }) => status)).toEqual([200, 200]);
       expect(results.map(({ body }) => body.outcome).sort()).toEqual(["applied", "replayed"]);
       const after = await f.state();
+      expect(after[2]).toHaveLength(f.before[2].length + 1);
       expect(after).toEqual([
-        ...f.before.slice(0, 3),
+        ...f.before.slice(0, 2),
+        expect.arrayContaining([
+          ...f.before[2],
+          expect.objectContaining({
+            kind: "edd-activation-observation",
+            sellerId: f.world.sellerId,
+            connectionId: f.world.connectionId,
+            note: expect.stringMatching(/^[0-9a-f]{64}$/),
+          }),
+        ]),
         [
           ...f.before[3],
           {
@@ -3129,12 +3139,23 @@ describe("rule-18: EDD activation reconciliation", () => {
         body: { outcome: "applied" },
       });
       const after = await f.state();
+      expect(after[2]).toHaveLength(f.before[2].length + 1);
       expect(after).toEqual([
-        ...f.before.slice(0, 3),
+        ...f.before.slice(0, 2),
+        expect.arrayContaining([
+          ...f.before[2],
+          expect.objectContaining({
+            kind: "edd-activation-observation",
+            sellerId: f.world.sellerId,
+            connectionId: f.world.connectionId,
+            note: expect.stringMatching(/^[0-9a-f]{64}$/),
+          }),
+        ]),
         f.before[3].map((row) =>
           row.id === prior.id
             ? {
                 ...row,
+                siteUrl: request.observed.site_url,
                 lastSeenAt: observedAt,
                 updatedAt: observedAt,
                 deactivatedAt: active ? null : observedAt,
@@ -3150,6 +3171,41 @@ describe("rule-18: EDD activation reconciliation", () => {
       expect(await f.state()).toEqual(after);
     },
   );
+
+  it("refuses changed URL or prior evidence masquerading as a replay", async () => {
+    const f = await fixture();
+    expect(await f.submit()).toMatchObject({ status: 200, body: { outcome: "applied" } });
+    const inserted = await f.state();
+    const otherUrl = "http://synthetic.example.com/Site";
+    expect(
+      await f.submit({ ...f.request, observed: { ...f.request.observed, site_url: otherUrl } }),
+    ).toMatchObject(conflict);
+    expect(await f.state()).toEqual(inserted);
+
+    const prior = f.before[3].find((row) => row.instanceId === "edd-2");
+    if (!prior) throw new Error("Missing fixture activation");
+    const request = {
+      ...f.request,
+      expected: { id: prior.id, updated_at: prior.updatedAt, deactivated_at: prior.deactivatedAt },
+      observed: { ...f.request.observed, site_url: prior.siteUrl },
+    };
+    expect(await f.submit(request, "2")).toMatchObject({
+      status: 200,
+      body: { outcome: "applied" },
+    });
+    const changed = await f.state();
+    expect(
+      await f.submit(
+        { ...request, expected: { ...request.expected, updated_at: "2026-05-16T00:00:00.000Z" } },
+        "2",
+      ),
+    ).toMatchObject(conflict);
+    expect(await f.state()).toEqual(changed);
+    expect(await f.submit(request, "2")).toMatchObject({
+      status: 200,
+      body: { outcome: "replayed" },
+    });
+  });
 
   it("refuses stale evidence and an intervening write without touching any row", async () => {
     const f = await fixture();

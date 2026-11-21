@@ -282,11 +282,12 @@ and must be at or before the Worker clock. EDD supplies no event time for activa
 and `first_seen_at` record it too. An inactive row's `deactivated_at` records when the operator
 observed it inactive. Reactivation clears `deactivated_at` and preserves `first_seen_at`.
 
-`applied` confirms the activation change. Retry the same request after a lost response and
-expect `replayed` while the committed observation still matches. A `409` means to re-read both
-sides and verify the evidence before submitting a new request. Inactive history can share a
-normalized URL. Another active row for that license, product and normalized URL blocks the
-request. Verify the final activation state before redirecting activation traffic to Ownkey.
+`applied` confirms the activation change. Retry the exact request after a lost response.
+`replayed` confirms the latest committed request for the source site, including its expected
+row and observed URL. A `409` means to re-read both sides and verify the evidence before
+submitting a new request. Inactive history can share a normalized URL. Another active row for
+that license, product and normalized URL blocks the request. Verify the final activation state
+before redirecting activation traffic to Ownkey.
 
 ### Bind verified Classic history
 

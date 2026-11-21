@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { connections } from "../../db/schema";
+import { sha256Hex } from "../../encoding";
 import { newId } from "../../ids";
 import { statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
@@ -11,6 +12,7 @@ import { projectSite } from "./plan";
 
 const sourceId = z.string().regex(/^[1-9][0-9]{0,19}$/);
 const utc = z.iso.datetime({ precision: 3 });
+const activationObservationRef = "edd-activation-observation";
 
 export const eddActivationInput = z.strictObject({
   source: id("EDD source"),
@@ -53,6 +55,7 @@ export async function reconcileEddActivation(
 
   const instanceId = `edd-${input.source_site}`;
   const deactivatedAt = observed.active ? null : at;
+  const observationHash = await sha256Hex(JSON.stringify(input));
   const source = selectEddSources(
     db,
     sellerId,
@@ -62,6 +65,8 @@ export async function reconcileEddActivation(
       eq(connections.externalStoreId, input.store_slug),
     ),
   );
+  const receipt = sql`r.connection_id = ${input.source}
+    AND r.kind = ${activationObservationRef} AND r.external_id = ${input.source_site}`;
   const eligible = sql`EXISTS (
     SELECT 1 FROM licenses l
     JOIN products p ON p.id = l.product_id AND p.seller_id = l.seller_id AND p.brand_id = ${input.brand}
@@ -81,6 +86,14 @@ export async function reconcileEddActivation(
         )
       )
   ) AND NOT EXISTS (
+    SELECT 1 FROM external_refs r WHERE ${receipt} AND (
+      r.seller_id <> ${sellerId} OR NOT EXISTS (
+        SELECT 1 FROM activations a WHERE a.id = r.target_id AND a.seller_id = ${sellerId}
+          AND a.license_id = ${input.license} AND a.product_id = ${input.product}
+          AND a.instance_id = ${instanceId}
+      )
+    )
+  ) AND NOT EXISTS (
     SELECT 1 FROM activations a WHERE a.license_id = ${input.license} AND a.product_id = ${input.product}
       AND a.site_url_normalized = ${site.normalized} AND a.deactivated_at IS NULL
       AND a.instance_id <> ${instanceId}
@@ -89,7 +102,8 @@ export async function reconcileEddActivation(
   const identity = sql`${instance} AND seller_id = ${sellerId} AND product_id = ${input.product}
     AND site_url_normalized = ${site.normalized} AND kind = ${site.kind} AND fingerprint_hash IS NULL`;
   const write = expected
-    ? sql`UPDATE activations SET deactivated_at = ${deactivatedAt}, last_seen_at = ${at}, updated_at = ${at}
+    ? sql`UPDATE activations SET site_url = ${site.siteUrl}, deactivated_at = ${deactivatedAt},
+        last_seen_at = ${at}, updated_at = ${at}
       WHERE ${identity} AND id = ${expected.id} AND updated_at = ${expected.updated_at}
         AND deactivated_at IS ${expected.deactivated_at} AND last_seen_at < ${at} AND first_seen_at < ${at}
         AND ${eligible}`
@@ -101,12 +115,27 @@ export async function reconcileEddActivation(
   const replayIdentity = expected
     ? sql`id = ${expected.id}`
     : sql`first_seen_at = ${at} AND created_at = ${at}`;
-  const [changed, matched] = await d1.batch<{ matched: number }>([
+  const [changed, , matched] = await d1.batch<{ matched: number }>([
     statement(d1, write),
     statement(
       d1,
+      sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id,
+          target_id, note, created_at, updated_at)
+        SELECT ${newId("xrf")}, ${sellerId}, ${input.source}, ${activationObservationRef},
+          ${input.source_site}, id, ${observationHash}, ${at}, ${at}
+        FROM activations WHERE ${identity} AND changes() = 1
+        ON CONFLICT (connection_id, kind, external_id) DO UPDATE SET
+          note = excluded.note, updated_at = excluded.updated_at`,
+    ),
+    statement(
+      d1,
       sql`SELECT 1 AS matched FROM activations WHERE ${identity} AND ${replayIdentity} AND ${eligible}
-        AND updated_at = ${at} AND last_seen_at = ${at} AND deactivated_at IS ${deactivatedAt}`,
+        AND site_url = ${site.siteUrl}
+        AND updated_at = ${at} AND last_seen_at = ${at} AND deactivated_at IS ${deactivatedAt}
+        AND EXISTS (
+          SELECT 1 FROM external_refs r WHERE ${receipt} AND r.target_id = activations.id
+            AND r.seller_id = ${sellerId} AND r.note = ${observationHash}
+        )`,
     ),
   ]);
   if (!matched?.results[0]) {
