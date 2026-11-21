@@ -1,10 +1,19 @@
-import { and, eq } from "drizzle-orm";
-import { licenses, planGrants, plans, products, releaseAssets, releases } from "../db/schema";
+import { and, eq, isNull, ne } from "drizzle-orm";
+import {
+  activations,
+  licenses,
+  planGrants,
+  plans,
+  products,
+  releaseAssets,
+  releases,
+} from "../db/schema";
 import type { Db } from "../ops/context";
+import type { EddDownloadGrant } from "./edd-grant";
 
 type Denial = "asset" | "yanked" | "license" | "not_granted" | "disabled" | "expired" | "plan";
 
-interface Downloadable {
+export interface Downloadable {
   sellerId: string;
   assetId: string;
   filename: string;
@@ -73,4 +82,30 @@ export async function checkDownload(
   if (!paid && license.downloads !== "lifetime") return { ok: false, denial: "expired" };
   if (planIds !== null && !planIds.includes(license.planId)) return { ok: false, denial: "plan" };
   return { ok: true, asset };
+}
+
+export async function checkEddDownload(
+  db: Db,
+  grant: EddDownloadGrant,
+  now: Date,
+): Promise<Downloadable | null> {
+  const access = await checkDownload(db, grant.assetId, grant.licenseId, now);
+  if (!access.ok) return null;
+
+  const [activation] = await db
+    .select({ id: activations.id })
+    .from(activations)
+    .where(
+      and(
+        eq(activations.id, grant.activationId),
+        eq(activations.licenseId, grant.licenseId),
+        eq(activations.sellerId, access.asset.sellerId),
+        eq(activations.productId, access.asset.productId),
+        isNull(activations.deactivatedAt),
+        ne(activations.kind, "machine"),
+      ),
+    )
+    .limit(1);
+
+  return activation ? access.asset : null;
 }
