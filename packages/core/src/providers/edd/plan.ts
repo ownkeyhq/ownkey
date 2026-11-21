@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { normalizeKey } from "../../licenses/access";
 import { normalizeSiteUrl, siteKind } from "../../sites/patterns";
-import { isEddPaddleClassicGateway } from "./gateways";
+import { eddGatewayIdentity, isEddPaddleClassicGateway } from "./gateways";
 import type { EddExport } from "./source";
 import { eddAmountBeforeTax, eddEpochDate, eddLocalDateConverter, eddUtcDate } from "./values";
 
@@ -483,7 +483,7 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
         transactions.map((tx) => tx.id),
       );
     if (row.type === "sale") {
-      const gateway = isEddPaddleClassicGateway(row.gateway) ? "paddle_classic" : row.gateway;
+      const gateway = eddGatewayIdentity(row.gateway);
       for (const txId of transactionIds)
         add(transactionOrders, JSON.stringify([gateway, row.mode, txId]), id);
     }
@@ -530,7 +530,9 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
   }
 
   const subscriptionRows = ordered(snapshot.subscriptions ?? []);
-  const profiles = group(subscriptionRows, (row) => JSON.stringify([row.gateway, row.profile_id]));
+  const profileKey = (row: (typeof subscriptionRows)[number]) =>
+    JSON.stringify([eddGatewayIdentity(row.gateway), row.profile_id]);
+  const profiles = group(subscriptionRows, profileKey);
   const subscriptions = subscriptionRows.map((row) => {
     const purchaseId = reference(row.parent_payment_id);
     const purchase = purchaseId === null ? undefined : ordersById.get(purchaseId);
@@ -570,7 +572,7 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
         candidateLicenseIds.length ? candidateLicenseIds : candidates.map((license) => license.id),
       );
     }
-    const sameProfile = profiles.get(JSON.stringify([row.gateway, row.profile_id])) ?? [];
+    const sameProfile = profiles.get(profileKey(row)) ?? [];
     if (row.profile_id?.trim() && sameProfile.length > 1 && sameProfile[0]?.id === row.id) {
       report(
         "subscription",

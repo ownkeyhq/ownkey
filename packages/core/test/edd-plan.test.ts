@@ -408,4 +408,18 @@ describe("EDD snapshot plan", () => {
       "missing_verified_paddle_classic_price",
     );
   });
+
+  it("reports a Classic subscription profile repeated under a different gateway alias", () => {
+    const profile = fixture.subscriptions[0]!;
+    const result = plan({
+      ...fixture,
+      subscriptions: [profile, { ...profile, id: "802", gateway: "owp_edd_paddle" }],
+    });
+    expect(result.issues).toContainEqual({
+      entity: "subscription",
+      id: "801",
+      code: "duplicate_subscription_profile",
+      relatedIds: ["801", "802"],
+    });
+  });
 });
