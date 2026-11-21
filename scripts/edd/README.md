@@ -577,11 +577,9 @@ and `EDD_LEGACY_ENABLED=false`.
 
 ### Prepare the enabled versions
 
-1. Configure the GitHub environment `edd-legacy-production` to allow deployments from `main`
-   and require approval. Store `EDD_LEGACY_PRODUCTS` as an environment secret. Its JSON object
-   must contain exactly the three approved EDD item IDs as keys and their verified Ownkey
-   product IDs as values. The approver checks the three pairs against the private cutover
-   mapping. The enabled run uses the existing Actions secret `EDD_LEGACY_PROXY_KEY`.
+1. Store `EDD_LEGACY_PRODUCTS` as an Actions secret. Verify its three distinct EDD item IDs
+   and three distinct Ownkey product IDs against the private cutover mapping. The enabled
+   run uses the existing Actions secret `EDD_LEGACY_PROXY_KEY`.
 2. Confirm the separate EDD proxy key hash registration is deployed on the API. Set the
    GitHub Actions repository variable `EDD_LEGACY_ENABLED` to `true` for the normal
    CI deploy from `main`. After deployment, verify the registered key with a controlled
