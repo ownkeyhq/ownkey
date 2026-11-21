@@ -505,7 +505,9 @@ pnpm --dir apps/worker exec wrangler deploy --config wrangler.edd-legacy.jsonc -
 ```
 
 For the dormant release, run **Deploy dormant EDD Worker** from `main` in GitHub Actions.
-Dispatch a new run if `main` advances before deployment. After the run succeeds, open
+Dispatch a new run if `main` advances before deployment. The workflow publishes only when
+Cloudflare confirms that the Worker is absent. This prevents the dormant configuration from
+replacing a running bridge. After the run succeeds, open
 `ownkey-edd-legacy` in Cloudflare Workers & Pages and confirm an active deployment. Under
 **Settings → Domains & Routes**, confirm there are no attached routes or custom domains and
 that `workers.dev` and preview URLs are disabled. Confirm observability and Logpush are off
