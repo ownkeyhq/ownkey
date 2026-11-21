@@ -317,6 +317,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/paddle-classic/one-off-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind a verified standalone Paddle Classic order to its exact imported EDD payment. */
+        post: operations["connections.bindPaddleClassicOneOffOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/releases": {
         parameters: {
             query?: never;
@@ -2747,6 +2764,60 @@ export interface operations {
                     imported_payment: string;
                     order_id: string;
                     subscription_payment_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.bindPaddleClassicOneOffOrder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    /** @description payment id */
+                    imported_payment: string;
+                    order_id: string;
+                    /**
+                     * @description Defaults to purchase. Use manual_renewal only for a verified standalone order that EDD imported as a manual renewal.
+                     * @enum {string}
+                     */
+                    order_mode?: "purchase" | "manual_renewal";
                 };
             };
         };

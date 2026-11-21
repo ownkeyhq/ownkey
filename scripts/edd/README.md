@@ -299,6 +299,25 @@ fail account and license responses when validating a paused row, and can misclas
 pause alerts. Use a forward fix that preserves the paused rows, payment coverage and renewal
 holds.
 
+### Standalone Classic orders
+
+Reconcile standalone purchases before switching the shared Classic alert destination. Verify
+each positive decimal Classic order ID against the exact EDD transaction, imported payment,
+and license. Keep the provider evidence in the private migration record. The import stores the
+EDD order and license identities. The operator verifies the Classic transaction identity.
+
+Use `connections.bindPaddleClassicOneOffOrder` with the live Classic connection, verified
+`order_id`, `imported_payment`, and `license`. For a verified standalone manual renewal, send
+`order_mode: manual_renewal` and the imported renewal payment. A repeat resolves to the same
+payment. Multiple standalone orders on a license each need their own verified payment. Hold
+orders with ambiguous EDD references, mismatched ownership, or an existing Classic subscription
+or native payment claim for reconciliation.
+
+After binding, replay held `payment_refunded` and `payment_dispute_created` alerts and verify
+their adjustments point to the original imported payments. The imported periods stay in the
+ledger and the normal refund and chargeback rules apply. Continue matching
+`subscription_payment_refunded` alerts with the subscription bindings.
+
 ## Planning the import
 
 `planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a registered EDD source,

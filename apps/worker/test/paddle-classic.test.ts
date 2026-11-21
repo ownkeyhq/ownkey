@@ -8,6 +8,7 @@ import {
   licensePeriods,
   licenses,
   payments,
+  refunds,
   subscriptions,
 } from "@ownkey/core/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -54,7 +55,7 @@ async function signed(fields: Record<string, string>, payload?: string) {
 
 afterEach(() => vi.restoreAllMocks());
 
-async function fixture(secondBrand = false) {
+async function fixture({ secondBrand = false, importPurchase = false } = {}) {
   const seller = await seedSeller();
   const { brand, product, plan } = await seedCatalog(seller);
   const connectionBrand = secondBrand ? (await seedCatalog(seller, "-classic")).brand : brand;
@@ -110,20 +111,6 @@ async function fixture(secondBrand = false) {
       endsAt: expiry,
       createdAt: imported,
     }),
-    db.insert(payments).values({
-      id: ids.payment,
-      sellerId,
-      customerId: ids.customer,
-      licenseId: ids.license,
-      connectionId: ids.source,
-      externalPaymentId: "edd-order:20",
-      externalOrderId: "20",
-      kind: "new",
-      amount: 1700,
-      currency: "USD",
-      paidAt: firstPayment,
-      importedAt: imported,
-    }),
     db.insert(activations).values({
       id: `act_paddle${n}`,
       sellerId,
@@ -137,6 +124,62 @@ async function fixture(secondBrand = false) {
       lastSeenAt: imported,
     }),
   ]);
+  async function writeHistory(
+    sourceId: string,
+    kind: "new" | "renewal",
+    paidAt: string,
+    at = imported,
+  ) {
+    expect(
+      await writeEddHistoricalSale(
+        { db, d1: env.DB, auth: { sellerId, scope: "admin", apiKeyId: "fixture" } },
+        { connectionId: ids.source, brandId: brand.id, storeSlug: "wordpress" },
+        {
+          sourceId,
+          customerId: ids.customer,
+          sourceLicenseIds: ["10"],
+          kind,
+          amount: 1700,
+          currency: "USD",
+          paidAt,
+        },
+        [
+          {
+            sourceId: "10",
+            licenseId: ids.license,
+            keyNormalized: fixtureKey,
+            productId: product.id,
+            planId: plan.id,
+          },
+        ],
+        at,
+      ),
+    ).toEqual({ outcome: "imported" });
+    const [payment] = await db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(eq(payments.connectionId, ids.source), eq(payments.externalOrderId, sourceId)));
+    if (!payment) throw new Error("Missing historical payment");
+    return payment.id;
+  }
+  if (importPurchase) {
+    ids.payment = await writeHistory("20", "new", firstPayment);
+  } else {
+    await db.insert(payments).values({
+      id: ids.payment,
+      sellerId,
+      customerId: ids.customer,
+      licenseId: ids.license,
+      connectionId: ids.source,
+      externalPaymentId: "edd-order:20",
+      externalOrderId: "20",
+      kind: "new",
+      amount: 1700,
+      currency: "USD",
+      paidAt: firstPayment,
+      importedAt: imported,
+    });
+  }
   const input = {
     brand: connectionBrand.id,
     provider: "paddle_classic",
@@ -190,7 +233,7 @@ async function fixture(secondBrand = false) {
     )
       .bind(connection, id)
       .first<{ id: string; status: string; body: string }>();
-  async function deliver(alert: ReturnType<typeof fields>) {
+  async function deliver(alert: Record<string, string> & { alert_id: string }) {
     expect((await post(await signed(alert))).status).toBe(200);
     const row = await event(alert.alert_id);
     if (!row) throw new Error("Missing event");
@@ -210,8 +253,233 @@ async function fixture(secondBrand = false) {
     post,
     event,
     deliver,
+    writeHistory,
   };
 }
+
+const oneOffOrder = "900001";
+const manualRenewalOrder = "900002";
+
+function oneOffBinding({ ids, connection, seller }: Awaited<ReturnType<typeof fixture>>) {
+  const path = `/v1/connections/${connection}/paddle-classic/one-off-orders`;
+  const input = { order_id: oneOffOrder, imported_payment: ids.payment, license: ids.license };
+  const bind = (overrides: Record<string, string> = {}) =>
+    api(seller.admin, "POST", path, { ...input, ...overrides });
+  return { path, input, bind };
+}
+
+it("settles signed standalone adjustments against two exact EDD payments on one license", async () => {
+  const world = await fixture({ secondBrand: true, importPurchase: true });
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const { ids, connection } = world;
+  const renewal = await world.writeHistory(
+    "21",
+    "renewal",
+    "2025-06-15T00:00:00.000Z",
+    "2025-06-16T00:00:00.000Z",
+  );
+  const { bind } = oneOffBinding(world);
+  const periodRows = () =>
+    db.select().from(licensePeriods).where(eq(licensePeriods.licenseId, ids.license));
+  const paymentRows = () => db.select().from(payments).where(eq(payments.licenseId, ids.license));
+  const periodsBefore = await periodRows();
+  const paymentsBefore = await paymentRows();
+  const refund = {
+    alert_id: "81",
+    alert_name: "payment_refunded",
+    order_id: oneOffOrder,
+    event_time: "2026-05-15 00:00:00",
+    currency: "USD",
+    refund_type: "partial",
+    gross_refund: "12.00",
+    tax_refund: "2.00",
+  };
+  const dispute = {
+    alert_id: "82",
+    alert_name: "payment_dispute_created",
+    order_id: manualRenewalOrder,
+    event_time: refund.event_time,
+    currency: refund.currency,
+  };
+  await world.deliver(refund);
+  await world.deliver(dispute);
+  expect(await world.event("81")).toMatchObject({ status: "pending" });
+  expect(await world.event("82")).toMatchObject({ status: "pending" });
+  expect(await db.select().from(refunds).where(eq(refunds.connectionId, connection))).toEqual([]);
+
+  for (const result of await Promise.all([bind(), bind()])) {
+    expect(result).toMatchObject({ status: 200, body: { payment: ids.payment } });
+  }
+  for (const order_id of [oneOffOrder, ids.order]) {
+    expect(
+      (await api(world.seller.admin, "POST", world.path, { ...world.identity, order_id })).status,
+    ).toBe(409);
+  }
+  expect((await bind({ order_id: manualRenewalOrder, imported_payment: renewal })).status).toBe(
+    409,
+  );
+  expect(
+    await bind({
+      order_id: manualRenewalOrder,
+      imported_payment: renewal,
+      order_mode: "manual_renewal",
+    }),
+  ).toMatchObject({ status: 200, body: { payment: renewal } });
+  for (const alert of [refund, dispute, refund, dispute]) await world.deliver(alert);
+  const wrongRefund = {
+    ...refund,
+    alert_id: "83",
+    alert_name: "subscription_payment_refunded",
+    subscription_id: ids.subscription,
+    subscription_payment_id: "901",
+    initial_payment: "1",
+  };
+  await world.deliver(wrongRefund);
+  expect(await world.event("83")).toMatchObject({ status: "pending" });
+  expect(await world.event("81")).toMatchObject({ status: "processed" });
+  expect(await world.event("82")).toMatchObject({ status: "processed" });
+  expect(
+    await db
+      .select({ payment: refunds.paymentId, kind: refunds.kind, amount: refunds.amount })
+      .from(refunds)
+      .where(eq(refunds.connectionId, connection))
+      .orderBy(refunds.externalRefundId),
+  ).toEqual([
+    { payment: ids.payment, kind: "refund", amount: 1000 },
+    { payment: renewal, kind: "chargeback", amount: 1700 },
+  ]);
+  expect(
+    await db.select().from(subscriptions).where(eq(subscriptions.connectionId, connection)),
+  ).toEqual([]);
+  expect(await periodRows()).toEqual(periodsBefore);
+  expect(await paymentRows()).toEqual(paymentsBefore);
+  expect(
+    await env.DB.prepare("SELECT disabled_reason, paid_until FROM licenses WHERE id = ?")
+      .bind(ids.license)
+      .first(),
+  ).toEqual({ disabled_reason: "chargeback", paid_until: expiry });
+});
+
+it("requires admin access, a live open connection and a uniquely imported EDD order", async () => {
+  const world = await fixture();
+  const { ids, seller, connection } = world;
+  const { bind, path, input } = oneOffBinding(world);
+  expect((await api(seller.read, "POST", path, input)).status).toBe(403);
+  const foreign = await seedSeller();
+  expect((await api(foreign.admin, "POST", path, input)).status).toBe(404);
+  expect((await bind({ order_id: "9000-1" })).status).toBe(400);
+  expect((await bind({ order_id: "0001" })).status).toBe(400);
+  expect((await bind()).status).toBe(409);
+
+  const verified = await world.writeHistory("21", "new", firstPayment);
+  const evidence = { imported_payment: verified };
+  const orderRef = and(
+    eq(externalRefs.connectionId, ids.source),
+    eq(externalRefs.externalId, "21:10"),
+  );
+  await db.update(externalRefs).set({ externalId: "21:010" }).where(orderRef);
+  expect((await bind(evidence)).status).toBe(409);
+  await db
+    .update(externalRefs)
+    .set({ externalId: "21:10" })
+    .where(and(eq(externalRefs.connectionId, ids.source), eq(externalRefs.externalId, "21:010")));
+  await db.insert(externalRefs).values({
+    id: "xrf_ambiguous_order",
+    sellerId: seller.sellerId,
+    connectionId: ids.source,
+    kind: "edd-order-license",
+    externalId: "21:11",
+    targetId: ids.license,
+  });
+  expect((await bind(evidence)).status).toBe(409);
+  await db.delete(externalRefs).where(eq(externalRefs.id, "xrf_ambiguous_order"));
+  await db.update(externalRefs).set({ sellerId: foreign.sellerId }).where(orderRef);
+  expect((await bind(evidence)).status).toBe(409);
+  await db.update(externalRefs).set({ sellerId: seller.sellerId }).where(orderRef);
+
+  const importedPayment = eq(payments.id, verified);
+  await db.update(payments).set({ externalSubscriptionId: "121" }).where(importedPayment);
+  expect((await bind(evidence)).status).toBe(409);
+  await db.update(payments).set({ externalSubscriptionId: null }).where(importedPayment);
+  await db.update(payments).set({ kind: "upgrade" }).where(importedPayment);
+  expect((await bind({ ...evidence, order_mode: "manual_renewal" })).status).toBe(409);
+  await db.update(payments).set({ kind: "new" }).where(importedPayment);
+
+  const otherBrand = (await seedCatalog(seller, "-other-source")).brand;
+  const source = eq(connections.id, ids.source);
+  await db.update(connections).set({ brandId: otherBrand.id }).where(source);
+  expect((await bind(evidence)).status).toBe(409);
+  await db.update(connections).set({ brandId: world.input.brand }).where(source);
+  const classic = eq(connections.id, connection);
+  await db.update(connections).set({ mode: "sandbox" }).where(classic);
+  expect((await bind(evidence)).status).toBe(400);
+  await db.update(connections).set({ mode: "live", state: "closed" }).where(classic);
+  expect((await bind(evidence)).status).toBe(400);
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
+  ).toEqual([]);
+});
+
+it("keeps standalone, subscription and native Classic order identities exclusive", async () => {
+  const world = await fixture({ importPurchase: true });
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const { ids, connection, seller, path, identity } = world;
+  const { bind } = oneOffBinding(world);
+  expect(
+    (await api(seller.admin, "POST", path, { ...identity, order_id: oneOffOrder })).status,
+  ).toBe(200);
+  expect((await bind()).status).toBe(409);
+  expect((await bind({ order_id: "900003" })).status).toBe(409);
+
+  const renewal = await world.writeHistory("21", "renewal", "2025-05-15T00:00:00.000Z");
+  const evidence = { imported_payment: renewal, order_mode: "manual_renewal" };
+  expect((await bind(evidence)).status).toBe(409);
+  expect((await bind({ ...evidence, order_id: manualRenewalOrder })).status).toBe(200);
+  expect((await bind({ ...evidence, order_id: "900003" })).status).toBe(409);
+  const paymentPath = `/v1/connections/${connection}/paddle-classic/payments`;
+  const bindRenewal = (order_id: string, imported_payment: string) =>
+    api(seller.admin, "POST", paymentPath, {
+      subscription_id: ids.subscription,
+      subscription_payment_id: "901",
+      imported_payment,
+      order_id,
+    });
+  const otherRenewal = await world.writeHistory("22", "renewal", "2025-05-16T00:00:00.000Z");
+  expect((await bindRenewal(manualRenewalOrder, otherRenewal)).status).toBe(409);
+  expect((await bindRenewal("9100-2", renewal)).status).toBe(409);
+
+  const native = world.fields("84", { order_id: "900003" });
+  await world.deliver(native);
+  expect(await world.event("84")).toMatchObject({ status: "processed" });
+  expect(
+    (await bind({ ...evidence, imported_payment: otherRenewal, order_id: native.order_id })).status,
+  ).toBe(409);
+  expect((await bindRenewal("900004", otherRenewal)).status).toBe(200);
+  expect(
+    (await bind({ ...evidence, imported_payment: otherRenewal, order_id: "900005" })).status,
+  ).toBe(409);
+  await world.deliver(
+    world.fields("85", { order_id: manualRenewalOrder, subscription_payment_id: "902" }),
+  );
+  expect(await world.event("85")).toMatchObject({ status: "failed" });
+  await world.deliver({
+    ...native,
+    alert_id: "86",
+    alert_name: "subscription_payment_refunded",
+    order_id: manualRenewalOrder,
+    refund_type: "full",
+    gross_refund: "64.80",
+    tax_refund: "10.80",
+  });
+  expect(await world.event("86")).toMatchObject({ status: "pending" });
+  expect(await db.select().from(refunds).where(eq(refunds.connectionId, connection))).toEqual([]);
+  expect(
+    await db
+      .select({ order: payments.externalOrderId })
+      .from(payments)
+      .where(eq(payments.connectionId, connection)),
+  ).toEqual([{ order: native.order_id }]);
+});
 
 it("keeps a covered signed Classic renewal on its historical EDD payment without a price lock", async () => {
   const world = await fixture();
@@ -975,7 +1243,7 @@ it("rejects incomplete price pairs and mismatched EDD purchase evidence", async 
 });
 
 it("binds and renews a second brand's EDD license through the same Classic connection", async () => {
-  const world = await fixture(true);
+  const world = await fixture({ secondBrand: true });
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   const sellerId = world.seller.sellerId;
   const wrongSource = "con_wrong_edd_brand";
