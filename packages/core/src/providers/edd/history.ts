@@ -3,11 +3,11 @@ import type { planEddImport } from "./plan";
 import type { EddExport } from "./source";
 import { eddAmountBeforeTax, eddOrderTotalsMatch, eddUtcDate } from "./values";
 
-type Plan = ReturnType<typeof planEddImport>;
-type Order = Plan["orders"][number];
-export type EddHistoricalSale = NonNullable<Order["payment"]> & {
+type Plan<T> = ReturnType<typeof planEddImport<T>>;
+type Order<T> = Plan<T>["orders"][number];
+export type EddHistoricalSale<T = string> = NonNullable<Order<T>["payment"]> & {
   sourceId: string;
-  customerId: string;
+  customerId: T;
   sourceLicenseIds: string[];
 };
 
@@ -30,7 +30,7 @@ function indexRows<T>(rows: T[], key: (row: T) => string) {
   return index;
 }
 
-export function projectEddHistoricalSales(snapshot: EddExport, plan: Plan) {
+export function projectEddHistoricalSales<T>(snapshot: EddExport, plan: Plan<T>) {
   const items = indexRows(snapshot.order_items, (row) => row.order_id);
   const metadata = indexRows(snapshot.order_item_meta, (row) => row.order_item_id);
   const transactions = indexRows(snapshot.transactions, (row) => row.order_id);
@@ -57,7 +57,7 @@ export function projectEddHistoricalSales(snapshot: EddExport, plan: Plan) {
     licenseLinks,
     transactionIds,
     itemIds,
-  }: Order): { sale: EddHistoricalSale } | { code: string } {
+  }: Order<T>): { sale: EddHistoricalSale<T> } | { code: string } {
     const { id, type, status, mode, gateway, subtotal, discount, tax, currency } = source;
     if (type === "refund" || adjustments.has(status) || adjustedOrders.has(id))
       return { code: "unresolved_order_adjustment" };

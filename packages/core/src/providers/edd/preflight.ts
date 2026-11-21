@@ -4,9 +4,10 @@ import { connections, customers, externalRefs, licenses, plans, products } from 
 import type { Auth, Db } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import { chunks, id } from "../../ops/shared";
+import { type EddBuyer, selectEddBuyers } from "./buyers";
 import { eddLicenseRef, eddSource, selectEddSources } from "./connection";
 import { projectEddHistoricalSales } from "./history";
-import { type EddPlanIssue, planEddImport } from "./plan";
+import { type EddPlanIssue, normalizeEddEmail, planEddImport } from "./plan";
 import { parseEddExport } from "./source";
 
 const sourceId = z.string().regex(/^[1-9][0-9]*$/);
@@ -16,6 +17,7 @@ const planRequest = z.strictObject({
   customers: z
     .array(z.strictObject({ sourceCustomerId: sourceId, customerId: id("customer") }))
     .default([]),
+  provisionCustomers: z.array(sourceId).default([]),
   products: z
     .array(
       z.strictObject({
@@ -53,9 +55,10 @@ async function verifyMappings(
   if (customerGroups.length + planGroups.length > maxQueries) {
     throw new Refusal("mapping_query_limit", "EDD mappings exceed the writer query limit", 422);
   }
+  const mappedEmails = new Set<string>();
   for (const ids of customerGroups) {
     const owned = await db
-      .select({ id: customers.id })
+      .select({ email: customers.email })
       .from(customers)
       .where(and(eq(customers.sellerId, sellerId), inArray(customers.id, ids)));
     if (owned.length !== ids.length) {
@@ -65,6 +68,7 @@ async function verifyMappings(
         400,
       );
     }
+    for (const { email } of owned) mappedEmails.add(normalizeEddEmail(email));
   }
 
   const mappedProducts = new Map<string, string>();
@@ -90,13 +94,14 @@ async function verifyMappings(
       400,
     );
   }
+  return mappedEmails;
 }
 
 async function licenseConflicts(
   db: Db,
   sellerId: string,
   connectionId: string,
-  candidates: ReturnType<typeof planEddImport>["licenses"],
+  candidates: ReturnType<typeof planEddImport<string | EddBuyer>>["licenses"],
   maxQueries: number,
 ) {
   const keyGroups = chunks([...new Set(candidates.map((row) => row.keyNormalized))], 1);
@@ -207,9 +212,21 @@ export async function planEddImportForSeller(
   } catch {
     throw new Refusal("invalid_input", "Invalid EDD export JSON or schema");
   }
-  await verifyMappings(db, sellerId, source.data.brand_id, input, maxMappingQueries);
-  const plan = planEddImport(snapshot, {
-    customers: input.customers,
+  const mappedEmails = await verifyMappings(
+    db,
+    sellerId,
+    source.data.brand_id,
+    input,
+    maxMappingQueries,
+  );
+  const buyers = selectEddBuyers(
+    snapshot.customers,
+    input.provisionCustomers,
+    new Set(input.customers.map(({ sourceCustomerId }) => sourceCustomerId)),
+    mappedEmails,
+  );
+  const plan = planEddImport<string | EddBuyer>(snapshot, {
+    customers: [...input.customers, ...buyers],
     products: input.products,
     ...(input.licenseDates && { licenseDates: input.licenseDates }),
   });
@@ -221,6 +238,7 @@ export async function planEddImportForSeller(
     brandId: source.data.brand_id,
     storeSlug: source.data.slug,
     ...plan,
+    buyers: buyers.map(({ customerId }) => customerId),
     historicalSales: projectEddHistoricalSales(snapshot, plan),
     issues: [...plan.issues, ...conflicts],
   };

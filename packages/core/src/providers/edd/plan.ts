@@ -5,7 +5,7 @@ import { eddGatewayIdentity, isEddPaddleClassicGateway } from "./gateways";
 import type { EddExport } from "./source";
 import { eddAmountBeforeTax, eddEpochDate, eddLocalDateConverter, eddUtcDate } from "./values";
 
-type CustomerMapping = { sourceCustomerId: string; customerId: string };
+type CustomerMapping<T> = { sourceCustomerId: string; customerId: T };
 type ProductMapping = {
   downloadId: string;
   priceId: string | null;
@@ -13,8 +13,8 @@ type ProductMapping = {
   planId: string;
 };
 
-interface PlanOptions {
-  customers?: readonly CustomerMapping[];
+interface PlanOptions<T> {
+  customers?: readonly CustomerMapping<T>[];
   products?: readonly ProductMapping[];
   licenseDates?: { timeZone: string; expiration: "wordpress-local" | "unix" };
 }
@@ -25,6 +25,7 @@ type PaymentKind = "new" | "renewal" | "upgrade";
 type LicenseLink = "purchase" | "license_history" | "order_item";
 
 const emailSchema = z.email();
+export const normalizeEddEmail = (email: string) => email.trim().toLowerCase();
 const paidStatuses = new Set([
   "complete",
   "completed",
@@ -95,7 +96,7 @@ function projectSite(raw: string) {
   return { siteUrl, normalized, kind: siteKind(siteUrl) };
 }
 
-export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
+export function planEddImport<T = string>(snapshot: EddExport, options: PlanOptions<T> = {}) {
   const issues: EddPlanIssue[] = [];
   const billingIssues: EddPlanIssue[] = [];
   function report(entity: Entity, id: string, code: string, related: Iterable<string> = []) {
@@ -117,9 +118,9 @@ export function planEddImport(snapshot: EddExport, options: PlanOptions = {}) {
   const convertLocal = options.licenseDates && eddLocalDateConverter(options.licenseDates.timeZone);
 
   const customerRows = ordered(snapshot.customers);
-  const customerEmails = group(customerRows, (row) => row.email.trim().toLowerCase());
+  const customerEmails = group(customerRows, (row) => normalizeEddEmail(row.email));
   const customers = customerRows.map((row) => {
-    const email = row.email.trim().toLowerCase();
+    const email = normalizeEddEmail(row.email);
     const matches = customerMappings.get(row.id) ?? [];
     const sameEmail = customerEmails.get(email) ?? [];
     if (!emailSchema.safeParse(email).success) report("customer", row.id, "invalid_email");
