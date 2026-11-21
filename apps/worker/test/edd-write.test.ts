@@ -2399,6 +2399,294 @@ function putSnapshot(
   });
 }
 
+describe("rule-18: EDD cutover catch-up", () => {
+  async function fixture() {
+    const world = await seed();
+    const payload = saleSnapshot();
+    const initial = historyRequest(world, payload);
+    await world.write(initial);
+    const [[license], [period], , , history] = await stored(world.sellerId);
+    if (!license || !period || !history.length) throw new Error("Missing imported fixture");
+    const request = {
+      source: world.connectionId,
+      brand: world.brandId,
+      store_slug: "edd-fixture",
+      source_license: "10",
+      key,
+      customer: world.customerId,
+      product: world.productId,
+      plan: world.planId,
+      expected: {
+        paid_until: endsAt,
+        activation_limit: license.activationLimit,
+        license_updated_at: license.updatedAt,
+        period_created_at: period.createdAt,
+        period_updated_at: period.updatedAt,
+        observed_at: period.eddObservedAt,
+        payment_covered_through: period.eddPaymentCoveredThrough,
+      },
+      observed: {
+        paid_until: "2100-04-05T07:59:59.000Z",
+        status: "active",
+        at: "2026-05-02T00:00:00.000Z",
+        payment_covered_through: "2026-05-01T00:00:00.000Z",
+      },
+    };
+    const path = `/v1/imports/edd/licenses/${license.id}/catch-up`;
+    return {
+      world,
+      payload,
+      license,
+      period,
+      path,
+      request,
+      submit: (input: unknown = request) => api(world.seller.admin, "POST", path, input),
+      state: () => stored(world.sellerId),
+    };
+  }
+
+  it("keeps regular jobs replay-only and applies a concurrent opt-in exactly once", async () => {
+    const f = await fixture();
+    const { input } = f.payload;
+    const [sourceLicense] = input.licenses;
+    if (!sourceLicense) throw new Error("Missing source license");
+    sourceLicense.expiration = String(Date.parse(f.request.observed.paid_until) / 1000);
+    const native = await api(null, "POST", `/v1/products/${f.world.productId}/licenses/activate`, {
+      key,
+      site_url: "https://native.example.test",
+    });
+    expect(native).toMatchObject({ status: 200, body: { created: true } });
+    const before = await f.state();
+    const { admin } = f.world.seller;
+    const job = await reserveThroughRest(f.world);
+    expect(
+      (
+        await putSnapshot(
+          admin,
+          job.path,
+          encode(JSON.stringify(historyRequest(f.world, f.payload))),
+        )
+      ).status,
+    ).toBe(200);
+    expect(await api(admin, "POST", `${job.path}/run`)).toMatchObject({
+      status: 200,
+      body: { phase: "history", counts: { entitlements: 1 } },
+    });
+    expect(await api(admin, "POST", `${job.path}/run`)).toMatchObject({
+      status: 200,
+      body: { status: "done" },
+    });
+    expect(await f.state()).toEqual(before);
+
+    const results = await Promise.all([f.submit(), f.submit()]);
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect(results.map(({ body }) => body.outcome).sort()).toEqual(["applied", "replayed"]);
+    expect(results.every(({ text }) => !text.includes(key))).toBe(true);
+    const after = await f.state();
+    const [[license], [period], ...other] = after;
+    expect(license).toEqual({
+      ...f.license,
+      paidUntil: f.request.observed.paid_until,
+      updatedAt: expect.any(String),
+    });
+    expect(period).toEqual({
+      ...f.period,
+      endsAt: f.request.observed.paid_until,
+      updatedAt: license?.updatedAt,
+      eddObservedAt: f.request.observed.at,
+      eddPaymentCoveredThrough: f.request.observed.payment_covered_through,
+    });
+    expect(other).toEqual(before.slice(2));
+    expect(await f.submit()).toMatchObject({ status: 200, body: { outcome: "replayed" } });
+    expect(await f.state()).toEqual(after);
+  });
+
+  it("uses the proven coverage in shared settlement while keeping the payment record", async () => {
+    const f = await fixture();
+    expect((await f.submit()).status).toBe(200);
+    const { id: licenseId, sellerId, customerId } = f.license;
+    const [payment] = await db
+      .insert(payments)
+      .values({
+        sellerId,
+        licenseId,
+        customerId,
+        connectionId: f.world.connectionId,
+        externalPaymentId: "synthetic-covered-ledger-payment",
+        kind: "renewal",
+        amount: 3000,
+        currency: "USD",
+        paidAt: f.request.observed.payment_covered_through,
+      })
+      .returning();
+    await env.DB.batch(settle(env.DB, sql`${licenseId}`, "2026-05-03T00:00:00.000Z"));
+    const [[license], periods, , , history] = await f.state();
+    expect(license?.paidUntil).toBe(f.request.observed.paid_until);
+    expect(periods.map(({ paymentId, endsAt }) => [paymentId, endsAt])).toEqual([
+      [null, f.request.observed.paid_until],
+    ]);
+    expect(history).toContainEqual(payment);
+  });
+
+  it("rolls back the imported period when the license write fails, then accepts a retry", async () => {
+    const f = await fixture();
+    const before = await f.state();
+    await env.DB.prepare(`CREATE TRIGGER reject_catch_up BEFORE UPDATE OF paid_until ON licenses
+      WHEN NEW.source = 'edd' BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END`).run();
+    try {
+      expect((await f.submit()).status).toBe(500);
+      expect(await f.state()).toEqual(before);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER reject_catch_up").run();
+    }
+    expect(await f.submit()).toMatchObject({ status: 200, body: { outcome: "applied" } });
+  });
+
+  it("refuses an older observation and competing evidence for the same watermark", async () => {
+    const f = await fixture();
+    const alternate = {
+      ...f.request,
+      observed: { ...f.request.observed, paid_until: "2101-04-05T07:59:59.000Z" },
+    };
+    const results = await Promise.all([f.submit(), f.submit(alternate)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const after = await f.state();
+    const [[license], [period]] = after;
+    if (!license?.paidUntil || !period) throw new Error("Missing caught-up fixture");
+    expect(period.endsAt).toBe(license.paidUntil);
+    expect(period.eddObservedAt).toBe(f.request.observed.at);
+
+    const expected = {
+      ...f.request.expected,
+      paid_until: license.paidUntil,
+      license_updated_at: license.updatedAt,
+      period_updated_at: period.updatedAt,
+      observed_at: period.eddObservedAt,
+      payment_covered_through: period.eddPaymentCoveredThrough,
+    };
+    for (const observedAt of ["2026-05-01T12:00:00.000Z", f.request.observed.at]) {
+      expect(
+        await f.submit({
+          ...alternate,
+          expected,
+          observed: { ...alternate.observed, at: observedAt },
+        }),
+      ).toMatchObject({ status: 409, body: { error: { code: "conflict" } } });
+    }
+    expect(await f.state()).toEqual(after);
+
+    const nextObservation = {
+      ...f.request.observed,
+      paid_until: license.paidUntil,
+      at: "2026-05-05T00:00:00.000Z",
+      payment_covered_through: "2026-05-04T00:00:00.000Z",
+    };
+    expect(await f.submit({ ...f.request, expected, observed: nextObservation })).toMatchObject({
+      status: 200,
+      body: { outcome: "applied" },
+    });
+    const [[licenseAfter], [periodAfter]] = await f.state();
+    expect(licenseAfter?.paidUntil).toBe(license.paidUntil);
+    expect(periodAfter).toMatchObject({
+      endsAt: license.paidUntil,
+      eddObservedAt: nextObservation.at,
+      eddPaymentCoveredThrough: nextObservation.payment_covered_through,
+    });
+  });
+
+  it("requires an admin and the exact seller, source, key and mapped entitlement", async () => {
+    const f = await fixture();
+    const before = await f.state();
+    expect((await api(null, "POST", f.path, f.request)).status).toBe(401);
+    expect((await api(f.world.seller.read, "POST", f.path, f.request)).status).toBe(403);
+    const foreign = await seedSeller();
+    expect((await api(foreign.admin, "POST", f.path, f.request)).status).toBe(409);
+    expect((await f.submit({})).status).toBe(400);
+    expect(
+      (
+        await f.submit({
+          ...f.request,
+          observed: { ...f.request.observed, payment_covered_through: "2026-05-03T00:00:00.000Z" },
+        })
+      ).status,
+    ).toBe(400);
+    const otherSource = await f.world.otherStore();
+    for (const changed of [
+      { source: otherSource, store_slug: "other-edd-fixture" },
+      { source_license: "11" },
+      { key: key.toLowerCase() },
+      { customer: "cus_old_mapping" },
+      { product: "prd_old_mapping" },
+      { plan: "pln_old_mapping" },
+    ]) {
+      expect((await f.submit({ ...f.request, ...changed })).status).toBe(409);
+    }
+    expect(await f.state()).toEqual(before);
+
+    const [mappedBuyer] = await db
+      .insert(customers)
+      .values({ sellerId: f.world.sellerId, email: "remapped@example.test" })
+      .returning();
+    if (!mappedBuyer) throw new Error("Missing remapped buyer");
+    await db
+      .update(licenses)
+      .set({ customerId: mappedBuyer.id })
+      .where(eq(licenses.id, f.license.id));
+    const remapped = await f.state();
+    expect((await f.submit()).status).toBe(409);
+    expect(await f.state()).toEqual(remapped);
+  });
+
+  it.each(["disabled", "previously enabled", "another period", "open checkout", "native payment"])(
+    "leaves all state intact when it encounters %s",
+    async (conflict) => {
+      const f = await fixture();
+      const { id: licenseId, sellerId, planId, customerId } = f.license;
+      if (conflict === "disabled" || conflict === "previously enabled") {
+        const state =
+          conflict === "disabled"
+            ? { disabledAt: at, disabledReason: "manual" as const }
+            : { enabledAt: at };
+        await db
+          .update(licenses)
+          .set({ ...state, updatedAt: f.license.updatedAt })
+          .where(eq(licenses.id, licenseId));
+      } else if (conflict === "another period") {
+        await db.insert(licensePeriods).values({ sellerId, licenseId, startsAt: at, endsAt });
+      } else if (conflict === "open checkout") {
+        await db.insert(checkouts).values({
+          sellerId,
+          brandId: f.world.brandId,
+          connectionId: f.world.connectionId,
+          licenseId,
+          planId,
+          kind: "renewal",
+          amount: 3000,
+          currency: "USD",
+        });
+      } else {
+        await db.insert(payments).values({
+          sellerId,
+          customerId,
+          licenseId,
+          connectionId: f.world.connectionId,
+          externalPaymentId: "synthetic-concurrent-payment",
+          kind: "renewal",
+          amount: 3000,
+          currency: "USD",
+          paidAt: at,
+        });
+      }
+      const before = await f.state();
+      expect(await f.submit()).toMatchObject({
+        status: 409,
+        body: { error: { code: "conflict" } },
+      });
+      expect(await f.state()).toEqual(before);
+    },
+  );
+});
+
 describe("EDD import registry boundary", () => {
   it("plans without writes and provisions only selected buyers on the job seller", async () => {
     const world = await seed();

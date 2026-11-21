@@ -146,6 +146,8 @@ Imports do not go through the date rule. For each imported license the importer 
 
 A payment that already exists by `(connection_id, external_payment_id)` never adds a period, so a webhook for a payment the import already saw changes nothing.
 
+An EDD cutover can set a verified inclusive payment coverage timestamp on the imported period. Paddle Classic and the shared ledger use that timestamp as the payment cutoff, with the period's original `created_at` as the fallback for imports without explicit coverage.
+
 ### Locked renewal price
 
 * Every license carries `locked_renewal_amount` and `locked_renewal_currency`: the recurring base price before provider-managed discounts and tax. For a new purchase it is the plan's `renewal_amount` at the time of purchase. For an import it is the Lemon Squeezy subscription's current item price or the Paddle Classic subscription's recurring amount.
@@ -362,7 +364,7 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * `external_event_id` = `alert_id`. A payment is keyed by `subscription_payment_id` (renewals) or `order_id` (first payment). A `subscription_payment_succeeded` with `initial_payment = 1` that the import already holds adds nothing.
 * Before enabling alerts, use `connections.bindPaddleClassicSubscription` with the verified Classic subscription, initial order and recurring price before tax, plus its imported EDD license and payment. The EDD payment must belong to that license. Ownkey uses this binding to match the first alert with the imported payment. Use `connections.bindPaddleClassicPayment` to match later imported payments by their verified Classic order and subscription payment IDs, so retries and adjustments find the same history.
 * Accept other correctly signed alert types with HTTP 200 without storing them. Malformed alerts for a supported type still fail validation.
-* Today the primary alert URL points to EDD's gateway. On cutover day EDD and Ownkey must not both apply renewals. Import, switch the primary URL to Ownkey, and run the EDD import again to catch alerts that arrived in between. Keep existing reporting destinations separate from the billing cutover. Until then, Ownkey reads EDD as an import source.
+* Today the primary alert URL points to EDD's gateway. At cutover, stop EDD from applying new renewals and drain its accepted work. Hold Classic ingestion and processing in Ownkey while taking and applying the final EDD snapshot. Keep intervening Classic deliveries available for verified replay. Resume ingestion after the import, catch-up and binding checks in the [EDD import runbook](scripts/edd/README.md). Keep existing reporting destinations separate from billing.
 
 ### EDD import for any store
 
@@ -372,6 +374,7 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * Status and preflight are read-only. Status reports the saved phase and counts. Preflight reports only counts and diagnostic codes. Each run call advances one bounded slice, with entitlements before history. The caller repeats run until the job is done or expired. The resume window starts at reservation and lasts 24 hours. Completion and expiry close the job and clean up its exact private snapshot while retaining a safe receipt.
 * Importing leaves recurring billing with its current provider. M7 covers the separate cutover of our Paddle Classic alerts. The staging gate uses a representative 6,000-license export of about 10 MB. Hosted capacity requires a full staging run and resource measurements. See the [EDD import runbook](scripts/edd/README.md).
 * Import licenses with their keys, status, expiration, activation limit, customer, and the Paddle Classic subscription id where EDD has one. Write one period ending on the EDD expiration date and import past orders as payments without new periods (section 5). Re-running the import reaches the same state.
+* `imports.edd.catchUp` is an admin operation for one previously imported EDD license. Use the verified final snapshot, exact unchanged source and entitlement identity, expected Ownkey state, and a proven payment cutoff. A newer observation can extend a finite expiry or advance coverage on the original period. The operation updates the period and `paid_until` in one compare-and-set batch. It preserves period identity and `created_at`, activations, and payment history. A conflicting period, payment, checkout, disable, or mapping requires reconciliation before cutover.
 * Import EDD Software Licensing sites as activations and generate an `instance_id` for each imported site. The public deactivation operation also accepts a key and site URL for clients without an `instance_id`.
 * For a Paddle Classic subscription, the locked price is its current recurring amount.
 

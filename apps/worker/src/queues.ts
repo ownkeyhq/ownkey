@@ -16,10 +16,11 @@ import {
   parseWebhook,
   pruneSignupLinks,
   requeueStaleEmails,
+  statement,
   sweepEddSnapshots,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
-import { and, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { backgroundContext } from "./background";
 import { mailOf, signupEnabled } from "./context";
@@ -58,15 +59,33 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     .limit(1);
   if (!row || row.event.status === "processed") return;
   const now = new Date().toISOString();
-  const processed = env.DB.prepare(
-    "UPDATE provider_events SET status = 'processed', processed_at = ?, attempts = attempts + 1, error = NULL, updated_at = ? WHERE id = ? AND status <> 'processed'",
-  ).bind(now, now, eventId);
+  const processed = (condition: SQL = sql`1`) =>
+    statement(
+      env.DB,
+      sql`UPDATE provider_events
+        SET status = 'processed', processed_at = ${now}, attempts = attempts + 1, error = NULL, updated_at = ${now}
+        WHERE id = ${eventId} AND status <> 'processed' AND (${condition})`,
+    );
   const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
   if (row.connection.provider === "paddle_classic") {
     const event = parsePaddleClassicAlert(JSON.parse(row.event.body ?? "null"));
     if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
-    const statements = await applyPaddleClassicAlert(ctx, row.connection, event);
-    await env.DB.batch([...statements, processed]);
+    const { statements, renewalPersisted } = await applyPaddleClassicAlert(
+      ctx,
+      row.connection,
+      event,
+    );
+    const results = await env.DB.batch([...statements, processed(renewalPersisted)]);
+    if (renewalPersisted && !results.at(-1)?.meta.changes) {
+      const [current] = await db
+        .select({ status: providerEvents.status })
+        .from(providerEvents)
+        .where(eq(providerEvents.id, eventId))
+        .limit(1);
+      if (current?.status !== "processed") {
+        throw new Error("Paddle Classic renewal is waiting for its payment to be recorded");
+      }
+    }
     return;
   }
   if (row.connection.provider === "polar") {
@@ -75,7 +94,7 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     const applied = await applyPolarEvent(ctx, row.connection, event);
     if (applied.statements.length > 0) await env.DB.batch(applied.statements);
     if (applied.followUp) await afterPolarOrder(ctx, row.connection, applied.followUp);
-    await processed.run();
+    await processed().run();
     return;
   }
   if (row.connection.provider !== "lemonsqueezy") {
@@ -89,7 +108,7 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     () => lemonSqueezyFor(ctx, row.connection),
     event,
   );
-  await env.DB.batch([...statements, processed]);
+  await env.DB.batch([...statements, processed()]);
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {

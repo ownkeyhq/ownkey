@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { connections } from "../db/schema";
 import { newId } from "../ids";
+import { catchUpEddLicense, eddCatchUpInput } from "../providers/edd/catch-up";
 import { eddSource, eddSourceFields, selectEddSources } from "../providers/edd/connection";
 import {
   advanceEddJob,
@@ -113,5 +114,15 @@ export const eddImportOps = [
     output: eddJobReceipt,
     http: { method: "POST", path: "/v1/imports/edd/jobs/{job}/run", body: false },
     handler: (ctx, { job }) => advanceEddJob(ctx, job),
+  }),
+  defineOp({
+    name: "imports.edd.catchUp",
+    summary: "Apply verified cutover expiry and payment coverage to one imported EDD license.",
+    scope: "admin",
+    input: eddCatchUpInput,
+    output: z.object({ outcome: z.enum(["applied", "replayed"]) }),
+    mcp: false,
+    http: { method: "POST", path: "/v1/imports/edd/licenses/{license}/catch-up" },
+    handler: catchUpEddLicense,
   }),
 ];
