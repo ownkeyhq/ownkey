@@ -333,6 +333,8 @@ export const licensePeriods = sqliteTable(
     interval: text("interval", { enum: ["month", "year"] }),
     intervalCount: integer("interval_count"),
     voidedAt: text("voided_at"),
+    eddObservedAt: text("edd_observed_at"),
+    eddPaymentCoveredThrough: text("edd_payment_covered_through"),
   },
   (t) => [
     uniqueIndex("license_periods_payment_unique").on(t.paymentId),

@@ -141,6 +141,83 @@ Hosted capacity depends on completing the import and measuring Worker CPU, peak 
 and D1 calls on staging. Billing verification, refund attribution and provider cutover are
 separate steps.
 
+## Catch up a verified cutover snapshot
+
+1. Complete the initial import. Stop EDD renewal writes and drain accepted work before taking the
+   final consistent export. Keep Classic deliveries available for replay. Hold Ownkey's Classic
+   webhook ingestion and queue processing, including any in-flight work, until reconciliation is
+   complete. Keep EDD site and license changes quiet while taking the final observation.
+2. Run a regular import of the final export for new entitlements and historical payments. Regular
+   import replays existing entitlement and site rows without updating them. Compare the final
+   export and its verified mappings to the initial evidence and current Ownkey records. Keep the
+   export, mappings and reconciliation files private.
+3. For each previously imported license that needs expiry or payment coverage catch-up, verify
+   the exact store, EDD license ID and key casing, customer, product, plan, site records and
+   activation limit. Check that the license was eligible for the operation throughout the cutover.
+   Record `observed.at` as the UTC observation time of the consistent source snapshot. It must be
+   newer than the initial imported period's `created_at` and any prior catch-up observation. For
+   an entitlement first created by the final import, verify a fresh observation if it also needs
+   an explicit cutoff.
+4. Set `observed.payment_covered_through` to the inclusive Classic payment timestamp through
+   which every relevant successful payment is proven to be reflected in the snapshot's expiry.
+   Reconcile payment identities and dates against EDD and Classic evidence. Check that every
+   later successful payment is still due to be applied. Hold the license if a gap, tied timestamp,
+   or out-of-order payment prevents one cutoff from separating the two sets. Use the Classic
+   event timestamp and the imported payment's recorded payment time consistently. The job
+   reservation, upload and observation times do not establish payment coverage. The cutoff can
+   precede the observation and can replace the initial fallback with an earlier proven boundary.
+   Once explicitly set, coverage can only advance.
+5. POST one private JSON file per eligible license. Use the exact prior `paid_until`, activation
+   limit and timestamps from the Ownkey license and its imported period. Use null for both
+   prior cutover timestamps on the first request. For later observations, use the committed values
+   from the previous request and refresh the license and period timestamps. The API returns
+   `applied` for a committed write and `replayed` for the same result on an unchanged entitlement.
+   Retry the same request after a lost response. For `409`, re-read and reconcile the evidence
+   before submitting an updated request.
+
+Example body with synthetic values for `POST /v1/imports/edd/licenses/lic_example/catch-up`:
+
+```json
+{
+  "source": "con_example",
+  "brand": "brd_example",
+  "store_slug": "example-store",
+  "source_license": "10",
+  "key": "abcdabcd012345678901234567890123",
+  "customer": "cus_example",
+  "product": "prd_example",
+  "plan": "pln_example",
+  "expected": {
+    "paid_until": "2027-04-01T00:00:00.000Z",
+    "activation_limit": 3,
+    "license_updated_at": "2026-04-01T00:00:00.000Z",
+    "period_created_at": "2026-04-01T00:00:00.000Z",
+    "period_updated_at": "2026-04-01T00:00:00.000Z",
+    "observed_at": null,
+    "payment_covered_through": null
+  },
+  "observed": {
+    "paid_until": "2028-04-01T00:00:00.000Z",
+    "status": "active",
+    "at": "2026-05-17T00:00:00.000Z",
+    "payment_covered_through": "2026-05-15T00:00:00.000Z"
+  }
+}
+```
+
+The operation writes only the finite expiry and coverage of the original imported period and the
+matching license expiry. Hold licenses with added, removed, moved or status-changed EDD sites,
+changed limits, lifetime or shortened expiry, or disable or re-enable evidence for separate
+reconciliation. Existing Ownkey activations keep their identities and state. A mismatched mapping,
+an open checkout, another period, an adjustment, or a payment already applied by Ownkey also
+requires reconciliation.
+
+Before releasing the Classic hold, verify the subscription and historical payment bindings for
+the affected licenses. A covered Classic renewal without its historical payment binding waits for
+that binding. A covered renewal with its binding retains the EDD payment and adds no period.
+Replay held deliveries after the checks, then verify that later renewals advance their licenses
+once. Apply the legacy updater fence and routing separately when all affected site state is ready.
+
 ## Planning the import
 
 `planEddImportForSeller` takes a version 1 JSON snapshot, the ID of a registered EDD source,

@@ -574,6 +574,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/imports/edd/licenses/{license}/catch-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply verified cutover expiry and payment coverage to one imported EDD license. */
+        post: operations["imports.edd.catchUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/products/{product_id}/edd-legacy": {
         parameters: {
             query?: never;
@@ -3733,6 +3750,86 @@ export interface operations {
                         };
                         /** Format: date-time */
                         expiresAt: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "imports.edd.catchUp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description EDD source id */
+                    source: string;
+                    /** @description brand id */
+                    brand: string;
+                    store_slug: string;
+                    source_license: string;
+                    key: string;
+                    /** @description customer id */
+                    customer: string;
+                    /** @description product id */
+                    product: string;
+                    /** @description plan id */
+                    plan: string;
+                    expected: {
+                        /** Format: date-time */
+                        paid_until: string;
+                        activation_limit: number | null;
+                        /** Format: date-time */
+                        license_updated_at: string;
+                        /** Format: date-time */
+                        period_created_at: string;
+                        /** Format: date-time */
+                        period_updated_at: string;
+                        observed_at: string | null;
+                        payment_covered_through: string | null;
+                    };
+                    observed: {
+                        /** Format: date-time */
+                        paid_until: string;
+                        /** @enum {string} */
+                        status: "active" | "inactive" | "expired";
+                        /** Format: date-time */
+                        at: string;
+                        /** Format: date-time */
+                        payment_covered_through: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome: "applied" | "replayed";
                     };
                 };
             };

@@ -2,7 +2,13 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ConnectionRow } from "../../db/schema";
 import { newId } from "../../ids";
-import { hasPaymentMoneyColumns, insertPayment, settle, statement } from "../../licenses/ledger";
+import {
+  hasPaymentMoneyColumns,
+  importedPaymentCutoff,
+  insertPayment,
+  settle,
+  statement,
+} from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError } from "../lemonsqueezy/events";
@@ -197,8 +203,7 @@ export async function applyPaddleClassicAlert(
       d1,
       sql`
     SELECT s.id, s.license_id AS licenseId, l.customer_id AS customerId, s.external_order_id AS orderId,
-      (SELECT created_at FROM license_periods WHERE id = 'per_' || substr(l.id, 5)
-        AND license_id = l.id AND payment_id IS NULL) AS importedAt
+      ${importedPaymentCutoff(sql`l.id`, true)} AS paymentCutoff
     FROM subscriptions s JOIN licenses l ON l.id = s.license_id AND l.seller_id = s.seller_id
     WHERE s.connection_id = ${connectionId} AND s.seller_id = ${sellerId}
       AND s.external_subscription_id = ${event.subscription_id}
@@ -208,7 +213,7 @@ export async function applyPaddleClassicAlert(
       licenseId: string;
       customerId: string;
       orderId: string;
-      importedAt: string | null;
+      paymentCutoff: string | null;
     }>()
   ).results;
   if (!sub) throw new Error("Paddle Classic alert is waiting for an EDD subscription binding");
@@ -248,17 +253,19 @@ export async function applyPaddleClassicAlert(
     WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
       AND r.external_id = ${event.subscription_payment_id}`;
   const alreadyImported = await statement(d1, importedPayment).first();
-  if (!alreadyImported && sub.importedAt !== null && time <= sub.importedAt) {
+  if (!alreadyImported && sub.paymentCutoff !== null && time <= sub.paymentCutoff) {
     throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
   }
   const license = sql`${sub.licenseId}`;
+  const cutoff = importedPaymentCutoff(license, true);
   const confirmImported = statement(
     d1,
     sql`
     INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
     SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
       p.id, p.id, ${now}, ${now}
-    FROM payments p WHERE p.id = (${importedPayment}) AND p.paid_at > ${sub.importedAt}
+    FROM payments p WHERE p.id = (${importedPayment})
+      AND p.paid_at > ${cutoff}
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
   const applied = [confirmImported, snapshot, ...settle(d1, license, now)];
@@ -293,7 +300,8 @@ export async function applyPaddleClassicAlert(
           : null,
         paidAt: time,
         importedAt: null,
-        onlyIf: sql`NOT EXISTS (${importedPayment})`,
+        onlyIf: sql`NOT EXISTS (${importedPayment})
+          AND NOT coalesce(${cutoff} >= ${time}, 0)`,
       },
       now,
     ),

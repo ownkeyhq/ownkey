@@ -16,7 +16,7 @@ import { api, seedCatalog, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
 
 const db = drizzle(env.DB);
-const fixtureKey = "TEST-EDD-PADDLE-KEY";
+const fixtureKey = "ABCDABCD012345678901234567890123";
 const expiry = "2026-06-01T00:00:00.000Z";
 const imported = "2025-06-01T00:00:00.000Z";
 const firstPayment = "2024-06-01T00:00:00.000Z";
@@ -90,6 +90,7 @@ async function fixture(secondBrand = false) {
       customerId: ids.customer,
       activationLimit: 3,
       paidUntil: expiry,
+      createdAt: imported,
     }),
     db.insert(externalRefs).values({
       id: `xrf_paddle${n}`,
@@ -197,6 +198,111 @@ async function fixture(secondBrand = false) {
   return { seller, connection, ids, input, binding, path, fields, post, event, deliver };
 }
 
+it("keeps a covered signed Classic renewal on historical EDD payment and extends once after coverage", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const { ids, seller } = world;
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const licensePath = `/v1/licenses/${ids.license}`;
+  const { body: before } = await api(seller.admin, "GET", licensePath);
+  const caughtUpExpiry = "2027-06-01T00:00:00.000Z";
+  const coverage = "2026-05-15T00:00:00.000Z";
+  const historicalRenewal = `${ids.payment}_catchup`;
+  await db.insert(payments).values({
+    id: historicalRenewal,
+    sellerId: seller.sellerId,
+    customerId: ids.customer,
+    licenseId: ids.license,
+    connectionId: ids.source,
+    externalPaymentId: "edd-order:21",
+    externalOrderId: "21",
+    kind: "renewal",
+    amount: 5400,
+    currency: "USD",
+    paidAt: coverage,
+    importedAt: "2026-05-17T00:00:00.000Z",
+  });
+  const catchUp = await api(
+    seller.admin,
+    "POST",
+    `/v1/imports/edd/licenses/${ids.license}/catch-up`,
+    {
+      source: ids.source,
+      brand: world.input.brand,
+      store_slug: "wordpress",
+      source_license: "10",
+      key: fixtureKey,
+      customer: ids.customer,
+      product: before.product_id,
+      plan: before.plan_id,
+      expected: {
+        paid_until: expiry,
+        activation_limit: 3,
+        license_updated_at: before.updated_at,
+        period_created_at: imported,
+        period_updated_at: before.periods[0].updated_at,
+        observed_at: null,
+        payment_covered_through: null,
+      },
+      observed: {
+        paid_until: caughtUpExpiry,
+        status: "active",
+        at: "2026-05-17T00:00:00.000Z",
+        payment_covered_through: coverage,
+      },
+    },
+  );
+  expect(catchUp).toMatchObject({ status: 200, body: { outcome: "applied" } });
+
+  const covered = world.fields("70");
+  await world.deliver(covered);
+  expect(await world.event("70")).toMatchObject({ status: "pending" });
+  const paymentPath = `/v1/connections/${world.connection}/paddle-classic/payments`;
+  expect(
+    await api(seller.admin, "POST", paymentPath, {
+      subscription_id: ids.subscription,
+      imported_payment: historicalRenewal,
+      order_id: covered.order_id,
+      subscription_payment_id: covered.subscription_payment_id,
+    }),
+  ).toMatchObject({ status: 200, body: { payment: historicalRenewal } });
+  await world.deliver(covered);
+  expect(await world.event("70")).toMatchObject({ status: "processed" });
+  expect(await api(seller.admin, "GET", licensePath)).toMatchObject({
+    status: 200,
+    body: {
+      paid_until: caughtUpExpiry,
+      periods: [{ created_at: imported, ends_at: caughtUpExpiry }],
+    },
+  });
+
+  const later = world.fields("71", {
+    order_id: "9100-2",
+    subscription_payment_id: "303",
+    event_time: "2026-05-16 00:00:00",
+  });
+  await world.deliver(later);
+  await world.deliver({ ...later, alert_id: "72" });
+  expect(await world.event("71")).toMatchObject({ status: "processed" });
+  expect(await world.event("72")).toMatchObject({ status: "processed" });
+  expect(await api(seller.admin, "GET", licensePath)).toMatchObject({
+    status: 200,
+    body: {
+      paid_until: "2028-06-01T00:00:00.000Z",
+      periods: [
+        { created_at: imported, ends_at: caughtUpExpiry },
+        { starts_at: caughtUpExpiry, ends_at: "2028-06-01T00:00:00.000Z" },
+      ],
+    },
+  });
+  expect(
+    await db
+      .select({ id: payments.externalPaymentId })
+      .from(payments)
+      .where(eq(payments.connectionId, world.connection)),
+  ).toEqual([{ id: "303" }]);
+});
+
 it("verifies the output of PHP ksort and serialize with blank and UTF-8 form values", async () => {
   const fields = { passthrough: 'café + "☕"', blank: "", alert_id: "42" };
   const canonical =
@@ -204,6 +310,31 @@ it("verifies the output of PHP ksort and serialize with blank and UTF-8 form val
   const raw = await signed(fields, canonical);
   expect(await authenticatePaddleClassic(raw, publicKey)).toEqual(fields);
   expect(await authenticatePaddleClassic(`${raw}&alert_id=42`, publicKey)).toBeNull();
+});
+
+it("reads the original Classic cutoff and settles renewals before the EDD coverage migration", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  await env.DB.prepare(
+    "ALTER TABLE license_periods RENAME COLUMN edd_payment_covered_through TO future_coverage",
+  ).run();
+  try {
+    expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+    await world.deliver(world.fields("73", { event_time: "2025-06-01 00:00:00" }));
+    expect(await world.event("73")).toMatchObject({ status: "pending" });
+    await world.deliver(world.fields("74"));
+    expect(await world.event("74")).toMatchObject({ status: "processed" });
+    expect(await api(world.seller.admin, "GET", `/v1/licenses/${world.ids.license}`)).toMatchObject(
+      {
+        status: 200,
+        body: { paid_until: "2027-06-01T00:00:00.000Z" },
+      },
+    );
+  } finally {
+    await env.DB.prepare(
+      "ALTER TABLE license_periods RENAME COLUMN future_coverage TO edd_payment_covered_through",
+    ).run();
+  }
 });
 
 it("rejects a tampered alert before recording or enqueueing it", async () => {

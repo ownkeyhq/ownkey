@@ -13,6 +13,17 @@ export function statement(d1: D1Database, query: SQL): Statement {
   return d1.prepare(text).bind(...params);
 }
 
+export function importedPaymentCutoff(licenseId: SQL, requireUnlinkedPeriod = false): SQL {
+  const periodMatch = requireUnlinkedPeriod
+    ? sql`AND ip.license_id = ${licenseId} AND ip.payment_id IS NULL`
+    : sql``;
+  // SQLite resolves the outer NULL when the EDD coverage column has not been migrated yet.
+  return sql`(SELECT (
+    SELECT coalesce(edd_payment_covered_through, ip.created_at) FROM license_periods ip
+    WHERE ip.id = 'per_' || substr(${licenseId}, 5) ${periodMatch}
+  ) FROM (SELECT NULL AS edd_payment_covered_through))`;
+}
+
 const ledgerPayment = (alias: string) => {
   const payment = sql.raw(alias);
   return sql`(
@@ -22,10 +33,8 @@ const ledgerPayment = (alias: string) => {
         AND r.kind = ${confirmedRenewalRef} AND r.external_id = ${payment}.id
         AND r.target_id = ${payment}.id AND r.seller_id = s.seller_id
     )
-  ) AND ${payment}.kind IN ('new', 'renewal') AND NOT EXISTS (
-    SELECT 1 FROM license_periods ip WHERE ip.id = 'per_' || substr(${payment}.license_id, 5)
-      AND ip.created_at >= ${payment}.paid_at
-  )`;
+  ) AND ${payment}.kind IN ('new', 'renewal')
+    AND NOT coalesce(${importedPaymentCutoff(sql`${payment}.license_id`)} >= ${payment}.paid_at, 0)`;
 };
 
 function fullyRefunded(paymentId: SQL): SQL {

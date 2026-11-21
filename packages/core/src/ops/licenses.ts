@@ -152,7 +152,17 @@ async function licenseDetail(
   const row = await findLicense(ctx, licenseId);
   const [periodRows, activationRows, subscriptionRows] = await Promise.all([
     ctx.db
-      .select()
+      .select({
+        id: licensePeriods.id,
+        paymentId: licensePeriods.paymentId,
+        startsAt: licensePeriods.startsAt,
+        endsAt: licensePeriods.endsAt,
+        interval: licensePeriods.interval,
+        intervalCount: licensePeriods.intervalCount,
+        voidedAt: licensePeriods.voidedAt,
+        createdAt: licensePeriods.createdAt,
+        updatedAt: licensePeriods.updatedAt,
+      })
       .from(licensePeriods)
       .where(
         and(eq(licensePeriods.sellerId, ctx.auth.sellerId), eq(licensePeriods.licenseId, row.id)),
