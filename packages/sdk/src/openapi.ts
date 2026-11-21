@@ -574,6 +574,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/products/{product_id}/edd-legacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Serve legacy EDD updaters through the registered proxy for its own seller */
+        post: operations["licenses.eddLegacy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/products/{product_id}/update": {
         parameters: {
             query?: never;
@@ -3716,6 +3733,71 @@ export interface operations {
                         };
                         /** Format: date-time */
                         expiresAt: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "licenses.eddLegacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "activate_license" | "deactivate_license" | "get_version";
+                    key: string;
+                    site_url: string;
+                    version?: string;
+                    environment?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        success: true;
+                        /** @enum {string} */
+                        license: "valid" | "deactivated";
+                    } | {
+                        /** @constant */
+                        success: false;
+                        /** @constant */
+                        license: "invalid";
+                        error: string;
+                        /** Format: date-time */
+                        expires?: string;
+                    } | {
+                        new_version: string;
+                        sections: Record<string, never>;
+                        package: string;
+                        download_link: string;
                     };
                 };
             };

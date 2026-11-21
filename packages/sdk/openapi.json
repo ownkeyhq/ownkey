@@ -7914,6 +7914,186 @@
         }
       }
     },
+    "/v1/products/{product_id}/edd-legacy": {
+      "post": {
+        "operationId": "licenses.eddLegacy",
+        "summary": "Serve legacy EDD updaters through the registered proxy for its own seller",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^prd_[0-9a-z]{1,40}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "activate_license",
+                      "deactivate_license",
+                      "get_version"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "site_url": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "environment": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "action",
+                  "key",
+                  "site_url"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "license": {
+                          "type": "string",
+                          "enum": [
+                            "valid",
+                            "deactivated"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "license"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "license": {
+                          "type": "string",
+                          "const": "invalid"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "expires": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "license",
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "new_version": {
+                          "type": "string"
+                        },
+                        "sections": {
+                          "type": "object",
+                          "properties": {},
+                          "additionalProperties": false
+                        },
+                        "package": {
+                          "type": "string"
+                        },
+                        "download_link": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "new_version",
+                        "sections",
+                        "package",
+                        "download_link"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/products/{product_id}/update": {
       "post": {
         "operationId": "releases.checkUpdate",

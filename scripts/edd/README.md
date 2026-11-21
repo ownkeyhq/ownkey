@@ -320,3 +320,37 @@ Cloudflare measures this age from object creation and applies expiration asynchr
 read deadline uses job reservation time, and completion and the scheduled sweep issue direct
 deletes. [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/),
 [R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
+
+## Legacy updater bridge
+
+The EDD edge Worker has a separate configuration in
+[`apps/worker/wrangler.edd-legacy.jsonc`](../../apps/worker/wrangler.edd-legacy.jsonc).
+It ships with its flag off, no routes, and synthetic origins and product IDs.
+The Ownkey API uses its own `EDD_LEGACY_ENABLED` flag and defaults to off.
+The operator connects the legacy route after the affected licenses, site activations
+and product assets are present in Ownkey.
+
+Configure the legacy HTTPS origin and the canonical Ownkey API HTTPS origin as
+different origins. Set `EDD_LEGACY_PRODUCTS` to a JSON object mapping EDD item IDs
+to Ownkey product IDs owned by one seller. The edge Worker uses the
+`EDD_LEGACY_PROXY_KEY` secret. The API Worker authenticates that seller's proxy key
+against its existing `TRUSTED_PROXY_KEY_SHA256` registration. The adapter copies
+Cloudflare's incoming client IP to the registered forwarding header. Cloudflare can
+substitute its own IP on a Worker request crossing zones.
+[Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
+
+Use a Cloudflare Worker Route over the existing legacy origin. The adapter preserves
+the request URL and forwards redirects to the client. The origin still handles
+cached EDD package GETs and unrelated traffic. The adapter reads at most 16 KiB of
+a root form POST and rejects malformed updater forms or repeated fields. An allowlisted
+action and item must come from the form body without competing query parameters.
+An Ownkey failure returns a non-200 response without retrying the action at the
+legacy origin. The adapter accepts package links only from the configured Ownkey
+HTTPS origin and the EDD grant path. It omits form values and download links from
+logs and marks bridge replies private and non-cacheable.
+[Cloudflare Worker Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+
+The Worker contract test exercises the adapter, Ownkey REST and D1/R2 redemption
+with synthetic data. Before connecting the route, verify the actual legacy host's
+origin behavior and the response and cached-download flow of the installed builds
+against the imported entitlements.

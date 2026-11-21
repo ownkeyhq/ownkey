@@ -1,0 +1,288 @@
+import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { hashApiKey } from "@ownkey/core";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { app } from "../src/app";
+import edge from "../src/edd-legacy-edge";
+import edgeConfig from "../wrangler.edd-legacy.jsonc?raw";
+import mainConfig from "../wrangler.jsonc?raw";
+import { api, origin, seedCatalog, seedSeller, upload } from "./helpers";
+
+const legacyOrigin = "https://shop.example";
+const site = "https://licensed.example.org";
+const key = "SYNTHETIC-EDD-KEY";
+const license = "lic_bridge";
+const item = "101";
+const zip = "synthetic plugin ZIP";
+const noPackage = { new_version: "2.0.0", sections: {}, package: "", download_link: "" };
+let admin: string;
+let proxy: string;
+let unregistered: string;
+let path: string;
+let foreignPath: string;
+let workerEnv: Parameters<typeof app.fetch>[1];
+let edgeEnv: Parameters<typeof edge.fetch>[1];
+
+function request(action: string, params: Record<string, string> = {}, url = legacyOrigin) {
+  return new Request(url, {
+    method: "POST",
+    headers: {
+      "CF-Connecting-IP": "203.0.113.10",
+      "X-Ownkey-Client-IP": "203.0.113.20",
+      Origin: legacyOrigin,
+    },
+    body: new URLSearchParams({
+      edd_action: action,
+      item_id: item,
+      license: key,
+      url: site,
+      ...params,
+    }),
+  });
+}
+
+function rest(token: string | null, overrides = {}, route = path, bindings = workerEnv) {
+  return app.fetch(
+    new Request(`${origin}${route}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify({ action: "get_version", key, site_url: site, ...overrides }),
+    }),
+    bindings,
+    createExecutionContext(),
+  );
+}
+
+function connectEdge() {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const forwarded = new Request(input, init);
+    expect(forwarded.url).toBe(`${origin}${path}`);
+    expect(forwarded.headers.get("origin")).toBeNull();
+    expect(forwarded.headers.get("x-ownkey-client-ip")).toBe("203.0.113.10");
+    expect(forwarded.redirect).toBe("manual");
+    return app.fetch(forwarded, workerEnv, createExecutionContext());
+  });
+}
+
+beforeAll(async () => {
+  const seller = await seedSeller();
+  admin = seller.admin;
+  const { product, plan } = await seedCatalog(seller, "-bridge");
+  const foreign = await seedCatalog(await seedSeller(), "-bridge-foreign");
+  path = `/v1/products/${product.id}/edd-legacy`;
+  foreignPath = `/v1/products/${foreign.product.id}/edd-legacy`;
+  proxy = (await api(admin, "POST", "/v1/api-keys", { name: "Bridge", scope: "proxy" })).body.key;
+  unregistered = (await api(admin, "POST", "/v1/api-keys", { name: "Other", scope: "proxy" })).body
+    .key;
+  workerEnv = {
+    ...env,
+    EDD_LEGACY_ENABLED: "true",
+    TRUSTED_PROXY_KEY_SHA256: await hashApiKey(proxy),
+  };
+  edgeEnv = {
+    EDD_LEGACY_ENABLED: "true",
+    EDD_LEGACY_ORIGIN: legacyOrigin,
+    EDD_LEGACY_API_ORIGIN: origin,
+    EDD_LEGACY_PRODUCTS: JSON.stringify({ [item]: product.id }),
+    EDD_LEGACY_PROXY_KEY: proxy,
+  };
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO customers (id, seller_id, email) VALUES ('cus_bridge', ?, 'bridge@example.com')",
+    ).bind(seller.sellerId),
+    env.DB.prepare(
+      "INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source, activation_limit) VALUES (?, ?, ?, ?, ?, ?, 'cus_bridge', 'manual', 1)",
+    ).bind(license, seller.sellerId, key, key, product.id, plan.id),
+  ]);
+  const release = await api(admin, "POST", "/v1/releases", {
+    product: product.id,
+    version: "2.0.0",
+  });
+  expect(release.status).toBe(200);
+  expect(
+    (await upload(admin, release.body.id, "plugin.zip", new TextEncoder().encode(zip))).status,
+  ).toBe(200);
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+it("ships with both bridge entry points off and the legacy edge log sinks disabled", () => {
+  const api = JSON.parse(mainConfig);
+  for (const config of [api, api.env.staging, api.env.production]) {
+    expect(config.vars?.EDD_LEGACY_ENABLED).not.toBe("true");
+  }
+  expect(JSON.parse(edgeConfig)).toMatchObject({
+    routes: [],
+    workers_dev: false,
+    preview_urls: false,
+    observability: { enabled: false },
+    logpush: false,
+    vars: { EDD_LEGACY_ENABLED: "false" },
+  });
+});
+
+it("restricts the disabled-by-default REST operation to the registered same-seller proxy", async () => {
+  expect((await rest(null)).status).toBe(401);
+  expect((await rest(admin)).status).toBe(403);
+  expect((await rest(unregistered)).status).toBe(403);
+  expect((await rest(proxy, {}, path, { ...workerEnv, EDD_LEGACY_ENABLED: "false" })).status).toBe(
+    404,
+  );
+  const foreign = await rest(proxy, {}, foreignPath);
+  expect(foreign.status).toBe(404);
+  expect(await foreign.json()).toEqual({ error: { code: "not_found", message: "Not found" } });
+});
+
+it("shares the public WordPress key limiter for whitespace and case variants", async () => {
+  const limit = vi.fn(async (_: { key: string }) => ({ success: false }));
+  const bindings = { ...workerEnv, PUBLIC_KEY_LIMIT: { limit } };
+  expect((await rest(proxy, { key: " synthetic-edd- key " }, path, bindings)).status).toBe(429);
+  const wp = await app.fetch(
+    new Request(
+      `${origin}${path.replace("/v1/products/", "/wp/v1/").replace("/edd-legacy", "/update")}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ license: key, url: site }),
+      },
+    ),
+    bindings,
+    createExecutionContext(),
+  );
+  expect(wp.status).toBe(429);
+  expect(limit.mock.calls).toHaveLength(2);
+  expect(limit.mock.calls[0]).toEqual(limit.mock.calls[1]);
+});
+
+it("issues an EDD package after activation and revalidates the exact row on redemption", async () => {
+  connectEdge();
+  const call = (action: string, params = {}) => edge.fetch(request(action, params), edgeEnv);
+  const update = await call("get_version");
+  expect(update.status).toBe(200);
+  expect(await update.json()).toEqual(noPackage);
+  expect(await (await call("get_version", { license: "" })).json()).toEqual(noPackage);
+  const activated = await call("activate_license");
+  expect(activated.status).toBe(200);
+  expect(await activated.json()).toEqual({ success: true, license: "valid" });
+  const capped = await call("activate_license", { url: "https://second.example.org" });
+  expect(capped.status).toBe(200);
+  expect(await capped.json()).toEqual({
+    success: false,
+    license: "invalid",
+    error: "no_activations_left",
+  });
+  const updated = await call("get_version", { url: "http://LICENSED.example.org/" });
+  expect(updated.status).toBe(200);
+  expect(updated.headers.get("cache-control")).toBe("private, no-store");
+  const data = await updated.json<typeof noPackage>();
+  expect(data).toEqual({ ...noPackage, package: data.package, download_link: data.package });
+  expect(
+    await (await call("get_version", { url: "https://unlicensed.example.org" })).json(),
+  ).toEqual(noPackage);
+  expect(
+    await (await call("get_version", { url: "https://user@licensed.example.org" })).json(),
+  ).toEqual(noPackage);
+  expect(data.package).toMatch(new RegExp(`^${origin}/download/edd/v1\\.`));
+  const download = await SELF.fetch(data.package);
+  expect(download.status).toBe(200);
+  expect(new TextDecoder().decode(await download.arrayBuffer())).toBe(zip);
+  const deactivated = await call("deactivate_license");
+  expect(deactivated.status).toBe(200);
+  expect(await deactivated.json()).toEqual({ success: true, license: "deactivated" });
+  expect((await call("deactivate_license")).status).toBe(404);
+  expect(await (await call("get_version")).json()).toEqual(noPackage);
+  expect((await SELF.fetch(data.package)).status).toBe(403);
+});
+
+it("returns boolean activation refusals and version metadata for an expired license", async () => {
+  connectEdge();
+  const expires = "2000-01-01T00:00:00.000Z";
+  const missing = await edge.fetch(request("activate_license", { license: "unknown" }), edgeEnv);
+  expect(missing.status).toBe(200);
+  expect(await missing.json()).toEqual({ success: false, license: "invalid", error: "missing" });
+  expect((await edge.fetch(request("activate_license"), edgeEnv)).status).toBe(200);
+  await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+    .bind(expires, license)
+    .run();
+  try {
+    const activation = await edge.fetch(request("activate_license"), edgeEnv);
+    expect(activation.status).toBe(200);
+    expect(await activation.json()).toEqual({
+      success: false,
+      license: "invalid",
+      error: "expired",
+      expires,
+    });
+    expect(await (await edge.fetch(request("get_version"), edgeEnv)).json()).toEqual(noPackage);
+  } finally {
+    await env.DB.prepare("UPDATE licenses SET paid_until = NULL WHERE id = ?").bind(license).run();
+    expect((await edge.fetch(request("deactivate_license"), edgeEnv)).status).toBe(200);
+  }
+});
+
+it("passes the original legacy GET, unknown items and disabled requests through", async () => {
+  const get = new Request(`${legacyOrigin}/?edd_action=package_download&token=synthetic`);
+  const unknown = request("get_version", { item_id: "102" });
+  const disabled = request("activate_license");
+  const checkout = request("purchase", { "cart[]": "synthetic" });
+  const expected = [get, unknown, disabled, checkout];
+  const fetchOrigin = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const actual = new Request(input, init);
+    expect(actual.url).toBe(expected.shift()?.url);
+    expect(actual.headers.get("authorization")).toBeNull();
+    return new Response(await actual.arrayBuffer(), { status: 202 });
+  });
+  expect((await edge.fetch(get, edgeEnv)).status).toBe(202);
+  const body = new TextDecoder().decode(await unknown.clone().arrayBuffer());
+  expect(await (await edge.fetch(unknown, edgeEnv)).text()).toBe(body);
+  expect((await edge.fetch(disabled, { ...edgeEnv, EDD_LEGACY_ENABLED: "false" })).status).toBe(
+    202,
+  );
+  const checkoutBody = new TextDecoder().decode(await checkout.clone().arrayBuffer());
+  expect(await (await edge.fetch(checkout, edgeEnv)).text()).toBe(checkoutBody);
+  expect(fetchOrigin).toHaveBeenCalledTimes(4);
+});
+
+it("rejects ambiguous forms, excessive bodies and insecure matching origins", async () => {
+  const upstream = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+  const prefix = "edd_action=get_version&item_id=101";
+  for (const [body, status] of [
+    [`${prefix}&item%5Fid=102`, 400],
+    ["edd.action=get_version&item_id=101", 400],
+    [`${prefix}&license%5B%5D=key`, 400],
+    [`${prefix}&license=%ff`, 400],
+    [`${prefix}&license=${"x".repeat(16_384)}`, 413],
+  ] as const) {
+    const response = await edge.fetch(
+      new Request(legacyOrigin, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      }),
+      edgeEnv,
+    );
+    expect(response.status).toBe(status);
+  }
+  expect(
+    (await edge.fetch(request("get_version", {}, "http://shop.example"), edgeEnv)).status,
+  ).toBe(400);
+  expect(
+    (await edge.fetch(request("get_version", {}, `${legacyOrigin}/?item_id=102`), edgeEnv)).status,
+  ).toBe(400);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it("rejects API redirects and download links on a different origin", async () => {
+  const redirect = Response.redirect("https://elsewhere.example/", 307);
+  const offsite = "https://elsewhere.example/download/edd/v1.synthetic";
+  const fetchApi = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(redirect)
+    .mockResolvedValueOnce(
+      Response.json({ ...noPackage, package: offsite, download_link: offsite }),
+    );
+  for (let i = 0; i < 2; i += 1) {
+    const response = await edge.fetch(request("get_version"), edgeEnv);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ success: false, license: "failed" });
+  }
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+});

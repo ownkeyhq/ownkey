@@ -240,7 +240,9 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
 * **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless `plugins-api` sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its trusted key as `TRUSTED_PROXY_KEY_SHA256`. Other keys cannot authorize a forwarded address. The proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits (OWNKEY-178).
 
-* **Legacy release access:** the operator-registered proxy key can call only `releases.latest` and `releases.downloadLink` among seller operations, over REST and within its own seller. It can request a download link with an omitted or null `license_id`. These calls share the proxy admission limit and the IP limit with public forwarding. A missing or invalid forwarded IP uses the connection IP.
+* **Legacy release access:** the operator-registered proxy key can call `releases.latest` and `releases.downloadLink` over REST within its own seller. It can request a download link with an omitted or null `license_id`. These calls share the proxy admission limit and the IP limit with public forwarding. A missing or invalid forwarded IP uses the connection IP.
+
+* **Legacy EDD updater bridge (OWNKEY-222):** `licenses.eddLegacy` accepts only the operator-registered proxy over REST and only for products belonging to its seller. It shares the public license-key limit and the registered proxy and client IP limits. It remains disabled unless the API Worker sets `EDD_LEGACY_ENABLED=true`.
 
 ## 8. Public endpoints
 
@@ -256,6 +258,8 @@ Ownkey's public API for software clients is `/v1`. The `product_id` identifies t
 ### WordPress compatibility for existing Pro plugins
 
 Existing builds keep their `plugins-api` addresses, request and response shapes, and Lemon Squeezy and EDD error text. `plugins-api` keeps its WordPress.org description and changelog lookup. For EDD-era deactivation requests that omit `instance_id`, it uses the key and normalized site URL.
+
+For builds that still send EDD form requests directly to the old store, a separate Worker adapter can forward root POSTs for configured item IDs and the three actions `activate_license`, `deactivate_license`, and `get_version`. The adapter ships disabled and without routes. Existing package GETs and requests outside the bridge continue to the legacy origin. Activation returns HTTP 200 with an EDD boolean success and a familiar refusal code when applicable. Deactivation returns HTTP 200 for a site it deactivated and a non-200 status on failure. Update replies contain `new_version`, `sections: {}`, and identical `package` and `download_link` fields. Those fields are empty unless an eligible license has a real active site row for the normalized URL and the chosen asset is available to its plan. A populated link uses the sealed grant in rule 12.
 
 In M2, `plugins-api` keeps checking Lemon Squeezy and EDD keys with the existing backends and gets the download link from Ownkey. In M5 it sends new Ownkey keys to the common license and update operations, translates the responses, and can roll back that routing with an environment flag. Existing Lemon Squeezy key checks stay on their current backend until the M3 switch. EDD key checks stay on their current backend until the EDD cutover in M7.
 
