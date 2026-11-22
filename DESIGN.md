@@ -72,8 +72,8 @@ uses the kit and adds no parallel component.
 
 - Raised surfaces use the 0.5px ring and a two-layer shadow without a border. Use
   `shadow-raised-md` for menus, select content, popovers, tooltips and the palette, and
-  `shadow-raised-lg` for dialogs, drawers and sheets. Cards, tables and settings rows stay
-  flat with 1px borders or dividers.
+  `shadow-raised-lg` for dialogs, drawers and sheets. In forced-colors mode, a system outline
+  marks their edges. Cards, tables and settings rows stay flat with 1px borders or dividers.
 - Heading: two-tone. The lead is `--fg`, an optional rest is `--muted`, and a title ends with a
   period ("Customers.").
 - Buttons: primary (pill, `--primary` fill), secondary (1px border), ghost, danger (text in

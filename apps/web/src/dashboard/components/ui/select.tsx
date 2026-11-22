@@ -38,6 +38,7 @@ export function SelectContent({
   children,
   position = "popper",
   sideOffset = 6,
+  style,
   ...props
 }: ComponentProps<typeof SelectPrimitive.Content>) {
   return (
@@ -46,6 +47,7 @@ export function SelectContent({
         data-slot="select-content"
         position={position}
         sideOffset={sideOffset}
+        style={{ outline: "var(--raised-outline, none)", ...style }}
         className={cn(
           "z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-frame bg-frame shadow-raised-md",
           className,

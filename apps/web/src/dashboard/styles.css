@@ -102,6 +102,17 @@
   }
 }
 
+@media (forced-colors: active) {
+  .shadow-raised-md,
+  .shadow-raised-lg,
+  .ok-palette,
+  [data-slot="chart-tooltip-content"] {
+    --raised-outline: 1px solid CanvasText;
+    outline: var(--raised-outline);
+    outline-offset: -1px;
+  }
+}
+
 @layer base {
   body {
     background: var(--bg);
