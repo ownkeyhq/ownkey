@@ -2531,36 +2531,132 @@
     },
     {
       "id": "product-edit-instructions",
-      "title": "Edit installation instructions from the overview row",
-      "path": "/products?id=prd_verifythemes",
+      "title": "Fill, undo, format, and save buyer instructions",
+      "path": "/products?id=prd_verifyblocks",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifythemes$",
+      "url": "^/products\\?id=prd_verifyblocks$",
       "steps": [
         {
-          "wait": "role=dialog >> text=\"Not set. Buyers see the default text.\""
+          "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
         },
         {
-          "click": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> role=button[name=\"Edit\"s]"
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "Unpack the archive."
         },
         {
-          "fill": "role=dialog >> role=textbox[name=\"Installation instructions\"s]",
-          "value": "Upload the theme ZIP in Appearance → Themes."
+          "fill": "role=dialog >> role=textbox[name=\"Activate\"s]",
+          "value": "Paste the key."
+        },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Template\"s]",
+          "value": "WordPress plugin"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> ol >> strong:has-text(\"Upload Plugin\")"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Activate\"s] >> text=Open the plugin settings in WordPress and paste the key."
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Undo\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> text=Unpack the archive."
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Activate\"s] >> text=Paste the key."
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": ""
+        },
+        {
+          "type": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "* Example"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> ul > li"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": ""
+        },
+        {
+          "type": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "1. Example"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> ol > li"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": ""
+        },
+        {
+          "type": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "- Unpack the archive."
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> ul > li"
+        },
+        {
+          "hidden": "role=group[name=\"Install formatting\"]"
+        },
+        {
+          "press": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "Shift+Home"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Bold\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> strong:has-text(\"Unpack the archive.\")"
+        },
+        {
+          "shot": "bubble"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Link\"s]"
+        },
+        {
+          "fill": "role=textbox[name=\"Link address\"s]",
+          "value": "http://example.test/setup"
+        },
+        {
+          "wait": "role=group[name=\"Install formatting\"] >> role=button[name=\"Apply link\"s][disabled]"
+        },
+        {
+          "fill": "role=textbox[name=\"Link address\"s]",
+          "value": "https://example.test/setup"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Apply link\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/setup\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Save changes\"s]"
         },
         {
-          "wait": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> text=\"Upload the theme ZIP in Appearance → Themes.\""
+          "wait": "role=dialog >> text=Paste the key."
         },
         {
           "reload": true
+        },
+        {
+          "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
         }
       ],
-      "proof": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> text=\"Upload the theme ZIP in Appearance → Themes.\"",
+      "proof": [
+        "role=dialog >> role=textbox[name=\"Install\"s] >> ul >> a[href=\"https://example.test/setup\"] >> strong",
+        "role=dialog >> role=textbox[name=\"Activate\"s] >> text=Paste the key."
+      ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
         "packages/core/src/ops/products.ts",
-        "packages/core/src/ops/brands.ts"
+        "packages/core/src/ops/buyer-instructions.ts",
+        "packages/core/src/markdown.ts"
       ],
       "role": "owner",
       "writes": true,
@@ -2574,7 +2670,8 @@
       "url": "^/products\\?id=prd_verifybundle$",
       "steps": [],
       "proof": [
-        "role=dialog >> div:has(> dt:has-text(\"Name\")) >> role=button[name=\"Edit\"s][disabled]"
+        "role=dialog >> div:has(> dt:has-text(\"Name\")) >> role=button[name=\"Edit\"s][disabled]",
+        "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s][disabled]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",

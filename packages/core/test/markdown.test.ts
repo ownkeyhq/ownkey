@@ -1,0 +1,56 @@
+import { expect, it } from "vitest";
+import { renderInstructions } from "../src/markdown";
+
+it("renders paragraphs, line breaks, and emphasis", () => {
+  expect(renderInstructions("**Install** the *plugin*.\r\nThen restart.\n\nDone.")).toBe(
+    "<p><strong>Install</strong> the <em>plugin</em>.<br>Then restart.</p><p>Done.</p>",
+  );
+  expect(renderInstructions(" \n\t")).toBeNull();
+  expect(renderInstructions(null)).toBeNull();
+});
+
+it("renders ordered and bulleted lists with one nested level", () => {
+  expect(
+    renderInstructions("1. Download\n   - Mac\n     - Universal\n   - Windows\n2. Install"),
+  ).toBe(
+    "<ol><li>Download<ul><li>Mac<p>- Universal</p></li><li>Windows</li></ul></li><li>Install</li></ol>",
+  );
+});
+
+it("links to HTTPS and email addresses and escapes the URL and label", () => {
+  expect(
+    renderInstructions(
+      "[Docs & help](https://example.test/docs?q=one&lang=en) [Email](mailto:help@example.test)",
+    ),
+  ).toBe(
+    '<p><a href="https://example.test/docs?q=one&amp;lang=en" rel="noopener noreferrer" target="_blank">Docs &amp; help</a> <a href="mailto:help@example.test" rel="noopener noreferrer" target="_blank">Email</a></p>',
+  );
+});
+
+it.each(["javascript:example", "data:text/plain,example", "http://example.test", "/docs"])(
+  "leaves a link to %s as text",
+  (href) => {
+    expect(renderInstructions(`[Docs](${href})`)).toBe(`<p>[Docs](${href})</p>`);
+  },
+);
+
+it("escapes raw markup and preserves unsupported Markdown as text", () => {
+  expect(
+    renderInstructions(
+      "<script>example</script>\n\n## Heading\n\n> Quote\n\n`code` ![Image](https://example.test/picture)",
+    ),
+  ).toBe(
+    "<p>&lt;script&gt;example&lt;/script&gt;</p><p>## Heading</p><p>&gt; Quote</p><p>`code` ![Image](https://example.test/picture)</p>",
+  );
+});
+
+it("renders the whole maximum-length input", () => {
+  const input = `${"x".repeat(1999)}&`;
+  expect(renderInstructions(input)).toBe(`<p>${"x".repeat(1999)}&amp;</p>`);
+});
+
+it("preserves escaped text produced by the editor without creating tags", () => {
+  expect(renderInstructions("Setup &amp; updates &lt;folder&gt;")).toBe(
+    "<p>Setup &amp; updates &lt;folder&gt;</p>",
+  );
+});

@@ -32,9 +32,9 @@ export async function findPurchase(
   licenseId: string,
   customerId?: string,
 ) {
-  const [row] = await withProductInstructions((installInstructions) =>
+  const [row] = await withProductInstructions((instructions) =>
     ctx.db
-      .select({ license: licenses, plan: plans, name: products.name, installInstructions })
+      .select({ license: licenses, plan: plans, name: products.name, ...instructions })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
       .innerJoin(plans, eq(plans.id, licenses.planId))

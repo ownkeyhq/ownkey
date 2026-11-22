@@ -12,6 +12,7 @@ import {
   verifyReadOps,
   withBrowser,
 } from "./browser.mjs";
+import { checkBuyerInstructions } from "./buyer-instructions.mjs";
 import { eddEnvelope } from "./edd.mjs";
 import {
   build,
@@ -40,6 +41,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   shot --path </path?query> [--click <selector>]... --out <file.png>
   list [--affected <base>]
   check <id>...|--all [--out <dir>] [--block <url glob>]
+  buyer-instructions --out <dir>
   map
   shot and check accept --width <px> --theme light|dark --role owner|support.
   shot also accepts --seller full|empty.
@@ -194,6 +196,7 @@ async function applySteps(page, steps, file) {
     else if (step.hidden) await page.locator(step.hidden).waitFor({ state: "hidden" });
     else if (step.fill) await page.locator(step.fill).fill(step.value);
     else if (step.press) await page.locator(step.press).press(step.value);
+    else if (step.type) await page.locator(step.type).pressSequentially(step.value);
     else if (step.select) await page.locator(step.select).selectOption(step.value);
     else throw new Error(`Unknown feature step: ${JSON.stringify(step)}`);
   }
@@ -324,6 +327,12 @@ async function main() {
     }
     case "check":
       return check(config);
+    case "buyer-instructions":
+      if (!values.out) throw new Error("buyer-instructions requires --out");
+      await prepareBrowser(config);
+      await checkBuyerInstructions(config, browserOptions(), resolve(values.out));
+      print("ok buyer instructions in the email outbox, hosted purchase, embed and account");
+      return;
     case "shot":
       return shot(config);
     default:

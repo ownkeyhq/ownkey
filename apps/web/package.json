@@ -28,6 +28,7 @@
     "tailwind-merge": "3.7.1"
   },
   "devDependencies": {
+    "@ownkey/core": "workspace:*",
     "@ownkey/embed": "workspace:*",
     "@ownkey/sdk": "workspace:*",
     "@tailwindcss/vite": "4.3.5",

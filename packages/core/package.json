@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./db/schema": "./src/db/schema.ts",
+    "./markdown": "./src/markdown.ts",
     "./edd/legacy-contract": "./src/providers/edd/legacy-contract.ts"
   },
   "scripts": {
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
+    "marked": "17.0.6",
     "tldts": "7.4.19",
     "zod": "4.6.7"
   },

@@ -141,6 +141,13 @@
       "when": 1795354568390,
       "tag": "0019_historical_paddle_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795365320130,
+      "tag": "0020_loud_the_liberteens",
+      "breakpoints": true
     }
   ]
 }

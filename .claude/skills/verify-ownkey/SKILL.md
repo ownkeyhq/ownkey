@@ -95,3 +95,7 @@ For EDD, a files step can use `{ "fixture": "edd-envelope" }` as its file spec. 
 envelope for the seeded Studio product and plan. An op response can use `{ "passthrough": true }`
 to reach the Worker or `{ "hold": true }` to leave the request unresolved through navigation.
 Set `"after"` to a visible selector to release a response when the page reaches that state.
+
+After `check product-edit-instructions` saves the fixture Markdown, run
+`buyer-instructions --out <dir>` to check the local purchase email outbox, hosted and embedded
+purchase page, and the buyer's installation card. It uses the same viewport and theme options.

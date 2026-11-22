@@ -8,6 +8,7 @@ import { Activations } from "./Activations.tsx";
 import { type AccountAccess, api, type License, type Release } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
+import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
 
 type Action =
@@ -94,9 +95,10 @@ export function LicensePage({
   const state = licenseState(license);
   const bundle = license.bundle_downloads;
   const release = license.latest_release;
-  const install = license.product.install_instructions?.trim()
-    ? license.product.install_instructions
-    : null;
+  const instructionSteps = [
+    { label: "Install", html: license.product.install_html },
+    { label: "Activate", html: license.product.activate_html },
+  ].filter((step) => step.html);
   const showDownload = release !== null;
   const showManage = license.subscription?.manageable;
   const paymentPrimary = license.status !== "disabled" && state.updatePayment && showManage;
@@ -173,7 +175,7 @@ export function LicensePage({
           },
         ]
       : []),
-    ...(install !== null
+    ...(instructionSteps.length > 0
       ? [{ label: "Installation steps", onSelect: () => setPanel("install") }]
       : []),
   ];
@@ -279,15 +281,20 @@ export function LicensePage({
             </div>
             {panel === "install" ? (
               <ol className="list-rows">
-                <li className="list-row step-row">
-                  <span className="step-number" aria-hidden="true">
-                    1
-                  </span>
-                  <div>
-                    <h3>Install</h3>
-                    <p className="step-text muted">{install}</p>
-                  </div>
-                </li>
+                {instructionSteps.map(
+                  ({ label, html }, index) =>
+                    html && (
+                      <li className="list-row step-row" key={label}>
+                        <span className="step-number" aria-hidden="true">
+                          {index + 1}
+                        </span>
+                        <div>
+                          <h3>{label}</h3>
+                          <InstructionText html={html} />
+                        </div>
+                      </li>
+                    ),
+                )}
               </ol>
             ) : releaseLoad.kind === "loading" ? (
               <p className="list-row muted small" role="status">

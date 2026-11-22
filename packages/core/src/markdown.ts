@@ -1,0 +1,92 @@
+import { marked, type Token } from "marked";
+
+export function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+const emailStyles = {
+  p: "margin:0 0 6px",
+  ol: "margin:0 0 6px;padding-left:20px",
+  ul: "margin:0 0 6px;padding-left:20px",
+  a: "color:inherit;text-decoration:underline;overflow-wrap:anywhere",
+} as const;
+
+function textWithBreaks(text: string) {
+  return escapeHtml(text).replaceAll("\n", "<br>");
+}
+
+export function renderInstructions(markdown: string | null, format: "web" | "email" = "web") {
+  if (!markdown?.trim()) return null;
+
+  function style(tag: keyof typeof emailStyles) {
+    return format === "email" ? ` style="${emailStyles[tag]}"` : "";
+  }
+  function paragraph(text: string) {
+    return `<p${style("p")}>${text}</p>`;
+  }
+  function inline(tokens: Token[]): string {
+    return tokens
+      .map((token) => {
+        switch (token.type) {
+          case "text":
+            return textWithBreaks(token.text).replace(
+              /&amp;((?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/gi,
+              "&$1",
+            );
+          case "escape":
+            return textWithBreaks(token.text);
+          case "br":
+            return "<br>";
+          case "strong":
+          case "em":
+            return `<${token.type}>${inline(token.tokens ?? [])}</${token.type}>`;
+          case "link": {
+            const url = URL.parse(token.href);
+            if (url?.protocol !== "https:" && url?.protocol !== "mailto:") {
+              return escapeHtml(token.raw);
+            }
+            return `<a href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank"${style("a")}>${inline(token.tokens ?? [])}</a>`;
+          }
+          default:
+            return textWithBreaks(token.raw);
+        }
+      })
+      .join("");
+  }
+  function blocks(tokens: Token[], listDepth: number): string {
+    return tokens
+      .map((token) => {
+        switch (token.type) {
+          case "space":
+            return "";
+          case "paragraph":
+            return paragraph(inline(token.tokens ?? []));
+          case "text":
+            return token.tokens ? inline(token.tokens) : textWithBreaks(token.text);
+          case "list": {
+            if (listDepth === 2) return paragraph(textWithBreaks(token.raw.trimEnd()));
+            const tag = token.ordered ? "ol" : "ul";
+            const start =
+              token.ordered && Number.isInteger(token.start) && token.start !== 1
+                ? ` start="${token.start}"`
+                : "";
+            const items = token.items.map(
+              (item: { task?: boolean; raw: string; tokens: Token[] }) =>
+                `<li>${item.task ? textWithBreaks(item.raw.trimEnd()) : blocks(item.tokens, listDepth + 1)}</li>`,
+            );
+            return `<${tag}${start}${style(tag)}>${items.join("")}</${tag}>`;
+          }
+          default:
+            return paragraph(textWithBreaks(token.raw.trimEnd()));
+        }
+      })
+      .join("");
+  }
+
+  return blocks(marked.lexer(markdown.trim(), { gfm: true, breaks: true }), 0);
+}

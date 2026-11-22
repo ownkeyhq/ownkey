@@ -16,7 +16,8 @@ const brand = {
 const license = {
   productName: "Studio Toolkit",
   key: "DEMO-SYNTHETIC-KEY",
-  installInstructions: "Unpack the ZIP.\nActivate the plugin.",
+  installInstructions: "Unpack the ZIP.\nRestart the plugin.",
+  activateInstructions: "- Enter the **key**.",
 };
 const purchaseUrl = "https://studio.example.test/purchase/#example-grant";
 
@@ -43,8 +44,11 @@ DEMO-SYNTHETIC-KEY
 
 Next steps
 1. Download the file with the button above.
-2. Unpack the ZIP.
-Activate the plugin.
+2. Install
+Unpack the ZIP.
+Restart the plugin.
+3. Activate
+- Enter the **key**.
 
 The download link works for one hour. After that, sign in to your account at studio.example.test/account/ with this email.
 
@@ -53,7 +57,7 @@ Sent by Studio & Co to buyer@example.test because you bought Studio Toolkit.
 https://studio.example.test/account/`,
   );
   expect(html).toMatch(
-    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+<li>Unpack the ZIP\.<br>Activate the plugin\.<\/li>[\s\S]+The download link works for one hour\.[\s\S]+href="mailto:support@example\.test"/,
+    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+>Install<\/p><p[^>]*>Unpack the ZIP\.<br>Restart the plugin\.<\/p><\/li>[\s\S]+>Activate<\/p><ul[^>]*><li>Enter the <strong>key<\/strong>\.<\/li><\/ul>[\s\S]+The download link works for one hour\.[\s\S]+href="mailto:support@example\.test"/,
   );
   expect(html).toContain('bgcolor="#2e1645"');
   expect(html).toContain(".button-cell{background-color:#f4f4f5!important}");
@@ -64,6 +68,7 @@ it("shows bundle downloads and omits absent instructions and support contact", (
     ...brand,
     ...license,
     installInstructions: " ",
+    activateInstructions: null,
     url: purchaseUrl,
     bundle: true,
     timedDownload: true,
@@ -84,6 +89,7 @@ it("escapes untrusted display text and attributes in the license email", () => {
     productName: "<Studio>",
     key: "DEMO-<&\"'>",
     installInstructions: "<b>Unpack</b>",
+    activateInstructions: "Paste the **key**.",
   });
   expect(subject).toBe("Your <Studio> license key");
   expect(html).toContain("A &amp; B");
@@ -95,7 +101,8 @@ it("escapes untrusted display text and attributes in the license email", () => {
   expect(html).toContain(">Open your account</a>");
   expect(html).toContain("Your &lt;Studio&gt; license key.");
   expect(html).toContain("DEMO-<wbr>&lt;&amp;&quot;&#39;&gt;");
-  expect(html).toContain("<li>&lt;b&gt;Unpack&lt;/b&gt;</li>");
+  expect(html).toContain("&lt;b&gt;Unpack&lt;/b&gt;</p></li>");
+  expect(html).toContain("Paste the <strong>key</strong>.");
   expect(html).not.toContain("<Studio>");
   expect(html).not.toContain("<b>Unpack</b>");
 });

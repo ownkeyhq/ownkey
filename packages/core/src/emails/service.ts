@@ -194,13 +194,13 @@ async function render(
     const licenseId = row.licenseId;
     if (licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
-    const [license] = await withProductInstructions((installInstructions) =>
+    const [license] = await withProductInstructions((instructions) =>
       ctx.db
         .select({
           license: licenses,
           productName: products.name,
           planKind: plans.kind,
-          installInstructions,
+          ...instructions,
         })
         .from(licenses)
         .innerJoin(products, eq(products.id, licenses.productId))
@@ -222,6 +222,7 @@ async function render(
       productName: license.productName,
       key: license.license.key,
       installInstructions: license.installInstructions,
+      activateInstructions: license.activateInstructions,
     };
     if (destination !== null) {
       return purchaseReady({
