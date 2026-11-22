@@ -2,7 +2,7 @@ export { Button, WriteButton } from "./button.tsx";
 export { Confirm } from "./confirm.tsx";
 export { count, Empty, Facts, Mono, type Row, Rows, Section, Truncate } from "./content.tsx";
 export { CopyButton } from "./copy-button.tsx";
-export { Drawer, type DrawerView, useDrawerView } from "./drawer.tsx";
+export { Drawer, DrawerForm, useDrawerView } from "./drawer.tsx";
 export { Choice, Field, Input, SearchField } from "./field.tsx";
 export { Menu, type MenuItem, writeItem } from "./menu.tsx";
 export { Back, Tabs } from "./navigation.tsx";

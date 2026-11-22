@@ -112,13 +112,10 @@ async function map() {
   const tracked = await gitFiles(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
   const files = tracked.filter((file) => existsSync(join(root, file)));
   const source = readFileSync(join(root, routeSource), "utf8");
-  const found = new Set([
-    "/",
-    ...Array.from(
-      source.matchAll(/location\.pathname\s*===\s*["']([^"']+)["']/g),
-      ([, path]) => path,
-    ),
-  ]);
+  const found = new Set(
+    Array.from(source.matchAll(/\bpath:\s*["'](\/[^"']*)["']/g), ([, path]) => path),
+  );
+  if (/\bnotFoundComponent:/.test(source)) found.add("*");
   for (const route of found) if (!routes.includes(route)) fail(`undeclared route ${route}`);
   for (const route of routes) {
     if (!found.has(route)) fail(`route ${route} missing from ${routeSource}`);
@@ -166,7 +163,12 @@ async function prepareBrowser(config) {
 
 async function applySteps(page, steps) {
   for (const step of steps) {
+    if (step.maxWidth && (page.viewportSize()?.width ?? Infinity) > step.maxWidth) continue;
     if (step.click) await page.locator(step.click).click();
+    else if (step.key) await page.keyboard.press(step.key);
+    else if (step.reload) await page.reload();
+    else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
+    else if (step.hidden) await page.locator(step.hidden).waitFor({ state: "hidden" });
     else if (step.fill) await page.locator(step.fill).fill(step.value);
     else if (step.press) await page.locator(step.press).press(step.value);
     else if (step.select) await page.locator(step.select).selectOption(step.value);

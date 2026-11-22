@@ -20,12 +20,7 @@ export interface Me {
   email: string;
   role: "owner" | "admin" | "support";
   seller_id: string;
-}
-
-let signedOut: (() => void) | null = null;
-
-export function onSignedOut(handler: () => void): void {
-  signedOut = handler;
+  seller_name: string;
 }
 
 async function send(method: "GET" | "POST" | "DELETE", path: string, body?: object) {
@@ -48,8 +43,8 @@ interface DashboardOps {
   };
 }
 
-type DashboardOpName = OpName | keyof DashboardOps;
-type DashboardInput<N extends DashboardOpName> = N extends keyof DashboardOps
+export type DashboardOpName = OpName | keyof DashboardOps;
+export type DashboardInput<N extends DashboardOpName> = N extends keyof DashboardOps
   ? DashboardOps[N]["input"]
   : N extends OpName
     ? Input<N>
@@ -70,12 +65,7 @@ export async function op<N extends DashboardOpName>(
   name: N,
   input: DashboardInput<N>,
 ): Promise<DashboardOutput<N>> {
-  try {
-    return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) signedOut?.();
-    throw error;
-  }
+  return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
 }
 
 export async function me(): Promise<Me | null> {

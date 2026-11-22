@@ -151,7 +151,7 @@ describe("rule-17: seller signup links", () => {
     );
     const cookie = setCookie.split(";")[0] ?? "";
     expect(await (await request("/app/me", undefined, enabled, { Cookie: cookie })).json()).toEqual(
-      { email, role: "owner", seller_id: row?.seller_id },
+      { email, role: "owner", seller_id: row?.seller_id, seller_name: sellerName },
     );
 
     const brand = await request(

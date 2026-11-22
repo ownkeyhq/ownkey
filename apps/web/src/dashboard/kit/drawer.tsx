@@ -1,6 +1,7 @@
 import {
   createContext,
   type FormEventHandler,
+  type ReactElement,
   type ReactNode,
   useContext,
   useLayoutEffect,
@@ -12,16 +13,8 @@ import { cn } from "../lib/utils.ts";
 import { CloseButton } from "./button.tsx";
 import { Back } from "./navigation.tsx";
 
-export type DrawerView = {
-  title: string;
-  children: ReactNode;
-  lead?: ReactNode;
-  footer?: ReactNode;
-  onSubmit?: FormEventHandler<HTMLFormElement>;
-};
-
 const DrawerViewContext = createContext<{
-  replace: (view: DrawerView) => void;
+  replace: (view: ReactElement) => void;
   back: () => void;
 } | null>(null);
 
@@ -47,13 +40,13 @@ export function Drawer({ open = true, ...props }: DrawerProps) {
 }
 
 function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: DrawerProps) {
-  const [view, setView] = useState<DrawerView | null>(null);
+  const [view, setView] = useState<ReactElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const formOpener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLDivElement>(null);
 
-  function replace(next: DrawerView) {
+  function replace(next: ReactElement) {
     if (!view)
       formOpener.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -106,50 +99,22 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
             opener.current.focus({ preventScroll: true });
           }}
         >
-          <header
-            className={cn(
-              "flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4",
-              view === null && "max-[760px]:pt-5",
-            )}
-          >
-            {view ? (
-              <div className="basis-full">
-                <Back onClick={back}>Back</Back>
-              </div>
-            ) : null}
-            <SheetTitle
-              className={cn(
-                "min-w-0 font-normal tracking-[-0.022em] text-pretty wrap-anywhere",
-                view
-                  ? "flex-1 pt-[3px] text-[22px] leading-[1.5]"
-                  : "flex-[1_1_240px] text-[22px] leading-[1.25]",
-              )}
-            >
-              {view ? (
-                view.title
-              ) : (
-                <>
-                  <span className="after:content-['.']">{title}</span>
-                  {rest ? <span className="ok-text-links text-muted"> {rest}</span> : null}
-                </>
-              )}
-            </SheetTitle>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {actions ? (
-                <div
-                  hidden={view !== null}
-                  className="flex-wrap items-center gap-2 [&:not([hidden])]:flex"
-                >
-                  {actions}
-                </div>
-              ) : null}
-              <CloseButton onClick={close} />
-            </div>
-          </header>
           <div
             hidden={view !== null}
             className="ok-drawer-detail min-h-0 flex-1 flex-col [&:not([hidden])]:flex"
           >
+            <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4 max-[760px]:pt-5">
+              {!view ? (
+                <SheetTitle className="min-w-0 flex-[1_1_240px] text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
+                  <span className="after:content-['.']">{title}</span>
+                  {rest ? <span className="ok-text-links text-muted"> {rest}</span> : null}
+                </SheetTitle>
+              ) : null}
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {actions}
+                <CloseButton onClick={close} />
+              </div>
+            </header>
             {tabs ? <div className="shrink-0 pr-5 pl-7 max-[760px]:px-4">{tabs}</div> : null}
             <div
               className={cn(
@@ -163,7 +128,7 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
           </div>
           {view ? (
             <div ref={form} className="flex min-h-0 flex-1 flex-col">
-              <FormView view={view} />
+              {view}
             </div>
           ) : null}
         </SheetContent>
@@ -172,21 +137,41 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
   );
 }
 
-function FormView({ view }: { view: DrawerView }) {
+export function DrawerForm({
+  title,
+  lead,
+  onSubmit,
+  footer,
+  children,
+}: {
+  title: string;
+  lead?: ReactNode;
+  onSubmit?: FormEventHandler<HTMLFormElement>;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const { back } = useDrawerView();
   const className = "flex min-h-0 flex-1 flex-col";
   const content = (
     <>
-      {view.lead ? (
-        <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{view.lead}</div>
-      ) : null}
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4">
+        <div className="basis-full">
+          <Back onClick={back}>Back</Back>
+        </div>
+        <SheetTitle className="min-w-0 flex-1 pt-[3px] text-[22px] leading-[1.5] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
+          {title}
+        </SheetTitle>
+        <CloseButton onClick={back} />
+      </header>
+      {lead ? <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{lead}</div> : null}
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-auto px-7 py-6 max-[760px]:px-4">
-        {view.children}
+        {children}
       </div>
-      {view.footer ? <Footer>{view.footer}</Footer> : null}
+      {footer ? <Footer>{footer}</Footer> : null}
     </>
   );
-  return view.onSubmit ? (
-    <form className={className} noValidate onSubmit={view.onSubmit}>
+  return onSubmit ? (
+    <form className={className} noValidate onSubmit={onSubmit}>
       {content}
     </form>
   ) : (

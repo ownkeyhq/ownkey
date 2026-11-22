@@ -12,6 +12,8 @@ import {
   signupRegistry,
   userAuth,
 } from "@ownkey/core";
+import { sellers } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
@@ -285,13 +287,23 @@ export function mountWeb(app: Hono<AppEnv>): void {
 
   app.get("/app/me", async (c) => {
     if (!onApp(c)) return notFound(c);
-    const user = await userAuth(
-      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-      sessionCookie(c),
-    );
+    const db = drizzle(c.env.DB);
+    const user = await userAuth({ d1: c.env.DB, db, now: () => new Date() }, sessionCookie(c));
     if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
+    const sellerId = user.auth.sellerId;
+    const seller = await db
+      .select({ name: sellers.name })
+      .from(sellers)
+      .where(eq(sellers.id, sellerId))
+      .get();
+    if (!seller) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
     c.header("Cache-Control", "no-store");
-    return c.json({ email: user.email, role: user.role, seller_id: user.auth.sellerId });
+    return c.json({
+      email: user.email,
+      role: user.role,
+      seller_id: sellerId,
+      seller_name: seller.name,
+    });
   });
 
   app.post("/app/ops/:name", async (c) => {

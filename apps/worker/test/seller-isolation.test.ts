@@ -134,7 +134,7 @@ async function dashboard(sellerId: string, label: "a" | "b") {
   const cookie = session.headers.get("Set-Cookie")?.split(";")[0];
   if (!cookie) throw new Error("The dashboard did not issue a session cookie");
   const me = await SELF.fetch(`${app}/app/me`, { headers: { Cookie: cookie } });
-  expect(await me.json()).toEqual({ seller_id: sellerId, email, role: "owner" });
+  expect(await me.json()).toMatchObject({ seller_id: sellerId, email, role: "owner" });
 
   return async (op: string, input: Record<string, unknown> = {}) => {
     const response = await SELF.fetch(`${app}/app/ops/${op}`, {

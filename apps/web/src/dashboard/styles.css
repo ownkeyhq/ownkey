@@ -1,7 +1,6 @@
 @import "tailwindcss" source("./");
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-@import "../shared/base.css" layer(base);
 
 :root {
   --bg: #ffffff;
@@ -28,11 +27,6 @@
   --row-pad: 13px;
   --stat-size: 36px;
   --title-size: 30px;
-  --bg-subtle: var(--subtle);
-  --text: var(--fg);
-  --text-muted: var(--muted);
-  --accent: var(--primary);
-  --accent-text: var(--primary-fg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -98,10 +92,6 @@
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
-}
-
-:is(.sign-in-page, .shell) .wordmark {
-  font-weight: 500;
 }
 
 @layer components {
@@ -226,6 +216,94 @@
     from {
       opacity: 0;
       transform: translateX(24px);
+    }
+  }
+}
+
+@layer components {
+  .sb-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100dvh;
+  }
+
+  .sb-wordmark {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+
+  .sb-desktop {
+    display: flex;
+  }
+
+  .sb-topbar {
+    display: none;
+  }
+
+  .sb-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 8px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+
+  .sb-nav-item:hover,
+  .sb-nav-item[aria-current="true"] {
+    color: var(--fg);
+  }
+
+  .sb-nav-item[aria-current="page"] {
+    background: var(--plate);
+    color: var(--fg);
+  }
+
+  .sb-nav-sub {
+    min-height: 30px;
+    padding-left: 34px;
+  }
+
+  .sb-shell kbd,
+  .ok-mobile-menu kbd,
+  .ok-palette kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font: 11px var(--mono);
+  }
+
+  @media (width < 760px) {
+    .sb-shell {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .sb-desktop {
+      display: none;
+    }
+
+    .sb-topbar {
+      display: flex;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ok-drawer.ok-mobile-menu {
+      animation-name: ok-slide-left;
+    }
+
+    .ok-palette {
+      animation: ok-fade 140ms ease-out;
+    }
+  }
+
+  @keyframes ok-slide-left {
+    from {
+      opacity: 0;
+      transform: translateX(-24px);
     }
   }
 }
