@@ -286,6 +286,36 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     },
   );
 
+  it("continues a hosted import after the storage migration without an explicit rerun", async () => {
+    await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+      .bind("2999-01-01T00:00:00.000Z", seller.sellerId)
+      .run();
+    await runUntilDone(ghostKit, ["catalog"]);
+    const migration = env.TEST_MIGRATIONS.find(({ name }) => name.startsWith("0023_"));
+    if (!migration) throw new Error("Storage migration is missing");
+    await env.DB.batch([
+      env.DB.prepare("DROP TABLE storage_reservations"),
+      env.DB.prepare("DROP INDEX release_assets_seller_idx"),
+    ]);
+    const run = () =>
+      api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+        connection: ghostKit,
+        parts: ["files"],
+      });
+    try {
+      expect(await run()).toMatchObject({
+        status: 503,
+        body: { error: { code: "storage_unavailable" } },
+      });
+    } finally {
+      await env.DB.batch(migration.queries.map((query) => env.DB.prepare(query)));
+    }
+    const resumed = await run();
+    expect(resumed).toMatchObject({ status: 200, body: { done: true } });
+    expect(resumed.body.runs[0].counts.files_imported).toBe(6);
+    expect(await count("release_assets")).toBe(2);
+  });
+
   it("refuses even a zero-byte import when a trial has expired", async () => {
     await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
       .bind("2000-01-01T00:00:00.000Z", seller.sellerId)

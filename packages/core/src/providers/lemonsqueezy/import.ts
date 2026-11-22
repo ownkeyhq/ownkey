@@ -700,7 +700,11 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
       const groupLimited = await importGroup(s, group, counts, planNames);
       if (groupLimited) limited = limitedBy(limited, groupLimited);
     } catch (error) {
-      if (error instanceof Refusal && error.status === 502) throw error;
+      if (
+        error instanceof Refusal &&
+        (error.status === 502 || error.code === "storage_unavailable")
+      )
+        throw error;
       for (const file of group) {
         report.failed.push({
           ls_file_id: file.id,
