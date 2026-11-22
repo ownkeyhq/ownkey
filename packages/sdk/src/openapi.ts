@@ -5662,6 +5662,7 @@ export interface operations {
         parameters: {
             query?: {
                 before?: string;
+                before_activity_at?: string;
                 limit?: number;
                 sort?: "activity";
             };

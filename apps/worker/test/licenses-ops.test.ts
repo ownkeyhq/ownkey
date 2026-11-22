@@ -570,30 +570,50 @@ describe("customers, payments and the match queue", () => {
       ),
     ]);
 
-    const activity = async (query: string) => {
-      const response = await api(seller.read, "GET", `/v1/customers?sort=activity&${query}`);
+    const activity = async (limit: number, before?: [string, string]) => {
+      const query = new URLSearchParams({ sort: "activity", limit: String(limit) });
+      if (before) {
+        query.set("before", before[0]);
+        query.set("before_activity_at", before[1]);
+      }
+      const response = await api(seller.read, "GET", `/v1/customers?${query}`);
       expect(response.status).toBe(200);
-      return response.body.customers.map((row: Json) => [row.id, row.activity_at]);
+      return response.body.customers.map((row: Json) => [row.id, row.activity_at]) as [
+        string,
+        string,
+      ][];
     };
     const defaultPage = await api(seller.read, "GET", "/v1/customers?limit=1");
     expect(defaultPage.status).toBe(200);
     expect(defaultPage.body.customers).toMatchObject([{ id: "cus_imported" }]);
     expect(defaultPage.body.customers[0]).not.toHaveProperty("activity_at");
-    expect(await activity("limit=200")).toEqual([
+    expect(await activity(200)).toEqual([
       ["cus_renewed", active],
       ["cus_registered", active],
       ["cus_imported", early],
     ]);
-    expect(await activity("limit=1")).toEqual([["cus_renewed", active]]);
-    expect(await activity("limit=1&before=cus_renewed")).toEqual([["cus_registered", active]]);
-    expect(await activity("limit=1&before=cus_registered")).toEqual([["cus_imported", early]]);
-    expect(await activity("limit=1&before=cus_imported")).toEqual([]);
-    expect(await activity("before=cus_foreign")).toEqual([]);
-    expect(await activity("before=cus_missing")).toEqual([]);
-    expect(await api(seller.read, "GET", "/v1/customers?sort=unknown")).toMatchObject({
-      status: 400,
-      body: { error: { code: "invalid_input" } },
-    });
+    expect(await activity(1)).toEqual([["cus_renewed", active]]);
+    expect(await activity(1, ["cus_renewed", active])).toEqual([["cus_registered", active]]);
+    expect(await activity(1, ["cus_registered", active])).toEqual([["cus_imported", early]]);
+    expect(await activity(1, ["cus_imported", early])).toEqual([]);
+    expect(await activity(50, ["cus_foreign", late])).toEqual([]);
+    expect(await activity(50, ["cus_missing", late])).toEqual([]);
+    for (const query of ["sort=unknown", "sort=activity&before=cus_registered"]) {
+      expect(await api(seller.read, "GET", `/v1/customers?${query}`)).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid_input" } },
+      });
+    }
+
+    const [, cursor] = await activity(2);
+    expect(cursor).toEqual(["cus_registered", active]);
+    await env.DB.prepare(
+      `INSERT INTO payments (id, seller_id, customer_id, connection_id, external_payment_id, kind, amount, currency, paid_at)
+       VALUES ('pay_later_renewal', ?, 'cus_registered', ?, 'later-renewal', 'renewal', 100, 'USD', ?)`,
+    )
+      .bind(seller.sellerId, connection, late)
+      .run();
+    expect(await activity(2, cursor)).toEqual([["cus_imported", early]]);
   });
 
   it("lists the match queue, unresolved by default", async () => {

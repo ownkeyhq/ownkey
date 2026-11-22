@@ -7,7 +7,7 @@ import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
-import { id, timestamps } from "./shared";
+import { id, isoTime, timestamps } from "./shared";
 
 const customerOut = z.object({
   id: z.string(),
@@ -35,13 +35,6 @@ function toCustomer(row: CustomerRow): z.input<typeof customerOut> {
   };
 }
 
-function activityDate(customer: Record<"id" | "sellerId" | "createdAt", SQLWrapper>) {
-  // SQLite can prefer the seller-wide paid-time index for MAX without statistics.
-  const latestPayment = sql`SELECT max(${payments.paidAt}) FROM ${payments} INDEXED BY payments_customer_idx
-    WHERE ${payments.customerId} = ${customer.id} AND ${payments.sellerId} = ${customer.sellerId}`;
-  return sql<string>`coalesce((${latestPayment}), ${customer.createdAt})`;
-}
-
 export async function findCustomer(ctx: OpContext, customerId: string): Promise<CustomerRow> {
   const [row] = await ctx.db
     .select()
@@ -57,11 +50,23 @@ export const customerOps = [
     name: "customers.list",
     summary: "List customers, newest registration first by default.",
     scope: "read",
-    input: z.object({
-      before: id("customer").optional().describe("id of the last customer of the previous page"),
-      limit: z.int().min(1).max(200).default(50),
-      sort: z.enum(["activity"]).optional().describe("Sort by latest activity, newest first."),
-    }),
+    input: z
+      .object({
+        before: id("customer").optional().describe("id of the last customer of the previous page"),
+        before_activity_at: isoTime
+          .optional()
+          .describe("When paging with sort=activity, the activity_at of the last customer."),
+        limit: z.int().min(1).max(200).default(50),
+        sort: z.enum(["activity"]).optional().describe("Sort by latest activity, newest first."),
+      })
+      .refine(
+        ({ before, before_activity_at, sort }) =>
+          (before_activity_at !== undefined) === (sort === "activity" && before !== undefined),
+        {
+          path: ["before_activity_at"],
+          message: "Required with before when sorting by activity.",
+        },
+      ),
     output: z.object({
       customers: z.array(
         customerOut.extend({
@@ -79,17 +84,17 @@ export const customerOps = [
           db,
           auth: { sellerId },
         } = ctx;
-        const activityAt = activityDate(customers);
-        const cursorCustomer = alias(customers, "cursor_customer");
+        // SQLite can prefer the seller-wide paid-time index for MAX without statistics.
+        const latestPayment = sql`SELECT max(${payments.paidAt}) FROM ${payments} INDEXED BY payments_customer_idx
+          WHERE ${payments.customerId} = ${customers.id} AND ${payments.sellerId} = ${customers.sellerId}`;
+        const activityAt = sql<string>`coalesce((${latestPayment}), ${customers.createdAt})`;
         const cursor =
           input.before === undefined
             ? undefined
             : db
-                .select({ activityAt: activityDate(cursorCustomer), id: cursorCustomer.id })
-                .from(cursorCustomer)
-                .where(
-                  and(eq(cursorCustomer.sellerId, sellerId), eq(cursorCustomer.id, input.before)),
-                );
+                .select({ activityAt: sql`${input.before_activity_at}`, id: customers.id })
+                .from(customers)
+                .where(and(eq(customers.sellerId, sellerId), eq(customers.id, input.before)));
         const rows = await db
           .select({ customer: customers, activityAt: activityAt.as("activity_at") })
           .from(customers)
