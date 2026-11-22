@@ -33,6 +33,7 @@ const nav = [
 const settingsNav = [
   ["/settings/brands", "Brands"],
   ["/settings/connections", "Connections"],
+  ["/settings/imports", "Imports"],
   ["/settings/api-keys", "API keys"],
 ] as const;
 

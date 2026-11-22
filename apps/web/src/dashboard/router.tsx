@@ -28,6 +28,7 @@ import { Products } from "./screens/products/index.tsx";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
+import { Imports } from "./screens/settings/imports/index.tsx";
 import { Shell } from "./shell/index.tsx";
 
 type Search = Record<string, unknown>;
@@ -263,6 +264,16 @@ const connectionsRoute = createRoute({
   validateSearch: drawerSearch,
   component: Connections,
 });
+const importsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/imports",
+  validateSearch: (search: Search) => ({
+    ...drawerSearch(search),
+    source: identifier(search.source),
+    job: identifier(search.job),
+  }),
+  component: Imports,
+});
 const apiKeysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/api-keys",
@@ -326,6 +337,7 @@ export const router = createRouter({
     settingsRoute,
     brandsRoute,
     connectionsRoute,
+    importsRoute,
     apiKeysRoute,
     signupRoute,
     signupConfirmRoute,

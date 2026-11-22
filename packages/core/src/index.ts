@@ -45,7 +45,6 @@ export { sweepEddSnapshots } from "./providers/edd/jobs";
 export {
   applyWebhook,
   eventIdOf,
-  PermanentError,
   parseWebhook,
   verifySignature,
 } from "./providers/lemonsqueezy/events";
@@ -55,6 +54,7 @@ export {
   parsePaddleClassicAlert,
 } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
+export { PermanentError } from "./providers/plan-changes";
 export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
 export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";

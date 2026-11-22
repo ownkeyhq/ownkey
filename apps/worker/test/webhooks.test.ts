@@ -875,3 +875,93 @@ describe("the queues, edge cases", () => {
     });
   });
 });
+
+describe("provider plan changes", () => {
+  beforeEach(async () => {
+    await buy();
+    await issue();
+  });
+
+  it.each([true, false])(
+    "applies the variant to an existing license without adding time (update first: %s)",
+    async (updateFirst) => {
+      if (!updateFirst) await subscribe();
+      const before = await license();
+      await deliver("subscription_updated", "subscriptions", "900", {
+        ...subscription("900", { updatedAt: "2026-06-01T00:00:00Z" }),
+        variant_id: variants.agency,
+      });
+      if (updateFirst) await subscribe();
+      await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 3 }));
+      expect(await license()).toMatchObject({
+        id: before.id,
+        key: before.key,
+        paid_until: before.paid_until,
+        plan_id: world.agency.id,
+        activation_limit: null,
+        locked_renewal_amount: 9900,
+      });
+    },
+  );
+
+  it("reports an unmapped variant and applies the change when the mapped event is replayed", async () => {
+    await subscribe();
+    const before = await license();
+    await deliver("subscription_updated", "subscriptions", "900", {
+      ...subscription("900", { updatedAt: "2026-06-01T00:00:00Z" }),
+      variant_id: 9999,
+    });
+    expect(await license()).toEqual(before);
+    const events = await env.DB.prepare(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription_updated'",
+    )
+      .bind(world.connection)
+      .first<{ id: string }>();
+    const path = `/v1/provider-events/${events?.id}`;
+    expect(await api(world.seller.admin, "GET", path)).toMatchObject({
+      status: 200,
+      body: { status: "failed", error: "Lemon Squeezy variant 9999 has no plan in Ownkey" },
+    });
+    expect(
+      await api(world.seller.admin, "POST", `/v1/plans/${world.agency.id}/provider-prices`, {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 9900,
+        currency: "USD",
+        interval: "year",
+        interval_count: 1,
+        external_price_id: "9999",
+      }),
+    ).toMatchObject({ status: 200 });
+    expect(await api(world.seller.admin, "POST", `${path}/replay`)).toMatchObject({ status: 200 });
+    await drain(world.connection);
+    expect(await api(world.seller.admin, "GET", path)).toMatchObject({
+      status: 200,
+      body: { status: "processed", error: null },
+    });
+    expect(await license()).toMatchObject({
+      id: before.id,
+      key: before.key,
+      paid_until: before.paid_until,
+      plan_id: world.agency.id,
+    });
+  });
+
+  it("applies later key limit changes using the current variant's plan", async () => {
+    await subscribe();
+    expect(
+      await api(world.seller.admin, "PATCH", `/v1/plans/${world.agency.id}`, {
+        activation_limit: 10,
+      }),
+    ).toMatchObject({ status: 200 });
+    await deliver("subscription_plan_changed", "subscriptions", "900", {
+      ...subscription("900", { updatedAt: "2026-06-01T00:00:00Z" }),
+      variant_id: variants.agency,
+    });
+    expect(await license()).toMatchObject({ plan_id: world.agency.id, activation_limit: 10 });
+    await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 3 }));
+    expect(await license()).toMatchObject({ activation_limit: 10, external_limit: 3 });
+    await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 20 }));
+    expect(await license()).toMatchObject({ activation_limit: 20, external_limit: 20 });
+  });
+});

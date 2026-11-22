@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   type ConnectionRow,
@@ -8,8 +8,10 @@ import {
   subscriptions,
 } from "../../db/schema";
 import { toHex } from "../../encoding";
+import { isoOf } from "../../licenses/dates";
 import { hasPaymentMoneyColumns, type Statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
+import { PermanentError, planChangeRecords } from "../plan-changes";
 import type { LemonSqueezy } from "./client";
 import {
   invoiceRecords,
@@ -25,8 +27,6 @@ import {
   type Scope,
   subscriptionRecords,
 } from "./records";
-
-export class PermanentError extends Error {}
 
 export interface LsWebhook {
   meta: { event_name: string; test_mode?: boolean };
@@ -200,7 +200,23 @@ export async function applyWebhook(
     if (event.data.type !== "subscriptions") {
       throw new PermanentError(`${name}: expected a subscription object`);
     }
-    return subscriptionRecords(s, parse(lsSubscription), null);
+    const sub = parse(lsSubscription);
+    const planChange =
+      name === "subscription_updated" || name === "subscription_plan_changed"
+        ? await planChangeRecords(
+            s,
+            {
+              subscriptionId: sub.id,
+              at: isoOf(sub.updated_at),
+              fallbackLicense: sql`(SELECT license_id FROM payments
+                WHERE connection_id = ${s.connectionId} AND external_payment_id = ${String(sub.order_id)}
+                  AND kind = 'new')`,
+            },
+            `Lemon Squeezy variant ${sub.variant_id}`,
+            () => planOfVariant(ctx, connection.id, String(sub.variant_id)),
+          )
+        : [];
+    return [...planChange, ...subscriptionRecords(s, sub, null)];
   }
   if (invoiceEvents.has(name)) {
     const invoice = parse(lsInvoice);

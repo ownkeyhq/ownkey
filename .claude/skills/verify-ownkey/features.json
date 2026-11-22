@@ -12,6 +12,7 @@
     "/settings",
     "/settings/brands",
     "/settings/connections",
+    "/settings/imports",
     "/settings/api-keys",
     "/signup",
     "/signup/confirm",
@@ -126,10 +127,11 @@
       "url": "^/overview$",
       "steps": [],
       "proof": [
-        "role=heading[name=/^Set up New Verification Seller.*0 of 3 steps done/]",
+        "role=heading[name=/^Set up New Verification Seller.*0 of 4 steps done/]",
         "ol >> a[href=\"/settings/brands\"]:text-is(\"Add brand\")",
         "ol >> a[href=\"/settings/connections\"]:text-is(\"Add connection\")",
-        "ol >> a[href=\"/products\"]:text-is(\"Create product\")"
+        "ol >> a[href=\"/products\"]:text-is(\"Create product\")",
+        "ol >> li:nth-child(4):last-child >> a[href=\"/settings/imports\"]:text-is(\"Open imports\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
@@ -138,6 +140,1235 @@
         "packages/core/src/ops/products.ts"
       ],
       "seller": "empty"
+    },
+    {
+      "id": "imports",
+      "title": "Show paused Lemon Squeezy imports",
+      "path": "/settings/brands",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Menu\"s]",
+          "maxWidth": 759
+        },
+        {
+          "click": "role=link[name=\"Imports\"s]"
+        }
+      ],
+      "proof": [
+        "role=heading[name=/^Imports/]",
+        "role=row >> text=\"Paused at Payments\"",
+        "section:has(h2:text-is(\"Lemon Squeezy\")) >> role=row >> text=\"Verification Workshop\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon",
+      "title": "Show import progress and history",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "wait": "role=dialog >> [role=progressbar]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
+        "role=dialog >> [role=progressbar][aria-valuenow=\"3\"][aria-valuemax=\"6\"]",
+        "role=dialog >> dl >> text=\"1,240 orders, 18 subscription payments\"",
+        "role=dialog >> text=\"starter.zip: no version and no stored file with its sha256\"",
+        "role=dialog >> role=heading[name=\"History\"s]",
+        "role=dialog >> tr:has-text(\"Lemon Squeezy could not be reached\") >> text=\"Failed\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-support",
+      "title": "Support can read progress with import controls disabled",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Continue import\")",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Dry run\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "imports-lemon-dry-run",
+      "title": "Dry run reports an unmatched product",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.lemonsqueezy.plan",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "catalog": {
+                  "store": {
+                    "id": "1002",
+                    "name": "Verification Workshop",
+                    "currency": "USD"
+                  },
+                  "products": [
+                    {
+                      "ls_product_id": "1",
+                      "name": "Aspect Magazine Theme",
+                      "slug": "aspect",
+                      "product": "aspect",
+                      "candidates": ["aspect"],
+                      "plans": [
+                        {
+                          "ls_variant_id": "10",
+                          "variant": "Standard",
+                          "status": "published",
+                          "plan_id": null,
+                          "name": "Standard",
+                          "activation_limit": 1,
+                          "interval": null,
+                          "downloads": "lifetime",
+                          "price_amount": 8900
+                        }
+                      ]
+                    },
+                    {
+                      "ls_product_id": "4",
+                      "name": "Support Package",
+                      "slug": "support-package",
+                      "product": null,
+                      "candidates": [],
+                      "plans": []
+                    }
+                  ]
+                },
+                "files": {
+                  "files": 7,
+                  "pending": 1,
+                  "variant_without_plan": 1,
+                  "bundle_variant": 0,
+                  "products": []
+                },
+                "records": {
+                  "customers": 1480,
+                  "orders": 1241,
+                  "subscription-invoices": 19,
+                  "subscriptions": 12,
+                  "license-keys": 640
+                }
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Dry run\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Dry run\"s]",
+        "role=dialog >> tr:has-text(\"Support Package\") >> text=\"No match\"",
+        "role=dialog >> tr:has-text(\"Aspect Magazine Theme\") >> text=\"1 plan, 1 new\"",
+        "role=dialog >> text=\"1 to import\"",
+        "role=dialog >> text=\"Products without a match are skipped with their plans, files and keys. Give the Ownkey product the same name or slug as in Lemon Squeezy, then run the dry run again.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-lemon-run",
+      "title": "Import continues after a provider countdown",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.lemonsqueezy.run",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "done": false,
+                "wait_seconds": null,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "running",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": null
+                  }
+                ]
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "done": false,
+                "wait_seconds": 2,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "running",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": null
+                  }
+                ]
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "done": true,
+                "wait_seconds": null,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "done",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifysubscriptions",
+                    "connection_id": "con_verifylemon",
+                    "part": "subscriptions",
+                    "status": "done",
+                    "counts": {
+                      "subscriptions_seen": 12
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifylicenses",
+                    "connection_id": "con_verifylemon",
+                    "part": "licenses",
+                    "status": "done",
+                    "counts": {
+                      "licenses_seen": 640,
+                      "activations_seen": 736
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Lemon Squeezy asked Ownkey to wait. Continuing in 2 s.\""
+        },
+        {
+          "shot": "waiting"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
+        "role=dialog >> role=status >> text=/^Imported /",
+        "role=dialog >> role=button[name=\"Import again\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-lemon-reload",
+      "title": "Pause the countdown and recover the paused import after reload",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.lemonsqueezy.run",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "done": false,
+                "wait_seconds": 2,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "running",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": null
+                  }
+                ]
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "done": false,
+                "wait_seconds": 2,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "running",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": null
+                  }
+                ]
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "done": true,
+                "wait_seconds": null,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "done",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifysubscriptions",
+                    "connection_id": "con_verifylemon",
+                    "part": "subscriptions",
+                    "status": "done",
+                    "counts": {
+                      "subscriptions_seen": 12
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifylicenses",
+                    "connection_id": "con_verifylemon",
+                    "part": "licenses",
+                    "status": "done",
+                    "counts": {
+                      "licenses_seen": 640,
+                      "activations_seen": 736
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Lemon Squeezy asked Ownkey to wait. Continuing in 2 s.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Pause\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Lemon Squeezy asked Ownkey to wait. Continuing in 2 s.\""
+        },
+        {
+          "reload": true
+        },
+        {
+          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
+        "role=dialog >> role=status >> text=/^Imported /",
+        "role=dialog >> role=button[name=\"Import again\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-lemon-retry",
+      "title": "Continue after an import request fails",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.lemonsqueezy.run",
+          "with": [
+            {
+              "status": 500,
+              "body": {
+                "error": {
+                  "code": "internal",
+                  "message": "Import request failed"
+                }
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "done": true,
+                "wait_seconds": null,
+                "runs": [
+                  {
+                    "id": "imp_verifypayments",
+                    "connection_id": "con_verifylemon",
+                    "part": "payments",
+                    "status": "done",
+                    "counts": {
+                      "orders_seen": 1241,
+                      "invoices_seen": 19
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifysubscriptions",
+                    "connection_id": "con_verifylemon",
+                    "part": "subscriptions",
+                    "status": "done",
+                    "counts": {
+                      "subscriptions_seen": 12
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  },
+                  {
+                    "id": "imp_verifylicenses",
+                    "connection_id": "con_verifylemon",
+                    "part": "licenses",
+                    "status": "done",
+                    "counts": {
+                      "licenses_seen": 640,
+                      "activations_seen": 736
+                    },
+                    "report": {
+                      "unmapped": [],
+                      "unplaced": [],
+                      "failed": []
+                    },
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=alert >> text=\"Something went wrong. Try again.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "hidden": "role=dialog >> role=alert"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
+        "role=dialog >> role=status >> text=/^Imported /",
+        "role=dialog >> role=button[name=\"Import again\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-lemon-connect",
+      "title": "Connect the Studio store as a legacy connection",
+      "path": "/settings/imports?brand=brd_verifystudio",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bid=con_[\\w-]+\\b).*$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Connect Lemon Squeezy\"s] >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Connect\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Enter the store ID, a number.\""
+        },
+        {
+          "wait": "role=dialog >> text=\"Paste the whole API key.\""
+        },
+        {
+          "fill": "role=dialog >> input[name=store_id]",
+          "value": "1004"
+        },
+        {
+          "fill": "role=dialog >> input[name=api_key]",
+          "value": "synthetic-verify-lemon-token"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Connect\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Start with a dry run. It reads the store and changes nothing.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Set legacy\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=/^Import from Lemon Squeezy.*store 1004$/]",
+        "role=dialog >> text=\"Start with a dry run. It reads the store and changes nothing.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-table",
+      "title": "List EDD stores beneath Lemon Squeezy",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=heading[name=\"Easy Digital Downloads\"s]",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=/^Verification Studio for Independent Publishers/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ]
+    },
+    {
+      "id": "imports-edd-source",
+      "title": "Open the seeded EDD source from its table row",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"verification-edd\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=/^Import from EDD.*verification-edd$/]",
+        "role=dialog >> input[type=file][accept=\".json,application/json\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ]
+    },
+    {
+      "id": "imports-edd-empty",
+      "title": "Offer Brands before adding an EDD store",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"No EDD store added\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=link[name=\"Open brands\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "seller": "empty"
+    },
+    {
+      "id": "imports-edd-add",
+      "title": "Register an EDD store and open its import drawer",
+      "path": "/settings/imports?brand=brd_verifyworkshop",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bsource=con_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=\"Add EDD store\"s] >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add store\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Use lowercase letters, numbers and dashes.\""
+        },
+        {
+          "fill": "role=dialog >> input[name=slug]",
+          "value": "verification-edd-add"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add store\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=/^Import from EDD.*verification-edd-add$/]",
+        "role=dialog >> input[type=file]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-run",
+      "title": "Import the synthetic EDD snapshot through the local Worker",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=heading[name=\"Preflight\"s]"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Sites\")) >> dd:text-is(\"2\")"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+        },
+        {
+          "wait": "role=dialog >> text=\"Orders not imported\""
+        },
+        {
+          "wait": "role=dialog >> text=\"test_order\""
+        },
+        {
+          "wait": "role=dialog >> dl >> text=\"Time left\""
+        },
+        {
+          "shot": "preflight"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished.\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-upload-retry",
+      "title": "Keep the selected envelope after an upload failure",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/uploads/imports.edd.upload?*",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "unavailable",
+                  "message": "Upload unavailable."
+                }
+              }
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Upload unavailable.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Try again\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Preflight\"s]",
+        "role=dialog >> role=button[name=\"Run import\"s]",
+        "role=dialog >> dl >> text=\"Time left\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-oversize",
+      "title": "Reject an EDD envelope over 10 MiB",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "oversize.json",
+              "size": 10485761
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=alert]:text-is(\"This file is larger than 10 MB.\")",
+        "role=dialog >> role=button[name=\"Upload\"s][disabled]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-expired",
+      "title": "Show an expired EDD job from its URL",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> [role=status] >> text=\"Expired\"",
+        "role=dialog >> text=\"This import expired. Ownkey deletes the file 24 hours after the import starts. Start a new import and upload the file again.\"",
+        "role=dialog >> role=button[name=\"Start a new import\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-unknown",
+      "title": "Start a new import after opening an unknown job",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifymissing",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This import was not found\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Start a new import\"s]"
+        }
+      ],
+      "proof": ["role=dialog >> input[type=file]"],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-reload",
+      "title": "Recover Worker progress after reloading during an EDD import",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "passthrough": true
+            },
+            {
+              "hold": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Importing payment history…\""
+        },
+        {
+          "shot": "running"
+        },
+        {
+          "reload": true
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "shot": "continued"
+        },
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "planning_failed",
+                  "message": "The EDD import could not advance"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"The EDD import could not advance\""
+        },
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-pause",
+      "title": "Pause after the current EDD slice and continue from saved progress",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "after": "role=dialog >> role=button[name=\"Pausing…\"s][disabled]",
+              "passthrough": true
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [{ "fixture": "edd-envelope" }]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Pause\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "shot": "paused"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-reopen",
+      "title": "Close a paused EDD import and reopen its store to continue",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "after": "role=dialog >> role=button[name=\"Pausing…\"s][disabled]",
+              "passthrough": true
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Pause\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Close\"s]"
+        },
+        {
+          "click": "tr:has-text(\"verification-edd\") >> nth=0"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": ["role=dialog >> role=button[name=\"Continue import\"s]"],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-plan-retry",
+      "title": "Try a failed EDD preflight again on the same job",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.plan",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "planning_failed",
+                  "message": "The EDD import preflight could not finish"
+                }
+              }
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"The EDD import preflight could not finish\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Try again\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Run import\"s]",
+        "role=dialog >> role=heading[name=\"Preflight\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-support-job",
+      "title": "Support opens an EDD job link",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_verifyeddexpired\\b).+$",
+      "steps": [],
+      "proof": ["role=dialog >> text=\"Only an owner or admin can open EDD imports\""],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "imports-edd-support-table",
+      "title": "Show EDD stores with registration disabled for support",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][title^=\"View only.\"]:has-text(\"Add EDD store\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "imports-edd-support-upload",
+      "title": "Disable EDD uploads for support",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> input[type=file]:disabled",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Upload\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
     },
     {
       "id": "customers",
