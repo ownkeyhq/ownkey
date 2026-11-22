@@ -51,8 +51,16 @@ const periodOut = z.object({
   interval: interval.nullable(),
   interval_count: z.int().nullable(),
   voided_at: z.string().nullable(),
+  origin: z
+    .enum(["payment", "manual", "edd_import", "lemonsqueezy_import"])
+    .describe("What created the period: a payment, a person, or an import"),
   ...timestamps,
 });
+
+const importOrigins: Record<string, "edd_import" | "lemonsqueezy_import"> = {
+  edd: "edd_import",
+  lemonsqueezy: "lemonsqueezy_import",
+};
 
 const activationOut = z.object({
   id: z.string(),
@@ -230,6 +238,7 @@ async function licenseDetail(
     .limit(1);
   if (!found) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
   const { row, state } = found;
+  const importedPeriod = `per_${row.id.slice(4)}`;
   const [periodRows, activationRows, subscriptionRows, renewal] = await Promise.all([
     ctx.db
       .select({
@@ -269,6 +278,9 @@ async function licenseDetail(
       interval: p.interval,
       interval_count: p.intervalCount,
       voided_at: p.voidedAt,
+      origin: p.paymentId
+        ? "payment"
+        : (p.id === importedPeriod && importOrigins[row.source]) || "manual",
       created_at: p.createdAt,
       updated_at: p.updatedAt,
     })),
