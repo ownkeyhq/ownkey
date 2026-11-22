@@ -129,6 +129,401 @@
       "code": ["apps/web/src/dashboard/screens/activity/**"]
     },
     {
+      "id": "products-list",
+      "title": "See products, plan counts and the latest release",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [],
+      "proof": [
+        "tr:has-text(\"Publisher Bundle\") >> text=\"2.1.0-beta.1\"",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"Beta\"",
+        "tr:has-text(\"Studio Themes\") >> text=\"0\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "product-drawer-overview",
+      "title": "Open the bundle overview",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle$",
+      "steps": [
+        {
+          "click": "role=button[name=/Publisher Bundle.*publisher-bundle/]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"VERIFY\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Key prefix\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "product-drawer-plans",
+      "title": "See bundle grants and provider prices",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=button[name=\"Plans\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Publisher Annual\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Layout Blocks\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Studio Themes\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"USD 129.00\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=table >> svg[aria-hidden=true] >> nth=0"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "product-drawer-releases",
+      "title": "See the bundle releases",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=button[name=\"Releases\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"2.1.0-beta.1\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Yanked\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "product-release-assets",
+      "title": "Expand a release with a plan-only asset",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "hidden": "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"publisher-bundle.zip\""
+        },
+        {
+          "click": "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=button[name=\"2.0.0\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> button[aria-expanded=true]:has-text(\"2.0.0\")",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> li:has-text(\"publisher-bundle.zip\") >> text=\"4 KB · Only Publisher Annual\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> li:has-text(\"publisher-bundle.zip\") >> div:has(> span:text-is(\"publisher.zip\")):has-text(\"Replaces\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "product-no-plans",
+      "title": "Read a product with no plans",
+      "path": "/products?id=prd_verifythemes&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifythemes&tab=plans$",
+      "steps": [],
+      "proof": "role=dialog[name=/^Studio Themes\\.?$/] >> text=\"No plans yet\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "products-empty",
+      "title": "See the first-run product message",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [],
+      "proof": [
+        "text=\"No products yet\"",
+        "text=\"Create products with the CLI or the API for now.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "empty",
+      "role": "owner"
+    },
+    {
+      "id": "events-list",
+      "title": "See provider events and silent processed status",
+      "path": "/events",
+      "route": "/events",
+      "url": "^/events$",
+      "steps": [],
+      "proof": [
+        "main >> role=table >> tr:has-text(\"order.paid\"):not(:has-text(\"Processed\"))",
+        "main >> role=table >> tr:has-text(\"subscription_updated\") >> text=\"Failed\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "events-failed",
+      "title": "Filter by Failed and reload the URL",
+      "path": "/events",
+      "route": "/events",
+      "url": "^/events\\?status=failed$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Status\"s]"
+        },
+        {
+          "click": "role=option[name=\"Failed\"s]"
+        },
+        {
+          "hidden": "main >> role=table >> text=\"order.paid\""
+        },
+        {
+          "reload": true
+        },
+        {
+          "hidden": "main >> role=table >> text=\"subscription.updated\""
+        }
+      ],
+      "proof": [
+        "main >> role=table >> text=\"subscription_updated\"",
+        "main >> role=table >> text=\"subscription_payment_succeeded\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "event-drawer",
+      "title": "Read the failed event and its error",
+      "path": "/events?status=failed",
+      "route": "/events",
+      "url": "^/events\\?(?=.*status=failed)(?=.*id=evt_verifyfailed2).+$",
+      "steps": [
+        {
+          "click": "role=button[name=/^subscription_updated/]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^subscription_updated\\.?$/] >> text=\"Why it failed\"",
+        "role=dialog[name=/^subscription_updated\\.?$/] >> text=\"Synthetic customer mapping error\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "event-replay",
+      "title": "Replay a failed event and show its updated status",
+      "path": "/events?status=failed&id=evt_verifyfailed2",
+      "route": "/events",
+      "url": "^/events\\?status=failed&id=evt_verifyfailed2$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^subscription_updated\\.?$/] >> role=button[name=\"Replay event\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^subscription_updated\\.?$/] >> [aria-live=polite] >> text=/^(Pending|Processed)$/",
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "event-replay-support",
+      "title": "Support sees the disabled Replay event action",
+      "path": "/events?status=failed&id=evt_verifyfailed2",
+      "route": "/events",
+      "url": "^/events\\?status=failed&id=evt_verifyfailed2$",
+      "steps": [],
+      "proof": [
+        "role=dialog[name=/^subscription_updated\\.?$/] >> button[disabled]:has-text(\"Replay event\")",
+        "role=dialog[name=/^subscription_updated\\.?$/] >> text=\"View only. Ask an owner or admin to make changes.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "events-empty",
+      "title": "See where events come from for an empty seller",
+      "path": "/events",
+      "route": "/events",
+      "url": "^/events$",
+      "steps": [],
+      "proof": ["text=\"No events yet\"", "main >> role=link[name=\"Connections\"s]"],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "seller": "empty",
+      "role": "owner"
+    },
+    {
+      "id": "match-queue-open",
+      "title": "See the open subscriptions and readable reasons",
+      "path": "/match-queue",
+      "route": "/match-queue",
+      "url": "^/match-queue$",
+      "steps": [
+        {
+          "hidden": "text=\"mtq_verifyresolved\""
+        }
+      ],
+      "proof": ["main >> text=\"No license found\"", "main >> text=\"Several licenses match\""],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ]
+    },
+    {
+      "id": "match-queue-resolved",
+      "title": "Filter to resolved subscriptions",
+      "path": "/match-queue",
+      "route": "/match-queue",
+      "url": "^/match-queue\\?resolved=true$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Status\"s]"
+        },
+        {
+          "click": "role=option[name=\"Resolved\"s]"
+        },
+        {
+          "hidden": "text=\"mtq_verifyopen1\""
+        }
+      ],
+      "proof": "text=\"mtq_verifyresolved\"",
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ]
+    },
+    {
+      "id": "match-item-drawer",
+      "title": "Read the subscription and its candidate licenses",
+      "path": "/match-queue",
+      "route": "/match-queue",
+      "url": "^/match-queue\\?id=mtq_verifyopen1$",
+      "steps": [
+        {
+          "click": "role=button[name=/^mtq_verifyopen1/]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"Several licenses match\"",
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"Previous provider\"",
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"verify-previous-subscription\"",
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"•••• O-01\"",
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> li:has-text(\"•••• O-01\") >> text=\"Buyer 01\"",
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"Publisher Annual\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ]
+    },
+    {
+      "id": "match-queue-empty",
+      "title": "See what enters an empty match queue",
+      "path": "/match-queue",
+      "route": "/match-queue",
+      "url": "^/match-queue$",
+      "steps": [],
+      "proof": [
+        "text=\"Nothing to match\"",
+        "text=\"Subscriptions appear here when Ownkey cannot tell which license they renew.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "empty",
+      "role": "owner"
+    },
+    {
       "id": "settings",
       "title": "Settings opens Brands",
       "path": "/",
@@ -491,7 +886,7 @@
       "proof": [
         "role=dialog[name=/^Buyer 01\\.?$/] >> role=columnheader[name=\"Pre-tax amount\"s]",
         "role=dialog[name=/^Buyer 01\\.?$/] >> :text-is(\"USD 122.80\"):visible",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"USD 2.00\"",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"−USD 2.00\"",
         "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"••••\""
       ],
       "code": [

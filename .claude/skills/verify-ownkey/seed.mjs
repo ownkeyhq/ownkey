@@ -418,18 +418,29 @@ function fixtures() {
       error,
       attempts: status === "pending" ? 0 : 1,
       processed_at: status === "processed" ? received_at : null,
-      body: JSON.stringify({ type, synthetic: true }),
+      body: JSON.stringify(
+        id === "evt_verifyfailed2"
+          ? {
+              meta: { event_name: type, test_mode: true },
+              data: { type: "subscriptions", id: "verify-replay", attributes: {} },
+            }
+          : { type, synthetic: true },
+      ),
     });
   }
   for (const [id, resolved_license_id, reason] of [
-    ["mtq_verifyopen1", null, "More than one candidate"],
-    ["mtq_verifyopen2", null, "Customer reference missing"],
+    ["mtq_verifyopen1", null, "multiple_candidates"],
+    ["mtq_verifyopen2", null, "no_license"],
     ["mtq_verifyresolved", license, "Matched to a synthetic license"],
   ]) {
     owned("match_queue", id, {
       connection_id: polar,
       external_subscription_id: id,
-      payload: { synthetic: true },
+      payload: {
+        provider: "polar",
+        old_provider: "lemonsqueezy",
+        old_subscription_id: "verify-previous-subscription",
+      },
       reason,
       candidates: [license, "lic_verify02"],
       resolved_license_id,

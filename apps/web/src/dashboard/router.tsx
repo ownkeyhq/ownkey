@@ -61,12 +61,12 @@ function customerSearch(search: Search): CustomerSearch {
 
 type ProductSearch = {
   id?: string | undefined;
-  tab?: "plans" | "releases" | "settings" | undefined;
+  tab?: "overview" | "plans" | "releases" | undefined;
 };
 
 function productSearch(search: Search): ProductSearch {
   const drawer = drawerSearch(search);
-  const tab = drawer.id && oneOf(search.tab, ["plans", "releases", "settings"]);
+  const tab = drawer.id && oneOf(search.tab, ["overview", "plans", "releases"]);
   return { ...drawer, ...(tab && { tab }) };
 }
 
@@ -174,34 +174,19 @@ const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
   validateSearch: productSearch,
-  component: () => (
-    <>
-      <Products />
-      <RouteDrawer title="Product" />
-    </>
-  ),
+  component: Products,
 });
 const eventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/events",
   validateSearch: eventSearch,
-  component: () => (
-    <>
-      <Events />
-      <RouteDrawer title="Event" />
-    </>
-  ),
+  component: Events,
 });
 const matchQueueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/match-queue",
   validateSearch: matchSearch,
-  component: () => (
-    <>
-      <MatchQueue />
-      <RouteDrawer title="Match" />
-    </>
-  ),
+  component: MatchQueue,
 });
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,

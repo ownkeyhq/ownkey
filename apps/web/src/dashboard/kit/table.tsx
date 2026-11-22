@@ -1,5 +1,5 @@
-import { ChevronRight } from "lucide-react";
-import { type Key, type ReactNode, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, type Key, type ReactNode, useState } from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -7,16 +7,21 @@ export type TableColumn = { key: Key; label: ReactNode; className?: string; wide
 export type TableRow = {
   key: Key;
   cells: readonly ReactNode[];
-} & ({ href?: string; onOpen?: never } | { href?: never; onOpen: () => void });
+} & (
+  | { href?: string; onOpen?: never; disclosure?: never }
+  | { href?: never; onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+);
 
 export function Table({
   head,
   rows,
   chevron = false,
+  openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
   rows: readonly TableRow[];
   chevron?: boolean;
+  openColumn?: Key;
 }) {
   return (
     <div className="max-w-full overflow-x-auto">
@@ -43,48 +48,64 @@ export function Table({
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ key, cells, href, onOpen }) => (
-            <tr key={key} className="relative">
-              {head.map(({ key, className, wide }, index) => (
-                <td
-                  key={key}
-                  className={cn(
-                    "border-b border-border py-(--row-pad) pr-4 align-middle last:pr-0",
-                    wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
-                    className,
-                  )}
-                >
-                  {index !== 0 ? (
-                    cells[index]
-                  ) : href !== undefined ? (
-                    <a href={href} className="ok-row-link block min-w-0 text-left font-medium">
-                      {cells[index]}
-                    </a>
-                  ) : onOpen ? (
-                    <button
-                      type="button"
-                      onClick={onOpen}
-                      className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
+          {rows.map(({ key, cells, href, onOpen, disclosure }) => {
+            const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
+            return (
+              <Fragment key={key}>
+                <tr className="relative">
+                  {head.map(({ key, className, wide }, index) => (
+                    <td
+                      key={key}
+                      className={cn(
+                        "border-b border-border py-(--row-pad) pr-4 align-middle last:pr-0",
+                        wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
+                        className,
+                      )}
                     >
-                      {cells[index]}
-                    </button>
-                  ) : (
-                    cells[index]
-                  )}
-                </td>
-              ))}
-              {chevron ? (
-                <td
-                  className="ok-row-chevron w-[1%] border-b border-border pl-2 text-muted"
-                  aria-hidden="true"
-                >
-                  {href !== undefined || onOpen ? (
-                    <ChevronRight size={14} strokeWidth={1.5} />
+                      {key !== openColumn ? (
+                        cells[index]
+                      ) : href !== undefined ? (
+                        <a href={href} className="ok-row-link block min-w-0 text-left font-medium">
+                          {cells[index]}
+                        </a>
+                      ) : onOpen ? (
+                        <button
+                          type="button"
+                          onClick={onOpen}
+                          aria-expanded={disclosure?.expanded}
+                          className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
+                        >
+                          {cells[index]}
+                        </button>
+                      ) : (
+                        cells[index]
+                      )}
+                    </td>
+                  ))}
+                  {chevron ? (
+                    <td
+                      className="ok-row-chevron w-[1%] border-b border-border pl-2 text-muted"
+                      aria-hidden="true"
+                    >
+                      {href !== undefined || onOpen ? (
+                        <Chevron size={14} strokeWidth={1.5} />
+                      ) : null}
+                    </td>
                   ) : null}
-                </td>
-              ) : null}
-            </tr>
-          ))}
+                </tr>
+                {disclosure?.expanded ? (
+                  <tr>
+                    <td
+                      colSpan={head.length + Number(chevron)}
+                      className="border-b border-border py-4"
+                    >
+                      {disclosure.content}
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>
