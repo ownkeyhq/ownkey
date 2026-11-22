@@ -40,7 +40,7 @@ export const parts = [
   "licenses",
 ] as const;
 export type Part = (typeof parts)[number];
-const fileRef = "lemonsqueezy.file";
+export const lemonSqueezyFileRef = "lemonsqueezy.file";
 const downloadHost = "https://app.lemonsqueezy.com/";
 const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
 const downloadHosts = /^([a-z0-9-]+\.)*(lemonsqueezy\.com|amazonaws\.com)$/;
@@ -137,12 +137,13 @@ function planFields(product: LsProduct, variant: LsVariant, currency: string) {
 
 async function mappedVariants(
   s: Session,
-): Promise<Map<string, { planId: string; productId: string }>> {
+): Promise<Map<string, { planId: string; productId: string; bundle: boolean }>> {
   const rows = await s.ctx.db
     .select({
       variantId: providerPrices.externalPriceId,
       planId: providerPrices.planId,
       productId: plans.productId,
+      kind: plans.kind,
     })
     .from(providerPrices)
     .innerJoin(plans, eq(plans.id, providerPrices.planId))
@@ -150,7 +151,10 @@ async function mappedVariants(
   return new Map(
     rows
       .filter((r) => r.variantId !== null)
-      .map((r) => [r.variantId as string, { planId: r.planId, productId: r.productId }]),
+      .map((r) => [
+        r.variantId as string,
+        { planId: r.planId, productId: r.productId, bundle: r.kind === "bundle" },
+      ]),
   );
 }
 
@@ -258,26 +262,33 @@ async function listFiles(s: Session) {
   const mapped = await mappedVariants(s);
   const files: PendingFile[] = [];
   const skipped: LsFile[] = [];
+  const bundled: LsFile[] = [];
   for (const product of lsProducts) {
     for (const variant of product.variants) {
       const target = mapped.get(variant.id);
       for (const file of await fetchFiles(s.client, variant.id)) {
-        if (target) files.push({ ...file, lsProductId: product.id, ...target });
-        else skipped.push(file);
+        if (!target) skipped.push(file);
+        else if (target.bundle) bundled.push(file);
+        else files.push({ ...file, lsProductId: product.id, ...target });
       }
     }
   }
   const seen = await s.ctx.db
     .select({ externalId: externalRefs.externalId })
     .from(externalRefs)
-    .where(and(eq(externalRefs.connectionId, s.connection.id), eq(externalRefs.kind, fileRef)));
+    .where(
+      and(
+        eq(externalRefs.connectionId, s.connection.id),
+        eq(externalRefs.kind, lemonSqueezyFileRef),
+      ),
+    );
   const done = new Set(seen.map((r) => r.externalId));
-  return { files, skipped, done };
+  return { files, skipped, bundled, done };
 }
 
 export async function planFiles(s: Session) {
-  const { files, skipped, done } = await listFiles(s);
-  const all = [...files, ...skipped];
+  const { files, skipped, bundled, done } = await listFiles(s);
+  const all = [...files, ...skipped, ...bundled];
   const byProduct = new Map<
     string,
     { files: number; pending: number; versions: Set<string>; draft: number; unversioned: number }
@@ -299,8 +310,9 @@ export async function planFiles(s: Session) {
   }
   return {
     files: all.length,
-    pending: all.filter((f) => !done.has(f.id)).length,
+    pending: [...files, ...skipped].filter((f) => !done.has(f.id)).length,
     variant_without_plan: skipped.length,
+    bundle_variant: bundled.length,
     products: [...byProduct.entries()].map(([productId, p]) => ({
       product_id: productId,
       files: p.files,
@@ -533,7 +545,7 @@ async function recordRefs(
     id: newId("xrf"),
     sellerId: s.ctx.auth.sellerId,
     connectionId: s.connection.id,
-    kind: fileRef,
+    kind: lemonSqueezyFileRef,
     externalId: r.fileId,
     targetId: r.assetId,
     note: r.note,
@@ -650,7 +662,8 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 }
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
-  const { files, done } = await listFiles(s);
+  const { files, bundled, done } = await listFiles(s);
+  if (bundled.length > 0) counts.files_skipped_bundle = bundled.length;
   const pending = files.filter((f) => !done.has(f.id));
   const planRows = await s.ctx.db
     .select({ id: plans.id, name: plans.name })

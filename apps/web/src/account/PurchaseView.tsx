@@ -148,6 +148,7 @@ export function PurchaseView({
           {bundle ? (
             <BundleDownloads
               downloads={bundle}
+              heading="h2"
               busy={busy}
               disabled={busy !== null}
               onDownload={download}
@@ -177,7 +178,7 @@ export function PurchaseView({
               : "The ZIP is currently unavailable."}
         </p>
       )}
-      {available && (
+      {available && (bundle === null || bundle.some((file) => file.source === "included")) && (
         <div>
           <h2>Install</h2>
           <p className="muted wrap" style={{ whiteSpace: "pre-wrap" }}>
