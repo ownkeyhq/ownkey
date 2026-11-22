@@ -139,7 +139,13 @@ export async function deliverSignupLink(
       throw new Error("email sending is not set up");
     const code = await open(ctx.linkKey, message.sealedLink, message.signupId);
     const link = `${ctx.appOrigin}/signup/confirm#ownkey_code=${code}`;
-    const rendered = loginLink({ brandName: "Ownkey", link, signup: true });
+    const rendered = loginLink({
+      brandName: "Ownkey",
+      recipient: row.email,
+      accountUrl: ctx.appOrigin,
+      link,
+      kind: "signup",
+    });
     await ctx.mailer.send({
       from: { email: ctx.emailFrom, name: "Ownkey" },
       to: row.email,

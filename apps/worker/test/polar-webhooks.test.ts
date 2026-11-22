@@ -827,7 +827,7 @@ describe("a new purchase on Polar", () => {
     const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
     expect(message.html).toContain(`href="${accountUrl}"`);
     expect(message.text).toContain(accountUrl);
-    for (const body of [message.text, message.html]) {
+    for (const body of [message.text, message.html.replaceAll("<wbr>", "")]) {
       expect(body).toContain("Sign in with the email address you used at checkout.");
       expect(body).toContain("download your files from the account page.");
       expect(body).toContain("If your product asks for a license key after installation");

@@ -13,7 +13,7 @@ the account page (`apps/worker/test/web-assets.test.ts`).
   In the spirit of polar.sh (quiet surfaces, strong type, one dark primary action), not a copy
   of it: no brand marks, illustrations or color of theirs.
 - Content leads. A screen shows the fewest elements that finish its task; no decoration,
-  no icon tiles, no gradients, no shadows beyond a 1px border and the focus ring.
+  no icon tiles, no gradients. Shadows distinguish raised surfaces.
 - The account page belongs to the brand: its logo and `brands.colors.primary` replace the
   Ownkey accent. Nothing else of the brand is themed, so every brand stays readable.
 - The dashboard looks like the same product as `www.ownkey.dev`: its tokens, Geist type,
@@ -37,6 +37,12 @@ CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overrid
 | `--frame` | `#ffffff` | `#18181b` | menus, palette, dialogs |
 | `--subtle` | `#f7f7f8` | `#1c1c1f` | notices, the key plate, filled inputs |
 | `--hover` | `#f4f4f5` | `#232327` | row and menu-item hover, the current nav item |
+| `--well` | `#f0f0f2` | `#1f1f23` | inset surfaces |
+| `--ring` | `rgb(0 0 0 / 8%)` | `rgb(255 255 255 / 12%)` | 0.5px outline around raised surfaces |
+| `--shadow-strength` | `1` | `6` | multiplier for shadow opacity |
+| `--shadow-xs` | 1px and 2px offsets | same offsets | small elevation token |
+| `--shadow-md` | 2px and 8px offsets | same offsets | menus, select content, popovers, tooltips, palette |
+| `--shadow-lg` | 4px and 16px offsets | same offsets | dialogs, drawers, sheets |
 | `--primary` | `#0b0b0c` | `#f4f4f5` | primary button, focus ring |
 | `--primary-fg` | `#ffffff` | `#0b0b0c` | text on the primary |
 | `--ok` | `#137a3d` | `#4ade80` | valid, paid |
@@ -64,6 +70,10 @@ Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 48px, `--gap-s
 The kit is `apps/web/src/dashboard/kit/`, on shadcn/ui primitives in `components/ui/`. A screen
 uses the kit and adds no parallel component.
 
+- Raised surfaces use the 0.5px ring and a two-layer shadow without a border. Use
+  `shadow-raised-md` for menus, select content, popovers, tooltips and the palette, and
+  `shadow-raised-lg` for dialogs, drawers and sheets. In forced-colors mode, a system outline
+  marks their edges. Cards, tables and settings rows stay flat with 1px borders or dividers.
 - Heading: two-tone. The lead is `--fg`, an optional rest is `--muted`, and a title ends with a
   period ("Customers.").
 - Buttons: primary (pill, `--primary` fill), secondary (1px border), ghost, danger (text in

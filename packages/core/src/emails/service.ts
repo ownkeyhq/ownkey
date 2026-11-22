@@ -1,11 +1,17 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { accountUrlOf, purchaseAccountUrl } from "../account/brand";
-import { purchaseEmailUrl } from "../account/purchase";
+import {
+  accountUrlOf,
+  buyerStorefront,
+  hostedAccountUrl,
+  purchaseAccountUrl,
+} from "../account/brand";
+import { purchaseEmailLink } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
+import { withProductInstructions } from "../ops/shared";
 import { licenseIssued, loginLink, purchaseReady, type Rendered } from "./templates";
 
 interface SellerMailMessage {
@@ -91,52 +97,72 @@ export async function queueLoginLink(
   return true;
 }
 
+async function emailAccountUrl(ctx: OpContext, brand: typeof brands.$inferSelect): Promise<string> {
+  const storefront = buyerStorefront(brand);
+  if (storefront !== null) return storefront.accountUrl;
+  if (purchaseAccountUrl(brand) !== null) return hostedAccountUrl(ctx, brand);
+  return accountUrlOf(ctx, brand);
+}
+
 async function render(
   ctx: OpContext,
   row: typeof emails.$inferSelect,
   message: SellerMailMessage,
   brand: typeof brands.$inferSelect | undefined,
 ): Promise<Rendered> {
+  const identity = {
+    brandName: brand?.name ?? "Ownkey",
+    primary: brand?.colors?.primary,
+    replyTo: brand?.fromEmail,
+    recipient: row.to,
+    accountUrl: brand ? await emailAccountUrl(ctx, brand) : ctx.appOrigin,
+  };
   if (row.template === "license_issued") {
-    if (row.licenseId === null || !brand)
+    const licenseId = row.licenseId;
+    if (licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
-    const [license] = await ctx.db
-      .select({ license: licenses, productName: products.name, planKind: plans.kind })
-      .from(licenses)
-      .innerJoin(products, eq(products.id, licenses.productId))
-      .innerJoin(plans, eq(plans.id, licenses.planId))
-      .where(
-        and(
-          eq(licenses.id, row.licenseId),
-          eq(licenses.sellerId, row.sellerId),
-          eq(products.sellerId, row.sellerId),
-          eq(products.brandId, brand.id),
-        ),
-      )
-      .limit(1);
+    const [license] = await withProductInstructions((installInstructions) =>
+      ctx.db
+        .select({
+          license: licenses,
+          productName: products.name,
+          planKind: plans.kind,
+          installInstructions,
+        })
+        .from(licenses)
+        .innerJoin(products, eq(products.id, licenses.productId))
+        .innerJoin(plans, eq(plans.id, licenses.planId))
+        .where(
+          and(
+            eq(licenses.id, licenseId),
+            eq(licenses.sellerId, row.sellerId),
+            eq(products.sellerId, row.sellerId),
+            eq(products.brandId, brand.id),
+          ),
+        )
+        .limit(1),
+    );
     if (!license) throw new PermanentMailError("the license is gone");
     const destination = purchaseAccountUrl(brand);
+    const input = {
+      ...identity,
+      productName: license.productName,
+      key: license.license.key,
+      installInstructions: license.installInstructions,
+    };
     if (destination !== null) {
       return purchaseReady({
-        brandName: brand.name,
-        productName: license.productName,
-        key: license.license.key,
-        url: await purchaseEmailUrl(ctx, brand, destination, license.license, license.planKind),
-        canReply: brand.fromEmail !== null,
+        ...input,
+        ...(await purchaseEmailLink(ctx, brand, destination, license.license, license.planKind)),
         bundle: license.planKind === "bundle",
       });
     }
-    return licenseIssued({
-      brandName: brand.name,
-      productName: license.productName,
-      key: license.license.key,
-      accountUrl: await accountUrlOf(ctx, brand),
-    });
+    return licenseIssued(input);
   }
   if (row.template === "login_link") {
     if (message.sealedLink === undefined) throw new PermanentMailError("the sign-in link is gone");
     const link = await open(ctx.secrets.credentialsKey, message.sealedLink, sealContext(row.id));
-    return loginLink({ brandName: brand?.name ?? "Ownkey", link });
+    return loginLink({ ...identity, link, kind: brand ? "buyer" : "seller" });
   }
   throw new PermanentMailError(`unknown template ${row.template}`);
 }
