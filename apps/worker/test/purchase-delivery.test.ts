@@ -180,9 +180,115 @@ async function storedFile(assetId: string) {
   return key;
 }
 
+it("returns from Polar to the registered purchase page and reports only applied payment state", async () => {
+  const storefront = "https://www.ghostkit.io";
+  const purchase = `${storefront}/purchase/`;
+  expect(
+    (
+      await api(world.seller.admin, "PATCH", `/v1/brands/${world.brand.id}`, {
+        domain: "ghostkit.io",
+        account_url: purchase,
+        embed_origins: [storefront],
+      })
+    ).status,
+  ).toBe(200);
+  await publishZip();
+  const back = `${storefront}/pricing/?plan=personal`;
+  const result = await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {
+    return_url: back,
+  });
+  expect(result.status).toBe(200);
+  const checkout = result.body.id as string;
+  const request = checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body;
+  expect(request).toMatchObject({
+    success_url: `${purchase}?checkout=${checkout}`,
+    return_url: back,
+    metadata: { ownkey_checkout_id: checkout },
+  });
+  const status = (ref?: string, brand = world.brand.id) =>
+    api(
+      null,
+      "GET",
+      `/app/account/${brand}/checkout/status${ref === undefined ? "" : `?checkout=${encodeURIComponent(ref)}`}`,
+    );
+  const pending = await status(checkout);
+  expect(pending.status).toBe(200);
+  expect(pending.body).toEqual({ state: "processing" });
+  expect(pending.headers.get("Cache-Control")).toBe("no-store");
+  expect(pending.headers.get("Referrer-Policy")).toBe("no-referrer");
+
+  const other = await seedPolarWorld();
+  expect(
+    (
+      await api(other.seller.admin, "PATCH", `/v1/brands/${other.brand.id}`, {
+        domain: "lazyblocks.com",
+        account_url: "https://www.lazyblocks.com/purchase/",
+        embed_origins: ["https://www.lazyblocks.com"],
+      })
+    ).status,
+  ).toBe(200);
+  for (const response of [
+    await status(),
+    await status("pchk_1"),
+    await status("chk_00000000000000000000"),
+    await status("x".repeat(1024)),
+    await status(checkout, other.brand.id),
+  ]) {
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ state: "unavailable" });
+  }
+
+  const paid = event(
+    "order.paid",
+    order("ord_checkout_return", {
+      email: buyer,
+      product: request.products[0],
+      metadata: { ownkey_checkout_id: checkout },
+    }),
+  );
+  const received = await postPolar(world.connection, paid);
+  expect(received.status).toBe(200);
+  expect((await status(checkout)).body).toEqual({ state: "processing" });
+  await env.DB.prepare("UPDATE checkouts SET expires_at = ? WHERE id = ?")
+    .bind("2020-01-01T00:00:00.000Z", checkout)
+    .run();
+  expect((await status(checkout)).body).toEqual({ state: "unavailable" });
+  await deliverPolar(world.connection, paid);
+  const applied = await status(checkout);
+  expect(applied.status).toBe(200);
+  expect(applied.body).toEqual({ state: "paid" });
+  expect(queued).toHaveLength(1);
+  await consumeEmails(queued);
+  const { link, scope } = mailLink();
+  expect(link.href).toBe(`${purchase}#${new URLSearchParams({ ownkey_purchase: scope })}`);
+  expect((await inspect(scope)).body.purchase).toMatchObject({
+    state: "ready",
+    download_url: expect.stringContaining(`${origin}/download/`),
+  });
+  expect((await inspect(checkout)).body).toEqual({ purchase: null });
+
+  const license = await licenseOfOrder(world.seller.sellerId, "ord_checkout_return");
+  const renewal = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/licenses/${license.id}/renewal-checkout`,
+  );
+  expect(renewal.status).toBe(200);
+  expect(
+    checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body,
+  ).toMatchObject({
+    success_url: `${purchase}?checkout=${renewal.body.id}`,
+    metadata: { ownkey_checkout_id: renewal.body.id },
+  });
+  expect((await status(renewal.body.id)).body).toEqual({ state: "processing" });
+});
+
 it("delivers the scoped email once from a signed Polar purchase and serves the exact ZIP on demand", async () => {
   const asset = await publishZip();
   const { license, mail, paid } = await buy();
+  expect(
+    checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body.success_url,
+  ).toBe(destination);
   const sessions = () => env.DB.prepare("SELECT count(*) AS total FROM sessions").first("total");
   const before = await sessions();
   const brandSender = "downloads@ghostkit.example";

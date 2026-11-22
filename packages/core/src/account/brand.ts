@@ -16,6 +16,26 @@ export function purchaseAccountUrl(brand: Brand): string | null {
     : null;
 }
 
+const storefrontSupport = new Map([
+  ["ghostkit.io", "https://www.ghostkit.io/contact/"],
+  ["lazyblocks.com", "https://www.lazyblocks.com/contact/"],
+  ["visualportfolio.com", "https://www.visualportfolio.com/contact/"],
+  ["priority.vision", "https://www.priority.vision/contact/#support"],
+]);
+
+export function buyerStorefront(brand: Brand) {
+  const purchaseUrl = purchaseAccountUrl(brand);
+  const url = purchaseUrl === null ? null : new URL(purchaseUrl);
+  if (url === null || url.pathname !== "/purchase/" || url.search || url.port) return null;
+  const supportUrl = storefrontSupport.get(url.hostname.replace(/^www\./, ""));
+  if (supportUrl === undefined) return null;
+  return {
+    purchaseUrl: url.href,
+    accountUrl: new URL("/account/", url).href,
+    supportUrl,
+  };
+}
+
 export async function publicBrand(ctx: OpContext, ref: string): Promise<Brand | null> {
   if (!/^[a-z0-9_-]{1,80}$/.test(ref)) return null;
   const [brand] = await ctx.db

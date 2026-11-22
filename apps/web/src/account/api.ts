@@ -4,6 +4,7 @@ import { parseResponse } from "../shared/errors.ts";
 export type Account = Output<"account.get">;
 export type License = Account["licenses"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
+export type CheckoutState = "processing" | "paid" | "unavailable";
 
 type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
 export type PurchaseLink = {
@@ -43,6 +44,18 @@ export const api = {
     >,
   get: (token: string, brand: string) =>
     call("GET", `/v1/account?brand=${id(brand)}`, token) as Promise<Account>,
+  checkoutStatus: async (brand: string, reference: string): Promise<CheckoutState> => {
+    const result = await call(
+      "GET",
+      `/app/account/${id(brand)}/checkout/status?checkout=${id(reference)}`,
+      null,
+    );
+    if (typeof result === "object" && result !== null && "state" in result) {
+      const { state } = result;
+      if (state === "processing" || state === "paid" || state === "unavailable") return state;
+    }
+    throw new Error("Invalid checkout status response");
+  },
   purchaseLink: (brand: string, scope: string) =>
     call("POST", `/app/account/${id(brand)}/purchase/link`, null, { scope }) as Promise<{
       purchase: PurchaseLink | null;

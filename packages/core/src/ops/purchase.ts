@@ -1,7 +1,9 @@
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { publicBrand, purchaseAccountUrl } from "../account/brand";
+import { buyerStorefront, publicBrand, purchaseAccountUrl } from "../account/brand";
 import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../account/downloads";
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
+import { checkouts, connections } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import type { OpContext } from "./context";
 import { createRegistry, defineOp, Refusal } from "./registry";
@@ -10,6 +12,7 @@ import { ref } from "./shared";
 const purchaseInput = z.object({ brand: ref("brand"), scope: z.string().max(600) });
 const product = z.object({ name: z.string(), kind: z.enum(["plugin", "theme", "app"]) });
 const linkState = z.enum(["ready", "expired", "unavailable"]);
+const checkoutStatus = z.object({ state: z.enum(["processing", "paid", "unavailable"]) });
 
 async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>, now: Date) {
   const brand = await publicBrand(ctx, input.brand);
@@ -19,6 +22,47 @@ async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>
 }
 
 export const purchaseRegistry = createRegistry([
+  defineOp({
+    name: "purchase.checkoutStatus",
+    summary: "Read the public payment status of a branded Polar checkout.",
+    scope: "public",
+    input: z.object({ brand: ref("brand"), checkout: z.string().optional() }),
+    output: checkoutStatus,
+    http: { method: "GET", path: "/app/account/{brand}/checkout/status" },
+    handler: async (ctx, input): Promise<z.infer<typeof checkoutStatus>> => {
+      if (!(await ctx.rateLimit("ip", ctx.clientIp ?? "unknown"))) {
+        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
+      }
+      const id = input.checkout;
+      if (id === undefined || !/^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(id)) {
+        return { state: "unavailable" };
+      }
+      const brand = await publicBrand(ctx, input.brand);
+      if (brand === null || buyerStorefront(brand) === null) return { state: "unavailable" };
+      const [checkout] = await ctx.db
+        .select({ status: checkouts.status, expiresAt: checkouts.expiresAt })
+        .from(checkouts)
+        .innerJoin(connections, eq(checkouts.connectionId, connections.id))
+        .where(
+          and(
+            eq(checkouts.id, id),
+            eq(checkouts.brandId, brand.id),
+            eq(checkouts.sellerId, brand.sellerId),
+            eq(connections.provider, "polar"),
+          ),
+        )
+        .limit(1);
+      if (checkout?.status === "paid") return { state: "paid" };
+      return {
+        state:
+          checkout?.status === "open" &&
+          checkout.expiresAt !== null &&
+          Date.parse(checkout.expiresAt) > ctx.now().getTime()
+            ? "processing"
+            : "unavailable",
+      };
+    },
+  }),
   defineOp({
     name: "purchase.inspect",
     summary: "Show the product and download availability for a scoped purchase email.",

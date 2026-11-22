@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { accountUrlOf } from "../account/brand";
+import { accountUrlOf, buyerStorefront } from "../account/brand";
 import {
   brands,
   type CheckoutOffer,
@@ -206,6 +206,14 @@ async function openCheckout(ctx: OpContext, licenseId: string): Promise<Checkout
 
 const reuseMarginMs = 10 * 60 * 1000;
 
+function successUrl(ctx: OpContext, brand: typeof brands.$inferSelect, id: string) {
+  const storefront = buyerStorefront(brand);
+  if (storefront === null) return accountUrlOf(ctx, brand);
+  const url = new URL(storefront.purchaseUrl);
+  url.searchParams.set("checkout", id);
+  return url.href;
+}
+
 export async function createRenewalCheckout(
   ctx: OpContext,
   licenseId: string,
@@ -266,7 +274,7 @@ export async function createRenewalCheckout(
     offers: [{ productId: mapping.productId, ...ensurePrice(amount, currency, connection) }],
     customer: row.customer,
     ownkeyCheckoutId: id,
-    successUrl: await accountUrlOf(ctx, brand),
+    successUrl: await successUrl(ctx, brand, id),
   });
   try {
     await ctx.db.insert(checkouts).values({
@@ -483,7 +491,7 @@ export async function createPlanCheckout(
     snapshot,
     customer,
     ownkeyCheckoutId: id,
-    successUrl: await accountUrlOf(ctx, brand),
+    successUrl: await successUrl(ctx, brand, id),
     returnUrl,
   });
   const insert = ctx.db
