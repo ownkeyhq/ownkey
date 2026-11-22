@@ -2,6 +2,7 @@
   "routeSource": "apps/web/src/dashboard/router.tsx",
   "routes": [
     "/",
+    "/overview",
     "/customers",
     "/licenses",
     "/payments",
@@ -49,6 +50,94 @@
       "proof": "role=textbox[name=\"Email\"s]",
       "code": ["apps/web/src/dashboard/auth/**", "packages/core/src/auth/**"],
       "session": false
+    },
+    {
+      "id": "overview-stats",
+      "title": "Show four overview stats after sign-in",
+      "path": "/",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [],
+      "proof": [
+        ".ok-stats >> dt:text-is(\"Revenue\")",
+        ".ok-stats >> dt:text-is(\"New licenses\")",
+        ".ok-stats >> dt:text-is(\"Valid licenses\")",
+        ".ok-stats >> dt:text-is(\"Production sites\")"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-licenses",
+      "title": "Switch the brand-colored overview chart to new licenses",
+      "path": "/overview?brand=brd_verifystudio",
+      "route": "/overview",
+      "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
+      "steps": [
+        { "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]" }
+      ],
+      "proof": [
+        "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
+        "figure:has(figcaption:text-matches(\"^New licenses, last 30 days\")) >> .recharts-bar-rectangle path[fill=\"#2563eb\"] >> nth=0"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-period",
+      "title": "Keep the twelve-month overview after reload",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview\\?period=12m$",
+      "steps": [
+        { "click": "role=combobox[name=\"Period\"s]" },
+        { "click": "role=option[name=\"Last 12 months\"s]" },
+        { "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"" },
+        { "reload": true }
+      ],
+      "proof": [
+        "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"",
+        "figure:has(figcaption:text-matches(\"^Revenue in USD, last 12 months\")) >> [data-slot=\"chart\"]"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-attention",
+      "title": "Open the failed events from Needs attention",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/events\\?status=failed$",
+      "steps": [
+        { "wait": "role=heading[name=\"Needs attention\"s]" },
+        {
+          "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
+        }
+      ],
+      "proof": "role=combobox[name=\"Status\"s] >> text=\"Failed\"",
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "packages/core/src/ops/overview.ts"
+      ]
+    },
+    {
+      "id": "overview-setup",
+      "title": "Show the setup checklist for a new seller",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [],
+      "proof": [
+        "role=heading[name=/^Set up New Verification Seller.*0 of 3 steps done/]",
+        "ol >> a[href=\"/settings/brands\"]:text-is(\"Add brand\")",
+        "ol >> a[href=\"/settings/connections\"]:text-is(\"Add connection\")",
+        "ol >> a[href=\"/products\"]:text-is(\"Create product\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "seller": "empty"
     },
     {
       "id": "customers",

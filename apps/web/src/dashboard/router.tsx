@@ -6,6 +6,7 @@ import {
   defaultParseSearch,
   defaultStringifySearch,
   Link,
+  lazyRouteComponent,
   Navigate,
   Outlet,
   retainSearchParams,
@@ -81,6 +82,23 @@ type PaymentSearch = {
   from?: string | undefined;
   to?: string | undefined;
 };
+
+type OverviewSearch = Pick<PaymentSearch, "provider"> & {
+  period?: Exclude<PaymentSearch["period"], "30d">;
+  chart?: "licenses" | undefined;
+  currency?: string | undefined;
+};
+
+function overviewSearch(search: Search): OverviewSearch {
+  const provider = oneOf(search.provider, paymentProviders);
+  const period = oneOf(search.period, ["7d", "90d", "12m"]);
+  const chart = oneOf(search.chart, ["licenses"]);
+  const currency =
+    typeof search.currency === "string" && /^[A-Za-z]{3}$/.test(search.currency)
+      ? search.currency.toUpperCase()
+      : undefined;
+  return { provider, period, chart, currency };
+}
 
 function dateSearch(value: unknown) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
@@ -167,9 +185,9 @@ function Root() {
 function NotFound() {
   return (
     <Page title="Page not found">
-      <p className="text-muted">Check the address, or go back to Customers.</p>
-      <Link className="mt-4 inline-block underline underline-offset-4" to="/customers">
-        Customers
+      <p className="text-muted">Check the address, or go back to the overview.</p>
+      <Link className="mt-4 inline-block underline underline-offset-4" to="/overview">
+        Overview
       </Link>
     </Page>
   );
@@ -184,7 +202,13 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => <Navigate to="/customers" replace />,
+  component: () => <Navigate to="/overview" replace />,
+});
+const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/overview",
+  validateSearch: overviewSearch,
+  component: lazyRouteComponent(() => import("./screens/overview/index.tsx"), "Overview"),
 });
 const customersRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -292,6 +316,7 @@ export const router = createRouter({
   history: dashboardHistory,
   routeTree: rootRoute.addChildren([
     indexRoute,
+    overviewRoute,
     customersRoute,
     licensesRoute,
     paymentsRoute,

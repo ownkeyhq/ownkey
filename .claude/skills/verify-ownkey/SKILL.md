@@ -58,6 +58,8 @@ has its own ports and data. The background Worker log is in the verification tem
   Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
   has an active Polar subscription that will charge. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
+- Overview includes 40 purchases and renewals in USD and EUR over the last 90 days, including
+  renewals linked to an existing license from the second brand's legacy Paddle Classic connection.
 - Activity includes two processed, two failed, and one pending provider event, and two open
   match items and one resolved item. The open items can be linked from a stored Polar migration
   event or an unlinked Polar subscription. Re-running `seed` restores both to open.

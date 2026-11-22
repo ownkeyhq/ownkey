@@ -71,6 +71,7 @@ function fixtures() {
 
   const polar = "con_verifypolar";
   const paddle = "con_verifypaddle";
+  const workshopPaddle = "con_verifyworkshoppaddle";
   const lemon = "con_verifylemon";
   const edd = "con_verifyedd";
   for (const [id, brand_id, provider, mode, state, external_store_id, tax_behavior] of [
@@ -98,6 +99,14 @@ function fixtures() {
       closes_at: state === "legacy" ? day(90) : null,
     });
   }
+  owned("connections", workshopPaddle, {
+    brand_id: plainBrand,
+    provider: "paddle_classic",
+    mode: "sandbox",
+    state: "legacy",
+    external_store_id: "1003",
+    credentials: "verify fixture",
+  });
   owned("connections", edd, {
     brand_id: mainBrand,
     provider: "edd",
@@ -468,6 +477,40 @@ function fixtures() {
       tax_behavior: "exclusive",
     });
   }
+
+  const paymentDays = [
+    3, 4, 4, 5, 7, 8, 8, 9, 11, 11, 12, 15, 17, 17, 19, 21, 21, 22, 23, 24, 27, 28, 28, 30, 32, 33,
+    35, 37, 39, 41, 44, 48, 53, 55, 61, 64, 69, 76, 81, 89,
+  ];
+  const overviewAccounts = [
+    [polar, renewableLicense, renewalCustomer, "USD", 12900, 9900],
+    [paddle, "lic_verifymany1", "cus_verify05", "EUR", 1900, 1500],
+    [polar, "lic_verify04", "cus_verify06", "USD", 12900, 9900],
+    [workshopPaddle, renewableLicense, renewalCustomer, "USD", 12900, 9900],
+  ];
+  for (const [index, daysAgo] of paymentDays.entries()) {
+    const id = `pay_verifyov${String(index + 1).padStart(2, "0")}`;
+    const [connection_id, license_id, customer_id, currency, price, renewal] =
+      overviewAccounts[index % overviewAccounts.length];
+    const kind = connection_id === workshopPaddle || index % 3 === 0 ? "renewal" : "new";
+    const amount = kind === "new" ? price : renewal;
+    const fee_amount = Math.round(amount * 0.04) + 30;
+    owned("payments", id, {
+      customer_id,
+      license_id,
+      connection_id,
+      kind,
+      amount,
+      currency,
+      paid_at: day(-daysAgo),
+      tax_amount: index % 3 === 1 ? Math.round(amount * 0.19) : 0,
+      fee_amount,
+      net_amount: amount - fee_amount,
+      tax_behavior: "exclusive",
+      external_payment_id: id,
+    });
+  }
+
   for (const [id, license_id, payment_id, starts_at, ends_at, interval] of [
     ["per_verifyannual", license, "pay_verifyannual", day(-35), day(330), "year"],
     ["per_verifymonthly", "lic_verify02", "pay_verifymonthly", day(-20), day(10), "month"],
@@ -659,5 +702,7 @@ export const readOps = [
   ["payments.listByCustomerWithMoney", { customer }],
   ["payments.list", {}],
   ["payments.get", { payment: "pay_verifychargeback" }],
+  ["overview.summary", { period: "30d" }],
+  ["overview.attention", {}],
   ["connections.listPriceWarnings", {}],
 ];
