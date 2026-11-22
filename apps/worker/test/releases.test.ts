@@ -36,6 +36,54 @@ async function release(version: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("releases and assets", () => {
+  it("rejects REST and MCP writes during the pause and keeps buyer delivery available", async () => {
+    const rel = await release("0.9.0");
+    const existing = await upload(seller.admin, rel.id, "existing.zip", bytes("existing"));
+    expect(existing.status).toBe(200);
+    const link = await api(
+      seller.admin,
+      "POST",
+      `/v1/assets/${existing.body.id}/download-link`,
+      {},
+    );
+    expect(link.status).toBe(200);
+    const marker = "_ops/release-file-writes/paused";
+    await env.FILES.put(marker, "");
+    try {
+      const rest = await upload(seller.admin, rel.id, "rest.zip", bytes("rest"));
+      expect(rest).toMatchObject({
+        status: 503,
+        body: { error: { code: "release_uploads_paused" } },
+      });
+      const mcp = await callTool(seller.admin, "releases_addAsset", {
+        release: rel.id,
+        filename: "mcp.zip",
+        content_base64: btoa("mcp"),
+      });
+      expect(mcp).toMatchObject({
+        isError: true,
+        data: { error: { code: "release_uploads_paused" } },
+      });
+      const list = await api(seller.read, "GET", `/v1/releases?product=${catalog.product.id}`);
+      expect(list.body.releases).toContainEqual(
+        expect.objectContaining({
+          id: rel.id,
+          assets: [expect.objectContaining({ filename: "existing.zip" })],
+        }),
+      );
+      const prefix = `${seller.sellerId}/${catalog.product.id}/0.9.0/`;
+      expect((await env.FILES.list({ prefix })).objects.map((object) => object.key)).toEqual([
+        `${prefix}existing.zip`,
+      ]);
+      const download = await SELF.fetch(link.body.url);
+      expect(download.status).toBe(200);
+      expect(await download.text()).toBe("existing");
+    } finally {
+      await env.FILES.delete(marker);
+    }
+    expect((await upload(seller.admin, rel.id, "rest.zip", bytes("rest"))).status).toBe(200);
+  });
+
   it("stores an upload once at {seller}/{product}/{version}/{filename} with its sha256", async () => {
     const rel = await release("1.0.0");
     const zip = bytes("zip one");

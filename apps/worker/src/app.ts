@@ -24,7 +24,12 @@ app.use(async (c, next) => {
 
 app.get("/health", (c) => {
   c.header("Cache-Control", "no-store");
-  return c.json({ ok: true, commit: c.env.COMMIT_SHA, env: c.env.ENVIRONMENT });
+  return c.json({
+    ok: true,
+    commit: c.env.COMMIT_SHA,
+    env: c.env.ENVIRONMENT,
+    release_file_write_gate: 1,
+  });
 });
 
 app.get("/openapi.json", (c) => {

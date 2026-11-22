@@ -11,6 +11,7 @@ import {
   chooseTargetAsset,
   visibleTo,
 } from "../releases/choose";
+import { withReleaseFileWrite } from "../releases/pause";
 import { compareVersions, isVersion } from "../releases/semver";
 import { putOnce, storedSha256 } from "../releases/store";
 import type { Db, OpContext } from "./context";
@@ -319,7 +320,11 @@ interface NewAsset {
   upload: Upload;
 }
 
-export async function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
+export function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
+  return withReleaseFileWrite(ctx.files, () => storeAsset(ctx, asset));
+}
+
+async function storeAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
   const r2Key = `${ctx.auth.sellerId}/${asset.release.productId}/${asset.release.version}/${asset.filename}`;
   const [existing] = await ctx.db
     .select({ id: releaseAssets.id })
