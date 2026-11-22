@@ -5,10 +5,13 @@ import {
   applyWebhook,
   deliverEmail,
   deliverSignupLink,
+  enqueueEmails,
+  insertedNoticeIds,
   lemonSqueezyFor,
   log,
   type MailMessage,
   markDeadEmails,
+  type NoticeInsertRow,
   PermanentError,
   PermanentMailError,
   parsePaddleClassicAlert,
@@ -82,7 +85,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
       event,
     );
     const completed = adjustmentAllowed ?? renewalPersisted;
-    const results = await env.DB.batch([...statements, processed(completed)]);
+    const results = await env.DB.batch<NoticeInsertRow>([...statements, processed(completed)]);
+    await enqueueEmails(ctx, insertedNoticeIds(results));
     if (completed && !results.at(-1)?.meta.changes) {
       const [current] = await db
         .select({ status: providerEvents.status })
@@ -104,7 +108,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     const applied = await applyPolarEvent(ctx, row.connection, event);
     if (!applied.followUp) {
       const completed = applied.failure ? failed(env, eventId, applied.failure, now) : processed();
-      await env.DB.batch([...applied.statements, completed]);
+      const results = await env.DB.batch<NoticeInsertRow>([...applied.statements, completed]);
+      await enqueueEmails(ctx, insertedNoticeIds(results));
       return;
     }
     if (applied.statements.length > 0) await env.DB.batch(applied.statements);
@@ -123,7 +128,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     () => lemonSqueezyFor(ctx, row.connection),
     event,
   );
-  await env.DB.batch([...statements, processed()]);
+  const results = await env.DB.batch<NoticeInsertRow>([...statements, processed()]);
+  await enqueueEmails(ctx, insertedNoticeIds(results));
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
