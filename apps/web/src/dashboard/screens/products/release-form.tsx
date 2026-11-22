@@ -124,7 +124,7 @@ async function sendFile(
       await upload("releases.addAsset", input, file.file, { signal, onProgress });
     }
   } catch (error) {
-    if (requestId) {
+    if (requestId && signal.aborted) {
       await op("releases.cancelUpload", { release: release.id, request_id: requestId }).catch(
         handleError,
       );

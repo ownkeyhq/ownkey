@@ -68,6 +68,7 @@ it("reserves one object for a repeated request and publishes only after all expe
   );
   expect((await confirm(asset)).body.error.code).toBe("upload_incomplete");
   await env.FILES.put(key, contents);
+  expect((await prepare({ request_id, sha256 })).body).toEqual({ asset_id: asset, transfer: null });
   const [confirmed, replay] = await Promise.all([confirm(asset), confirm(asset)]);
   expect([confirmed.status, replay.status]).toEqual([200, 200]);
   expect(confirmed.body).toMatchObject({ id: asset, sha256, size: contents.length });

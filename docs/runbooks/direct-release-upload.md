@@ -8,9 +8,9 @@ Browsers supply `Content-Length` when sending a File as the request body.
 
 Create a release on beta to upload several files before publication. Prepare each file with
 `releases.prepareUpload`, its SHA-256 and a caller-generated UUID. Retry the same preparation
-with the same UUID and metadata. Send bytes to R2 separately from the API or MCP request. A
-412 on an identical retry means an object is present. Call `releases.confirmUpload` to validate
-it. Confirmation reads the private object and checks its exact size and full SHA-256 against
+with the same UUID and metadata. Send bytes to R2 separately from the API or MCP request.
+When prepare returns no transfer, call `releases.confirmUpload` directly. A 412 on a PUT retry
+also means an object is present. Confirmation validates the stored object. Confirmation reads the private object and checks its exact size and full SHA-256 against
 the original intent. Keep the returned asset IDs and pass them to `releases.publish` when all
 expected files have been confirmed. Only include files selected for publication. Upload the
 shared file before any file that replaces it.
