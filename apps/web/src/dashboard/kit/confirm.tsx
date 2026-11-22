@@ -1,0 +1,99 @@
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "../components/ui/alert-dialog.tsx";
+import { Button, CloseButton, WriteButton } from "./button.tsx";
+import { useBusyAction } from "./use-busy-action.ts";
+
+export function Confirm({
+  title,
+  text,
+  confirm,
+  busyLabel,
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+  onConfirm,
+}: {
+  title: string;
+  text: ReactNode;
+  confirm: string;
+  busyLabel?: ReactNode;
+  trigger?: ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onConfirm: () => Promise<unknown>;
+}) {
+  const [opened, setOpened] = useState(false);
+  const open = controlledOpen ?? opened;
+  const { busy, error, run, setError } = useBusyAction();
+  const opener = useRef<HTMLElement | null>(null);
+  const session = useRef(0);
+
+  useLayoutEffect(() => {
+    session.current += 1;
+    if (open) setError(null);
+  }, [open, setError]);
+
+  function changeOpen(next: boolean) {
+    setOpened(next);
+    onOpenChange?.(next);
+  }
+
+  async function submit() {
+    const submittedFrom = session.current;
+    const result = await run(onConfirm);
+    if (result.ok && submittedFrom === session.current) changeOpen(false);
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={changeOpen}>
+      {trigger ? <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger> : null}
+      <AlertDialogContent
+        onOpenAutoFocus={() => {
+          opener.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!opener.current?.isConnected) return;
+          event.preventDefault();
+          opener.current.focus({ preventScroll: true });
+        }}
+      >
+        <header className="flex items-start justify-between gap-4 pt-5 pr-4 pl-6 max-[760px]:px-4">
+          <AlertDialogTitle className="pt-[3px] text-[18px] leading-[1.5] font-normal tracking-[-0.015em] wrap-anywhere">
+            {title}
+          </AlertDialogTitle>
+          <CloseButton onClick={() => changeOpen(false)} />
+        </header>
+        <AlertDialogDescription asChild>
+          <div className="px-6 pt-1.5 text-muted max-[760px]:px-4 [&_strong]:text-fg [&_.font-mono]:text-fg">
+            {text}
+          </div>
+        </AlertDialogDescription>
+        <footer className="mt-6 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-border py-3.5 pr-4 pl-6 max-[760px]:px-4">
+          <div className="min-w-0 flex-[1_1_200px] text-[13px] wrap-anywhere">
+            {error ? (
+              <p className="ok-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button>Cancel</Button>
+            </AlertDialogCancel>
+            <WriteButton variant="primary" busy={busy} busyLabel={busyLabel} onClick={submit}>
+              {confirm}
+            </WriteButton>
+          </div>
+        </footer>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
