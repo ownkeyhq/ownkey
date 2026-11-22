@@ -1185,7 +1185,7 @@ describe("matchQueue.resolve", () => {
       externalId,
     );
 
-  it("rebuilds a subscription from the stored event and links the old subscription on a non-candidate license", async () => {
+  it.each(["Lemon Squeezy", "Paddle Classic"])("links a queued %s migration", async (provider) => {
     const { licenseId } = await importedLicense(3900);
     const previousId = await lsSubscription(licenseId, "active", false);
     const [old] = await rows(
@@ -1193,10 +1193,21 @@ describe("matchQueue.resolve", () => {
       world.lsConnection,
       previousId,
     );
-    await env.DB.prepare("UPDATE subscriptions SET license_id = NULL WHERE id = ?")
-      .bind(old.id)
+    let connectionId = world.lsConnection;
+    if (provider === "Paddle Classic") {
+      connectionId = "con_matchpaddle_manual";
+      await env.DB.prepare(
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials) VALUES (?, ?, ?, 'paddle_classic', 'live', '{}')",
+      )
+        .bind(connectionId, world.seller.sellerId, world.brand.id)
+        .run();
+    }
+    await env.DB.prepare(
+      "UPDATE subscriptions SET license_id = NULL, connection_id = ? WHERE id = ?",
+    )
+      .bind(connectionId, old.id)
       .run();
-    const { sub, item, path } = await queueMatch("Lemon Squeezy", previousId);
+    const { sub, item, path } = await queueMatch(provider, previousId);
     await env.DB.prepare("UPDATE subscriptions SET license_id = ? WHERE id = ?")
       .bind(licenseId, old.id)
       .run();
