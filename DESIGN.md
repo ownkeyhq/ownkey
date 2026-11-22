@@ -47,7 +47,7 @@ CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overrid
 Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 48px, `--gap-section` 48px,
 `--row-pad` 13px, `--title-size` 30px, `--stat-size` 36px.
 
-- Type: Geist and Geist Mono, self-hosted from `@fontsource-variable` because the dashboard CSP
+- Type: Geist (`--font`) and Geist Mono (`--mono`), self-hosted from `@fontsource-variable` because the dashboard CSP
   allows fonts only from `'self'`. Weights 400 and 500 only. Body 14px/1.5; page title 30px,
   drawer title 22px, both 400 with a negative tracking. Mono only for keys, ids, versions, event
   types and hashes, which people copy or match.
