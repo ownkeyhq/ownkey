@@ -134,6 +134,14 @@ const publish = () => vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(u
 const outbox = () =>
   vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
 
+function publishedIds(queue: ReturnType<typeof publish>, emails: readonly { id: string }[]) {
+  const ids = new Set(emails.map(({ id }) => id));
+  return queue.mock.calls
+    .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
+    .flatMap((body) => ("emailId" in body && ids.has(body.emailId) ? [body.emailId] : []))
+    .sort();
+}
+
 async function deliver(body: MailMessage, attempts = 1) {
   const batch = createMessageBatch("ownkey-email-staging", [
     {
@@ -148,6 +156,8 @@ async function deliver(body: MailMessage, attempts = 1) {
 
 it("selects the UTC windows and skips licenses the buyer cannot renew", async () => {
   const world = await seedPolarWorld();
+  const otherSeller = await seedPolarWorld();
+  const otherLicense = await seedLicense(otherSeller);
   const queue = publish();
   await env.DB.prepare("UPDATE connections SET closes_at = ? WHERE id = ?")
     .bind(cutoff, world.lsConnection)
@@ -212,11 +222,13 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
   await Promise.all([tick(), tick()]);
   await tick();
   const notices = await rows(world);
+  const otherNotices = await rows(otherSeller);
   expect(notices.map(({ dedupe_key }) => dedupe_key)).toEqual(expected.sort());
-  expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch).map(({ body }) => body))).toEqual(
-    expect.arrayContaining(notices.map(({ id }) => ({ emailId: id }))),
-  );
-  expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch))).toHaveLength(notices.length);
+  expect(publishedIds(queue, notices)).toEqual(notices.map(({ id }) => id).sort());
+  expect(otherNotices.map(({ dedupe_key }) => dedupe_key)).toEqual([
+    `renew_reminder_30:${otherLicense.license}:${paidUntil}`,
+  ]);
+  expect(publishedIds(queue, otherNotices)).toEqual(otherNotices.map(({ id }) => id));
 });
 
 it.each(["usage_daily", "emails"])(
@@ -286,20 +298,14 @@ it.each([
     expect(queued.map(({ dedupe_key }) => dedupe_key)).toEqual(
       templates.map((template) => keys[template]),
     );
-    const ids = queued.map(({ id }) => id).sort();
-    const publishedIds = () =>
-      queue.mock.calls
-        .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
-        .flatMap((body) => ("emailId" in body && ids.includes(body.emailId) ? [body.emailId] : []))
-        .sort();
-    expect(publishedIds()).toEqual(ids);
+    expect(publishedIds(queue, queued)).toEqual(queued.map(({ id }) => id).sort());
 
     queue.mockClear();
     await tick(late);
     vi.setSystemTime(late + day);
     await tick(late + day);
     expect(await rows(world)).toEqual(queued);
-    expect(publishedIds()).toEqual([]);
+    expect(publishedIds(queue, queued)).toEqual([]);
   },
 );
 
@@ -352,16 +358,17 @@ it("recovers both windows after queue publication fails", async () => {
   await expect(tick()).rejects.toThrow("synthetic queue failure");
   const pending = await rows(world);
   expect(pending.map(({ status }) => status)).toEqual(["queued", "queued"]);
+  const ids = pending.map(({ id }) => id).sort();
+  expect(publishedIds(queue, pending)).toEqual(ids);
+  queue.mockClear();
   await tick();
-  expect(queue).toHaveBeenCalledTimes(1);
+  expect(publishedIds(queue, pending)).toEqual([]);
 
   vi.setSystemTime(runAt + 11 * 60_000);
   await tick(runAt + 11 * 60_000, "*/10 * * * *");
-  const recovered = [...(queue.mock.calls[1]?.[0] ?? [])]
-    .map(({ body }) => body as MailMessage)
-    .filter((body) => "emailId" in body && pending.some(({ id }) => id === body.emailId));
-  expect(recovered).toHaveLength(2);
-  for (const body of recovered) await deliver(body);
+  const recovered = publishedIds(queue, pending);
+  expect(recovered).toEqual(ids);
+  for (const emailId of recovered) await deliver({ emailId });
   expect(send).toHaveBeenCalledTimes(2);
   expect((await rows(world)).map(({ status }) => status)).toEqual(["sent", "sent"]);
 });
@@ -431,7 +438,9 @@ it("keeps one notice across cron replays, delivery retries and period changes", 
       },
       checks: {
         "one outbox row and at most one delivery for the period": () =>
-          notices.length <= 1 && queue.mock.calls.length <= 1 && send.mock.calls.length <= 1,
+          notices.length <= 1 &&
+          publishedIds(queue, notices).length <= 1 &&
+          send.mock.calls.length <= 1,
         "an old notice cannot send after renewal": () =>
           !renewed || send.mock.calls.length === sentBeforeRenewal,
       },
