@@ -1,8 +1,44 @@
+import { accentColors, contrastRatio } from "../color";
+
 export interface Rendered {
   subject: string;
   text: string;
   html: string;
 }
+
+interface EmailBrand {
+  brandName: string;
+  primary?: string | null | undefined;
+  replyTo?: string | null | undefined;
+  recipient: string;
+  accountUrl: string;
+}
+
+interface EmailBlock {
+  text: string;
+  html: string;
+}
+
+interface EmailLayout extends EmailBrand {
+  subject: string;
+  title: string;
+  lead: string;
+  action: { label: string; url: string };
+  body: EmailBlock[];
+  facts?: { label: string; value: string }[];
+  reason: string;
+}
+
+const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const mono = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+const ink = "#0b0b0c";
+const muted = "#6b6b73";
+const border = "#e6e6e9";
+const plate = "#f4f4f5";
+const darkPlate = "#0a0a0b";
+const darkInk = "#f4f4f5";
+const wrap = "word-wrap:break-word;overflow-wrap:anywhere";
+const table = 'cellpadding="0" cellspacing="0" border="0"';
 
 function escapeHtml(value: string): string {
   return value
@@ -13,113 +49,195 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-function layout(brandName: string, body: string): string {
-  return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f6f6f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b"><div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px"><p style="margin:0 0 24px;font-size:14px;color:#71717a">${escapeHtml(brandName)}</p>${body}</div></body></html>`;
+function link(url: string, label: string): string {
+  return `<a class="muted" href="${escapeHtml(url)}" style="color:${muted};${wrap}">${escapeHtml(label)}</a>`;
 }
 
-export function licenseIssued(input: {
-  brandName: string;
-  productName: string;
-  key: string;
-  accountUrl: string;
-}): Rendered {
-  const { brandName, productName, key, accountUrl } = input;
-  const subject = `Your ${productName} license key`;
-  const thanks = `Thank you for buying ${productName}.`;
-  const accountAction = "Open your account";
-  const accountInstructions =
-    "Sign in with the email address you used at checkout. Then download your files from the account page.";
-  const activationInstructions =
-    "If your product asks for a license key after installation, enter the key below.";
+function paragraph(text: string): EmailBlock {
+  return { text, html: `<p style="margin:0">${escapeHtml(text)}</p>` };
+}
+
+function keyBlock(key: string): EmailBlock {
   return {
-    subject,
+    text: `License key\n${key}`,
+    html: `<p class="muted" style="margin:0 0 6px;font-size:13px;color:${muted}">License key</p>
+<p class="key" style="margin:0 0 28px;padding:14px 16px;background:#f7f7f8;border:1px solid ${border};border-radius:10px;font:400 14px/1.5 ${mono};${wrap}">${escapeHtml(key).replaceAll("-", "-<wbr>")}</p>`,
+  };
+}
+
+function nextSteps(...instructions: (string | null)[]): EmailBlock {
+  const steps = instructions.flatMap((instruction) => {
+    const step = instruction?.trim();
+    return step ? [step] : [];
+  });
+  return {
+    text: ["Next steps", ...steps.map((step, index) => `${index + 1}. ${step}`)].join("\n"),
+    html: `<p style="margin:0 0 10px;font-weight:500">Next steps</p>
+<ol style="margin:0;padding-left:20px;line-height:1.7">${steps
+      .map((step) => `<li>${escapeHtml(step).replace(/\r\n?|\n/g, "<br>")}</li>`)
+      .join("")}</ol>`,
+  };
+}
+
+function factsTable(facts: NonNullable<EmailLayout["facts"]>): EmailBlock {
+  return {
+    text: facts.map(({ label, value }) => `${label}: ${value}`).join("\n"),
+    html: `<table width="100%" ${table} style="margin-top:28px;border-collapse:collapse">${facts
+      .map(
+        ({ label, value }) =>
+          `<tr><th class="fact muted" scope="row" width="120" style="padding:10px 8px 10px 0;border-top:1px solid ${border};color:${muted};text-align:left;font-weight:400">${escapeHtml(label)}</th><td class="fact" style="padding:10px 0;border-top:1px solid ${border}">${escapeHtml(value)}</td></tr>`,
+      )
+      .join("")}</table>`,
+  };
+}
+
+function layout(input: EmailLayout): Rendered {
+  const { brandName, recipient, accountUrl, replyTo, subject, title, lead, action, facts, reason } =
+    input;
+  const accent = accentColors(input.primary);
+  const light =
+    accent && contrastRatio(accent.accent, plate) >= 3 ? accent : { accent: ink, text: "#ffffff" };
+  const dark =
+    accent && contrastRatio(accent.accent, darkPlate) >= 3
+      ? accent
+      : { accent: darkInk, text: ink };
+  const footer: EmailBlock = {
     text: [
-      thanks,
-      "",
-      accountAction,
+      ...(replyTo ? [`Questions? Reply to this email or write to ${replyTo}.`] : []),
+      `Sent by ${brandName} to ${recipient} because ${reason}.`,
       accountUrl,
-      accountInstructions,
-      "",
-      activationInstructions,
-      key,
     ].join("\n"),
-    html: layout(
+    html: `${replyTo ? `Questions? Reply to this email or write to ${link(`mailto:${replyTo}`, replyTo)}.<br>` : ""}Sent by ${escapeHtml(brandName)} to ${escapeHtml(recipient)} because ${escapeHtml(reason)}.<br>${link(accountUrl, accountUrl.replace(/^https:\/\//, ""))}`,
+  };
+  const body = facts?.length ? [...input.body, factsTable(facts)] : input.body;
+  return {
+    subject,
+    text: [
       brandName,
-      `<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${escapeHtml(subject)}</h1>
-      <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${escapeHtml(thanks)}</p>
-      <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${accountInstructions}</p>
-      <p style="margin:0 0 24px"><a href="${escapeHtml(accountUrl)}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;border-radius:8px;text-decoration:none;font-size:15px">${accountAction}</a></p>
-      <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${activationInstructions}</p>
-      <p style="margin:0;padding:12px 16px;background:#f4f4f5;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;letter-spacing:0.02em">${escapeHtml(key)}</p>`,
-    ),
+      `${title}\n${lead}`,
+      `${action.label}\n${action.url}`,
+      ...body.map((block) => block.text),
+      footer.text,
+    ].join("\n\n"),
+    html: `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>${escapeHtml(subject)}</title>
+<style>
+:root{color-scheme:light dark}
+@media(max-width:520px){.card{padding:32px 22px!important}.button{width:100%!important}.button-link{display:block!important;text-align:center}}
+@media(prefers-color-scheme:dark){
+  .plate{background-color:${darkPlate}!important}
+  .brand{color:${dark.accent}!important}
+  .card{background-color:#18181b!important;color:${darkInk}!important}
+  .card,.key,.fact{border-color:#343439!important}
+  .muted{color:#9b9ba3!important}
+  .key{background-color:#1c1c1f!important}
+  .button-cell{background-color:${dark.accent}!important}
+  .button-link{color:${dark.text}!important}
+}
+</style></head>
+<body class="plate" style="margin:0;background-color:${plate}">
+<table class="plate" role="presentation" width="100%" ${table} bgcolor="${plate}"><tr><td align="center" style="padding:40px 16px">
+<table role="presentation" width="100%" ${table} style="table-layout:fixed;max-width:560px;text-align:left;font-family:${font};${wrap}">
+<tr><td class="brand" style="padding:0 4px 20px;font-size:15px;font-weight:500;line-height:1.4;color:${light.accent}">${escapeHtml(brandName)}</td></tr>
+<tr><td class="card" bgcolor="#ffffff" style="padding:40px;color:${ink};border:1px solid ${border};border-radius:12px;font:400 14px/1.5 ${font}">
+<h1 style="margin:0 0 8px;font-size:26px;font-weight:400;line-height:1.2;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
+<p class="muted" style="margin:0 0 32px;font-size:16px;color:${muted}">${escapeHtml(lead)}</p>
+<table class="button" role="presentation" ${table} style="margin:0 0 32px;max-width:100%"><tr><td class="button-cell" bgcolor="${light.accent}" style="border-radius:999px">
+<a class="button-link" href="${escapeHtml(action.url)}" style="display:inline-block;padding:13px 24px;max-width:100%;box-sizing:border-box;border-radius:999px;font:500 15px/18px ${font};color:${light.text};text-decoration:none;${wrap}">${escapeHtml(action.label)}</a>
+</td></tr></table>
+${body.map((block) => block.html).join("\n")}
+</td></tr>
+<tr><td class="muted" style="padding:20px 4px 0;font:400 13px/1.6 ${font};color:${muted}">${footer.html}</td></tr>
+</table></td></tr></table></body></html>`,
   };
 }
 
-export function purchaseReady(input: {
-  brandName: string;
+interface LicenseEmail extends EmailBrand {
   productName: string;
   key: string;
-  url: string;
-  canReply: boolean;
-  bundle: boolean;
-}): Rendered {
-  const { brandName, productName, key, url, canReply, bundle } = input;
-  const subject = `${productName} is ready`;
-  const action = bundle ? "View downloads" : `Download ${productName}`;
-  const help = "Questions? Reply to this email.";
-  const wrappedKey = escapeHtml(key).replaceAll("-", "-<wbr>");
-  return {
-    subject,
-    text: [
-      brandName,
-      "",
-      subject,
-      "",
-      action,
-      url,
-      "",
-      "License key",
-      key,
-      ...(canReply ? ["", help] : []),
-    ].join("\n"),
-    html: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title>
-<style>html,body{margin:0;padding:0}*{box-sizing:border-box}.btn-cell a:focus-visible{outline:2px solid #18181b;outline-offset:3px}@media(max-width:480px){.card-cell{padding:28px 20px!important}.btn-table{width:100%!important}.btn-cell a{display:block!important;text-align:center}}</style></head>
-<body style="margin:0">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr><td align="center" style="padding:0">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px">
-<tr><td class="card-cell" style="padding:36px 32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
-  <p style="margin:0 0 28px;font-size:14px;font-weight:500;color:#52525b">${escapeHtml(brandName)}</p>
-  <h1 style="margin:0 0 24px;font-size:20px;line-height:1.3;font-weight:600">${escapeHtml(subject)}</h1>
-  <table role="presentation" class="btn-table" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 32px"><tr><td class="btn-cell" bgcolor="#18181b" style="border-radius:8px"><a href="${escapeHtml(url)}" style="display:inline-block;min-height:44px;padding:13px 22px;font-size:15px;line-height:18px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(action)}</a></td></tr></table>
-  <p style="margin:0 0 6px;font-size:13px;color:#71717a">License key</p>
-  <p style="margin:0;padding:12px 14px;background:#f4f4f5;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;line-height:1.5;color:#18181b;overflow-wrap:anywhere;word-wrap:break-word;-webkit-hyphens:none;hyphens:none">${wrappedKey}</p>
-  ${canReply ? `<p style="margin:32px 0 0;font-size:13px;line-height:1.5;color:#71717a">${help}</p>` : ""}
-</td></tr></table>
-</td></tr></table>
-</body></html>`,
-  };
+  installInstructions: string | null;
 }
 
-export function loginLink(input: { brandName: string; link: string; signup?: boolean }): Rendered {
-  const { brandName, link, signup } = input;
-  const subject = signup ? "Start your Ownkey trial" : `Sign in to ${brandName}`;
-  const action = signup ? "Start trial" : "Sign in";
-  const intro = signup
-    ? "Open this link to confirm your email and start your 14-day trial."
-    : `Open this link to sign in to your ${brandName} account.`;
-  return {
+export function licenseIssued(input: LicenseEmail): Rendered {
+  const subject = `Your ${input.productName} license key`;
+  return layout({
+    ...input,
     subject,
-    text: [
-      `${intro} It works once, for 15 minutes.`,
-      "",
-      link,
-      "",
-      "If you did not ask for it, ignore this email.",
-    ].join("\n"),
-    html: layout(
-      brandName,
-      `<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${escapeHtml(subject)}</h1><p style="margin:0 0 24px;font-size:15px;line-height:1.5">This link works once, for 15 minutes.</p><p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;border-radius:8px;text-decoration:none;font-size:15px">${action}</a></p><p style="margin:0;font-size:13px;color:#71717a">If you did not ask for it, ignore this email.</p>`,
-    ),
-  };
+    title: `${subject}.`,
+    lead: `Thank you for buying ${input.productName}.`,
+    action: { label: "Open your account", url: input.accountUrl },
+    body: [
+      keyBlock(input.key),
+      nextSteps(
+        "Sign in with the email address you used at checkout. Then download your files from the account page.",
+        input.installInstructions,
+        "If your product asks for a license key after installation, enter the key above.",
+      ),
+    ],
+    reason: `you bought ${input.productName}`,
+  });
+}
+
+export function purchaseReady(
+  input: LicenseEmail & { url: string; bundle: boolean; timedDownload: boolean },
+): Rendered {
+  const { productName, key, url, bundle, accountUrl, timedDownload } = input;
+  const subject = `${productName} is ready`;
+  const accountLabel = accountUrl.replace(/^https:\/\//, "");
+  const downloadNote = timedDownload
+    ? "The download link works for one hour. After that, sign in to your account at"
+    : "Sign in to your account at";
+  return layout({
+    ...input,
+    subject,
+    title: `${subject}.`,
+    lead: "Thank you for your purchase. Here is everything you need.",
+    action: { label: bundle ? "View downloads" : `Download ${productName}`, url },
+    body: [
+      keyBlock(key),
+      nextSteps(
+        bundle
+          ? "Download each product from the page the button opens."
+          : timedDownload
+            ? "Download the file with the button above."
+            : "Open the purchase page with the button above.",
+        input.installInstructions,
+      ),
+      {
+        text: `${downloadNote} ${accountLabel} with this email.`,
+        html: `<p class="muted" style="margin:28px 0 0;font-size:13px;line-height:1.6;color:${muted}">${downloadNote} ${link(accountUrl, accountLabel)} with this email.</p>`,
+      },
+    ],
+    reason: `you bought ${productName}`,
+  });
+}
+
+export function loginLink(
+  input: EmailBrand & { link: string; kind: "buyer" | "seller" | "signup" },
+): Rendered {
+  const signup = input.kind === "signup";
+  const subject = signup ? "Start your Ownkey trial" : `Sign in to ${input.brandName}`;
+  const ignore = "If you did not ask for it, ignore this email.";
+  return layout({
+    ...input,
+    subject,
+    title: signup ? subject : "Sign in to your account.",
+    lead: signup
+      ? "Open this link to confirm your email and start your 14-day trial."
+      : input.kind === "buyer"
+        ? `Your ${input.brandName} keys, downloads and sites.`
+        : "Open this link to sign in to your Ownkey account.",
+    action: { label: signup ? "Start trial" : "Sign in", url: input.link },
+    body: [
+      paragraph(
+        signup
+          ? `This link works once, for 15 minutes. ${ignore}`
+          : `The link works once, for 15 minutes. ${ignore} Nobody can sign in without this link.`,
+      ),
+    ],
+    reason: signup
+      ? "someone requested an Ownkey trial with this address"
+      : "someone asked to sign in with this address",
+  });
 }

@@ -53,13 +53,13 @@ export async function findPurchase(
   return row ?? null;
 }
 
-export async function purchaseEmailUrl(
+export async function purchaseEmailLink(
   ctx: OpContext,
   brand: Brand,
   destination: string,
   license: typeof licenses.$inferSelect,
   planKind: typeof plans.$inferSelect.kind,
-): Promise<string> {
+) {
   const now = ctx.now();
   const expiresAt = seconds(now) + downloadLinkSeconds;
   const [reference, proof] = await Promise.all([
@@ -81,7 +81,10 @@ export async function purchaseEmailUrl(
         ),
   ]);
   const scope = proof === null ? reference : `${reference}~${proof}`;
-  return `${destination}#${new URLSearchParams({ [purchaseParam]: scope })}`;
+  return {
+    url: `${destination}#${new URLSearchParams({ [purchaseParam]: scope })}`,
+    timedDownload: proof !== null,
+  };
 }
 
 async function bundleExpiry(ctx: OpContext, brand: Brand, box: string, licenseId: string) {
