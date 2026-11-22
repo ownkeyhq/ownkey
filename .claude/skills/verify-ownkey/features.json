@@ -687,19 +687,53 @@
     },
     {
       "id": "brand-checkout-save",
-      "title": "Clear a checkout connection, see it persisted, and see why a connection without a webhook secret cannot take payments",
-      "path": "/settings/brands?id=brd_verifystudio",
+      "title": "Set a webhook secret, then clear and restore a brand's checkout connection and see it persisted",
+      "path": "/settings/connections?id=con_verifypolar",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands$",
       "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:text-is(\"Webhook secret\")) >> role=button[name=/^(Add|Replace)$/]"
+        },
+        {
+          "fill": "role=dialog >> label:has-text(\"New webhook secret\") + input",
+          "value": "verify-synthetic-webhook-secret"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=status >> text=/^Webhook secret (saved|replaced)\\.$/"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Close\"s]"
+        },
+        {
+          "hidden": "role=dialog"
+        },
+        {
+          "click": "role=navigation[name=\"Main\"s] >> a[href=\"/settings/brands\"]"
+        },
+        {
+          "click": "role=button[name=/^Verification Studio for Independent/]"
+        },
         {
           "click": "role=combobox[name=\"Checkout connection\"s]"
         },
         {
-          "wait": "role=option[name=\"Polar · Test · No webhook secret\"s][disabled]"
+          "click": "role=option[name=\"None\"s]"
         },
         {
-          "click": "role=option[name=\"None\"s]"
+          "click": "role=button[name=\"Save\"s]"
+        },
+        {
+          "wait": "button:disabled:not([aria-busy]):has-text(\"Save\")"
+        },
+        {
+          "click": "role=combobox[name=\"Checkout connection\"s]"
+        },
+        {
+          "click": "role=option[name=\"Polar · Test\"s]"
         },
         {
           "click": "role=button[name=\"Save\"s]"
@@ -712,18 +746,9 @@
         },
         {
           "reload": true
-        },
-        {
-          "wait": "tr:has-text(\"Verification Studio for Independent\") >> text=\"No checkout\""
-        },
-        {
-          "click": "role=button[name=/^Verification Studio for Independent/]"
         }
       ],
-      "proof": [
-        "role=dialog >> text=\"A connection takes payments once its webhook secret is set.\"",
-        "role=dialog >> role=link[name=\"View connections\"s]"
-      ],
+      "proof": "tr:has-text(\"Verification Studio for Independent\") >> text=\"Polar · Test\"",
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
         "apps/web/src/dashboard/screens/settings/brand-form.tsx",
@@ -734,6 +759,26 @@
       ],
       "role": "owner",
       "writes": true
+    },
+    {
+      "id": "brand-checkout-missing-secret",
+      "title": "A checkout connection without a webhook secret warns that keys cannot be issued",
+      "path": "/settings/brands?id=brd_verifystudio",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> role=alert >> text=\"Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret is set.\"",
+        "role=dialog >> role=link[name=\"Open connection\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
+        "apps/web/src/dashboard/screens/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
     },
     {
       "id": "brand-checkout-support",
@@ -1037,7 +1082,7 @@
           "click": "role=alertdialog >> role=button[name=\"Delete connection\"s]"
         },
         {
-          "wait": "role=dialog >> role=alert >> text=/checkout uses this connection\\. Pick another checkout connection first\\.$/"
+          "wait": "role=dialog >> role=alert >> text=/checkout uses this connection\\. Pick another checkout connection, then delete it or set it closed\\.$/"
         },
         {
           "hidden": "role=dialog >> role=button[name=\"Set closed\"s]"

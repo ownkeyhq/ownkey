@@ -39,6 +39,7 @@ export function Confirm({
   const [opened, setOpened] = useState(false);
   const open = controlledOpen ?? opened;
   const { busy, error, run, setError } = useBusyAction();
+  const content = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const session = useRef(0);
 
@@ -47,18 +48,27 @@ export function Confirm({
     if (open) setError(null);
   }, [open, setError]);
 
-  function changeOpen(next: boolean) {
+  function setOpen(next: boolean) {
     setOpened(next);
     onOpenChange?.(next);
+  }
+  function changeOpen(next: boolean) {
+    if (!next && busy) return;
+    setOpen(next);
   }
   const close = useRef(() => changeOpen(false));
   close.current = () => changeOpen(false);
 
   useEffect(() => {
     if (!open) return;
-    // Radix leaves the drawer's Escape listener active under this dialog, so one Escape closed both.
+    // The drawer's Radix layer still handles Escape under this dialog (radix-ui 1.8.1); remove once one Escape in a Confirm inside a Drawer closes only the Confirm without this.
     function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (
+        event.key !== "Escape" ||
+        !(event.target instanceof Node) ||
+        !content.current?.contains(event.target)
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       close.current();
@@ -70,13 +80,14 @@ export function Confirm({
   async function submit() {
     const submittedFrom = session.current;
     const result = await run(onConfirm);
-    if (result.ok && submittedFrom === session.current) changeOpen(false);
+    if (result.ok && submittedFrom === session.current) setOpen(false);
   }
 
   return (
     <AlertDialog open={open} onOpenChange={changeOpen}>
       {trigger ? <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger> : null}
       <AlertDialogContent
+        ref={content}
         onOpenAutoFocus={() => {
           opener.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -91,7 +102,7 @@ export function Confirm({
           <AlertDialogTitle className="pt-[3px] text-[18px] leading-[1.5] font-normal tracking-[-0.015em] wrap-anywhere">
             {title}
           </AlertDialogTitle>
-          <CloseButton onClick={() => changeOpen(false)} />
+          <CloseButton disabled={busy} onClick={() => changeOpen(false)} />
         </header>
         <AlertDialogDescription asChild>
           <div className="px-6 pt-1.5 text-muted max-[760px]:px-4 [&_strong]:text-fg [&_.font-mono]:text-fg">
@@ -108,7 +119,7 @@ export function Confirm({
           </div>
           <div className="ml-auto flex flex-wrap justify-end gap-2">
             <AlertDialogCancel asChild>
-              <Button>Cancel</Button>
+              <Button disabled={busy}>Cancel</Button>
             </AlertDialogCancel>
             <WriteButton variant="primary" busy={busy} busyLabel={busyLabel} onClick={submit}>
               {confirm}

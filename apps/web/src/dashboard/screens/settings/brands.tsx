@@ -251,6 +251,7 @@ function CheckoutConnection({
   const choice = draft === undefined ? saved : draft;
   const changed = choice !== saved;
   const current = connections.find((connection) => connection.id === choice);
+  const savedConnection = connections.find((connection) => connection.id === saved);
   const checkoutOptions = connections
     .filter(
       ({ brand_id, state, provider }) =>
@@ -265,7 +266,8 @@ function CheckoutConnection({
       return { value: id, label: disabled ? `${label} · No webhook secret` : label, disabled };
     });
   const choices = [{ value: none, label: "None" }, ...checkoutOptions];
-  const missingSecret = checkoutOptions.some((option) => option.disabled);
+  const noCheckout = saved === null && !checkoutOptions.some((option) => !option.disabled);
+  const missingSecret = noCheckout && checkoutOptions.some((option) => option.disabled);
   const value = choice ?? none;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -338,7 +340,7 @@ function CheckoutConnection({
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />
         </div>
       ) : null}
-      {saved === null && !checkoutOptions.some((option) => !option.disabled) ? (
+      {noCheckout ? (
         <p className="ok-text-links mt-3 text-[13px] text-muted">
           This brand has no connection that can take payments.
           {missingSecret ? null : (
@@ -349,7 +351,15 @@ function CheckoutConnection({
           )}
         </p>
       ) : null}
-      {missingSecret ? (
+      {savedConnection?.provider === "polar" && !savedConnection.has_webhook_secret ? (
+        <p className="ok-text-links mt-3 text-[13px] text-warn" role="alert">
+          Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret
+          is set.{" "}
+          <Link to="/settings/connections" search={{ id: savedConnection.id }}>
+            Open connection
+          </Link>
+        </p>
+      ) : missingSecret ? (
         <p className="ok-text-links mt-3 text-[13px] text-muted">
           A connection takes payments once its webhook secret is set.{" "}
           <Link to="/settings/connections">View connections</Link>

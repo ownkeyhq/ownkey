@@ -57,7 +57,20 @@ function originError(line: string) {
 }
 
 function normalizeOrigin(line: string) {
-  return line.replace(/\/$/, "");
+  const url = parseUrl(line);
+  if (
+    !url ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== "/" ||
+    !originPattern.test(url.origin)
+  ) {
+    return null;
+  }
+  return url.origin;
 }
 
 function serverErrors(error: unknown, adding: boolean, origins: string[]) {
@@ -175,7 +188,12 @@ export function BrandForm(props: BrandFormProps) {
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
-    const normalizedOrigins = origins.map(normalizeOrigin);
+    let invalidLine: string | undefined;
+    const normalizedOrigins = origins.map((line) => {
+      const origin = normalizeOrigin(line);
+      if (origin === null) invalidLine ??= line;
+      return origin ?? line;
+    });
     const colors = { ...brand?.colors };
     if (primary) colors.primary = primary;
     else delete colors.primary;
@@ -208,9 +226,10 @@ export function BrandForm(props: BrandFormProps) {
       }
       const sameOrigins =
         brand.embed_origins.length === normalizedOrigins.length &&
-        brand.embed_origins.every(
-          (origin, index) => normalizeOrigin(origin.trim()) === normalizedOrigins[index],
-        );
+        brand.embed_origins.every((value, index) => {
+          const line = value.trim();
+          return (normalizeOrigin(line) ?? line) === normalizedOrigins[index];
+        });
       includeChange("embed_origins", !sameOrigins);
       includeChange("colors", primary !== (brand.colors?.primary ?? "").trim());
     }
@@ -227,9 +246,9 @@ export function BrandForm(props: BrandFormProps) {
     if (submitted.colors && primary && !colorPattern.test(primary)) {
       errors.primary = fieldMessages.primary;
     }
-    const invalid = submitted.embed_origins?.findIndex((line) => !originPattern.test(line)) ?? -1;
-    const invalidLine = origins[invalid];
-    if (invalidLine !== undefined) errors.embed_origins = originError(invalidLine);
+    if (submitted.embed_origins && invalidLine !== undefined) {
+      errors.embed_origins = originError(invalidLine);
+    }
     setFieldErrors(errors);
     setError(null);
     if (Object.keys(errors).length) return;

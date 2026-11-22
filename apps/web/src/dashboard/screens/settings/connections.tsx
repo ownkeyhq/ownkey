@@ -193,6 +193,7 @@ function ConnectionDrawer({
   onClose: () => void;
 }) {
   const [notice, setNotice] = useState<ConnectionNotice>();
+  const [credentialRevision, setCredentialRevision] = useState(0);
   const checkout = connection && brand?.checkout_connection_id === connection.id;
   const onSaved = (message: string) => setNotice({ message });
 
@@ -213,7 +214,7 @@ function ConnectionDrawer({
         ) : null
       }
       footer={
-        connection ? <TestConnection key={connection.updated_at} connection={connection} /> : null
+        connection ? <TestConnection key={credentialRevision} connection={connection} /> : null
       }
     >
       {loading ??
@@ -223,6 +224,10 @@ function ConnectionDrawer({
             brand={brand}
             notice={notice}
             onSaved={onSaved}
+            onCredentialsSaved={(message) => {
+              onSaved(message);
+              setCredentialRevision((revision) => revision + 1);
+            }}
           />
         ) : (
           <Empty title="This connection was not found" />
@@ -330,11 +335,13 @@ function ConnectionDetails({
   brand,
   notice,
   onSaved,
+  onCredentialsSaved,
 }: {
   connection: Connection;
   brand: Brand | undefined;
   notice: ConnectionNotice | undefined;
   onSaved: (message: string) => void;
+  onCredentialsSaved: (message: string) => void;
 }) {
   const { replace } = useDrawerView();
   const warnings = useOp("connections.listPriceWarnings", {});
@@ -358,9 +365,9 @@ function ConnectionDetails({
     <>
       {notice && "deleteRefused" in notice ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="text-[13px] text-warn" role="alert">
+          <p className="text-[13px] text-warn wrap-anywhere" role="alert">
             {checkout
-              ? `${checkout.name}'s checkout uses this connection. Pick another checkout connection first.`
+              ? `${checkout.name}'s checkout uses this connection. Pick another checkout connection, then delete it or set it closed.`
               : closed
                 ? "This connection is in use, so Ownkey keeps it. It is already closed."
                 : "This connection is in use. Set it closed instead."}
@@ -378,7 +385,7 @@ function ConnectionDetails({
           )}
         </div>
       ) : notice ? (
-        <p className="text-[13px] text-muted" role="status">
+        <p className="text-[13px] text-muted wrap-anywhere" role="status">
           {notice.message}
         </p>
       ) : null}
@@ -441,7 +448,7 @@ function ConnectionDetails({
                         <ConnectionSecretForm
                           connection={connection}
                           credential={key}
-                          onSaved={onSaved}
+                          onSaved={onCredentialsSaved}
                         />,
                       )
                     }
@@ -464,7 +471,7 @@ function ConnectionDetails({
                           connection={connection}
                           credential={verification}
                           adding={missing}
-                          onSaved={onSaved}
+                          onSaved={onCredentialsSaved}
                         />,
                       )
                     }
