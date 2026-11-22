@@ -102,7 +102,7 @@ export function ApiKeys() {
                 {
                   key: "scope",
                   label: "Scope",
-                  className: "max-[760px]:w-[62px] max-[760px]:pr-2 max-[760px]:whitespace-normal",
+                  className: "max-[760px]:w-[84px] max-[760px]:pr-2 max-[760px]:text-[13px]",
                 },
                 {
                   key: "used",
