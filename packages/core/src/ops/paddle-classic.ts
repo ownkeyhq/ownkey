@@ -70,7 +70,19 @@ export const paddleClassicOps = [
       path: "/v1/connections/{connection}/paddle-classic/historical-adjustments",
     },
     handler: async (ctx, input) => {
-      const { id: connection, sellerId } = await liveClassicConnection(ctx, input.connection);
+      const {
+        id: connection,
+        sellerId,
+        provider,
+        mode,
+      } = await findPaymentConnection(ctx, input.connection);
+      if (provider !== "paddle_classic" || mode !== "live") {
+        throw new Refusal(
+          "invalid_input",
+          "A live-mode Paddle Classic connection is required",
+          400,
+        );
+      }
       const { payment, order_id: order, adjustment_id: adjustment, kind, amount, currency } = input;
       const tax = input.tax_amount ?? null;
       const refundedAt = new Date(input.refunded_at).toISOString();
@@ -89,33 +101,45 @@ export const paddleClassicOps = [
               ${kind}, ${amount}, ${currency}, ${tax}, ${refundedAt}, ${now}, ${now}
             FROM payments p
             JOIN connections src ON src.id = p.connection_id AND src.seller_id = p.seller_id
-            JOIN licenses l ON l.id = p.license_id AND l.seller_id = p.seller_id
-              AND l.customer_id = p.customer_id
-            JOIN products product ON product.id = l.product_id AND product.seller_id = p.seller_id
-              AND product.brand_id = src.brand_id
-            WHERE p.id = ${payment} AND p.seller_id = ${sellerId} AND l.source = 'edd'
+            JOIN customers buyer ON buyer.id = p.customer_id AND buyer.seller_id = p.seller_id
+            WHERE p.id = ${payment} AND p.seller_id = ${sellerId}
               AND src.provider = 'edd' AND src.mode = 'live'
+              AND (p.license_id IS NULL OR EXISTS (
+                SELECT 1 FROM licenses l JOIN products product ON product.id = l.product_id
+                WHERE l.id = p.license_id AND l.seller_id = p.seller_id
+                  AND l.customer_id = buyer.id AND l.source = 'edd'
+                  AND product.seller_id = p.seller_id AND product.brand_id = src.brand_id
+              ))
               AND p.external_order_id = ${input.edd_order_id}
               AND p.external_payment_id = 'edd-order:' || p.external_order_id
               AND p.imported_at IS NOT NULL AND p.currency = ${currency}
               AND ${refundedAt} BETWEEN p.paid_at AND p.imported_at AND ${refundedAt} <= ${now}
               AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = p.id)
               AND NOT EXISTS (
-                SELECT 1 FROM payments native
-                WHERE native.connection_id = ${connection} AND native.external_order_id = ${order}
-                  AND native.id <> p.id
+                SELECT 1 FROM payments native JOIN connections c ON c.id = native.connection_id
+                WHERE native.seller_id = p.seller_id AND c.seller_id = p.seller_id
+                  AND c.provider = 'paddle_classic' AND c.mode = 'live'
+                  AND native.external_order_id = ${order}
               )
               AND NOT EXISTS (
-                SELECT 1 FROM external_refs ref
-                WHERE ref.connection_id = ${connection} AND ref.external_id = ${order}
+                SELECT 1 FROM external_refs ref JOIN connections c ON c.id = ref.connection_id
+                WHERE ref.seller_id = p.seller_id AND c.seller_id = p.seller_id
+                  AND c.provider = 'paddle_classic' AND c.mode = 'live'
                   AND ref.kind IN (${initialOrderRef}, ${renewalOrderRef}, ${oneOffOrderRef})
-                  AND ref.target_id IS NOT p.id
+                  AND (
+                    (ref.external_id = ${order} AND
+                      (ref.connection_id <> ${connection} OR ref.target_id IS NOT p.id))
+                    OR (ref.target_id = p.id AND
+                      (ref.connection_id <> ${connection} OR ref.external_id <> ${order}))
+                  )
               )
               AND NOT EXISTS (
                 SELECT 1 FROM ${archive} h
-                WHERE h.connection_id = ${connection} AND (
-                  (h.external_order_id = ${order} AND h.payment_id <> p.id)
-                  OR (h.payment_id = p.id AND h.external_order_id <> ${order})
+                WHERE h.seller_id = p.seller_id AND (
+                  (h.external_order_id = ${order} AND
+                    (h.connection_id <> ${connection} OR h.payment_id <> p.id))
+                  OR (h.payment_id = p.id AND
+                    (h.connection_id <> ${connection} OR h.external_order_id <> ${order}))
                 )
               )
               AND ${amount} <= p.amount - coalesce((

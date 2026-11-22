@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { authenticatePaddleClassic } from "@ownkey/core";
+import { applyPaddleClassicAlert, authenticatePaddleClassic } from "@ownkey/core";
 import {
   activations,
   connections,
@@ -12,10 +12,12 @@ import {
   refunds,
   subscriptions,
 } from "@ownkey/core/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
+import { statement } from "../../../packages/core/src/licenses/ledger";
 import { writeEddHistoricalSale } from "../../../packages/core/src/providers/edd/write-history";
+import { backgroundContext } from "../src/background";
 import { api, seedCatalog, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
 
@@ -291,12 +293,37 @@ it("lists an archived full purchase refund without changing access during import
     currency: "USD",
     refunded_at: "2024-06-03T00:00:00Z",
   };
+  const oldAlert = {
+    alert_id: "704",
+    alert_name: "payment_refunded",
+    order_id: ids.order,
+    event_time: "2024-06-03 00:00:00",
+    currency: "USD",
+    refund_type: "full",
+    gross_refund: "20.40",
+    tax_refund: "3.40",
+  } as const;
+  const [classic] = await db.select().from(connections).where(eq(connections.id, connection));
+  if (!classic) throw new Error("Missing Classic connection");
+  const inFlight = await applyPaddleClassicAlert(
+    backgroundContext(env, seller.sellerId, () => {}),
+    classic,
+    oldAlert,
+  );
+  expect((await api(seller.admin, "POST", path, { ...input, order_id: "9000-9999" })).status).toBe(
+    409,
+  );
   const [created, retry] = await Promise.all([
     api(seller.admin, "POST", path, input),
     api(seller.admin, "POST", path, input),
   ]);
   expect(created.status).toBe(200);
   expect(retry.body).toEqual(created.body);
+  const results = await env.DB.batch([
+    ...inFlight.statements,
+    statement(env.DB, sql`SELECT ${inFlight.adjustmentAllowed} AS allowed`),
+  ]);
+  expect(results.at(-1)?.results).toEqual([{ allowed: 0 }]);
   expect((await api(seller.admin, "POST", path, { ...input, amount: 400 })).status).toBe(409);
   expect((await api(seller.admin, "POST", path, { ...input, adjustment_id: "702" })).status).toBe(
     409,
@@ -342,16 +369,7 @@ it("lists an archived full purchase refund without changing access during import
   ).toEqual(subscriptionsBefore);
 
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
-  await world.deliver({
-    alert_id: "704",
-    alert_name: "payment_refunded",
-    order_id: ids.order,
-    event_time: "2024-06-03 00:00:00",
-    currency: "USD",
-    refund_type: "full",
-    gross_refund: "20.40",
-    tax_refund: "3.40",
-  });
+  await world.deliver(oldAlert);
   expect(await world.event("704")).toMatchObject({ status: "failed" });
   expect(await db.select().from(refunds).where(eq(refunds.paymentId, ids.payment))).toHaveLength(0);
   expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toEqual(
@@ -397,12 +415,54 @@ it("rejects historical adjustment evidence belonging to another order, time, cur
       .from(historicalPaddleAdjustments)
       .where(eq(historicalPaddleAdjustments.paymentId, ids.payment)),
   ).toHaveLength(0);
-  expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  await db.update(payments).set({ licenseId: null }).where(eq(payments.id, ids.payment));
+  const created = await api(seller.admin, "POST", path, input);
+  expect(created.status).toBe(200);
+  await db.update(connections).set({ state: "closed" }).where(eq(connections.id, connection));
+  expect((await api(seller.admin, "POST", path, input)).body).toEqual(created.body);
   expect(
     (await api(seller.read, "GET", `/v1/payments/${ids.payment}/refunds`)).body.refunds,
   ).toMatchObject([{ kind: "chargeback", amount: 1700 }]);
   expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
     { disabledAt: null, paidUntil: expiry },
+  ]);
+});
+
+it("shows only the remaining amount of a live full refund after an archived partial refund", async () => {
+  const world = await fixture({ importPurchase: true });
+  const { seller, connection, ids } = world;
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const archive = await api(
+    seller.admin,
+    "POST",
+    `/v1/connections/${connection}/paddle-classic/historical-adjustments`,
+    {
+      payment: ids.payment,
+      edd_order_id: "20",
+      order_id: ids.order,
+      adjustment_id: "901",
+      kind: "refund",
+      amount: 400,
+      currency: "USD",
+      refunded_at: "2024-06-03T00:00:00Z",
+    },
+  );
+  expect(archive.status).toBe(200);
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  await world.deliver({
+    alert_id: "902",
+    alert_name: "payment_refunded",
+    order_id: ids.order,
+    event_time: "2026-05-15 00:00:00",
+    currency: "USD",
+    refund_type: "full",
+    gross_refund: "13.00",
+    tax_refund: "0.00",
+  });
+  const refundList = await api(seller.read, "GET", `/v1/payments/${ids.payment}/refunds`);
+  expect(refundList.body.refunds).toMatchObject([{ amount: 400 }, { amount: 1300 }]);
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
+    { disabledReason: "refund" },
   ]);
 });
 
