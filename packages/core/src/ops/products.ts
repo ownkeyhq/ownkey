@@ -7,7 +7,7 @@ import {
   definedOnly,
   findBrand,
   findProduct,
-  isMissingProductColumn,
+  isMissingInstallInstructionsColumn,
   nowIso,
   productColumns,
   ref,
@@ -23,7 +23,7 @@ const keyPrefix = z
 const installInstructionsInput = z.string().trim().max(2000).nullable().optional();
 
 function rethrowProductWriteError(error: unknown): never {
-  if (isMissingProductColumn(error, "install_instructions")) {
+  if (isMissingInstallInstructionsColumn(error)) {
     throw new Refusal(
       "install_instructions_unavailable",
       "Installation instructions are temporarily unavailable",
@@ -150,7 +150,7 @@ export const productOps = [
           await update(set);
         } catch (error) {
           if (set.installInstructions !== null) rethrowProductWriteError(error);
-          if (!isMissingProductColumn(error, "install_instructions")) throw error;
+          if (!isMissingInstallInstructionsColumn(error)) throw error;
           await update({ name: set.name, keyPrefix: set.keyPrefix });
         }
       }
