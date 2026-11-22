@@ -15,6 +15,7 @@ import { useOp } from "../../../query.ts";
 import { useBrandSelection } from "../../../shell/brand.ts";
 import { ConnectionName, distinguishConnections } from "../../activity/connections.tsx";
 import { LoadFailure } from "../../customers/load-failure.tsx";
+import { EddStores } from "./edd.tsx";
 import { ConnectLemonSqueezy } from "./lemon-connection.tsx";
 import { LemonSqueezyImport } from "./lemonsqueezy.tsx";
 import { importProgress, useImportStatus } from "./progress.ts";
@@ -144,6 +145,7 @@ export function Imports() {
               />
             )}
           </Section>
+          <EddStores brands={allBrands} sidebarBrand={sidebarBrand?.id} />
         </div>
       )}
       {adding && allBrands && defaultBrand ? (

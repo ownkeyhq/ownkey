@@ -85,6 +85,7 @@ function fixtures() {
   const edd = "con_verifyedd";
   rows.push(
     `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(mainBrand)} AND provider = 'lemonsqueezy' AND mode = 'live' AND external_store_id = '1004';`,
+    `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(plainBrand)} AND provider = 'edd' AND mode = 'live' AND external_store_id = 'verification-edd-add';`,
   );
   for (const [id, brand_id, provider, mode, state, external_store_id, tax_behavior] of [
     [
@@ -128,6 +129,27 @@ function fixtures() {
     credentials: "",
     closes_at: null,
   });
+  const expiredJobStarted = day(-2);
+  owned(
+    "import_runs",
+    "imp_verifyeddexpired",
+    {
+      connection_id: edd,
+      source: "edd",
+      part: "snapshot",
+      status: "ready",
+      cursor: null,
+      counts: {},
+      report: {
+        brandId: mainBrand,
+        storeSlug: "verification-edd",
+        content: { size: 2, sha256: createHash("sha256").update("{}").digest("hex") },
+      },
+      started_at: expiredJobStarted,
+      finished_at: null,
+    },
+    expiredJobStarted,
+  );
   for (const [suffix, part, status, daysAgo, counts, error] of [
     ["oldfiles", "files", "failed", 4, {}, "Lemon Squeezy could not be reached"],
     [

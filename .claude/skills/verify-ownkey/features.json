@@ -159,7 +159,7 @@
       "proof": [
         "role=heading[name=/^Imports/]",
         "role=row >> text=\"Paused at Payments\"",
-        "role=row >> text=\"Verification Workshop\""
+        "section:has(h2:text-is(\"Lemon Squeezy\")) >> role=row >> text=\"Verification Workshop\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -775,6 +775,473 @@
       ],
       "role": "owner",
       "writes": true
+    },
+    {
+      "id": "imports-edd-table",
+      "title": "List EDD stores beneath Lemon Squeezy",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=heading[name=\"Easy Digital Downloads\"s]",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=/^Verification Studio for Independent Publishers/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ]
+    },
+    {
+      "id": "imports-edd-source",
+      "title": "Open the seeded EDD source from its table row",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"verification-edd\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=/^Import from EDD.*verification-edd$/]",
+        "role=dialog >> input[type=file][accept=\".json,application/json\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ]
+    },
+    {
+      "id": "imports-edd-empty",
+      "title": "Offer Brands before adding an EDD store",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"No EDD store added\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=link[name=\"Open brands\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "seller": "empty"
+    },
+    {
+      "id": "imports-edd-add",
+      "title": "Register an EDD store and open its import drawer",
+      "path": "/settings/imports?brand=brd_verifyworkshop",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bsource=con_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=\"Add EDD store\"s] >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add store\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Use lowercase letters, numbers and dashes.\""
+        },
+        {
+          "fill": "role=dialog >> input[name=slug]",
+          "value": "verification-edd-add"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add store\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=/^Import from EDD.*verification-edd-add$/]",
+        "role=dialog >> input[type=file]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-run",
+      "title": "Import the synthetic EDD snapshot through the local Worker",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=heading[name=\"Preflight\"s]"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Sites\")) >> dd:text-is(\"2\")"
+        },
+        {
+          "wait": "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+        },
+        {
+          "wait": "role=dialog >> text=\"Orders not imported\""
+        },
+        {
+          "wait": "role=dialog >> text=\"test_order\""
+        },
+        {
+          "wait": "role=dialog >> dl >> text=\"Time left\""
+        },
+        {
+          "shot": "preflight"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished.\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-upload-retry",
+      "title": "Keep the selected envelope after an upload failure",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/uploads/imports.edd.upload?*",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "unavailable",
+                  "message": "Upload unavailable."
+                }
+              }
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Upload unavailable.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Try again\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Preflight\"s]",
+        "role=dialog >> role=button[name=\"Run import\"s]",
+        "role=dialog >> dl >> text=\"Time left\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-oversize",
+      "title": "Reject an EDD envelope over 10 MiB",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "oversize.json",
+              "size": 10485761
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=alert]:text-is(\"This file is larger than 10 MB.\")",
+        "role=dialog >> role=button[name=\"Upload\"s][disabled]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-expired",
+      "title": "Show an expired EDD job from its URL",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> [role=status] >> text=\"Expired\"",
+        "role=dialog >> text=\"This import expired. Ownkey deletes the file 24 hours after the import starts. Start a new import and upload the file again.\"",
+        "role=dialog >> role=button[name=\"Start a new import\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-unknown",
+      "title": "Start a new import after opening an unknown job",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifymissing",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This import was not found\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Start a new import\"s]"
+        }
+      ],
+      "proof": ["role=dialog >> input[type=file]"],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "imports-edd-reload",
+      "title": "Recover Worker progress after reloading during an EDD import",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "passthrough": true
+            },
+            {
+              "hold": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Importing payment history…\""
+        },
+        {
+          "shot": "running"
+        },
+        {
+          "reload": true
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "shot": "continued"
+        },
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "planning_failed",
+                  "message": "The EDD import could not advance"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"The EDD import could not advance\""
+        },
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Licenses\")) >> dd:text-is(\"1\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-pause",
+      "title": "Pause after the current EDD slice and continue from saved progress",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "after": "role=dialog >> role=button[name=\"Pausing…\"s][disabled]",
+              "passthrough": true
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [{ "fixture": "edd-envelope" }]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Pause\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "shot": "paused"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> [role=status]:text-is(\"Import finished.\")",
+        "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-support-table",
+      "title": "Show EDD stores with registration disabled for support",
+      "path": "/settings/imports",
+      "route": "/settings/imports",
+      "url": "^/settings/imports$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][title^=\"View only.\"]:has-text(\"Add EDD store\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "imports-edd-support-upload",
+      "title": "Disable EDD uploads for support",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?source=con_verifyedd$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> input[type=file]:disabled",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Upload\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
     },
     {
       "id": "customers",

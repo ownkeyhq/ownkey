@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import { formatDateTime } from "../../../../shared/format.ts";
+import type { Output } from "../../../api.ts";
+import { Facts, Mono, Rows, Section } from "../../../kit/index.ts";
+
+const minute = 60_000;
+const number = (value: number) => value.toLocaleString("en");
+
+export function EddTimeLeft({ expiresAt, refresh }: { expiresAt: string; refresh: () => void }) {
+  const expires = Date.parse(expiresAt);
+  const [minutes, setMinutes] = useState(() =>
+    Math.max(0, Math.ceil((expires - Date.now()) / minute)),
+  );
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      const remaining = expires - Date.now();
+      setMinutes(Math.max(0, Math.ceil(remaining / minute)));
+      if (remaining <= 0) refresh();
+      else timer = setTimeout(update, remaining % minute || minute);
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [expires, refresh]);
+
+  const hours = Math.floor(minutes / 60);
+  return (
+    <Rows
+      items={[
+        {
+          label: "Time left",
+          value: (
+            <time dateTime={expiresAt} title={formatDateTime(expiresAt)}>
+              {hours > 0 && `${hours} h `}
+              {minutes % 60} min
+            </time>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+export function EddPreflight({ plan }: { plan: Output<"imports.edd.plan"> }) {
+  const lists = [
+    { title: "Skipped licenses and sites", issues: Object.entries(plan.issues) },
+    { title: "Billing to check", issues: Object.entries(plan.billingIssues) },
+    { title: "Orders not imported", issues: Object.entries(plan.historySkipped) },
+  ].filter(({ issues }) => issues.length > 0);
+  return (
+    <Section title="Preflight">
+      <Facts
+        items={[
+          ["Licenses", number(plan.counts.licenses)],
+          ["Sites", number(plan.counts.activations)],
+          ["Past orders", number(plan.counts.historicalSales)],
+        ]}
+      />
+      {lists.length > 0 && (
+        <div className="mt-4 grid gap-4">
+          {lists.map(({ title, issues }) => (
+            <div key={title}>
+              <h3 className="text-[13px] text-muted">{title}</h3>
+              <dl>
+                {issues.map(([code, count]) => (
+                  <div
+                    key={code}
+                    className="flex justify-between gap-4 border-b border-border py-2 tabular-nums"
+                  >
+                    <dt className="min-w-0 wrap-anywhere">
+                      <Mono>{code}</Mono>
+                    </dt>
+                    <dd>{number(count)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+          <p className="text-[13px] text-muted">
+            Items with an issue are skipped. Everything else is imported. To include them, fix the
+            mappings and start a new import.
+          </p>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function humanize(value: string) {
+  const words = value.replaceAll(/[_:]+/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function countLabel(key: string) {
+  switch (key) {
+    case "buyers":
+      return "Buyers processed";
+    case "entitlements":
+      return "Licenses";
+    case "history":
+      return "Past orders";
+    default:
+      if (key.startsWith("entitlements:skipped:"))
+        return `Licenses skipped: ${humanize(key.slice("entitlements:skipped:".length))}`;
+      if (key.startsWith("history:skipped:"))
+        return `Orders skipped: ${humanize(key.slice("history:skipped:".length))}`;
+      if (key.startsWith("buyers:skipped:"))
+        return `Buyers skipped: ${humanize(key.slice("buyers:skipped:".length))}`;
+      if (key.startsWith("activation:"))
+        return `Site issues: ${humanize(key.slice("activation:".length))}`;
+      return humanize(key);
+  }
+}
+
+export function EddCounts({ counts }: { counts: Output<"imports.edd.status">["counts"] }) {
+  const items = Object.entries(counts).flatMap(([key, value]) =>
+    value > 0 ? [[countLabel(key), number(value)] as const] : [],
+  );
+  return items.length > 0 ? <Facts items={items} /> : null;
+}

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError } from "../../../../shared/errors.ts";
 import { formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
 import { Drawer, useBusyAction, WriteButton } from "../../../kit/index.ts";
 import { queryClient, useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
+import { importError } from "./import-error.ts";
 import { LegacyNotice } from "./lemon-connection.tsx";
 import { DryRun, History, ProgressRows } from "./lemon-report.tsx";
 import {
@@ -18,14 +18,6 @@ import {
 type Connection = Output<"connections.list">["connections"][number];
 type Report = Output<"imports.lemonsqueezy.plan">;
 type Loop = { phase: "calling" | "pausing" } | { phase: "waiting"; seconds: number };
-
-const unreachable = "Ownkey could not be reached. Check your connection, then continue.";
-
-function importError(error: unknown) {
-  return error instanceof TypeError || (error instanceof ApiError && error.status === 0)
-    ? new Error(unreachable)
-    : error;
-}
 
 function waitForProvider(seconds: number, signal: AbortSignal, tick: (seconds: number) => void) {
   const ends = Date.now() + seconds * 1000;
