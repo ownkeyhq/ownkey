@@ -1,9 +1,313 @@
-import { Empty, Page } from "../../kit/index.ts";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { type FormEvent, Fragment, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ApiError } from "../../../shared/errors.ts";
+import { formatDate } from "../../../shared/format.ts";
+import { type Output, op, session } from "../../api.ts";
+import { endExpiredSession } from "../../auth/session-state.ts";
+import {
+  Button,
+  Choice,
+  Confirm,
+  CopyButton,
+  Drawer,
+  Empty,
+  Field,
+  Input,
+  Mono,
+  Page,
+  RoleContext,
+  Rows,
+  Section,
+  Status,
+  Table,
+  Truncate,
+  useBusyAction,
+  WriteButton,
+} from "../../kit/index.ts";
+import { queryClient, useOp, useOpMutation } from "../../query.ts";
+import { LoadFailure } from "../customers/load-failure.tsx";
+
+type ApiKey = Output<"apiKeys.list">["api_keys"][number];
+const scopes = { admin: "Admin", read: "Read", proxy: "Update proxy" } as const;
+const scopeOptions = [
+  { value: "read", label: scopes.read, hint: "Look up customers, keys and releases" },
+  { value: "admin", label: scopes.admin, hint: "Everything the dashboard can do" },
+  { value: "proxy", label: scopes.proxy, hint: "Forward buyers’ IPs from your update server" },
+] as const;
 
 export function ApiKeys() {
+  const { id } = useSearch({ from: "/settings/api-keys" });
+  const navigate = useNavigate({ from: "/settings/api-keys" });
+  const { canWrite } = useContext(RoleContext);
+  const list = useOp("apiKeys.list", {}, { enabled: canWrite });
+  const [creating, setCreating] = useState(false);
+  const selected = list.data?.api_keys.find((item) => item.id === id);
+
+  function open(next: string | undefined) {
+    void navigate({ search: (previous) => ({ ...previous, id: next }) });
+  }
+
+  const loading = list.error ? (
+    <LoadFailure error={list.error} retry={() => void list.refetch()} />
+  ) : (
+    <p className="text-muted" role="status">
+      Loading API keys…
+    </p>
+  );
+
   return (
-    <Page title="API keys">
-      <Empty title="No API keys yet." />
+    <Page
+      title="API keys"
+      actions={
+        <WriteButton variant="primary" onClick={() => setCreating(true)}>
+          Create API key
+        </WriteButton>
+      }
+    >
+      {!canWrite ? (
+        <Empty title="Only owners and admins can view API keys" />
+      ) : !list.data ? (
+        loading
+      ) : list.data.api_keys.length ? (
+        <div className="max-[760px]:[&_.ok-table]:min-w-[340px] max-[760px]:[&_.ok-table]:table-fixed max-[760px]:[&_.ok-table_th:last-child]:w-[18px]">
+          <Table
+            chevron
+            head={[
+              {
+                key: "name",
+                label: "Name",
+                wide: true,
+                className: "w-full max-[760px]:w-auto max-[760px]:pr-2",
+              },
+              {
+                key: "scope",
+                label: "Scope",
+                className: "max-[760px]:w-[62px] max-[760px]:pr-2 max-[760px]:whitespace-normal",
+              },
+              {
+                key: "created",
+                label: "Created",
+                className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+              },
+              {
+                key: "used",
+                label: "Last used",
+                className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+              },
+            ]}
+            rows={list.data.api_keys.map((item) => ({
+              key: item.id,
+              onOpen: () => open(item.id),
+              cells: [
+                <Fragment key="name">
+                  <Truncate>{item.name}</Truncate>
+                  {item.revoked_at ? <Status tone="muted">Revoked</Status> : null}
+                </Fragment>,
+                scopes[item.scope],
+                formatDate(item.created_at),
+                item.last_used_at ? (
+                  formatDate(item.last_used_at)
+                ) : (
+                  <span key="last-used" className="text-muted">
+                    Never
+                  </span>
+                ),
+              ],
+            }))}
+          />
+        </div>
+      ) : (
+        <Empty title="No API keys yet" text="Create one for the API, CLI or MCP." />
+      )}
+      {canWrite &&
+        (creating ? (
+          <CreateKey onClose={() => setCreating(false)} />
+        ) : id ? (
+          <Drawer key={id} title={selected?.name ?? "API key"} onClose={() => open(undefined)}>
+            {!list.data ? (
+              loading
+            ) : selected ? (
+              <KeyDetails apiKey={selected} />
+            ) : (
+              <Empty title="This API key was not found" />
+            )}
+          </Drawer>
+        ) : null)}
     </Page>
+  );
+}
+
+function KeyDetails({ apiKey }: { apiKey: ApiKey }) {
+  const revoke = useOpMutation("apiKeys.revoke", { invalidates: ["apiKeys"] });
+  return (
+    <>
+      <Section title="Details">
+        <Rows
+          items={[
+            { label: "Key prefix", value: <Mono>{apiKey.prefix}…</Mono> },
+            { label: "Scope", value: scopes[apiKey.scope] },
+            { label: "Created", value: formatDate(apiKey.created_at) },
+            {
+              label: "Last used",
+              value: apiKey.last_used_at ? formatDate(apiKey.last_used_at) : "Never",
+            },
+            ...(apiKey.revoked_at
+              ? [{ label: "Revoked", value: formatDate(apiKey.revoked_at) }]
+              : []),
+          ]}
+        />
+      </Section>
+      {!apiKey.revoked_at ? (
+        <div className="mt-5">
+          <Confirm
+            title="Revoke this key?"
+            text="Requests with it are refused at once."
+            confirm="Revoke key"
+            busyLabel="Revoking…"
+            trigger={<WriteButton variant="danger">Revoke key</WriteButton>}
+            onConfirm={() => revoke.mutateAsync({ api_key: apiKey.id })}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function CreateKey({ onClose }: { onClose: () => void }) {
+  const [scope, setScope] = useState<ApiKey["scope"]>("read");
+  const [secret, setSecret] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const { busy, error, run, setError } = useBusyAction();
+  const requestGeneration = useRef(0);
+  const message = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const discard = () => {
+      requestGeneration.current += 1;
+      flushSync(() => setSecret(null));
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) void queryClient.invalidateQueries({ queryKey: ["apiKeys.list"] });
+    };
+    window.addEventListener("pagehide", discard);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      requestGeneration.current += 1;
+      window.removeEventListener("pagehide", discard);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (secret || stale) message.current?.focus({ preventScroll: true });
+  }, [secret, stale]);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (stale) return;
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    if (!name) {
+      setError("Enter a key name.");
+      return;
+    }
+    const generation = requestGeneration.current;
+    await run(async () => {
+      try {
+        const response = await op("apiKeys.create", { name, scope });
+        if (generation === requestGeneration.current) setSecret(response.key);
+        void queryClient.invalidateQueries({ queryKey: ["apiKeys.list"] });
+      } catch (failure) {
+        if (generation !== requestGeneration.current) return;
+        if (failure instanceof ApiError && failure.code === "fresh_session_required") {
+          setStale(true);
+        } else if (failure instanceof ApiError && failure.status === 401) {
+          if (endExpiredSession()) queryClient.clear();
+        } else {
+          throw failure;
+        }
+      }
+    });
+  }
+
+  async function signInAgain() {
+    await run(async () => {
+      await session.end();
+      if (endExpiredSession()) queryClient.clear();
+    });
+  }
+
+  return (
+    <Drawer
+      title={secret ? "Copy your API key" : "Create API key"}
+      onClose={onClose}
+      footer={
+        secret ? (
+          <Button className="ml-auto" variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        ) : (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button onClick={onClose}>Cancel</Button>
+            {stale ? (
+              <WriteButton
+                variant="primary"
+                busy={busy}
+                busyLabel="Signing out…"
+                onClick={() => void signInAgain()}
+              >
+                Sign in again
+              </WriteButton>
+            ) : (
+              <WriteButton
+                type="submit"
+                form="create-api-key"
+                variant="primary"
+                busy={busy}
+                busyLabel="Creating…"
+              >
+                Create key
+              </WriteButton>
+            )}
+          </div>
+        )
+      }
+    >
+      {secret ? (
+        <div className="mt-5 grid gap-4">
+          <p ref={message} tabIndex={-1} className="text-muted">
+            Copy it now. You will not see it again.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-frame bg-plate p-3 wrap-anywhere">
+            <Mono>{secret}</Mono>
+            <CopyButton value={secret} label="Copy key" />
+          </div>
+        </div>
+      ) : (
+        <form id="create-api-key" className="mt-5 grid gap-5" onSubmit={create}>
+          <Field label="Name">
+            {(props) => (
+              <Input {...props} name="name" required maxLength={120} readOnly={busy || stale} />
+            )}
+          </Field>
+          <Choice
+            legend="Scope"
+            value={scope}
+            options={scopeOptions.map((option) => ({ ...option, disabled: busy || stale }))}
+            onChange={setScope}
+          />
+          {stale ? (
+            <p ref={message} tabIndex={-1} role="alert" className="ok-error">
+              Sign in again to create an API key.
+            </p>
+          ) : null}
+          {error ? (
+            <p className="ok-error wrap-anywhere" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </form>
+      )}
+    </Drawer>
   );
 }

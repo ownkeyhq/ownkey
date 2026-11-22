@@ -612,6 +612,368 @@
       "code": ["apps/web/src/dashboard/screens/settings/**"]
     },
     {
+      "id": "brands-list",
+      "title": "See each brand and its checkout connection",
+      "path": "/settings/brands",
+      "route": "/settings/brands",
+      "url": "^/settings/brands$",
+      "steps": [],
+      "proof": [
+        "tr:has-text(\"Verification Studio for Independent\") >> text=\"Polar · Test\"",
+        "tr:has-text(\"Verification Workshop\") >> text=\"No checkout\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "brand-drawer",
+      "title": "Open a brand drawer",
+      "path": "/settings/brands",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [
+        {
+          "click": "role=button[name=/^Verification Studio for Independent/]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Verification Studio for Independent/] >> text=\"verification-studio\"",
+        "role=dialog[name=/^Verification Studio for Independent/] >> text=\"#2563eb\"",
+        "role=dialog[name=/^Verification Studio for Independent/] >> text=/Ownkey recorded a tax-inclusive default/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "brand-checkout-save",
+      "title": "Save a checkout connection and verify the persisted value",
+      "path": "/settings/brands?id=brd_verifystudio",
+      "route": "/settings/brands",
+      "url": "^/settings/brands$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Checkout connection\"s]"
+        },
+        {
+          "click": "role=option[name=\"None\"s]"
+        },
+        {
+          "click": "role=button[name=\"Save\"s]"
+        },
+        {
+          "wait": "role=combobox[name=\"Checkout connection\"s] >> text=\"None\""
+        },
+        {
+          "wait": "button:disabled:not([aria-busy]):has-text(\"Save\")"
+        },
+        {
+          "click": "role=button[name=\"Close\"s]"
+        },
+        {
+          "reload": true
+        },
+        {
+          "wait": "tr:has-text(\"Verification Studio for Independent\") >> text=\"No checkout\""
+        },
+        {
+          "click": "role=button[name=/^Verification Studio for Independent/]"
+        },
+        {
+          "click": "role=combobox[name=\"Checkout connection\"s]"
+        },
+        {
+          "click": "role=option[name=\"Polar · Test\"s]"
+        },
+        {
+          "click": "role=button[name=\"Save\"s]"
+        },
+        {
+          "wait": "button:disabled:not([aria-busy]):has-text(\"Save\")"
+        },
+        {
+          "click": "role=button[name=\"Close\"s]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "tr:has-text(\"Verification Studio for Independent\") >> text=\"Polar · Test\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "brand-checkout-support",
+      "title": "Support sees the disabled checkout controls",
+      "path": "/settings/brands?id=brd_verifystudio",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [],
+      "proof": [
+        "button[aria-label=\"Checkout connection\"][disabled][title^=\"View only.\"]",
+        "button[disabled][title^=\"View only.\"]:has-text(\"Save\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "connections-list",
+      "title": "See connections grouped by brand",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections$",
+      "steps": [],
+      "proof": [
+        "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
+        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Lemon Squeezy\") >> text=/^Legacy, closes/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "connection-drawer",
+      "title": "Open a connection drawer",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Polar · Test\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Polar · Test\\.?$/] >> text=\"Webhook secret\"",
+        "role=dialog[name=/^Polar · Test\\.?$/] >> text=/Ownkey recorded a tax-inclusive default/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "connection-test",
+      "title": "Run a connection test and see the refusal for synthetic credentials",
+      "path": "/settings/connections?id=con_verifypaddle",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifypaddle$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Test connection\"s]"
+        }
+      ],
+      "proof": "role=dialog >> role=alert >> text=\"Something went wrong. Try again.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connection-test-support",
+      "title": "Support sees the disabled connection test",
+      "path": "/settings/connections?id=con_verifypolar",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "steps": [],
+      "proof": "button[disabled][title^=\"View only.\"]:has-text(\"Test connection\")",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "api-keys-list",
+      "title": "See the seeded API key and its scope",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [],
+      "proof": [
+        "tr:has-text(\"Fixture read key\") >> text=\"Read\"",
+        "tr:has-text(\"Fixture read key\") >> text=\"Never\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "api-key-drawer",
+      "title": "Open the seeded API key drawer",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys\\?id=apk_verifyread$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Fixture read key\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Fixture read key\\.?$/] >> text=\"ok_test_fake…\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "api-key-create-form",
+      "title": "Open the API key creation drawer",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create API key\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Create API key\\.?$/] >> role=textbox[name=\"Name\"s]",
+        "role=dialog >> role=radio[name=/^Admin/]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "api-key-create",
+      "title": "Create an API key, see its secret once, then close it",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create API key\"s]"
+        },
+        {
+          "fill": "role=textbox[name=\"Name\"s]",
+          "value": "Verify feature create"
+        },
+        {
+          "click": "role=button[name=\"Create key\"s]"
+        },
+        {
+          "wait": "role=dialog[name=/^Copy your API key\\.?$/] >> .font-mono:text-matches(\"^ok_\")"
+        },
+        {
+          "click": "role=button[name=\"Done\"s]"
+        },
+        {
+          "hidden": "role=dialog[name=/^Copy your API key\\.?$/]"
+        },
+        {
+          "reload": true
+        },
+        {
+          "hidden": "role=dialog[name=/^Copy your API key\\.?$/]"
+        }
+      ],
+      "proof": "role=row >> role=button[name=\"Verify feature create\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "api-key-revoke",
+      "title": "Confirm revoke and see the persisted revocation",
+      "path": "/settings/api-keys?id=apk_verifyread",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys\\?id=apk_verifyread$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Revoke key\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Revoke key\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "reload": true
+        },
+        {
+          "hidden": "role=button[name=\"Revoke key\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Fixture read key\\.?$/] >> text=\"Revoked\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "api-key-create-support",
+      "title": "Support sees the disabled API key creation control",
+      "path": "/settings/api-keys",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [],
+      "proof": "button[disabled][title^=\"View only.\"]:has-text(\"Create API key\")",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
+        "apps/web/src/dashboard/auth/session-state.ts",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "support"
+    },
+    {
       "id": "customer-drawer",
       "title": "A customer drawer survives reload",
       "path": "/customers",

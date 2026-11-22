@@ -452,6 +452,7 @@ function fixtures() {
     prefix: "ok_test_fake",
     scope: "read",
     hash: createHash("sha256").update("ownkey verification inactive API key").digest("hex"),
+    revoked_at: null,
   });
   return rows.join("\n");
 }

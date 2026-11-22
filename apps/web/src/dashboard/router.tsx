@@ -8,15 +8,13 @@ import {
   Navigate,
   Outlet,
   retainSearchParams,
-  useNavigate,
   useRouter,
   useRouterState,
-  useSearch,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
-import { Drawer, Mono, Page } from "./kit/index.ts";
+import { Page } from "./kit/index.ts";
 import { Events } from "./screens/activity/events.tsx";
 import { MatchQueue } from "./screens/activity/match-queue.tsx";
 import { Customers } from "./screens/customers/index.tsx";
@@ -131,28 +129,6 @@ function NotFound() {
   );
 }
 
-function RouteDrawer({ title }: { title: string }) {
-  const id = useSearch({ strict: false, select: (search) => search.id });
-  const navigate = useNavigate();
-  if (id === undefined) return null;
-  return (
-    <Drawer
-      key={id}
-      title={title}
-      onClose={() => {
-        void navigate({
-          to: ".",
-          search: (previous) => ({ ...previous, id: undefined, tab: undefined }),
-        });
-      }}
-    >
-      <p className="wrap-anywhere">
-        <Mono>{id}</Mono>
-      </p>
-    </Drawer>
-  );
-}
-
 const rootRoute = createRootRoute({
   component: Root,
   notFoundComponent: NotFound,
@@ -197,34 +173,19 @@ const brandsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/brands",
   validateSearch: drawerSearch,
-  component: () => (
-    <>
-      <Brands />
-      <RouteDrawer title="Brand" />
-    </>
-  ),
+  component: Brands,
 });
 const connectionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/connections",
   validateSearch: drawerSearch,
-  component: () => (
-    <>
-      <Connections />
-      <RouteDrawer title="Connection" />
-    </>
-  ),
+  component: Connections,
 });
 const apiKeysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/api-keys",
   validateSearch: drawerSearch,
-  component: () => (
-    <>
-      <ApiKeys />
-      <RouteDrawer title="API key" />
-    </>
-  ),
+  component: ApiKeys,
 });
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/signup" });
 const signupConfirmRoute = createRoute({

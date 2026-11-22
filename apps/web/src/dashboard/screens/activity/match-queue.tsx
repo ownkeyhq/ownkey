@@ -177,7 +177,7 @@ function MatchDrawer({
     >
       {match ? (
         <>
-          <div className="mt-4 [&>dl>div:first-child]:col-span-full">
+          <div className="[&>dl>div:first-child]:col-span-full">
             <Facts
               items={[
                 ["Connection", connection?.label ?? "Unknown connection"],

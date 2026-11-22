@@ -262,7 +262,7 @@ function EventDrawer({
     >
       {event ? (
         <>
-          <div className="mt-4 [&>dl>div:first-child]:col-span-full [&>dl>div:nth-child(2)]:col-span-2">
+          <div className="[&>dl>div:first-child]:col-span-full [&>dl>div:nth-child(2)]:col-span-2">
             <Facts
               items={[
                 ["Connection", connection?.label ?? "Unknown connection"],

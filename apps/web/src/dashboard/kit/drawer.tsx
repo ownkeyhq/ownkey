@@ -119,7 +119,7 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
             <div
               className={cn(
                 "ok-drawer-body min-h-0 flex-1 overflow-auto pr-5 pb-12 pl-7 max-[760px]:px-4 max-[760px]:pb-10",
-                tabs ? "pt-6" : "pt-1",
+                tabs ? "pt-6" : "pt-5",
               )}
             >
               {children}
