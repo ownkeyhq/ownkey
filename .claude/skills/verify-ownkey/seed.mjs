@@ -111,6 +111,11 @@ function fixtures() {
     `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
   );
 
+  const installInstructions = {
+    app: "Unzip the download.\nCopy the publisher folder to your server and run ./install.",
+    plugin:
+      "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
+  };
   const blocks = "prd_verifyblocks";
   const themes = "prd_verifythemes";
   for (const [id, brand_id, slug, name, kind, key_prefix] of [
@@ -125,6 +130,7 @@ function fixtures() {
       kind,
       key_prefix,
       wp_slug: kind === "app" ? null : slug,
+      install_instructions: installInstructions[kind] ?? null,
     });
   }
   const bundlePlan = "pln_verifybundle";
