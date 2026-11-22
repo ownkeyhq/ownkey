@@ -85,8 +85,10 @@
   border-bottom: 1px solid var(--border);
 }
 
-.download-group + .download-group {
-  margin-top: 16px;
+.download-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .site-list,
