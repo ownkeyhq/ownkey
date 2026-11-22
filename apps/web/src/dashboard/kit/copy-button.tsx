@@ -23,6 +23,17 @@ export function CopyButton({
 
   async function copy() {
     const result = await run(async () => {
+      if (typeof value === "function" && typeof ClipboardItem !== "undefined") {
+        const blob = value().then((text) => new Blob([text], { type: "text/plain" }));
+        // WebKit requires the clipboard write to start during the user gesture.
+        const write = async () =>
+          navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+        const [source, clipboard] = await Promise.allSettled([blob, write()]);
+        if (source.status === "rejected") throw source.reason;
+        if (clipboard.status === "rejected") throw clipboard.reason;
+        return;
+      }
+
       const text = typeof value === "string" ? value : await value();
       await navigator.clipboard.writeText(text);
     });

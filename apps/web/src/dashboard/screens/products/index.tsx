@@ -1,14 +1,20 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Empty, Page, Table, Truncate } from "../../kit/index.ts";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
+import { Empty, Page, Table, Truncate, WriteButton } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
+import { ProductForm } from "./product-form.tsx";
 
 export function Products() {
   const { id, tab } = useSearch({ from: "/products" });
-  const { filter: brand, filterReady } = useBrandSelection();
+  const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
+  const [creating, setCreating] = useState(false);
+  const brands = useOp("brands.list", {});
+  const allBrands = brands.data?.brands;
+  const defaultBrand = selected?.id ?? allBrands?.[0]?.id;
   const list = useOp("products.list", brand === undefined ? {} : { brand }, {
     enabled: filterReady,
   });
@@ -19,7 +25,19 @@ export function Products() {
     planCounts.set(product_id, (planCounts.get(product_id) ?? 0) + 1);
   }
   return (
-    <Page title="Products">
+    <Page
+      title="Products"
+      actions={
+        <WriteButton
+          variant="primary"
+          disabled={!defaultBrand}
+          title={allBrands?.length === 0 ? "Add a brand first." : undefined}
+          onClick={() => setCreating(true)}
+        >
+          Create product
+        </WriteButton>
+      }
+    >
       {!list.data ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
@@ -29,7 +47,29 @@ export function Products() {
           </p>
         )
       ) : list.data.products.length === 0 ? (
-        <Empty title="No products yet" text="Create products with the CLI or the API for now." />
+        allBrands ? (
+          <Empty
+            title="No products yet"
+            text={
+              defaultBrand
+                ? "Create a product, then add its plans and its first release."
+                : "A product belongs to a brand. Add a brand first."
+            }
+            action={
+              defaultBrand ? (
+                <WriteButton onClick={() => setCreating(true)}>Create product</WriteButton>
+              ) : (
+                <Link to="/settings/brands">Add a brand</Link>
+              )
+            }
+          />
+        ) : brands.error ? (
+          <LoadFailure error={brands.error} retry={() => void brands.refetch()} />
+        ) : (
+          <p className="text-muted" role="status">
+            Loading brands…
+          </p>
+        )
       ) : (
         <div>
           {plans.error && !plans.data ? (
@@ -62,7 +102,19 @@ export function Products() {
           />
         </div>
       )}
-      {id ? (
+      {creating && allBrands && defaultBrand ? (
+        <ProductForm
+          brands={allBrands}
+          defaultBrand={defaultBrand}
+          onClose={() => setCreating(false)}
+          onCreated={(productId) => {
+            setCreating(false);
+            void navigate({
+              search: (previous) => ({ ...previous, id: productId, tab: "plans" }),
+            });
+          }}
+        />
+      ) : id ? (
         <ProductDrawer
           key={id}
           id={id}
