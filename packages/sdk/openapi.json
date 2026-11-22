@@ -14634,13 +14634,17 @@
                                     },
                                     "filename": {
                                       "type": "string"
+                                    },
+                                    "included": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
                                     "product_id",
                                     "name",
                                     "version",
-                                    "filename"
+                                    "filename",
+                                    "included"
                                   ],
                                   "additionalProperties": false
                                 }

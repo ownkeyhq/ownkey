@@ -152,6 +152,7 @@ export function PurchaseView({
           {bundle ? (
             <BundleDownloads
               downloads={bundle}
+              heading="h2"
               busy={busy}
               disabled={busy !== null}
               onDownload={download}

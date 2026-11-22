@@ -433,7 +433,11 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
       asset = restricted.body;
     }
     const filename = asset.filename;
-    included.push({ file: { product_id, name, version: "2.0.0", filename }, asset, body });
+    included.push({
+      file: { product_id, name, version: "2.0.0", filename, included: true },
+      asset,
+      body,
+    });
   }
   const unavailable = await theme("missing-file", "Missing file");
   const missing = await publishZip(unavailable, "missing-file.zip");
@@ -489,7 +493,16 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   expect(lookup.headers.get("cache-control")).toBe("no-store");
   expect(lookup.text).not.toContain(license.key);
   expect(lookup.text).not.toContain(otherPurchase.license.id);
-  expect(files).toHaveLength(9);
+  expect(files).toHaveLength(10);
+  const own = {
+    product_id: world.product.id,
+    name: "Ghost Kit Pro",
+    version: "1.2.3",
+    filename: aggregate.filename,
+    included: false,
+  };
+  expect(files[9]).toMatchObject(own);
+  expect(new Uint8Array(await (await SELF.fetch(files[9].url)).arrayBuffer())).toEqual(zip);
   for (const [index, { file, asset, body }] of included.entries()) {
     const item = files[index];
     expect(item).toMatchObject(file);
@@ -512,8 +525,8 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
 
   expect((await setGrants([])).status).toBe(200);
   expect((await inspect(scope)).body.purchase).toMatchObject({
-    state: "unavailable",
-    bundle_downloads: [],
+    state: "ready",
+    bundle_downloads: [{ ...own, url: files[9].url }],
   });
   expect((await SELF.fetch(files[0].url)).status).toBe(403);
   expect((await setGrants(products)).status).toBe(200);

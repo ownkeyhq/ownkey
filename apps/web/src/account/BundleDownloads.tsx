@@ -2,34 +2,50 @@ import type { BundleDownload } from "./api.ts";
 
 export function BundleDownloads({
   downloads,
+  heading: Heading,
   busy,
   disabled,
   onDownload,
 }: {
   downloads: BundleDownload[];
+  heading: "h2" | "h3";
   busy: string | null;
   disabled: boolean;
   onDownload: (product: string) => void;
 }) {
-  return (
-    <ul className="download-list" aria-label="Included downloads">
-      {downloads.map((file) => (
-        <li key={file.product_id} className="spread download-item">
-          <div>
-            <p className="wrap">{file.name}</p>
-            <p className="muted small wrap">{file.filename}</p>
-          </div>
-          <button
-            type="button"
-            className="btn purchase-download"
-            aria-label={`Download ${file.name}`}
-            disabled={disabled}
-            onClick={() => onDownload(file.product_id)}
-          >
-            {busy === file.product_id ? "Preparing…" : "Download"}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+  const groups = [
+    { title: "Included products", files: downloads.filter((file) => file.included) },
+    { title: "Bundle files", files: downloads.filter((file) => !file.included) },
+  ].filter((group) => group.files.length > 0);
+  return groups.map((group) => (
+    <div key={group.title} className="download-group">
+      <div className="sites-head">
+        <Heading>{group.title}</Heading>
+      </div>
+      <ul className="download-list" aria-label={group.title}>
+        {group.files.map((file) => {
+          const label = file.included ? file.name : file.filename;
+          return (
+            <li key={file.product_id} className="spread download-item">
+              <div>
+                <p className="wrap">{label}</p>
+                <p className="muted small wrap">
+                  {file.included ? file.filename : `Version ${file.version}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn purchase-download"
+                aria-label={`Download ${label}`}
+                disabled={disabled}
+                onClick={() => onDownload(file.product_id)}
+              >
+                {busy === file.product_id ? "Preparing…" : "Download"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ));
 }

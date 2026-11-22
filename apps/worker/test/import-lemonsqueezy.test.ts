@@ -300,6 +300,28 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(await releasesOf("ghost-themes-bundle")).toEqual([]);
   });
 
+  it("never turns the files of a bundle variant into a release of the bundle", async () => {
+    await runUntilDone(priorityVision, ["catalog"]);
+    const [plan] = (await api(seller.read, "GET", "/v1/plans?product=ghost-themes-bundle")).body
+      .plans;
+    expect(
+      (await api(seller.admin, "PATCH", `/v1/plans/${plan.id}`, { kind: "bundle" })).status,
+    ).toBe(200);
+    fake.addFile("200006", {
+      id: "300020",
+      name: "ghost-themes-bundle.zip",
+      version: "1.0.0",
+      body: "every theme in one archive",
+    });
+    fake.downloads = [];
+    const done = await runUntilDone(priorityVision, ["files"]);
+    expect(done.runs[0].counts).toMatchObject({ files_skipped_bundle: 3, files_imported: 5 });
+    expect(await releasesOf("ghost-themes-bundle")).toEqual([]);
+    expect(fake.downloads).not.toContain("300020");
+    const again = await runUntilDone(priorityVision, ["files"]);
+    expect(again.runs[0].counts.files_skipped_bundle).toBeUndefined();
+  });
+
   it("imports a draft-only version as a yanked release and keeps its file", async () => {
     await runUntilDone(priorityVision);
     const thesis = await releasesOf("thesis");
