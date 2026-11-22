@@ -4888,6 +4888,11 @@ export interface operations {
                             interval: ("month" | "year") | null;
                             interval_count: number | null;
                             voided_at: string | null;
+                            /**
+                             * @description What created the period: an import, a recorded payment, or a person
+                             * @enum {string}
+                             */
+                            origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -5068,6 +5073,11 @@ export interface operations {
                             interval: ("month" | "year") | null;
                             interval_count: number | null;
                             voided_at: string | null;
+                            /**
+                             * @description What created the period: an import, a recorded payment, or a person
+                             * @enum {string}
+                             */
+                            origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";
                             created_at: string;
                             updated_at: string;
                         }[];
