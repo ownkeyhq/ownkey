@@ -1266,7 +1266,7 @@
     },
     {
       "id": "plan-create-single",
-      "title": "Create a single plan and see its price",
+      "title": "Create a single plan and see the price it renews at",
       "path": "/products?id=prd_verifyblocks&tab=plans",
       "route": "/products",
       "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
@@ -1293,7 +1293,7 @@
         }
       ],
       "proof": [
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"$29.00\")",
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29.00\")",
         "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"Yearly\")"
       ],
       "code": [
@@ -1495,6 +1495,77 @@
       ],
       "role": "owner",
       "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "plan-remove-grant",
+      "title": "Confirm before a bundle stops granting a product (after plan-create-bundle)",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "click": "role=dialog >> label:has-text(\"A key for Layout Blocks\")"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "wait": "role=alertdialog >> text=\"Existing keys of Verify catalog bundle lose downloads, updates and activations for Publisher Bundle.\""
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Save and remove access\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> dd:text-is(\"Single\")"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> dd:text-is(\"Single\")",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "plan-map-price-duplicate",
+      "title": "Refuse a second new-purchase price on the same connection",
+      "path": "/products?id=prd_verifybundle&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> section:has(h2:text-is(\"Publisher Annual\")) >> role=button[name=\"Map price\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "verify-other-product"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Map price\"s]"
+        }
+      ],
+      "proof": "role=dialog >> text=\"This plan already has a new-purchase price on this connection. Enter its price ID, verify-annualnew, to change it.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
       "seller": "full"
     },
     {

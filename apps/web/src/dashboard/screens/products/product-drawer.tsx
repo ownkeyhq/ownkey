@@ -66,11 +66,10 @@ function Overview({ product }: { product: Output<"products.get"> }) {
     return <LoadFailure error={brands.error} retry={() => void brands.refetch()} />;
   }
 
-  function row(label: string, field: EditableProductField, value: ReactNode, help?: string) {
+  function row(label: string, field: EditableProductField, value: ReactNode) {
     return {
       label,
       value,
-      ...(help === undefined ? {} : { help }),
       action: (
         <WriteButton
           variant="ghost"
@@ -96,7 +95,6 @@ function Overview({ product }: { product: Output<"products.get"> }) {
             ) : (
               <span className="text-muted">Not set. Keys start with OK.</span>
             ),
-            "Issued keys keep theirs.",
           ),
           row(
             "Installation instructions",

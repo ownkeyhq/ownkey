@@ -16,7 +16,7 @@ import { useOp, useOpMutation } from "../../query.ts";
 import { distinguishConnections } from "../activity/connections.tsx";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { currencyPattern, formatMinor, isPriceAmount, moneyExample, parseMinor } from "./money.ts";
+import { formatMinor, isCurrency, isPriceAmount, moneyExample, parseMinor } from "./money.ts";
 import {
   CurrencyField,
   currencyError,
@@ -28,8 +28,13 @@ import {
 type Plan = Output<"plans.list">["plans"][number];
 type Mapping = DashboardInput<"plans.mapProviderPrice">;
 type FieldErrors = Partial<
-  Record<"amount" | "currency" | "interval_count" | "external_product_id", string>
+  Record<
+    "amount" | "currency" | "interval_count" | "external_product_id" | "external_price_id",
+    string
+  >
 >;
+
+const kindNames = { new: "new-purchase", renewal: "renewal", locked: "locked" };
 
 export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }) {
   const { back } = useDrawerView();
@@ -60,12 +65,13 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const choices = distinguishConnections(connections.data?.connections ?? []).filter(
-    ({ provider, state }) => provider !== "edd" && state !== "closed",
+    ({ provider, state }) =>
+      (provider === "polar" || provider === "lemonsqueezy") && state !== "closed",
   );
-  const connectionId =
+  const selected =
     connection === undefined
-      ? (choices.find(({ id }) => id === checkout) ?? choices[0])?.id
-      : choices.find(({ id }) => id === connection)?.id;
+      ? (choices.find(({ id }) => id === checkout) ?? choices[0])
+      : choices.find(({ id }) => id === connection);
 
   function clearErrors(...fields: (keyof FieldErrors)[]) {
     setErrors((previous) => {
@@ -78,11 +84,11 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !canWrite || !connectionId) return;
+    if (busy || !canWrite || !selected) return;
 
     const productId = externalProduct.trim() || null;
     const priceId = externalPrice.trim() || null;
-    const validCurrency = currencyPattern.test(currency);
+    const validCurrency = isCurrency(currency);
     const amountCurrency = validCurrency ? currency : "USD";
     const amount = parseMinor(amounts[kind], amountCurrency);
     const next: FieldErrors = {};
@@ -92,8 +98,24 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
     if (billing.unit !== null && !validInteger(billing.count, 1, 36)) {
       next.interval_count = intervalError;
     }
-    if (!productId && !priceId)
-      next.external_product_id = "Enter the provider's product ID or price ID.";
+    if (selected.provider === "polar" && productId === null) {
+      next.external_product_id = "Enter the Polar product ID.";
+    }
+    const conflictingPrice = plan.provider_prices.find(
+      (price) =>
+        price.connection_id === selected.id &&
+        price.kind === kind &&
+        (priceId === null || price.external_price_id !== priceId),
+    );
+    if (conflictingPrice) {
+      const existingId = conflictingPrice.external_price_id;
+      next.external_price_id =
+        existingId === null
+          ? `This plan already has a ${kindNames[kind]} price on this connection, and it can't be changed here yet.`
+          : `This plan already has a ${kindNames[kind]} price on this connection. Enter its price ID, ${existingId}, to change it.`;
+    } else if (selected.provider === "lemonsqueezy" && priceId === null) {
+      next.external_price_id = "Enter the Lemon Squeezy variant ID.";
+    }
     setErrors(next);
     setError(null);
     if (Object.keys(next).length > 0 || !isPriceAmount(amount)) return;
@@ -101,7 +123,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
     const result = await run(() =>
       mapPrice.mutateAsync({
         plan: plan.id,
-        connection_id: connectionId,
+        connection_id: selected.id,
         kind,
         amount,
         currency,
@@ -139,7 +161,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
             <WriteButton
               type="submit"
               variant="primary"
-              disabled={!connectionId}
+              disabled={!selected}
               busy={busy}
               busyLabel="Mapping…"
             >
@@ -168,15 +190,15 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
             <select
               {...attrs}
               className={nativeSelectClass}
-              value={connectionId ?? ""}
+              value={selected?.id ?? ""}
               disabled={busy}
               required
               onChange={(event) => {
                 setConnection(event.target.value);
-                setError(null);
+                clearErrors("external_product_id", "external_price_id");
               }}
             >
-              {!connectionId ? <option value="" disabled /> : null}
+              {!selected ? <option value="" disabled /> : null}
               {choices.map(({ id, label }) => (
                 <option key={id} value={id}>
                   {label}
@@ -191,7 +213,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         value={kind}
         onChange={(value) => {
           setKind(value);
-          clearErrors("amount");
+          clearErrors("amount", "external_price_id");
         }}
         options={[
           { value: "new", label: "New purchase", hint: "The first payment", disabled: busy },
@@ -262,7 +284,11 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
           />
         )}
       </Field>
-      <Field label="Provider price ID">
+      <Field
+        label="Provider price ID"
+        help="For Lemon Squeezy, the variant ID."
+        error={errors.external_price_id}
+      >
         {(attrs) => (
           <Input
             {...attrs}
@@ -272,7 +298,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
             readOnly={busy}
             onChange={(event) => {
               setExternalPrice(event.target.value);
-              clearErrors("external_product_id");
+              clearErrors("external_price_id");
             }}
           />
         )}

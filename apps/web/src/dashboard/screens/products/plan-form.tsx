@@ -3,6 +3,7 @@ import type { DashboardInput, Output } from "../../api.ts";
 import {
   Button,
   Choice,
+  Confirm,
   DrawerForm,
   Field,
   Input,
@@ -14,7 +15,8 @@ import {
 import { useOp, useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { currencyPattern, formatMinor, isPriceAmount, moneyExample, parseMinor } from "./money.ts";
+import { PriceWarning } from "../price-warning.tsx";
+import { formatMinor, isCurrency, isPriceAmount, moneyExample, parseMinor } from "./money.ts";
 
 type Product = Output<"products.get">;
 type Plan = Output<"plans.list">["plans"][number];
@@ -76,12 +78,21 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
     (plan?.grants ?? []).filter((id) => id !== product.id),
   );
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [confirming, setConfirming] = useState(false);
   const bundle = draft.kind === "bundle";
   const lifetime = draft.billing.unit === null;
-  const validCurrency = currencyPattern.test(draft.currency);
+  const validCurrency = isCurrency(draft.currency);
   const amountCurrency = validCurrency ? draft.currency : "USD";
+  const hasPrice = draft.price.trim() !== "";
+  const hasRenewal = !lifetime && draft.renewal.trim() !== "";
   const price = parseMinor(draft.price, amountCurrency);
-  const renewal = lifetime ? null : parseMinor(draft.renewal, amountCurrency);
+  const renewal = lifetime
+    ? saved?.interval === null
+      ? saved.renewal_amount
+      : null
+    : hasRenewal
+      ? parseMinor(draft.renewal, amountCurrency)
+      : price;
   const currency =
     saved?.currency === null && draft.currency === "USD" && price === null && renewal === null
       ? null
@@ -89,8 +100,45 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
   const priceChanged =
     saved &&
     (price !== saved.price_amount ||
-      renewal !== (saved.interval === null ? null : saved.renewal_amount) ||
+      renewal !== saved.renewal_amount ||
       currency !== saved.currency);
+  const savedGrants = saved?.grants.filter((id) => id !== product.id) ?? [];
+  const grantsChanged =
+    bundle &&
+    (grants.length !== savedGrants.length || grants.some((id) => !savedGrants.includes(id)));
+  const removedGrants = savedGrants.filter((id) => !bundle || !grants.includes(id));
+  const products = useOp("products.list", {}, { enabled: bundle || savedGrants.length > 0 });
+  const removedProductNames = removedGrants.map(
+    (id) =>
+      products.data?.products.find((product) => product.id === id)?.name ?? "an unknown product",
+  );
+  const connections = useOp("connections.list", { brand: product.brand_id });
+  const warnings = useOp("connections.listPriceWarnings", {});
+  const priceWarning = connections.data?.connections.some(({ id }) =>
+    warnings.data?.connection_ids.includes(id),
+  );
+
+  const supportCount = draft.support.unit === null ? null : Number(draft.support.count);
+  const values: PlanFields = {
+    name: draft.name === saved?.name ? draft.name : draft.name.trim(),
+    kind: draft.kind,
+    activation_limit: draft.unlimited ? null : Number(draft.limit),
+    free_sites: Number(draft.freeSites),
+    interval: draft.billing.unit,
+    interval_count: lifetime ? (saved?.interval_count ?? 1) : Number(draft.billing.count),
+    downloads: draft.downloads,
+    support_interval: draft.support.unit,
+    support_interval_count:
+      saved?.support_interval === draft.support.unit &&
+      (supportCount === null || (supportCount === 1 && saved.support_interval_count === null))
+        ? saved.support_interval_count
+        : supportCount,
+    price_amount: price,
+    renewal_amount: renewal,
+    currency,
+  };
+  const changes = saved ? changedFields(values, saved) : values;
+  const hasChanges = Object.keys(changes).length > 0;
 
   function change<K extends keyof typeof draft>(
     field: K,
@@ -112,33 +160,8 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !canWrite) return;
+    if (busy || confirming || !canWrite) return;
 
-    const supportCount = draft.support.unit === null ? null : Number(draft.support.count);
-    const values: PlanFields = {
-      name: draft.name === saved?.name ? draft.name : draft.name.trim(),
-      kind: draft.kind,
-      activation_limit: draft.unlimited ? null : Number(draft.limit),
-      free_sites: Number(draft.freeSites),
-      interval: draft.billing.unit,
-      interval_count: lifetime ? (saved?.interval_count ?? 1) : Number(draft.billing.count),
-      downloads: draft.downloads,
-      support_interval: draft.support.unit,
-      support_interval_count:
-        saved?.support_interval === draft.support.unit &&
-        (supportCount === null || (supportCount === 1 && saved.support_interval_count === null))
-          ? saved.support_interval_count
-          : supportCount,
-      price_amount: price,
-      renewal_amount: lifetime && saved?.interval === null ? saved.renewal_amount : renewal,
-      currency,
-    };
-    const changes = saved ? changedFields(values, saved) : values;
-    const hasChanges = Object.keys(changes).length > 0;
-    const savedGrants = saved?.grants.filter((id) => id !== product.id) ?? [];
-    const grantsChanged =
-      bundle &&
-      (grants.length !== savedGrants.length || grants.some((id) => !savedGrants.includes(id)));
     const next: FieldErrors = {};
     if (!values.name.trim() || values.name.length > 120) next.name = "Enter the plan name.";
     if (bundle && grants.length === 0 && (hasChanges || grantsChanged)) {
@@ -152,34 +175,51 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
     if (draft.support.unit !== null && !validInteger(draft.support.count, 1, 36)) {
       next.support_interval_count = intervalError;
     }
-    const hasRenewal = !lifetime && draft.renewal !== "";
     const example = moneyExample(amountCurrency);
-    if (draft.price !== "" && !isPriceAmount(price)) {
+    if (hasPrice && !isPriceAmount(price)) {
       next.price_amount = `Enter an amount such as ${example}.`;
     }
     if (hasRenewal && !isPriceAmount(renewal)) {
       next.renewal_amount = `Enter an amount such as ${example}.`;
     }
-    if (!validCurrency && (draft.currency !== "" || draft.price !== "" || hasRenewal)) {
+    if (!validCurrency && (draft.currency !== "" || hasPrice || hasRenewal)) {
       next.currency = currencyError;
     }
     setErrors(next);
     setError(null);
     if (Object.keys(next).length > 0) return;
+    if (removedGrants.length > 0) {
+      setConfirming(true);
+      return;
+    }
+    await save();
+  }
 
+  async function save() {
     if (saved && !hasChanges && !grantsChanged) {
       back();
       return;
     }
     let current = saved;
     const result = await run(async () => {
-      if (current?.kind === "bundle" && !bundle) {
-        current = await setGrants.mutateAsync({ plan: current.id, products: [] });
+      const clearGrants = saved?.kind === "bundle" && !bundle;
+      if (clearGrants) {
+        current = await setGrants.mutateAsync({ plan: saved.id, products: [] });
       }
       if (!current) {
         current = await create.mutateAsync({ product: product.id, ...values });
       } else if (hasChanges) {
-        current = await update.mutateAsync({ plan: current.id, ...changes });
+        const id = current.id;
+        try {
+          current = await update.mutateAsync({ plan: id, ...changes });
+        } catch (failure) {
+          if (clearGrants) {
+            try {
+              current = await setGrants.mutateAsync({ plan: id, products: savedGrants });
+            } catch {}
+          }
+          throw failure;
+        }
       }
 
       if (grantsChanged) {
@@ -253,6 +293,7 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
       {bundle ? (
         <BundleProducts
           product={product}
+          products={products}
           granted={plan?.grants ?? []}
           grants={grants}
           busy={busy}
@@ -377,7 +418,7 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
         </Field>
         <CurrencyField
           currency={draft.currency}
-          required={draft.price !== "" || (!lifetime && draft.renewal !== "")}
+          required={hasPrice || hasRenewal}
           busy={busy}
           error={errors.currency}
           onChange={(value) =>
@@ -385,6 +426,7 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
           }
         />
       </div>
+      {priceWarning ? <PriceWarning /> : null}
       {priceChanged ? (
         <p
           className="rounded-input border border-border px-3 py-2 text-[13px] text-muted"
@@ -393,12 +435,26 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
           Applies to new buyers. Existing licenses renew at their locked price.
         </p>
       ) : null}
+      <Confirm
+        title="Remove access?"
+        text={
+          <span className="wrap-anywhere">
+            {`Existing keys of ${saved?.name} lose downloads, updates and activations for ${removedProductNames.join(", ")}.`}
+          </span>
+        }
+        confirm="Save and remove access"
+        busyLabel="Saving…"
+        open={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={save}
+      />
     </DrawerForm>
   );
 }
 
 function BundleProducts({
   product,
+  products,
   granted,
   grants,
   busy,
@@ -406,6 +462,7 @@ function BundleProducts({
   onToggle,
 }: {
   product: Product;
+  products: ReturnType<typeof useOp<"products.list">>;
   granted: string[];
   grants: string[];
   busy: boolean;
@@ -413,7 +470,6 @@ function BundleProducts({
   onToggle: (id: string, checked: boolean) => void;
 }) {
   const messageId = useId();
-  const products = useOp("products.list", {});
   const siblings =
     products.data?.products.filter(
       ({ id, brand_id }) =>

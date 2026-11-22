@@ -1,4 +1,5 @@
 import { type FormEvent, useContext, useState } from "react";
+import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
 import { ApiError } from "../../../shared/errors.ts";
 import type { DashboardInput } from "../../api.ts";
 import {
@@ -16,7 +17,7 @@ import { useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 
 const maxVersionLength = 64;
-const versionPattern = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+const invalidVersion = "Enter a version such as 2.1.0.";
 
 function nextPatch(version: string | undefined) {
   if (!version) return "1.0.0";
@@ -50,8 +51,8 @@ export function ReleaseForm({
 
     const submittedVersion = version.trim();
     setError(null);
-    if (submittedVersion.length > maxVersionLength || !versionPattern.test(submittedVersion)) {
-      setVersionError("Enter a version such as 2.1.0.");
+    if (submittedVersion.length > maxVersionLength || !isVersion(submittedVersion)) {
+      setVersionError(invalidVersion);
       return;
     }
     setVersionError(undefined);
@@ -64,8 +65,18 @@ export function ReleaseForm({
           notes: notes.trim() || null,
         });
       } catch (failure) {
-        if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
-        setVersionError(`This product already has version ${submittedVersion}.`);
+        if (!(failure instanceof ApiError)) throw failure;
+        if (failure.status === 409) {
+          setVersionError(`This product already has version ${submittedVersion}.`);
+        } else if (
+          failure.status === 400 &&
+          failure.code === "invalid_input" &&
+          failure.message.startsWith("version")
+        ) {
+          setVersionError(invalidVersion);
+        } else {
+          throw failure;
+        }
         return null;
       }
     });
