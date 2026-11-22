@@ -425,6 +425,37 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     expect((await license("expired")).paid_until).toBe(iso(keyOf("expired").attributes.expires_at));
   });
 
+  it("labels each imported period by payment or lemonsqueezy_import and a period added later by hand manual", async () => {
+    await runUntilDone();
+    const imported = await env.DB.prepare(
+      `SELECT l.id, p.payment_id FROM licenses l JOIN license_periods p ON p.id = 'per_' || substr(l.id, 5)
+       WHERE l.seller_id = ? ORDER BY l.id`,
+    )
+      .bind(world.seller.sellerId)
+      .all<{ id: string; payment_id: string | null }>();
+    const unpaid = imported.results.find((r) => r.payment_id === null);
+    const paid = imported.results.find((r) => r.payment_id !== null);
+    if (!unpaid || !paid)
+      throw new Error("The fixture needs imported periods with and without a payment");
+    const path = `/v1/licenses/${unpaid.id}`;
+    expect(
+      await api(world.seller.admin, "POST", `${path}/periods`, {
+        starts_at: "2099-01-01T00:00:00.000Z",
+        ends_at: "2099-02-01T00:00:00.000Z",
+      }),
+    ).toMatchObject({ status: 200 });
+    const got = await api(world.seller.admin, "GET", path);
+    expect(got.body.periods.map((p: Json) => [p.id, p.origin])).toEqual([
+      [`per_${unpaid.id.slice(4)}`, "lemonsqueezy_import"],
+      [expect.not.stringMatching(`^per_${unpaid.id.slice(4)}$`), "manual"],
+    ]);
+    const paidPeriods = (await api(world.seller.admin, "GET", `/v1/licenses/${paid.id}`)).body
+      .periods;
+    expect(paidPeriods.map((p: Json) => [p.id, p.payment_id, p.origin])).toEqual([
+      [`per_${paid.id.slice(4)}`, paid.payment_id, "payment"],
+    ]);
+  });
+
   it("dry run counts what each part would read", async () => {
     vi.restoreAllMocks();
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
