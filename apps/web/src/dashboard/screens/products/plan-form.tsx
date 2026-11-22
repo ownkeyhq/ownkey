@@ -92,7 +92,11 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
       : null
     : hasRenewal
       ? parseMinor(draft.renewal, amountCurrency)
-      : price;
+      : saved?.renewal_amount === null &&
+          price === saved.price_amount &&
+          draft.billing.unit === saved.interval
+        ? null
+        : price;
   const currency =
     saved?.currency === null && draft.currency === "USD" && price === null && renewal === null
       ? null
@@ -112,11 +116,12 @@ export function PlanForm({ product, plan }: { product: Product; plan?: Plan }) {
     (id) =>
       products.data?.products.find((product) => product.id === id)?.name ?? "an unknown product",
   );
-  const connections = useOp("connections.list", { brand: product.brand_id });
+  const brands = useOp("brands.list", {});
   const warnings = useOp("connections.listPriceWarnings", {});
-  const priceWarning = connections.data?.connections.some(({ id }) =>
-    warnings.data?.connection_ids.includes(id),
-  );
+  const checkout = brands.data?.brands.find(
+    ({ id }) => id === product.brand_id,
+  )?.checkout_connection_id;
+  const priceWarning = checkout ? warnings.data?.connection_ids.includes(checkout) : false;
 
   const supportCount = draft.support.unit === null ? null : Number(draft.support.count);
   const values: PlanFields = {

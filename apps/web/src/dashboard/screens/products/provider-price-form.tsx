@@ -40,6 +40,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
   const { back } = useDrawerView();
   const { canWrite } = useContext(RoleContext);
   const connections = useOp("connections.list", { brand });
+  const plans = useOp("plans.list", {});
   const brands = useOp("brands.list", {});
   const checkout = brands.data?.brands.find(({ id }) => id === brand)?.checkout_connection_id;
   const mapPrice = useOpMutation("plans.mapProviderPrice", { invalidates: ["plans"] });
@@ -101,12 +102,30 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
     if (selected.provider === "polar" && productId === null) {
       next.external_product_id = "Enter the Polar product ID.";
     }
-    const conflictingPrice = plan.provider_prices.find(
-      (price) =>
-        price.connection_id === selected.id &&
-        price.kind === kind &&
-        (priceId === null || price.external_price_id !== priceId),
-    );
+    const polarPurchase = selected.provider === "polar" && kind === "new";
+    const conflictingPrice = polarPurchase
+      ? plan.provider_prices.find(
+          (price) =>
+            price.connection_id === selected.id &&
+            price.kind === "new" &&
+            (priceId === null || price.external_price_id !== priceId),
+        )
+      : undefined;
+    const otherPlan = polarPurchase
+      ? plans.data?.plans.find(
+          (other) =>
+            other.id !== plan.id &&
+            other.provider_prices.some(
+              (price) =>
+                price.connection_id === selected.id &&
+                price.kind === "new" &&
+                price.external_product_id === productId,
+            ),
+        )
+      : undefined;
+    if (otherPlan) {
+      next.external_product_id = `Another plan, ${otherPlan.name}, already sells this Polar product.`;
+    }
     if (conflictingPrice) {
       const existingId = conflictingPrice.external_price_id;
       next.external_price_id =
@@ -181,7 +200,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         )
       ) : choices.length === 0 ? (
         <p className="ok-text-links text-muted">
-          This brand has no payment connection.{" "}
+          This brand has no Polar or Lemon Squeezy connection.{" "}
           <Link to="/settings/connections">View connections</Link>
         </p>
       ) : (
@@ -286,7 +305,9 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
       </Field>
       <Field
         label="Provider price ID"
-        help="For Lemon Squeezy, the variant ID."
+        help={
+          selected?.provider === "lemonsqueezy" ? "The variant ID in Lemon Squeezy." : undefined
+        }
         error={errors.external_price_id}
       >
         {(attrs) => (
