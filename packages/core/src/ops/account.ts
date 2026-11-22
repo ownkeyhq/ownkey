@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, getTableName, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { publicBrand, signInTarget } from "../account/brand";
 import {
@@ -25,9 +25,12 @@ import {
   customerAccounts,
   customers,
   type emails,
+  historicalPaddleAdjustments,
   licenses,
+  payments,
   plans,
   products,
+  refunds,
   subscriptions,
 } from "../db/schema";
 import { downloadLinkSeconds } from "../downloads/token";
@@ -40,8 +43,8 @@ import { lemonSqueezyFor, polarFor } from "./connections";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
-import { latestFor } from "./releases";
-import { id, timestamps } from "./shared";
+import { accountReleases, latestFor, version } from "./releases";
+import { id, timestamps, withProductInstructions } from "./shared";
 
 type BrandRow = typeof brands.$inferSelect;
 
@@ -59,20 +62,54 @@ const siteOut = z.object({
   last_seen_at: z.string(),
 });
 
+const deviceOut = z.object({
+  id: z.string(),
+  label: z.string(),
+  platform: z.string().nullable(),
+  first_seen_at: z.string(),
+  last_seen_at: z.string(),
+});
+
+const accountReleaseOut = z.object({
+  version: z.string(),
+  released_at: z.string(),
+});
+
+const accountPaymentOut = z.object({
+  id: z.string(),
+  paid_at: z.string(),
+  kind: z.enum(payments.kind.enumValues),
+  amount: z.int(),
+  currency: z.string(),
+  provider: z.string(),
+  refunded_amount: z.int(),
+});
+
 const accountLicenseOut = z.object({
   id: z.string(),
   key: z.string(),
-  product: z.object({ id: z.string(), name: z.string() }),
+  product: z.object({
+    id: z.string(),
+    name: z.string(),
+    install_instructions: z.string().nullable(),
+  }),
   plan: z.object({
     id: z.string(),
     name: z.string(),
     interval: z.enum(["month", "year"]).nullable(),
+    interval_count: z.int(),
   }),
   status: z.enum(["valid", "expired", "disabled"]),
   paid_until: z.string().nullable().describe("null = lifetime"),
   support_until: z.string().nullable(),
   activation_limit: z.int().nullable(),
+  site_exemption: z.boolean(),
+
   sites: z.array(siteOut),
+  devices: z.array(deviceOut),
+  payments: z.array(accountPaymentOut),
+  renewal_price: z.object({ amount: z.int(), currency: z.string() }).nullable(),
+  disabled_reason: z.enum(["chargeback", "refund", "manual"]).nullable(),
   renewable: z.boolean(),
   renew_blocked_by: z
     .enum(["disabled", "lifetime", "subscription_active", "past_due", "subscription_paused"])
@@ -80,11 +117,15 @@ const accountLicenseOut = z.object({
   subscription: z
     .object({
       status: z.enum(subscriptions.status.enumValues),
+      provider: z.string(),
+      amount: z.int().nullable(),
+      currency: z.string().nullable(),
       cancel_at_period_end: z.boolean(),
       current_period_end: z.string().nullable(),
       manageable: z.boolean().describe("the provider offers a page to manage it"),
     })
     .nullable(),
+  latest_release: accountReleaseOut.nullable(),
   latest_version: z.string().nullable().describe("the version a download gives, when allowed"),
   bundle_downloads: z
     .array(bundleDownloadOut)
@@ -150,6 +191,66 @@ function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveS
     (live.provider === "polar" && live.sub.status !== "ended") ||
     (live.provider === "lemonsqueezy" && live.state !== "closed" && live.sub.status !== "ended")
   );
+}
+
+const machineActivation = eq(activations.kind, "machine");
+
+function customerPayments(
+  ctx: OpContext,
+  owner: string,
+  licenseIds: string[],
+  historyAvailable: boolean,
+) {
+  const archived = historyAvailable
+    ? sql`coalesce((SELECT sum(${historicalPaddleAdjustments.amount})
+        FROM ${historicalPaddleAdjustments}
+        WHERE ${historicalPaddleAdjustments.paymentId} = ${payments.id}
+          AND ${historicalPaddleAdjustments.sellerId} = ${payments.sellerId}
+          AND ${historicalPaddleAdjustments.currency} = ${payments.currency}), 0)`
+    : sql`0`;
+  return ctx.db
+    .select({
+      licenseId: payments.licenseId,
+      id: payments.id,
+      paid_at: payments.paidAt,
+      kind: payments.kind,
+      amount: payments.amount,
+      currency: payments.currency,
+      provider: connections.provider,
+      refunded_amount: sql<number>`min(${payments.amount},
+        coalesce((SELECT sum(${refunds.amount})
+          FROM ${refunds}
+          WHERE ${refunds.paymentId} = ${payments.id}
+            AND ${refunds.sellerId} = ${payments.sellerId}
+            AND ${refunds.currency} = ${payments.currency}), 0)
+        + ${archived}
+      )`.mapWith(Number),
+    })
+    .from(payments)
+    .innerJoin(connections, eq(connections.id, payments.connectionId))
+    .where(
+      and(
+        eq(payments.sellerId, ctx.auth.sellerId),
+        eq(payments.customerId, owner),
+        inArray(
+          payments.licenseId,
+          sql`(SELECT value FROM json_each(${JSON.stringify(licenseIds)}))`,
+        ),
+      ),
+    )
+    .orderBy(desc(payments.paidAt), desc(payments.id));
+}
+
+function requireDownload(
+  license: typeof licenses.$inferSelect,
+  plan: typeof plans.$inferSelect,
+  now: Date,
+  explicitVersion: boolean,
+) {
+  const access = { ...license, freeSites: 0, downloads: plan.downloads };
+  if (explicitVersion ? stateOf(access, now) !== "valid" : !mayDownload(access, now)) {
+    throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
+  }
 }
 
 export const accountOps = [
@@ -251,7 +352,7 @@ export const accountOps = [
   defineOp({
     name: "account.get",
     summary:
-      "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads.",
+      "The signed-in customer's licenses for one brand: keys, sites, devices, payments, renewal and available downloads.",
     scope: "customer",
     input: z.object({ brand: z.string().min(1).max(80) }),
     output: z.object({
@@ -262,46 +363,69 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
-      const rows = await ctx.db
-        .select({
-          license: licenses,
-          plan: plans,
-          product: { id: products.id, name: products.name },
-        })
-        .from(licenses)
-        .innerJoin(plans, eq(plans.id, licenses.planId))
-        .innerJoin(products, eq(products.id, licenses.productId))
-        .where(
-          and(
-            eq(licenses.sellerId, ctx.auth.sellerId),
-            eq(licenses.customerId, customer.id),
-            eq(products.brandId, brand.id),
-          ),
-        )
-        .orderBy(asc(licenses.createdAt), asc(licenses.id));
-      const ids = rows.map((r) => r.license.id);
-      const sites =
-        ids.length === 0
-          ? []
-          : await ctx.db
-              .select({
-                id: activations.id,
-                licenseId: activations.licenseId,
-                productId: activations.productId,
-                siteUrl: activations.siteUrl,
-                kind: siteColumns.kind,
-                firstSeenAt: activations.firstSeenAt,
-                lastSeenAt: activations.lastSeenAt,
-              })
-              .from(activations)
-              .where(
-                and(
-                  inArray(activations.licenseId, ids),
-                  isNull(activations.deactivatedAt),
-                  siteActivation,
-                ),
-              )
-              .orderBy(asc(activations.firstSeenAt));
+      const rows = await withProductInstructions((installInstructions) =>
+        ctx.db
+          .select({
+            license: licenses,
+            plan: plans,
+            historyAvailable: sql<boolean>`exists (
+              SELECT 1 FROM sqlite_master
+              WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
+            )`.mapWith(Boolean),
+            product: {
+              id: products.id,
+              name: products.name,
+              install_instructions: installInstructions,
+            },
+          })
+          .from(licenses)
+          .innerJoin(plans, eq(plans.id, licenses.planId))
+          .innerJoin(products, eq(products.id, licenses.productId))
+          .where(
+            and(
+              eq(licenses.sellerId, ctx.auth.sellerId),
+              eq(licenses.customerId, customer.id),
+              eq(products.brandId, brand.id),
+            ),
+          )
+          .orderBy(asc(licenses.createdAt), asc(licenses.id)),
+      );
+      const buyer = { email: customer.email, name: customer.name };
+      const [first] = rows;
+      if (!first) return { customer: buyer, licenses: [] };
+
+      const ids = rows.map(({ license }) => license.id);
+      const active = and(
+        inArray(activations.licenseId, sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`),
+        isNull(activations.deactivatedAt),
+      );
+      const [sites, devices, paymentHistory] = await ctx.db.batch([
+        ctx.db
+          .select({
+            id: activations.id,
+            licenseId: activations.licenseId,
+            productId: activations.productId,
+            siteUrl: activations.siteUrl,
+            kind: siteColumns.kind,
+            firstSeenAt: activations.firstSeenAt,
+            lastSeenAt: activations.lastSeenAt,
+          })
+          .from(activations)
+          .where(and(active, siteActivation))
+          .orderBy(asc(activations.firstSeenAt)),
+        ctx.db
+          .select({
+            id: activations.id,
+            licenseId: activations.licenseId,
+            fingerprint: activations.fingerprintHash,
+            first_seen_at: activations.firstSeenAt,
+            last_seen_at: activations.lastSeenAt,
+          })
+          .from(activations)
+          .where(and(active, machineActivation))
+          .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
+        customerPayments(ctx, customer.id, ids, first.historyAvailable),
+      ]);
       const now = ctx.now();
       const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
       const out = [];
@@ -319,15 +443,23 @@ export const accountOps = [
             ? latestFor(ctx, license.productId, license.planId)
             : Promise.resolve(null),
         ]);
+        const renewalAmount = license.lockedRenewalAmount ?? plan.renewalAmount;
+        const renewalCurrency = license.lockedRenewalCurrency ?? plan.currency;
         out.push({
           id: license.id,
           key: license.key,
-          product: { id: product.id, name: product.name },
-          plan: { id: plan.id, name: plan.name, interval: plan.interval },
+          product,
+          plan: {
+            id: plan.id,
+            name: plan.name,
+            interval: plan.interval,
+            interval_count: plan.intervalCount,
+          },
           status,
           paid_until: license.paidUntil,
           support_until: license.supportUntil,
           activation_limit: license.activationLimit,
+          site_exemption: license.siteExemption,
           sites: sites
             .filter((s) => s.licenseId === license.id)
             .map((s) => ({
@@ -338,16 +470,38 @@ export const accountOps = [
               first_seen_at: s.firstSeenAt,
               last_seen_at: s.lastSeenAt,
             })),
+          devices: devices
+            .filter((device) => device.licenseId === license.id)
+            .map(({ licenseId: _, fingerprint, ...device }) => ({
+              ...device,
+              label: `Device ${(fingerprint ?? device.id).slice(-8).toUpperCase()}`,
+              platform: null,
+            })),
+          payments: paymentHistory
+            .filter((payment) => payment.licenseId === license.id)
+            .map(({ licenseId: _, ...payment }) => payment),
+          disabled_reason: license.disabledReason,
+          renewal_price:
+            renewalAmount === null || renewalCurrency === null
+              ? null
+              : { amount: renewalAmount, currency: renewalCurrency },
           renewable: r.renewable,
           renew_blocked_by: r.reason === "edd_billing_unverified" ? null : r.reason,
           subscription: live
             ? {
                 status: live.sub.status,
+                provider: live.provider,
+                amount: live.sub.amount,
+                currency: live.sub.currency,
                 cancel_at_period_end: live.sub.cancelAtPeriodEnd,
                 current_period_end: live.sub.currentPeriodEnd,
                 manageable: canManageSubscription(live),
               }
             : null,
+          latest_release:
+            latest?.asset && latest.release
+              ? { version: latest.release.version, released_at: latest.release.released_at }
+              : null,
           latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
           bundle_downloads:
             plan.kind === "bundle"
@@ -355,7 +509,7 @@ export const accountOps = [
               : null,
         });
       }
-      return { customer: { email: customer.email, name: customer.name }, licenses: out };
+      return { customer: buyer, licenses: out };
     },
   }),
   defineOp({
@@ -393,20 +547,107 @@ export const accountOps = [
     },
   }),
   defineOp({
+    name: "account.deactivateDevice",
+    summary: "Deactivate one of the signed-in customer's devices, freeing its slot.",
+    scope: "customer",
+    input: z.object({ activation: id("activation") }),
+    output: z.object({ deactivated: z.boolean() }),
+    http: { method: "POST", path: "/v1/account/devices/{activation}/deactivate" },
+    handler: async (ctx, input) => {
+      const owned = ctx.db
+        .select({ id: licenses.id })
+        .from(licenses)
+        .innerJoin(products, eq(products.id, licenses.productId))
+        .where(
+          and(
+            eq(licenses.sellerId, ctx.auth.sellerId),
+            eq(licenses.customerId, customerId(ctx)),
+            ctx.auth.customerBrandId === undefined
+              ? undefined
+              : eq(products.brandId, ctx.auth.customerBrandId),
+          ),
+        );
+      const at = ctx.now().toISOString();
+      const [row] = await ctx.db
+        .update(activations)
+        .set({
+          deactivatedAt: sql`coalesce(${activations.deactivatedAt}, ${at})`,
+          updatedAt: sql`case when ${activations.deactivatedAt} is null then ${at} else ${activations.updatedAt} end`,
+        })
+        .where(
+          and(
+            eq(activations.id, input.activation),
+            machineActivation,
+            inArray(activations.licenseId, owned),
+          ),
+        )
+        .returning({ id: activations.id });
+      if (!row) throw new Refusal("not_found", "No such device", 404);
+      return { deactivated: true };
+    },
+  }),
+  defineOp({
+    name: "account.releases",
+    summary: "List the stable, downloadable releases of the signed-in customer's licensed product.",
+    scope: "customer",
+    input: z.object({ license: id("license") }),
+    output: z.object({
+      releases: z.array(accountReleaseOut.extend({ notes_summary: z.string().nullable() })),
+    }),
+    http: { method: "GET", path: "/v1/account/licenses/{license}/releases" },
+    handler: async (ctx, input) => {
+      const { license, plan } = await ownLicense(ctx, input.license);
+      requireDownload(license, plan, ctx.now(), true);
+      if (plan.kind === "bundle") return { releases: [] };
+      return {
+        releases: (await accountReleases(ctx, license.productId, license.planId)).map(
+          ({ release }) => ({
+            version: release.version,
+            released_at: release.released_at,
+            notes_summary: release.notes?.split(/\r?\n/, 1)[0]?.trim() || null,
+          }),
+        ),
+      };
+    },
+  }),
+  defineOp({
     name: "account.downloadLink",
     summary:
-      "A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle.",
+      "A one-hour download link for the selected or latest version the signed-in customer's license gets. Select an included product for a bundle.",
     scope: "customer",
-    input: z.object({ license: id("license"), product: id("product").optional() }),
+    input: z.object({
+      license: id("license"),
+      product: id("product").optional(),
+      version: version.optional(),
+    }),
     output: z.object({ url: z.string(), version: z.string(), filename: z.string() }),
     http: { method: "POST", path: "/v1/account/licenses/{license}/download-link" },
     handler: async (ctx, input) => {
       const { license, plan } = await ownLicense(ctx, input.license);
       const now = ctx.now();
-      if (!mayDownload({ ...license, freeSites: 0, downloads: plan.downloads }, now)) {
-        throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
-      }
+      requireDownload(license, plan, now, input.version !== undefined);
       const expiresAt = Math.floor(now.getTime() / 1000) + downloadLinkSeconds;
+      if (input.version !== undefined) {
+        if (plan.kind === "bundle" || input.product !== undefined) {
+          throw new Refusal(
+            "invalid_input",
+            "Select a version only for a single-product license",
+            400,
+          );
+        }
+        const [selected] = await accountReleases(
+          ctx,
+          license.productId,
+          license.planId,
+          input.version,
+        );
+        if (!selected) throw new Refusal("not_found", "No release yet", 404);
+        return {
+          url: await downloadUrl(ctx, license.id, selected.asset.id, expiresAt),
+          version: selected.release.version,
+          filename: selected.asset.filename,
+        };
+      }
       if (input.product !== undefined) {
         const [download] = await bundleDownloads(ctx, license, plan, now, input.product);
         if (!download) throw new Refusal("not_found", "No release yet", 404);

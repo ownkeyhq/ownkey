@@ -21,7 +21,6 @@ export interface Page {
   returnUrl: string | null;
   initialCode: string | null;
   initialPurchase: string | null;
-  licenseId: string | null;
   purchaseUrl: string | null;
   waitingForPurchase: boolean;
   checkout: { reference: string | null } | null;
@@ -83,7 +82,6 @@ export function readPage(): Page {
     returnUrl,
     initialCode: taken?.code ?? null,
     initialPurchase: purchaseAllowed && !embedded ? (taken?.purchase ?? null) : null,
-    licenseId: search.get("license"),
     purchaseUrl: purchaseAllowed ? purchaseUrl : null,
     waitingForPurchase: purchaseAllowed && embedded && search.get("purchase") === "1",
     checkout: checkoutPage

@@ -16124,7 +16124,7 @@
     "/v1/account": {
       "get": {
         "operationId": "account.get",
-        "summary": "The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads.",
+        "summary": "The signed-in customer's licenses for one brand: keys, sites, devices, payments, renewal and available downloads.",
         "tags": [
           "account"
         ],
@@ -16192,11 +16192,18 @@
                               },
                               "name": {
                                 "type": "string"
+                              },
+                              "install_instructions": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "id",
-                              "name"
+                              "name",
+                              "install_instructions"
                             ],
                             "additionalProperties": false
                           },
@@ -16222,12 +16229,18 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "interval_count": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               }
                             },
                             "required": [
                               "id",
                               "name",
-                              "interval"
+                              "interval",
+                              "interval_count"
                             ],
                             "additionalProperties": false
                           },
@@ -16263,6 +16276,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "site_exemption": {
+                            "type": "boolean"
                           },
                           "sites": {
                             "type": "array",
@@ -16304,6 +16320,128 @@
                               "additionalProperties": false
                             }
                           },
+                          "devices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "platform": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "first_seen_at": {
+                                  "type": "string"
+                                },
+                                "last_seen_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "platform",
+                                "first_seen_at",
+                                "last_seen_at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "payments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "paid_at": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "new",
+                                    "renewal",
+                                    "upgrade"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "refunded_amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "paid_at",
+                                "kind",
+                                "amount",
+                                "currency",
+                                "provider",
+                                "refunded_amount"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "renewal_price": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "amount": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amount",
+                                  "currency"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "disabled_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "chargeback",
+                                  "refund",
+                                  "manual"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "renewable": {
                             "type": "boolean"
                           },
@@ -16339,6 +16477,27 @@
                                       "paused"
                                     ]
                                   },
+                                  "provider": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "currency": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "cancel_at_period_end": {
                                     "type": "boolean"
                                   },
@@ -16355,9 +16514,35 @@
                                 },
                                 "required": [
                                   "status",
+                                  "provider",
+                                  "amount",
+                                  "currency",
                                   "cancel_at_period_end",
                                   "current_period_end",
                                   "manageable"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "latest_release": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "string"
+                                  },
+                                  "released_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "released_at"
                                 ],
                                 "additionalProperties": false
                               },
@@ -16426,10 +16611,16 @@
                           "paid_until",
                           "support_until",
                           "activation_limit",
+                          "site_exemption",
                           "sites",
+                          "devices",
+                          "payments",
+                          "renewal_price",
+                          "disabled_reason",
                           "renewable",
                           "renew_blocked_by",
                           "subscription",
+                          "latest_release",
                           "latest_version",
                           "bundle_downloads"
                         ],
@@ -16570,10 +16761,203 @@
         }
       }
     },
+    "/v1/account/devices/{activation}/deactivate": {
+      "post": {
+        "operationId": "account.deactivateDevice",
+        "summary": "Deactivate one of the signed-in customer's devices, freeing its slot.",
+        "tags": [
+          "account"
+        ],
+        "x-scope": "customer",
+        "security": [
+          {
+            "customerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "activation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "activation id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deactivated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "deactivated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/licenses/{license}/releases": {
+      "get": {
+        "operationId": "account.releases",
+        "summary": "List the stable, downloadable releases of the signed-in customer's licensed product.",
+        "tags": [
+          "account"
+        ],
+        "x-scope": "customer",
+        "security": [
+          {
+            "customerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "license",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string"
+                          },
+                          "released_at": {
+                            "type": "string"
+                          },
+                          "notes_summary": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "released_at",
+                          "notes_summary"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "releases"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/account/licenses/{license}/download-link": {
       "post": {
         "operationId": "account.downloadLink",
-        "summary": "A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle.",
+        "summary": "A one-hour download link for the selected or latest version the signed-in customer's license gets. Select an included product for a bundle.",
         "tags": [
           "account"
         ],
@@ -16608,6 +16992,10 @@
                     "minLength": 1,
                     "maxLength": 80,
                     "description": "product id"
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
                   }
                 },
                 "required": []

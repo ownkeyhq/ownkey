@@ -9,6 +9,7 @@ import {
   origin,
   seedCatalog,
   seedSeller,
+  upload,
 } from "./helpers";
 import {
   brandSite,
@@ -341,7 +342,7 @@ describe("the customer account", () => {
         id: license.id,
         key: license.key,
         status: "valid",
-        product: { id: world.product.id, name: "Lazy Blocks Pro" },
+        product: { id: world.product.id, name: "Lazy Blocks Pro", install_instructions: null },
         renewable: false,
         renew_blocked_by: "subscription_active",
         subscription: expect.objectContaining({ status: "active", manageable: true }),
@@ -357,6 +358,164 @@ describe("the customer account", () => {
     expect(
       (await api(token, "GET", `/v1/account?brand=${world.brand.slug}`)).body.licenses[0].sites,
     ).toEqual([]);
+  });
+
+  it("lists only owned payment history with refunded amounts and the subscription provider", async () => {
+    const token = await embedToken(license.customer_id);
+    const payment = await env.DB.prepare(
+      "SELECT id, paid_at, amount, currency FROM payments WHERE license_id = ?",
+    )
+      .bind(license.id)
+      .first<Json>();
+    if (payment === null) throw new Error("Missing buyer payment fixture");
+    await env.DB.prepare(
+      `INSERT INTO refunds (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency, refunded_at)
+       VALUES ('ref_buyer_partial', ?, ?, ?, 'partial', 'refund', 123, ?, ?)`,
+    )
+      .bind(world.seller.sellerId, payment.id, world.connection, payment.currency, payment.paid_at)
+      .run();
+    try {
+      const res = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+      expect(res.status).toBe(200);
+      expect(res.body.licenses[0]).toMatchObject({
+        subscription: { provider: "polar" },
+        payments: [{ ...payment, kind: "new", provider: "polar", refunded_amount: 123 }],
+      });
+      expect(res.body.licenses[0].payments).toHaveLength(1);
+      await env.DB.prepare(
+        "ALTER TABLE historical_paddle_adjustments RENAME TO account_test_archive",
+      ).run();
+      try {
+        const beforeArchive = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+        expect(beforeArchive.status).toBe(200);
+        expect(beforeArchive.body).toEqual(res.body);
+      } finally {
+        await env.DB.prepare(
+          "ALTER TABLE account_test_archive RENAME TO historical_paddle_adjustments",
+        ).run();
+      }
+    } finally {
+      await env.DB.prepare("DELETE FROM refunds WHERE id = 'ref_buyer_partial'").run();
+    }
+  });
+
+  it("lists stable plan releases and issues only a selected version that the buyer may download", async () => {
+    const token = await embedToken(license.customer_id);
+    async function release(version: string, channel: "stable" | "beta" = "stable") {
+      const published = await api(world.seller.admin, "POST", "/v1/releases", {
+        product: world.product.id,
+        version,
+        channel,
+        notes: "First line\nSecond line",
+      });
+      expect(published.status).toBe(200);
+      expect(
+        (
+          await upload(
+            world.seller.admin,
+            published.body.id,
+            "plugin.zip",
+            new TextEncoder().encode(version),
+            [],
+          )
+        ).status,
+      ).toBe(200);
+      return published.body;
+    }
+    const old = await release("4.1.0");
+    const latest = await release("4.2.0");
+    const yanked = await release("4.3.0");
+    const beta = await release("5.0.0-beta.1", "beta");
+    expect((await api(world.seller.admin, "POST", `/v1/releases/${yanked.id}/yank`)).status).toBe(
+      200,
+    );
+
+    const account = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+    expect(account.body.licenses[0].latest_release).toEqual({
+      version: latest.version,
+      released_at: latest.released_at,
+    });
+    const path = (id: string) => `/v1/account/licenses/${id}`;
+    expect((await api(token, "GET", `${path(license.id)}/releases`)).body.releases).toEqual(
+      [latest, old].map(({ version, released_at }) => ({
+        version,
+        released_at,
+        notes_summary: "First line",
+      })),
+    );
+    const download = (id: string, version: string) =>
+      api(token, "POST", `${path(id)}/download-link`, { version });
+    const selected = await download(license.id, old.version);
+    expect(selected.status).toBe(200);
+    expect(selected.body.version).toBe(old.version);
+    expect(
+      new TextDecoder().decode(await (await SELF.fetch(selected.body.url)).arrayBuffer()),
+    ).toBe(old.version);
+    expect((await download(license.id, yanked.version)).status).toBe(404);
+    expect((await download(license.id, beta.version)).status).toBe(404);
+    expect((await download(other.id, old.version)).status).toBe(404);
+    expect((await api(token, "GET", `${path(other.id)}/releases`)).status).toBe(404);
+
+    try {
+      await env.DB.prepare(
+        "UPDATE licenses SET paid_until = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+      )
+        .bind(license.id)
+        .run();
+      expect((await api(token, "GET", `${path(license.id)}/releases`)).status).toBe(403);
+      expect((await download(license.id, old.version)).status).toBe(403);
+    } finally {
+      await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+        .bind(license.paid_until, license.id)
+        .run();
+    }
+  });
+
+  it("deactivates an owned device without widening the site operation", async () => {
+    const token = await embedToken(license.customer_id);
+    const endpoint = `/v1/products/${world.product.id}/licenses/machines/activate`;
+    const own = await api(null, "POST", endpoint, {
+      key: license.key,
+      fingerprint: "buyer-machine",
+    });
+    await env.DB.prepare("UPDATE licenses SET activation_limit = 2 WHERE id = ?")
+      .bind(other.id)
+      .run();
+    const foreign = await api(null, "POST", endpoint, {
+      key: other.key,
+      fingerprint: "foreign-machine",
+    });
+    await env.DB.prepare("UPDATE licenses SET activation_limit = ? WHERE id = ?")
+      .bind(other.activation_limit, other.id)
+      .run();
+    expect([own.status, foreign.status]).toEqual([200, 200]);
+    const lookup = (instance: string) =>
+      env.DB.prepare(
+        "SELECT id, fingerprint_hash, first_seen_at, last_seen_at FROM activations WHERE instance_id = ?",
+      )
+        .bind(instance)
+        .first<Json>();
+    const device = await lookup(own.body.instance_id);
+    const otherDevice = await lookup(foreign.body.instance_id);
+    const accountPath = `/v1/account?brand=${world.brand.id}`;
+    const listed = await api(token, "GET", accountPath);
+    expect(listed.body.licenses[0].devices).toEqual([
+      {
+        id: device?.id,
+        label: `Device ${device?.fingerprint_hash.slice(-8).toUpperCase()}`,
+        platform: null,
+        first_seen_at: device?.first_seen_at,
+        last_seen_at: device?.last_seen_at,
+      },
+    ]);
+    const deactivate = (id: string) => api(token, "POST", `/v1/account/devices/${id}/deactivate`);
+    expect((await deactivate(otherDevice?.id)).status).toBe(404);
+    expect(
+      (await api(token, "POST", `/v1/account/activations/${device?.id}/deactivate`)).status,
+    ).toBe(404);
+    expect((await deactivate(device?.id)).body).toEqual({ deactivated: true });
+    expect((await deactivate(device?.id)).body).toEqual({ deactivated: true });
+    expect((await api(token, "GET", accountPath)).body.licenses[0].devices).toEqual([]);
   });
 
   it("gives a portal link for a Polar subscription and refuses Renew while it charges", async () => {

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { activationUsage, siteLabel, usageText } from "../src/account/license-state.ts";
+import { gravatarUrl } from "../src/shared/gravatar.ts";
+import { changeHold } from "../src/shared/hold.ts";
+
+const idle = { kind: "idle" };
+const pending = { kind: "pending" };
+const confirmed = { kind: "confirmed" };
+const pointer = { type: "press", source: 1 };
+
+function play(...events) {
+  return events.reduce(changeHold, idle);
+}
+
+test("releasing early, leaving, blurring or pressing Escape cancels a hold", () => {
+  for (const cancel of [{ type: "release", source: 1 }, { type: "cancel" }]) {
+    assert.deepEqual(play(pointer, cancel, { type: "elapsed" }), idle);
+  }
+});
+
+test("matching keyboard release cancels a hold and an auto-repeat cannot restart it", () => {
+  for (const source of ["Enter", " "]) {
+    assert.deepEqual(
+      play(
+        { type: "press", source },
+        { type: "release", source },
+        { type: "press", source, repeat: true },
+        { type: "elapsed" },
+      ),
+      idle,
+    );
+  }
+});
+
+test("one confirmation survives subsequent presses, releases, timers and clicks", () => {
+  const confirmedHold = play(pointer, { type: "elapsed" }, { type: "confirmed" });
+  assert.deepEqual(confirmedHold, confirmed);
+  const repeat = [
+    pointer,
+    { type: "press", source: " ", repeat: true },
+    { type: "release", source: 1 },
+    { type: "cancel" },
+    { type: "elapsed" },
+    { type: "assistive" },
+    { type: "confirmed" },
+  ];
+  for (const first of repeat) {
+    for (const second of repeat) {
+      for (const third of repeat) {
+        assert.deepEqual([first, second, third].reduce(changeHold, confirmedHold), confirmed);
+      }
+    }
+  }
+  assert.deepEqual(changeHold(confirmedHold, { type: "reset" }), idle);
+  assert.deepEqual(play({ type: "assistive" }), pending);
+});
+
+test("the Gravatar URL hashes the trimmed lowercase address and asks for a 404 fallback", async () => {
+  assert.equal(
+    await gravatarUrl("  MyEmailAddress@example.com  "),
+    "https://www.gravatar.com/avatar/84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee?s=72&d=404",
+  );
+});
+
+test("activation usage counts local sites against paid slots when the exemption is off", () => {
+  const sites = [{ kind: "local" }, { kind: "production" }];
+  const devices = [{}];
+  assert.deepEqual(activationUsage({ sites, devices, site_exemption: true }), {
+    paidSites: 1,
+    devices: 1,
+    free: 1,
+  });
+  assert.deepEqual(activationUsage({ sites, devices, site_exemption: false }), {
+    paidSites: 2,
+    devices: 1,
+    free: 0,
+  });
+  assert.equal(usageText(2, 1, "site", true), "2 sites · 1 per product");
+});
+
+test("site labels distinguish subdirectory activations on the same host", () => {
+  assert.equal(siteLabel("https://example.test/blog"), "example.test/blog");
+  assert.equal(siteLabel("https://example.test/shop"), "example.test/shop");
+});

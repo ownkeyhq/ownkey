@@ -54,7 +54,7 @@ async function stylesheets(pageUrl: string) {
   );
 }
 
-it("keeps dashboard Tailwind and Geist out of the customer account assets", async () => {
+it("loads both Geist faces from the account origin without dashboard Tailwind", async () => {
   const { admin } = await seedSeller("Asset test seller");
   const brand = await api(admin, "POST", "/v1/brands", {
     name: "Asset Test",
@@ -63,8 +63,20 @@ it("keeps dashboard Tailwind and Geist out of the customer account assets", asyn
   expect(brand.status).toBe(200);
 
   const account = await stylesheets(`${env.API_ORIGIN}/account/asset-test`);
+  const fonts = new Set<string>();
   for (const { url, css } of account) {
-    expect(/--tw-|Geist/.test(css), url).toBe(false);
+    expect(css, url).not.toContain("--tw-");
+    for (const [, path] of css.matchAll(/url\(["']?([^"')]+\.woff2)["']?\)/g)) {
+      if (path) fonts.add(new URL(path, url).href);
+    }
+  }
+  for (const family of ["geist-latin-", "geist-mono-latin-"]) {
+    const font = [...fonts].find((url) => new URL(url).pathname.includes(family));
+    expect(font, family).toBeDefined();
+    expect(new URL(font!).origin).toBe(env.API_ORIGIN);
+    const asset = await SELF.fetch(font!);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("content-type")).toContain("font/woff2");
   }
 
   const dashboard = await stylesheets(`${env.APP_ORIGIN}/`);

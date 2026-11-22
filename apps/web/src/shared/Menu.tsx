@@ -1,0 +1,142 @@
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+
+type Item = { label: string; onSelect: () => void };
+type Props = {
+  label: string;
+  trigger: ReactNode;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+} & (
+  | { role: "menu"; items: Item[]; metadata?: ReactNode }
+  | { role: "dialog"; children: ReactNode }
+);
+
+export function Menu(props: Props) {
+  const { label, role, trigger } = props;
+  const ownButton = useRef<HTMLButtonElement>(null);
+  const button = props.triggerRef ?? ownButton;
+  const anchor = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [open, setOpen] = useState<"first" | "last" | null>(null);
+
+  useEffect(() => {
+    if (open === null) return;
+    const items = Array.from(
+      panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [],
+    );
+    (items.at(open === "first" ? 0 : -1) ?? panel.current)?.focus({ preventScroll: true });
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !anchor.current?.contains(event.target)) setOpen(null);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+
+  function close() {
+    setOpen(null);
+    button.current?.focus({ preventScroll: true });
+  }
+
+  function keyboard(event: KeyboardEvent) {
+    if (open === null) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    if (role !== "menu") return;
+    if (event.key === "Tab") close();
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    if (items.length === 0) return;
+    const selected =
+      document.activeElement instanceof HTMLElement ? items.indexOf(document.activeElement) : -1;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : (selected + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div className="menu-anchor" ref={anchor}>
+      <button
+        type="button"
+        ref={button}
+        className="icon-button menu-trigger"
+        aria-label={label}
+        aria-haspopup={role}
+        aria-expanded={open !== null}
+        aria-controls={open === null ? undefined : id}
+        onClick={() => setOpen(open === null ? "first" : null)}
+        onKeyDown={(event) => {
+          if (role !== "menu" || open !== null || !["ArrowDown", "ArrowUp"].includes(event.key))
+            return;
+          event.preventDefault();
+          setOpen(event.key === "ArrowUp" ? "last" : "first");
+        }}
+      >
+        {trigger}
+      </button>
+      {open !== null &&
+        (props.role === "dialog" ? (
+          <div
+            id={id}
+            role="dialog"
+            aria-label={label}
+            tabIndex={-1}
+            ref={panel}
+            className="account-menu"
+            onKeyDown={keyboard}
+          >
+            {props.children}
+          </div>
+        ) : (
+          <div
+            id={id}
+            role="menu"
+            aria-label={label}
+            tabIndex={-1}
+            ref={panel}
+            className="account-menu"
+            onKeyDown={keyboard}
+          >
+            {props.metadata && (
+              <div className="menu-meta small muted" role="presentation">
+                {props.metadata}
+              </div>
+            )}
+            {props.items.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => {
+                  close();
+                  item.onSelect();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ))}
+    </div>
+  );
+}
