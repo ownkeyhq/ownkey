@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { type FormEvent, Fragment, useContext, useEffect, useRef, useState } from "react";
+import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
@@ -10,6 +10,7 @@ import {
   Choice,
   Confirm,
   CopyButton,
+  count,
   Drawer,
   Empty,
   Field,
@@ -19,7 +20,6 @@ import {
   RoleContext,
   Rows,
   Section,
-  Status,
   Table,
   Truncate,
   useBusyAction,
@@ -29,12 +29,28 @@ import { queryClient, useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 
 type ApiKey = Output<"apiKeys.list">["api_keys"][number];
-const scopes = { admin: "Admin", read: "Read", proxy: "Update proxy" } as const;
+const scopes = { admin: "Admin", read: "Read only", proxy: "Update proxy" } as const;
 const scopeOptions = [
   { value: "read", label: scopes.read, hint: "Look up customers, keys and releases" },
   { value: "admin", label: scopes.admin, hint: "Everything the dashboard can do" },
   { value: "proxy", label: scopes.proxy, hint: "Forward buyers’ IPs from your update server" },
 ] as const;
+
+const nameColumn = {
+  key: "name",
+  label: "Name",
+  wide: true,
+  className: "w-full max-[760px]:w-auto max-[760px]:pr-2",
+};
+
+function formatLastUsed(iso: string, now: number): string {
+  const dayMs = 86_400_000;
+  const daysAgo = Math.floor(now / dayMs) - Math.floor(Date.parse(iso) / dayMs);
+  if (daysAgo === 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo > 1 && daysAgo < 7) return `${daysAgo} days ago`;
+  return formatDate(iso);
+}
 
 export function ApiKeys() {
   const { id } = useSearch({ from: "/settings/api-keys" });
@@ -42,7 +58,14 @@ export function ApiKeys() {
   const { canWrite } = useContext(RoleContext);
   const list = useOp("apiKeys.list", {}, { enabled: canWrite });
   const [creating, setCreating] = useState(false);
-  const selected = list.data?.api_keys.find((item) => item.id === id);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const keys = list.data?.api_keys ?? [];
+  const activeKeys = keys.filter((item) => !item.revoked_at);
+  const revokedKeys = keys.flatMap(({ id, name, revoked_at }) =>
+    revoked_at ? [{ id, name, revokedAt: revoked_at }] : [],
+  );
+  const selected = keys.find((item) => item.id === id);
+  const now = Date.now();
 
   function open(next: string | undefined) {
     void navigate({ search: (previous) => ({ ...previous, id: next }) });
@@ -69,56 +92,83 @@ export function ApiKeys() {
         <Empty title="Only owners and admins can view API keys" />
       ) : !list.data ? (
         loading
-      ) : list.data.api_keys.length ? (
-        <div className="max-[760px]:[&_.ok-table]:min-w-[340px] max-[760px]:[&_.ok-table]:table-fixed max-[760px]:[&_.ok-table_th:last-child]:w-[18px]">
-          <Table
-            chevron
-            head={[
-              {
-                key: "name",
-                label: "Name",
-                wide: true,
-                className: "w-full max-[760px]:w-auto max-[760px]:pr-2",
-              },
-              {
-                key: "scope",
-                label: "Scope",
-                className: "max-[760px]:w-[62px] max-[760px]:pr-2 max-[760px]:whitespace-normal",
-              },
-              {
-                key: "created",
-                label: "Created",
-                className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
-              },
-              {
-                key: "used",
-                label: "Last used",
-                className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
-              },
-            ]}
-            rows={list.data.api_keys.map((item) => ({
-              key: item.id,
-              onOpen: () => open(item.id),
-              cells: [
-                <Fragment key="name">
-                  <Truncate>{item.name}</Truncate>
-                  {item.revoked_at ? <Status tone="muted">Revoked</Status> : null}
-                </Fragment>,
-                scopes[item.scope],
-                formatDate(item.created_at),
-                item.last_used_at ? (
-                  formatDate(item.last_used_at)
-                ) : (
-                  <span key="last-used" className="text-muted">
-                    Never
-                  </span>
-                ),
-              ],
-            }))}
-          />
-        </div>
       ) : (
-        <Empty title="No API keys yet" text="Create one for the API, CLI or MCP." />
+        <div className="max-[760px]:[&_.ok-table]:table-fixed max-[760px]:[&_.ok-table_th:last-child]:w-[22px]">
+          {activeKeys.length ? (
+            <Table
+              chevron
+              head={[
+                nameColumn,
+                {
+                  key: "scope",
+                  label: "Scope",
+                  className: "max-[760px]:w-[84px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+                },
+                {
+                  key: "used",
+                  label: "Last used",
+                  className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+                },
+              ]}
+              rows={activeKeys.map((item) => ({
+                key: item.id,
+                onOpen: () => open(item.id),
+                cells: [
+                  <Truncate key="name">{item.name}</Truncate>,
+                  scopes[item.scope],
+                  item.last_used_at ? (
+                    formatLastUsed(item.last_used_at, now)
+                  ) : (
+                    <span key="last-used" className="text-muted">
+                      Never
+                    </span>
+                  ),
+                ],
+              }))}
+            />
+          ) : (
+            <Empty
+              title={revokedKeys.length ? "No active API keys" : "No API keys yet"}
+              text="Create one for the CLI, MCP or a release script."
+            />
+          )}
+          {revokedKeys.length > 0 ? (
+            <div className="mt-4 grid gap-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-3 justify-self-start"
+                aria-expanded={showRevoked}
+                onClick={() => setShowRevoked((visible) => !visible)}
+              >
+                {showRevoked
+                  ? "Hide revoked keys"
+                  : `Show ${count(revokedKeys.length, "revoked key")}`}
+              </Button>
+              {showRevoked ? (
+                <Table
+                  chevron
+                  head={[
+                    nameColumn,
+                    {
+                      key: "revoked",
+                      label: "Revoked",
+                      className: "max-[760px]:w-[92px] max-[760px]:pr-2 max-[760px]:text-[13px]",
+                    },
+                  ]}
+                  rows={revokedKeys.map((item) => ({
+                    key: item.id,
+                    onOpen: () => open(item.id),
+                    cells: [
+                      <Truncate key="name">{item.name}</Truncate>,
+                      formatDate(item.revokedAt),
+                    ],
+                  }))}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       )}
       {canWrite &&
         (creating ? (

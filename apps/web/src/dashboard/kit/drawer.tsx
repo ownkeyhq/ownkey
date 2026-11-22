@@ -70,11 +70,16 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, bu
 
   useLayoutEffect(() => {
     if (view) {
-      const target =
-        form.current?.querySelector<HTMLElement>(
-          "[data-autofocus], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)",
-        ) ?? panel.current;
-      target?.focus({ preventScroll: true });
+      const autofocus = form.current?.querySelector<HTMLElement>("[data-autofocus]");
+      if (autofocus) {
+        autofocus.focus();
+      } else {
+        const target =
+          form.current?.querySelector<HTMLElement>(
+            "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)",
+          ) ?? panel.current;
+        target?.focus({ preventScroll: true });
+      }
     } else if (formOpener.current) {
       const target = formOpener.current.isConnected ? formOpener.current : panel.current;
       formOpener.current = null;
@@ -94,7 +99,7 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, bu
           ref={panel}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
-            if (dismissalBlocked) event.preventDefault();
+            if (dismissalBlocked || event.repeat) event.preventDefault();
           }}
           onInteractOutside={(event) => {
             if (dismissalBlocked) event.preventDefault();

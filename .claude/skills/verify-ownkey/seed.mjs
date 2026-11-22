@@ -94,6 +94,7 @@ function fixtures() {
       external_store_id,
       tax_behavior,
       credentials: "verify fixture",
+      webhook_secret: null,
       closes_at: state === "legacy" ? day(90) : null,
     });
   }

@@ -1,37 +1,61 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { type ReactNode, useContext, useState } from "react";
+import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import {
+  Confirm,
   Drawer,
   Empty,
   Facts,
+  Menu,
   Mono,
   Page,
   providerName,
+  RoleContext,
+  Rows,
   Section,
   Status,
   Table,
   useBusyAction,
+  useDrawerView,
   WriteButton,
+  writeItem,
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
-import { ConnectionName, distinguishConnections } from "../activity/connections.tsx";
+import { useBrandSelection } from "../../shell/brand.ts";
+import {
+  type ActivityConnection,
+  ConnectionName,
+  distinguishConnections,
+} from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
+import {
+  AddConnection,
+  ConnectionSecretForm,
+  ConnectionStateForm,
+  connectionFields,
+} from "./connection-form.tsx";
 
 type Connection = Output<"connections.list">["connections"][number];
+type Brand = Output<"brands.list">["brands"][number];
+type ConnectionNotice = { message: string } | { deleteRefused: true };
 
 export function Connections() {
-  const { brand, id } = useSearch({ from: "/settings/connections" });
+  const { id } = useSearch({ from: "/settings/connections" });
   const navigate = useNavigate({ from: "/settings/connections" });
+  const { selected: sidebarBrand } = useBrandSelection();
+  const [adding, setAdding] = useState(false);
   const brands = useOp("brands.list", {});
   const connections = useOp("connections.list", {});
   const named = connections.data ? distinguishConnections(connections.data.connections) : undefined;
   const selected = named?.find((item) => item.id === id);
-  const selectedBrand = brands.data?.brands.find((item) => item.id === selected?.brand_id);
-  const groups = brands.data?.brands
-    .filter((item) => !brand || item.id === brand || item.slug === brand)
+  const allBrands = brands.data?.brands;
+  const selectedBrand = allBrands?.find((item) => item.id === selected?.brand_id);
+  const defaultBrand = sidebarBrand ?? allBrands?.[0];
+  const groups = allBrands
+    ?.filter((item) => !sidebarBrand || item.id === sidebarBrand.id)
     .map((item) => ({
       brand: item,
       connections: named?.filter(({ brand_id }) => brand_id === item.id) ?? [],
@@ -58,8 +82,20 @@ export function Connections() {
   );
 
   return (
-    <Page title="Connections">
-      {!connections.data || !brands.data ? (
+    <Page
+      title="Connections"
+      actions={
+        <WriteButton
+          variant="primary"
+          disabled={!defaultBrand}
+          title={allBrands?.length === 0 ? "Add a brand first." : undefined}
+          onClick={() => setAdding(true)}
+        >
+          Add connection
+        </WriteButton>
+      }
+    >
+      {!named || !allBrands ? (
         loading
       ) : groups?.length ? (
         <div className="[&>.ok-section:first-child]:mt-0 [&_h2]:min-w-0 [&_h2]:wrap-anywhere">
@@ -69,6 +105,11 @@ export function Connections() {
                 chevron
                 head={[
                   { key: "connection", label: "Connection", wide: true, className: "w-full" },
+                  {
+                    key: "checkout",
+                    label: <span className="sr-only">Checkout</span>,
+                    className: "max-[760px]:hidden",
+                  },
                   { key: "status", label: "Status" },
                 ]}
                 rows={connections.map((connection) => ({
@@ -76,6 +117,11 @@ export function Connections() {
                   onOpen: () => open(connection.id),
                   cells: [
                     <ConnectionName key="name" connection={connection} />,
+                    brand.checkout_connection_id === connection.id ? (
+                      <span key="checkout" className="text-muted">
+                        Checkout
+                      </span>
+                    ) : null,
                     <ConnectionStatus key="status" connection={connection} />,
                   ],
                 }))}
@@ -83,24 +129,37 @@ export function Connections() {
             </Section>
           ))}
         </div>
+      ) : defaultBrand ? (
+        <Empty
+          title="No connections yet"
+          text="Ownkey issues keys when a payment provider reports a paid order. Add a Polar or Paddle Classic account."
+          action={<WriteButton onClick={() => setAdding(true)}>Add connection</WriteButton>}
+        />
       ) : (
-        <Empty title="No connections yet" text="Add a connection with the API, the CLI or MCP." />
+        <Empty
+          title="No connections yet"
+          text="Add a brand first, then connect its payment provider."
+          action={<Link to="/settings/brands">Open brands</Link>}
+        />
       )}
-      {id ? (
-        <Drawer
+      {adding && allBrands && defaultBrand ? (
+        <AddConnection
+          brands={allBrands}
+          defaultBrand={defaultBrand.id}
+          onClose={() => setAdding(false)}
+          onCreated={(connectionId) => {
+            setAdding(false);
+            open(connectionId);
+          }}
+        />
+      ) : id ? (
+        <ConnectionDrawer
           key={id}
-          title={selected?.label ?? "Connection"}
+          connection={selected}
+          brand={selectedBrand}
+          loading={!named || !allBrands ? loading : undefined}
           onClose={() => open(undefined)}
-          footer={selected ? <TestConnection connection={selected} /> : null}
-        >
-          {!connections.data || !brands.data ? (
-            loading
-          ) : selected ? (
-            <ConnectionDetails connection={selected} brand={selectedBrand?.name} />
-          ) : (
-            <Empty title="This connection was not found" />
-          )}
-        </Drawer>
+        />
       ) : null}
     </Page>
   );
@@ -108,11 +167,133 @@ export function Connections() {
 
 function ConnectionStatus({ connection }: { connection: Connection }) {
   if (connection.state === "closed") return <Status tone="muted">Closed</Status>;
-  if (connection.state !== "legacy") return null;
-  return (
+  if (connection.state === "legacy") {
+    return (
+      <Status tone="warn">
+        {connection.closes_at ? `Legacy, closes ${formatDate(connection.closes_at)}` : "Legacy"}
+      </Status>
+    );
+  }
+  return connection.has_webhook_secret ? null : (
     <Status tone="warn">
-      {connection.closes_at ? `Legacy, closes ${formatDate(connection.closes_at)}` : "Legacy"}
+      {connection.provider === "paddle_classic" ? "No public key" : "No webhook secret"}
     </Status>
+  );
+}
+
+function ConnectionDrawer({
+  connection,
+  brand,
+  loading,
+  onClose,
+}: {
+  connection: ActivityConnection | undefined;
+  brand: Brand | undefined;
+  loading?: ReactNode;
+  onClose: () => void;
+}) {
+  const [notice, setNotice] = useState<ConnectionNotice>();
+  const [credentialRevision, setCredentialRevision] = useState(0);
+  const checkout = connection && brand?.checkout_connection_id === connection.id;
+  const onSaved = (message: string) => setNotice({ message });
+
+  return (
+    <Drawer
+      title={connection?.label ?? "Connection"}
+      rest={brand && (checkout ? `Checkout for ${brand.name}` : brand.name)}
+      onClose={onClose}
+      actions={
+        connection ? (
+          <ConnectionActions
+            connection={connection}
+            brand={brand}
+            onSaved={onSaved}
+            onDeleteRefused={() => setNotice({ deleteRefused: true })}
+            onClose={onClose}
+          />
+        ) : null
+      }
+      footer={
+        connection ? <TestConnection key={credentialRevision} connection={connection} /> : null
+      }
+    >
+      {loading ??
+        (connection ? (
+          <ConnectionDetails
+            connection={connection}
+            brand={brand}
+            notice={notice}
+            onSaved={onSaved}
+            onCredentialsSaved={(message) => {
+              onSaved(message);
+              setCredentialRevision((revision) => revision + 1);
+            }}
+          />
+        ) : (
+          <Empty title="This connection was not found" />
+        ))}
+    </Drawer>
+  );
+}
+
+function ConnectionActions({
+  connection,
+  brand,
+  onSaved,
+  onDeleteRefused,
+  onClose,
+}: {
+  connection: ActivityConnection;
+  brand: Brand | undefined;
+  onSaved: (message: string) => void;
+  onDeleteRefused: () => void;
+  onClose: () => void;
+}) {
+  const { canWrite } = useContext(RoleContext);
+  const { replace } = useDrawerView();
+  const [confirming, setConfirming] = useState(false);
+  const remove = useOpMutation("connections.delete", { invalidates: ["connections", "brands"] });
+
+  async function confirmDelete() {
+    try {
+      await remove.mutateAsync({ connection: connection.id });
+      onClose();
+    } catch (failure) {
+      if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
+      setConfirming(false);
+      onDeleteRefused();
+    }
+  }
+
+  return (
+    <>
+      <Menu
+        label="Connection actions"
+        items={[
+          writeItem(canWrite, {
+            label: "Change state",
+            onSelect: () =>
+              replace(
+                <ConnectionStateForm connection={connection} brand={brand} onSaved={onSaved} />,
+              ),
+          }),
+          writeItem(canWrite, {
+            label: "Delete connection",
+            danger: true,
+            onSelect: () => setConfirming(true),
+          }),
+        ]}
+      />
+      <Confirm
+        title="Delete this connection?"
+        text={`${connection.label} for ${brand?.name ?? "—"} and its stored credentials are removed. This cannot be undone.`}
+        confirm="Delete connection"
+        busyLabel="Deleting…"
+        open={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={confirmDelete}
+      />
+    </>
   );
 }
 
@@ -152,59 +333,163 @@ function TestConnection({ connection }: { connection: Connection }) {
 function ConnectionDetails({
   connection,
   brand,
+  notice,
+  onSaved,
+  onCredentialsSaved,
 }: {
   connection: Connection;
-  brand?: string | undefined;
+  brand: Brand | undefined;
+  notice: ConnectionNotice | undefined;
+  onSaved: (message: string) => void;
+  onCredentialsSaved: (message: string) => void;
 }) {
+  const { replace } = useDrawerView();
   const warnings = useOp("connections.listPriceWarnings", {});
+  const { key, verification, store } = connectionFields(connection.provider);
+  const missing = !connection.has_webhook_secret;
+  const checkout = brand?.checkout_connection_id === connection.id ? brand : undefined;
+  const closed = connection.state === "closed";
+
+  function changeState(closeInstead = false) {
+    replace(
+      <ConnectionStateForm
+        connection={connection}
+        brand={brand}
+        closeInstead={closeInstead}
+        onSaved={onSaved}
+      />,
+    );
+  }
 
   return (
     <>
-      <div className="[&>dl>div:first-child]:col-span-full">
-        <Facts
-          items={[
-            ["Brand", brand ?? "—"],
-            ["Provider", providerName(connection.provider)],
-            ["Mode", connection.mode === "sandbox" ? "Test" : "Live"],
-            [
-              "State",
-              connection.state === "active"
-                ? "Active"
-                : connection.state === "legacy"
-                  ? "Legacy"
-                  : "Closed",
-            ],
-            ...(connection.closes_at
-              ? [["Closes at", formatDate(connection.closes_at)] as [string, ReactNode]]
-              : []),
-            [
-              "Webhook secret",
-              connection.has_webhook_secret ? (
-                "Set"
-              ) : (
-                <Status key="secret" tone="warn">
-                  Missing
-                </Status>
-              ),
-            ],
-            ["Created", formatDate(connection.created_at)],
-          ]}
-        />
-      </div>
+      {notice && "deleteRefused" in notice ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="text-[13px] text-warn wrap-anywhere" role="alert">
+            {checkout
+              ? `${checkout.name}'s checkout uses this connection. Pick another checkout connection, then delete it or set it closed.`
+              : closed
+                ? "This connection is in use, so Ownkey keeps it. It is already closed."
+                : "This connection is in use. Set it closed instead."}
+          </p>
+          {checkout ? (
+            <span className="ok-text-links">
+              <Link to="/settings/brands" search={{ id: checkout.id }}>
+                Change checkout
+              </Link>
+            </span>
+          ) : closed ? null : (
+            <WriteButton size="sm" onClick={() => changeState(true)}>
+              Set closed
+            </WriteButton>
+          )}
+        </div>
+      ) : notice ? (
+        <p className="text-[13px] text-muted wrap-anywhere" role="status">
+          {notice.message}
+        </p>
+      ) : null}
       {warnings.data?.connection_ids.includes(connection.id) ? (
-        <PriceWarning className="mt-3" />
+        <PriceWarning {...(notice ? { className: "mt-3" } : {})} />
       ) : null}
       {warnings.error && !warnings.data ? (
         <div className="mt-3">
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />
         </div>
       ) : null}
+      <Section title="Connection">
+        <Rows
+          items={[
+            {
+              label: "Provider",
+              value: (
+                <ConnectionName
+                  connection={{ ...connection, label: providerName(connection.provider) }}
+                />
+              ),
+            },
+            { label: "Mode", value: connection.mode === "sandbox" ? "Test" : "Live" },
+            {
+              label: "State",
+              value:
+                connection.state === "active" ? (
+                  "Active"
+                ) : connection.state === "legacy" ? (
+                  <Status tone="warn">Legacy</Status>
+                ) : (
+                  <Status tone="muted">Closed</Status>
+                ),
+              action: (
+                <WriteButton variant="ghost" size="sm" onClick={() => changeState()}>
+                  Change
+                </WriteButton>
+              ),
+            },
+            ...(connection.closes_at
+              ? [{ label: "Stops charging on", value: formatDate(connection.closes_at) }]
+              : []),
+            { label: "Created", value: formatDate(connection.created_at) },
+          ]}
+        />
+      </Section>
+      <Section title="Credentials">
+        <div className="[&_dt>span]:whitespace-normal">
+          <Rows
+            items={[
+              {
+                label: key.label,
+                value: "Set",
+                action: (
+                  <WriteButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      replace(
+                        <ConnectionSecretForm
+                          connection={connection}
+                          credential={key}
+                          onSaved={onCredentialsSaved}
+                        />,
+                      )
+                    }
+                  >
+                    Replace
+                  </WriteButton>
+                ),
+              },
+              {
+                label: verification.label,
+                ...(missing ? { help: "Ownkey cannot verify events until it is set." } : {}),
+                value: missing ? <Status tone="warn">Missing</Status> : "Set",
+                action: (
+                  <WriteButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      replace(
+                        <ConnectionSecretForm
+                          connection={connection}
+                          credential={verification}
+                          adding={missing}
+                          onSaved={onCredentialsSaved}
+                        />,
+                      )
+                    }
+                  >
+                    {missing ? "Add" : "Replace"}
+                  </WriteButton>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </Section>
       <Section title="Details">
         <Facts
           items={[
             ["Connection ID", <Mono key="id">{connection.id}</Mono>],
             [
-              "Store ID",
+              store,
               connection.external_store_id ? (
                 <Mono key="store">{connection.external_store_id}</Mono>
               ) : (
