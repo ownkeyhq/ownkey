@@ -143,7 +143,7 @@ async function liveSubscription(ctx: OpContext, licenseId: string) {
 function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
   return (
     (live.provider === "polar" && live.sub.status !== "ended") ||
-    (live.provider === "lemonsqueezy" && live.state !== "closed" && live.sub.status === "past_due")
+    (live.provider === "lemonsqueezy" && live.state !== "closed" && live.sub.status !== "ended")
   );
 }
 
@@ -453,7 +453,8 @@ export const accountOps = [
           throw new Refusal("not_found", "No subscription to manage", 404);
         }
         const client = await lemonSqueezyFor(ctx, connection);
-        return { url: await client.paymentMethodUrl(live.sub.externalSubscriptionId) };
+        const kind = live.sub.status === "past_due" ? "update_payment_method" : "customer_portal";
+        return { url: await client.subscriptionUrl(live.sub.externalSubscriptionId, kind) };
       }
       const [account] = await ctx.db
         .select({ external: customerAccounts.externalCustomerId })

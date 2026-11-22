@@ -14,15 +14,17 @@ interface LsPage<A> {
   links?: { next?: string | null };
 }
 
-const paymentMethodResponse = z.object({
+const subscriptionLinkResponse = z.object({
   data: z.object({
     type: z.literal("subscriptions"),
     id: z.string(),
     attributes: z.object({
-      urls: z.object({ update_payment_method: z.url({ protocol: /^https$/ }) }),
+      urls: z.record(z.string(), z.unknown()),
     }),
   }),
 });
+
+const httpsUrl = z.url({ protocol: /^https$/ });
 
 export class LemonSqueezy {
   constructor(
@@ -61,9 +63,12 @@ export class LemonSqueezy {
     }
   }
 
-  async paymentMethodUrl(id: string): Promise<string> {
+  async subscriptionUrl(
+    id: string,
+    kind: "update_payment_method" | "customer_portal",
+  ): Promise<string> {
     const unavailable = () =>
-      new Refusal("provider_error", "Could not get the Lemon Squeezy payment method link", 502);
+      new Refusal("provider_error", "Could not get the Lemon Squeezy subscription link", 502);
     let response: unknown;
     try {
       response = await this.get<unknown>(`/v1/subscriptions/${encodeURIComponent(id)}`);
@@ -71,9 +76,11 @@ export class LemonSqueezy {
       if (error instanceof Refusal) throw error;
       throw unavailable();
     }
-    const parsed = paymentMethodResponse.safeParse(response);
+    const parsed = subscriptionLinkResponse.safeParse(response);
     if (!parsed.success || parsed.data.data.id !== id) throw unavailable();
-    return parsed.data.data.attributes.urls.update_payment_method;
+    const link = httpsUrl.safeParse(parsed.data.data.attributes.urls[kind]);
+    if (!link.success) throw unavailable();
+    return link.data;
   }
 
   // DELETE /v1/subscriptions/{id} cancels at the end of the period; Lemon Squeezy keeps it active

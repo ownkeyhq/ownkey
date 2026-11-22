@@ -510,6 +510,42 @@ describe("renewal eligibility in the customer account", () => {
       errorLog.mockRestore();
     }
 
+    const portalUrl = "https://billing.example.com/billing?signature=portal-fixture";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE subscriptions SET status = 'ended' WHERE connection_id = ?").bind(
+        world.connection,
+      ),
+      env.DB.prepare(
+        "UPDATE subscriptions SET status = 'active', cancel_at_period_end = 0 WHERE id = 'sub_paymentmethod'",
+      ),
+    ]);
+    expect((await api(token, "GET", accountPath)).body.licenses[0]).toMatchObject({
+      subscription: { status: "active", manageable: true },
+    });
+    provider.mockImplementationOnce(async () =>
+      Response.json({
+        data: {
+          id: "321",
+          type: "subscriptions",
+          attributes: {
+            urls: { customer_portal: portalUrl, update_payment_method: updateUrl },
+          },
+        },
+      }),
+    );
+    expect(await api(token, "POST", managePath)).toMatchObject({
+      status: 200,
+      body: { url: portalUrl },
+    });
+    await env.DB.batch([
+      env.DB.prepare("UPDATE subscriptions SET status = 'active' WHERE connection_id = ?").bind(
+        world.connection,
+      ),
+      env.DB.prepare(
+        "UPDATE subscriptions SET status = 'past_due', cancel_at_period_end = 1 WHERE id = 'sub_paymentmethod'",
+      ),
+    ]);
+
     await api(world.seller.admin, "PUT", `/v1/connections/${connectionId}/state`, {
       state: "closed",
     });
