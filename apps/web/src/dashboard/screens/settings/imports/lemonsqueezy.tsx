@@ -133,7 +133,7 @@ export function LemonSqueezyImport({
     message = `Importing ${current.label.toLowerCase()}…${summary ? ` ${summary}` : ""}`;
   } else if (finished && progress.finishedAt) {
     message = progress.filesFailed
-      ? `Imported ${formatDateTime(progress.finishedAt)}, but ${count(progress.filesFailed, "file")} failed. Fix them in Lemon Squeezy, then import again. Nothing is created twice.`
+      ? `Imported ${formatDateTime(progress.finishedAt)}, but ${count(progress.filesFailed, "file")} failed. See the errors under Files, then import again. Nothing is created twice.`
       : `Imported ${formatDateTime(progress.finishedAt)}. Import again to pick up changes in Lemon Squeezy. Nothing is created twice.`;
   } else if (continuation && current) {
     message = `Stopped at ${current.label}. Continue to pick up where it stopped.`;

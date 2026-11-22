@@ -8,6 +8,7 @@ import {
   Field,
   Input,
   RoleContext,
+  Section,
   Status,
   useBusyAction,
   WriteButton,
@@ -179,6 +180,7 @@ export function EddImport({
       body = <Empty title="Only an owner or admin can open EDD imports" />;
     } else if (status.error) {
       body = <LoadFailure error={status.error} retry={refresh} />;
+      buttons = newImportButton();
     } else {
       body = (
         <p className="text-muted" role="status">
@@ -211,15 +213,18 @@ export function EddImport({
       </>
     );
     buttons = (
-      <WriteButton
-        variant="primary"
-        busy={action.busy}
-        busyLabel="Uploading…"
-        disabled={!file || oversized}
-        onClick={() => void uploadFile()}
-      >
-        {error ? "Try again" : "Upload"}
-      </WriteButton>
+      <>
+        {job && !action.busy && newImportButton()}
+        <WriteButton
+          variant="primary"
+          busy={action.busy}
+          busyLabel="Uploading…"
+          disabled={!file || oversized}
+          onClick={() => void uploadFile()}
+        >
+          {error ? "Try again" : "Upload"}
+        </WriteButton>
+      </>
     );
   } else if (receipt.status === "done") {
     error = null;
@@ -234,7 +239,13 @@ export function EddImport({
     buttons = (
       <>
         {newImportButton()}
-        <Button variant="primary" onClick={onClose}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            void setJob();
+            onClose();
+          }}
+        >
           Done
         </Button>
       </>
@@ -277,7 +288,11 @@ export function EddImport({
       attempted === job || receipt.phase === "history" || Object.keys(receipt.counts).length > 0;
     body = (
       <>
-        {continuation && <EddCounts counts={receipt.counts} />}
+        {continuation && Object.values(receipt.counts).some((value) => value > 0) && (
+          <Section title="Imported so far">
+            <EddCounts counts={receipt.counts} />
+          </Section>
+        )}
         {plan.data ? (
           <EddPreflight plan={plan.data} />
         ) : !plan.error ? (
@@ -299,9 +314,12 @@ export function EddImport({
           </Button>
         </>
       ) : plan.data ? (
-        <WriteButton variant="primary" disabled={action.busy} onClick={() => void runImport()}>
-          {continuation ? "Continue import" : "Run import"}
-        </WriteButton>
+        <>
+          {newImportButton()}
+          <WriteButton variant="primary" disabled={action.busy} onClick={() => void runImport()}>
+            {continuation ? "Continue import" : "Run import"}
+          </WriteButton>
+        </>
       ) : null;
   }
 

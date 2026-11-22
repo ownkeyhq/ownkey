@@ -74,9 +74,7 @@
       "route": "/overview",
       "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
       "steps": [
-        {
-          "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
-        }
+        { "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]" }
       ],
       "proof": [
         "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
@@ -91,18 +89,10 @@
       "route": "/overview",
       "url": "^/overview\\?period=12m$",
       "steps": [
-        {
-          "click": "role=combobox[name=\"Period\"s]"
-        },
-        {
-          "click": "role=option[name=\"Last 12 months\"s]"
-        },
-        {
-          "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\""
-        },
-        {
-          "reload": true
-        }
+        { "click": "role=combobox[name=\"Period\"s]" },
+        { "click": "role=option[name=\"Last 12 months\"s]" },
+        { "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"" },
+        { "reload": true }
       ],
       "proof": [
         "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"",
@@ -117,9 +107,7 @@
       "route": "/overview",
       "url": "^/events\\?status=failed$",
       "steps": [
-        {
-          "wait": "role=heading[name=\"Needs attention\"s]"
-        },
+        { "wait": "role=heading[name=\"Needs attention\"s]" },
         {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
@@ -1186,11 +1174,7 @@
         },
         {
           "files": "role=dialog >> input[type=file]",
-          "value": [
-            {
-              "fixture": "edd-envelope"
-            }
-          ]
+          "value": [{ "fixture": "edd-envelope" }]
         },
         {
           "click": "role=dialog >> role=button[name=\"Upload\"s]"
@@ -1280,6 +1264,75 @@
       ],
       "role": "owner",
       "writes": true
+    },
+    {
+      "id": "imports-edd-plan-retry",
+      "title": "Try a failed EDD preflight again on the same job",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.plan",
+          "with": [
+            {
+              "status": 503,
+              "body": {
+                "error": {
+                  "code": "planning_failed",
+                  "message": "The EDD import preflight could not finish"
+                }
+              }
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"The EDD import preflight could not finish\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Try again\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Run import\"s]",
+        "role=dialog >> role=heading[name=\"Preflight\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-support-job",
+      "title": "Support opens an EDD job link",
+      "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_verifyeddexpired\\b).+$",
+      "steps": [],
+      "proof": ["role=dialog >> text=\"Only an owner or admin can open EDD imports\""],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "support"
     },
     {
       "id": "imports-edd-support-table",

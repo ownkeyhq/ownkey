@@ -85,8 +85,8 @@ export function EddPreflight({ plan }: { plan: Output<"imports.edd.plan"> }) {
           )}
           {Object.keys(plan.billingIssues).length > 0 && (
             <p className="text-[13px] text-muted">
-              Licenses under Billing to check are imported. Their renewals stay on hold until their
-              billing is verified.
+              A billing note alone skips nothing. Licenses imported with one keep their renewals on
+              hold until their billing is verified.
             </p>
           )}
         </div>

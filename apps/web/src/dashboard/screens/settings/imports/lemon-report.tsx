@@ -198,15 +198,14 @@ export function DryRun({ report }: { report: Output<"imports.lemonsqueezy.plan">
         )}
         {products.some(({ product, candidates }) => product === null && candidates.length > 1) && (
           <p>
-            Products that match several Ownkey products are skipped too. Change the names or slugs
-            so only one matches, then run the dry run again.
+            Products that match several Ownkey products are skipped. Change the names or slugs so
+            only one matches, then run the dry run again.
           </p>
         )}
         {files && files.variant_without_plan > 0 && (
           <p>
-            {number(files.variant_without_plan)} files belong to variants without a plan yet. They
-            are imported once Products and plans creates the plan, unless their product has no
-            match.
+            {number(files.variant_without_plan)} files belong to variants without a plan. They are
+            skipped unless Products and plans creates a plan for their variant first.
           </p>
         )}
         {files && files.bundle_variant > 0 && (

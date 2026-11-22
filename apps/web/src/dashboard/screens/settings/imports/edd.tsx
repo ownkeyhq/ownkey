@@ -50,6 +50,7 @@ export function EddStores({
   const { id, source, job } = useSearch({ from: "/settings/imports" });
   const navigate = useNavigate({ from: "/settings/imports" });
   const [adding, setAdding] = useState(false);
+  const { canWrite } = useContext(RoleContext);
   const { data, error, refetch } = useOp("imports.edd.listSources", {});
   const stores = data?.sources.filter(({ brand_id }) => !sidebarBrand || brand_id === sidebarBrand);
   const selected = data?.sources.find((store) => store.id === source);
@@ -64,7 +65,7 @@ export function EddStores({
         ...previous,
         id: undefined,
         source: next,
-        job: next ? rememberedJob(next) : undefined,
+        job: next && canWrite ? rememberedJob(next) : undefined,
       }),
     });
   }
@@ -139,7 +140,7 @@ export function EddStores({
           job={job}
           onClose={open}
           setJob={(next) => {
-            rememberJob(selected.id, next);
+            if (next || rememberedJob(selected.id) === job) rememberJob(selected.id, next);
             return navigate({
               replace: true,
               search: (previous) =>
