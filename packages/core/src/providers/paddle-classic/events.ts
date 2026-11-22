@@ -286,10 +286,18 @@ export async function applyPaddleClassicAlert(
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
       return { statements: [snapshot()] };
     }
+    const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
+    const acceptAtSameTime = sql`NOT EXISTS (
+      SELECT 1 FROM provider_events e
+      WHERE e.connection_id = ${connectionId} AND e.type = 'subscription_updated'
+        AND e.processed_at IS NOT NULL
+        AND json_extract(${body}, '$.subscription_id') = ${event.subscription_id}
+        AND strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(${body}, '$.event_time')) = ${time}
+        AND json_extract(${body}, '$.old_subscription_plan_id') <> json_extract(${body}, '$.subscription_plan_id')
+    )`;
     const planChange = await planChangeRecords(
       { d1, sellerId, connectionId, now },
-      event.subscription_id,
-      time,
+      { subscriptionId: event.subscription_id, at: time, acceptAtSameTime },
       `Paddle Classic plan ${planId}`,
       async () => {
         const [row] = await ctx.db

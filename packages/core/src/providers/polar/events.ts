@@ -1,4 +1,4 @@
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
 import {
@@ -28,7 +28,7 @@ import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
-import { PermanentError, planChangeRecords } from "../plan-changes";
+import { PermanentError, planChangeRecords, UnmappedPlanError } from "../plan-changes";
 import { polarPaymentMoney } from "./money";
 
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
@@ -157,8 +157,9 @@ export async function planOfPolarProduct(
   ctx: OpContext,
   connectionId: string,
   productId: string,
+  currentPlanId?: string,
 ): Promise<PlanRef | null> {
-  const [price] = await ctx.db
+  const query = ctx.db
     .select({ planId: providerPrices.planId })
     .from(providerPrices)
     .where(
@@ -167,8 +168,17 @@ export async function planOfPolarProduct(
         eq(providerPrices.kind, "new"),
         eq(providerPrices.externalProductId, productId),
       ),
-    )
-    .limit(1);
+    );
+  const [price, alternative] =
+    currentPlanId === undefined
+      ? await query.limit(1)
+      : await query
+          .groupBy(providerPrices.planId)
+          .orderBy(desc(eq(providerPrices.planId, currentPlanId)))
+          .limit(2);
+  if (alternative && price?.planId !== currentPlanId) {
+    throw new UnmappedPlanError(`Polar product ${productId} maps to more than one plan in Ownkey`);
+  }
   return price ? planRef(ctx, eq(plans.id, price.planId)) : null;
 }
 
@@ -283,17 +293,16 @@ function snapshotTime(sub: PolarSubscription): string {
   return isoOf(sub.modified_at ?? sub.created_at);
 }
 
-export function subscriptionRecords(
+function subscriptionSnapshot(
   s: Scope,
   sub: PolarSubscription,
   license: SQL,
-  onlyIf: SQL = sql`1`,
-): Statement[] {
+  onlyIf: SQL,
+): Statement {
   const status = statusOf(sub);
-  return [
-    statement(
-      s.d1,
-      sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+  return statement(
+    s.d1,
+    sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           created_at, updated_at)
         SELECT ${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
@@ -314,7 +323,17 @@ export function subscriptionRecords(
           OR subscriptions.provider_updated_at < excluded.provider_updated_at
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
             AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
-    ),
+  );
+}
+
+export function subscriptionRecords(
+  s: Scope,
+  sub: PolarSubscription,
+  license: SQL,
+  onlyIf: SQL = sql`1`,
+): Statement[] {
+  return [
+    subscriptionSnapshot(s, sub, license, onlyIf),
     ...subscriptionLinkRecords(s, sub.id, license, onlyIf),
   ];
 }
@@ -453,6 +472,7 @@ export interface OrderFollowUp {
 export interface AppliedEvent {
   statements: Statement[];
   followUp: OrderFollowUp | null;
+  failure?: string;
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
@@ -593,7 +613,7 @@ async function orderPaid(
       ),
     );
   }
-  if (order.subscription && !upgrade) {
+  if (order.subscription) {
     out.push(...subscriptionRecords(s, order.subscription, license));
   } else if (order.subscription_id !== null) {
     out.push(
@@ -608,7 +628,7 @@ async function orderPaid(
   out.push(...settle(s.d1, license, s.now));
   return {
     statements: out,
-    followUp: upgrade ? null : { orderId: order.id, subscriptionId: order.subscription_id },
+    followUp: { orderId: order.id, subscriptionId: order.subscription_id },
   };
 }
 
@@ -696,6 +716,33 @@ const subscriptionEvents = new Set([
   "subscription.revoked",
 ]);
 
+function observedProduct(s: Scope, sub: PolarSubscription) {
+  const body = sql`CASE WHEN json_valid(body) THEN body END`;
+  return statement(
+    s.d1,
+    sql`SELECT json_extract(${body}, '$.data.product_id') AS product
+      FROM provider_events
+      WHERE connection_id = ${s.connectionId} AND processed_at IS NOT NULL
+        AND type IN ('subscription.created', 'subscription.migrated', 'subscription.updated')
+        AND json_extract(${body}, '$.data.id') = ${sub.id}
+        AND product IS NOT NULL
+      ORDER BY julianday(coalesce(json_extract(${body}, '$.data.modified_at'), json_extract(${body}, '$.data.created_at'))) DESC,
+        processed_at DESC
+      LIMIT 1`,
+  ).first<string>("product");
+}
+
+function firstPlanUpdateAt(s: Scope, sub: PolarSubscription) {
+  const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
+  return sql`NOT EXISTS (
+    SELECT 1 FROM provider_events e
+    WHERE e.connection_id = ${s.connectionId} AND e.type = 'subscription.updated'
+      AND e.processed_at IS NOT NULL AND json_extract(${body}, '$.data.id') = ${sub.id}
+      AND julianday(coalesce(json_extract(${body}, '$.data.modified_at'), json_extract(${body}, '$.data.created_at')))
+        = julianday(${sub.modified_at ?? sub.created_at})
+  )`;
+}
+
 export async function applyPolarEvent(
   ctx: OpContext,
   connection: ConnectionRow,
@@ -731,17 +778,34 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
-    const planChange =
-      event.type === "subscription.updated"
-        ? await planChangeRecords(
-            s,
-            sub.id,
-            snapshotTime(sub),
-            `Polar product ${sub.product_id}`,
-            () => planOfPolarProduct(ctx, connection.id, sub.product_id),
-          )
-        : [];
-    return { statements: [...planChange, ...subscriptionRecords(s, sub, license)], followUp: null };
+    if (event.type !== "subscription.updated") {
+      return { statements: subscriptionRecords(s, sub, license), followUp: null };
+    }
+    try {
+      const planChange = await planChangeRecords(
+        s,
+        {
+          subscriptionId: sub.id,
+          at: snapshotTime(sub),
+          fallbackLicense: license,
+          acceptAtSameTime: firstPlanUpdateAt(s, sub),
+          isUnchanged: async () => (await observedProduct(s, sub)) === sub.product_id,
+        },
+        `Polar product ${sub.product_id}`,
+        (planId) => planOfPolarProduct(ctx, connection.id, sub.product_id, planId),
+      );
+      return {
+        statements: [...planChange, ...subscriptionRecords(s, sub, license)],
+        followUp: null,
+      };
+    } catch (error) {
+      if (!(error instanceof UnmappedPlanError)) throw error;
+      return {
+        statements: [subscriptionSnapshot(s, sub, license, sql`1`)],
+        followUp: null,
+        failure: error.message,
+      };
+    }
   }
   return { statements: [], followUp: null };
 }

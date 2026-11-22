@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   type ConnectionRow,
@@ -205,8 +205,13 @@ export async function applyWebhook(
       name === "subscription_updated" || name === "subscription_plan_changed"
         ? await planChangeRecords(
             s,
-            sub.id,
-            isoOf(sub.updated_at),
+            {
+              subscriptionId: sub.id,
+              at: isoOf(sub.updated_at),
+              fallbackLicense: sql`(SELECT license_id FROM payments
+                WHERE connection_id = ${s.connectionId} AND external_payment_id = ${String(sub.order_id)}
+                  AND kind = 'new')`,
+            },
             `Lemon Squeezy variant ${sub.variant_id}`,
             () => planOfVariant(ctx, connection.id, String(sub.variant_id)),
           )

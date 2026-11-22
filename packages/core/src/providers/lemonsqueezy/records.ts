@@ -444,11 +444,12 @@ export function licenseRecords(
         WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL
         ON CONFLICT (seller_id, key_normalized) DO UPDATE SET
           activation_limit = CASE WHEN licenses.external_limit IS NULL THEN licenses.activation_limit
-            ELSE excluded.activation_limit END,
+            ELSE max(excluded.external_limit, (
+              SELECT activation_limit FROM plans WHERE id = licenses.plan_id
+            )) END,
           external_limit = excluded.external_limit,
           updated_at = excluded.updated_at
-        WHERE licenses.plan_id = excluded.plan_id
-          AND licenses.external_limit IS NOT excluded.external_limit`,
+        WHERE licenses.external_limit IS NOT excluded.external_limit`,
     ),
   ];
   out.push(
