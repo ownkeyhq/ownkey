@@ -528,13 +528,72 @@ describe("customers, payments and the match queue", () => {
     )
       .bind(world3.seller.sellerId, world3.seller.sellerId, world3.seller.sellerId)
       .run();
-    const ids = async (query: string) =>
-      (await api(world3.seller.read, "GET", `/v1/customers${query}`)).body.customers.map(
-        (c: { id: string }) => c.id,
-      );
+    const ids = async (query: string) => {
+      const response = await api(world3.seller.read, "GET", `/v1/customers${query}`);
+      expect(response.status).toBe(200);
+      return response.body.customers.map((row: Json) => {
+        expect(row).not.toHaveProperty("activity_at");
+        return row.id;
+      });
+    };
     expect(await ids("")).toEqual(["cus_page3", "cus_page2", "cus_page1"]);
     expect(await ids("?limit=2")).toEqual(["cus_page3", "cus_page2"]);
     expect(await ids("?limit=2&before=cus_page2")).toEqual(["cus_page1"]);
+  });
+
+  it("pages by the latest payment or registration and ignores another seller's activity", async () => {
+    const { seller, connection } = await seedWorld();
+    const early = "2026-01-01T00:00:00.000Z";
+    const active = "2026-02-01T00:00:00.000Z";
+    const late = "2026-03-01T00:00:00.000Z";
+    await env.DB.batch([
+      ...[
+        ["cus_renewed", seller.sellerId, early],
+        ["cus_registered", seller.sellerId, active],
+        ["cus_imported", seller.sellerId, late],
+        ["cus_foreign", other.seller.sellerId, late],
+      ].map(([id, sellerId, createdAt]) =>
+        env.DB.prepare(
+          "INSERT INTO customers (id, seller_id, email, created_at) VALUES (?, ?, ?, ?)",
+        ).bind(id, sellerId, `${id}@example.test`, createdAt),
+      ),
+      ...[
+        ["old", "cus_renewed", "new", early, seller.sellerId, connection],
+        ["renewal", "cus_renewed", "renewal", active, seller.sellerId, connection],
+        ["import", "cus_imported", "new", early, seller.sellerId, connection],
+        ["foreign", "cus_registered", "new", late, other.seller.sellerId, other.connection],
+      ].map(([id, customerId, kind, paidAt, sellerId, connectionId]) =>
+        env.DB.prepare(
+          `INSERT INTO payments (id, seller_id, customer_id, connection_id, external_payment_id, kind, amount, currency, paid_at)
+           VALUES (?, ?, ?, ?, ?, ?, 100, 'USD', ?)`,
+        ).bind(`pay_${id}`, sellerId, customerId, connectionId, id, kind, paidAt),
+      ),
+    ]);
+
+    const activity = async (query: string) => {
+      const response = await api(seller.read, "GET", `/v1/customers?sort=activity&${query}`);
+      expect(response.status).toBe(200);
+      return response.body.customers.map((row: Json) => [row.id, row.activity_at]);
+    };
+    const defaultPage = await api(seller.read, "GET", "/v1/customers?limit=1");
+    expect(defaultPage.status).toBe(200);
+    expect(defaultPage.body.customers).toMatchObject([{ id: "cus_imported" }]);
+    expect(defaultPage.body.customers[0]).not.toHaveProperty("activity_at");
+    expect(await activity("limit=200")).toEqual([
+      ["cus_renewed", active],
+      ["cus_registered", active],
+      ["cus_imported", early],
+    ]);
+    expect(await activity("limit=1")).toEqual([["cus_renewed", active]]);
+    expect(await activity("limit=1&before=cus_renewed")).toEqual([["cus_registered", active]]);
+    expect(await activity("limit=1&before=cus_registered")).toEqual([["cus_imported", early]]);
+    expect(await activity("limit=1&before=cus_imported")).toEqual([]);
+    expect(await activity("before=cus_foreign")).toEqual([]);
+    expect(await activity("before=cus_missing")).toEqual([]);
+    expect(await api(seller.read, "GET", "/v1/customers?sort=unknown")).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid_input" } },
+    });
   });
 
   it("lists the match queue, unresolved by default", async () => {

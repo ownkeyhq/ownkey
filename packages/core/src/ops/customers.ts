@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
-import { customerAccounts, customers, externalRefs, licenses } from "../db/schema";
+import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
@@ -35,6 +35,13 @@ function toCustomer(row: CustomerRow): z.input<typeof customerOut> {
   };
 }
 
+function activityDate(customer: Record<"id" | "sellerId" | "createdAt", SQLWrapper>) {
+  // SQLite can prefer the seller-wide paid-time index for MAX without statistics.
+  const latestPayment = sql`SELECT max(${payments.paidAt}) FROM ${payments} INDEXED BY payments_customer_idx
+    WHERE ${payments.customerId} = ${customer.id} AND ${payments.sellerId} = ${customer.sellerId}`;
+  return sql<string>`coalesce((${latestPayment}), ${customer.createdAt})`;
+}
+
 export async function findCustomer(ctx: OpContext, customerId: string): Promise<CustomerRow> {
   const [row] = await ctx.db
     .select()
@@ -48,15 +55,59 @@ export async function findCustomer(ctx: OpContext, customerId: string): Promise<
 export const customerOps = [
   defineOp({
     name: "customers.list",
-    summary: "List customers, newest first.",
+    summary: "List customers, newest registration first by default.",
     scope: "read",
     input: z.object({
       before: id("customer").optional().describe("id of the last customer of the previous page"),
       limit: z.int().min(1).max(200).default(50),
+      sort: z.enum(["activity"]).optional().describe("Sort by latest activity, newest first."),
     }),
-    output: z.object({ customers: z.array(customerOut) }),
+    output: z.object({
+      customers: z.array(
+        customerOut.extend({
+          activity_at: z
+            .string()
+            .optional()
+            .describe("With sort=activity, the latest recorded payment date or registration date."),
+        }),
+      ),
+    }),
     http: { method: "GET", path: "/v1/customers" },
     handler: async (ctx, input) => {
+      if (input.sort === "activity") {
+        const {
+          db,
+          auth: { sellerId },
+        } = ctx;
+        const activityAt = activityDate(customers);
+        const cursorCustomer = alias(customers, "cursor_customer");
+        const cursor =
+          input.before === undefined
+            ? undefined
+            : db
+                .select({ activityAt: activityDate(cursorCustomer), id: cursorCustomer.id })
+                .from(cursorCustomer)
+                .where(
+                  and(eq(cursorCustomer.sellerId, sellerId), eq(cursorCustomer.id, input.before)),
+                );
+        const rows = await db
+          .select({ customer: customers, activityAt: activityAt.as("activity_at") })
+          .from(customers)
+          .where(
+            and(
+              eq(customers.sellerId, sellerId),
+              cursor && sql`(${activityAt}, ${customers.id}) < (${cursor})`,
+            ),
+          )
+          .orderBy((row) => [desc(row.activityAt), desc(customers.id)])
+          .limit(input.limit);
+        return {
+          customers: rows.map(({ customer, activityAt }) => ({
+            ...toCustomer(customer),
+            activity_at: activityAt,
+          })),
+        };
+      }
       const rows = await ctx.db
         .select()
         .from(customers)
