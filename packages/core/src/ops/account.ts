@@ -8,6 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
+import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
   customerSessionMs,
@@ -113,11 +114,15 @@ async function ownLicense(ctx: OpContext, licenseId: string) {
     .select({ license: licenses, plan: plans })
     .from(licenses)
     .innerJoin(plans, eq(plans.id, licenses.planId))
+    .innerJoin(products, eq(products.id, licenses.productId))
     .where(
       and(
         eq(licenses.sellerId, ctx.auth.sellerId),
         eq(licenses.customerId, customerId(ctx)),
         eq(licenses.id, licenseId),
+        ctx.auth.customerBrandId === undefined
+          ? undefined
+          : eq(products.brandId, ctx.auth.customerBrandId),
       ),
     )
     .limit(1);
@@ -191,6 +196,7 @@ export const accountOps = [
           customer.id,
           signInCodeMs,
           ctx.now(),
+          ctx.browserAudience === undefined ? undefined : browserAudienceParts(ctx.browserAudience),
         );
         await queueLoginLink(
           ctx,
@@ -360,12 +366,16 @@ export const accountOps = [
         .select({ id: activations.id })
         .from(activations)
         .innerJoin(licenses, eq(licenses.id, activations.licenseId))
+        .innerJoin(products, eq(products.id, licenses.productId))
         .where(
           and(
             eq(activations.id, input.activation),
             siteActivation,
             eq(licenses.sellerId, ctx.auth.sellerId),
             eq(licenses.customerId, customerId(ctx)),
+            ctx.auth.customerBrandId === undefined
+              ? undefined
+              : eq(products.brandId, ctx.auth.customerBrandId),
           ),
         )
         .limit(1);

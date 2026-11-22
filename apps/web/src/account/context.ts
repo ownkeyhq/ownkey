@@ -16,6 +16,7 @@ export interface Brand {
 export interface Page {
   brand: Brand;
   embedded: boolean;
+  browserSession: boolean;
   parentOrigin: string | null;
   returnUrl: string | null;
   initialCode: string | null;
@@ -63,6 +64,7 @@ export function readPage(): Page {
     ? new URLSearchParams(back.slice(checkoutReturnUrl.length)).getAll("checkout")
     : [];
   const [reference] = checkoutReferences;
+  const returnUrl = back !== null && back !== "" && back.length <= 1000 ? back : null;
   return {
     brand: {
       id: text(brand.id),
@@ -71,8 +73,13 @@ export function readPage(): Page {
       primary: colors.primary,
     },
     embedded,
+    browserSession:
+      parentOrigin !== null &&
+      returnUrl !== null &&
+      URL.parse(returnUrl)?.origin === parentOrigin &&
+      search.get("browser_session") === "1",
     parentOrigin,
-    returnUrl: back !== null && back !== "" && back.length <= 1000 ? back : null,
+    returnUrl,
     initialCode: taken?.code ?? null,
     initialPurchase: purchaseAllowed && !embedded ? (taken?.purchase ?? null) : null,
     purchaseUrl: purchaseAllowed ? purchaseUrl : null,

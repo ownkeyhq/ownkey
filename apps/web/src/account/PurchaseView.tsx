@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
-import { api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
+import { type AccountAccess, api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 
 type Load =
@@ -20,13 +20,13 @@ const install = {
 export function PurchaseView({
   brand,
   scope,
-  token,
+  access,
   endSession,
   signIn,
 }: {
   brand: string;
   scope: string;
-  token: string | null;
+  access: AccountAccess | null;
   endSession: () => void;
   signIn: (reference: string, secondary: boolean) => ReactNode;
 }) {
@@ -40,12 +40,12 @@ export function PurchaseView({
     if (!loading) return;
     let active = true;
     const request =
-      token === null
+      access === null
         ? api
             .purchaseLink(brand, scope)
             .then(({ purchase }) => ({ kind: "link", purchase }) as const)
         : api
-            .purchaseLicense(token, brand, scope)
+            .purchaseLicense(access, brand, scope)
             .then(({ purchase }) => ({ kind: "license", purchase }) as const);
     request.then(
       (result) => {
@@ -53,14 +53,14 @@ export function PurchaseView({
       },
       (error: unknown) => {
         if (!active) return;
-        if (token !== null && error instanceof ApiError && error.status === 401) endSession();
+        if (access !== null && error instanceof ApiError && error.status === 401) endSession();
         else setLoad({ kind: "failed" });
       },
     );
     return () => {
       active = false;
     };
-  }, [brand, endSession, loading, scope, token]);
+  }, [brand, endSession, loading, scope, access]);
 
   useEffect(() => () => action.current?.abort(), []);
 
@@ -74,8 +74,8 @@ export function PurchaseView({
     setDownloadFailed(false);
     try {
       const url =
-        load.kind === "license" && load.purchase !== null && token !== null
-          ? (await api.downloadLink(token, load.purchase.id, productId)).url
+        load.kind === "license" && load.purchase !== null && access !== null
+          ? (await api.downloadLink(access, load.purchase.id, productId)).url
           : load.kind === "link"
             ? productId === undefined
               ? load.purchase?.download_url
@@ -96,7 +96,7 @@ export function PurchaseView({
       }
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (token !== null && error instanceof ApiError && error.status === 401) endSession();
+      if (access !== null && error instanceof ApiError && error.status === 401) endSession();
       else {
         setDownloadFailed(true);
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) recheck();
