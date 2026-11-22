@@ -47,7 +47,7 @@ export async function publicBrand(ctx: OpContext, ref: string): Promise<Brand | 
   return brand ?? null;
 }
 
-async function hostedAccountUrl(ctx: OpContext, brand: Brand): Promise<string> {
+export async function hostedAccountUrl(ctx: OpContext, brand: Brand): Promise<string> {
   const owner = await publicBrand(ctx, brand.slug);
   const ref = owner?.id === brand.id ? brand.slug : brand.id;
   return `${ctx.apiOrigin}/account/${ref}`;

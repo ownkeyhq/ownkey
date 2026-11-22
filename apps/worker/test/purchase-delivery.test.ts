@@ -60,6 +60,7 @@ beforeEach(async () => {
         account_url: destination,
         embed_origins: [site],
         from_email: "support@ghostkit.example",
+        colors: { primary: "#2e1645" },
       })
     ).status,
   ).toBe(200);
@@ -303,6 +304,8 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
   expect(send).toHaveBeenCalledTimes(1);
 
   const { message, link, params, scope } = mailLink();
+  const account = `${origin}/account/${world.brand.slug}`;
+  const accountLabel = account.replace("https://", "");
   expect(message).toMatchObject({
     from: { email: brandSender, name: "Ghost Kit" },
     replyTo: "support@ghostkit.example",
@@ -311,7 +314,8 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
     text: [
       "Ghost Kit",
       "",
-      "Ghost Kit Pro is ready",
+      "Ghost Kit Pro is ready.",
+      "Thank you for your purchase. Here is everything you need.",
       "",
       "Download Ghost Kit Pro",
       link.href,
@@ -319,13 +323,27 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
       "License key",
       license.key,
       "",
-      "Questions? Reply to this email.",
+      "Next steps",
+      "1. Download the file with the button above.",
+      `2. ${instructions}`,
+      "",
+      `The download link works for one hour. After that, sign in to your account at ${accountLabel} with this email.`,
+      "",
+      "Questions? Reply to this email or write to support@ghostkit.example.",
+      `Sent by Ghost Kit to ${buyer} because you bought Ghost Kit Pro.`,
+      account,
     ].join("\n"),
   });
-  expect(message.html?.match(/href="([^"]+)"/g)).toEqual([`href="${link.href}"`]);
+  expect(message.html?.match(/href="([^"]+)"/g)).toEqual([
+    `href="${link.href}"`,
+    `href="${account}"`,
+    'href="mailto:support@ghostkit.example"',
+    `href="${account}"`,
+  ]);
+  expect(message.html).toContain('bgcolor="#2e1645"');
   expect(message.html?.replaceAll("<wbr>", "")).toContain(license.key);
   expect(message.html).toContain(">Download Ghost Kit Pro</a>");
-  expect(message.html).not.toContain("Upload Plugin");
+  expect(message.html).toContain("<li>Unpack the ZIP.<br>Activate the plugin.</li>");
   expect(link.origin + link.pathname + link.search).toBe(destination);
   expect([...params.keys()]).toEqual(["ownkey_purchase"]);
   expect(link.href).not.toContain(license.key);
@@ -592,10 +610,16 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   await consumeEmails(queued);
   const { message, link, scope } = mailLink(0);
   expect(link.origin + link.pathname).toBe(destination);
-  expect(message.html?.match(/href="[^"]+"/g)).toEqual([`href="${link.href}"`]);
+  const accountUrl = `${origin}/account/${world.brand.slug}`;
+  expect(message.html?.match(/href="[^"]+"/g)).toEqual([
+    `href="${link.href}"`,
+    `href="${accountUrl}"`,
+    'href="mailto:support@ghostkit.example"',
+    `href="${accountUrl}"`,
+  ]);
   expect(message.html).toContain(">View downloads</a>");
   expect(message.text).toContain(`\nView downloads\n${link.href}\n`);
-  expect(message.text?.match(/^https:\/\/\S+$/gm)).toEqual([link.href]);
+  expect(message.text?.match(/^https:\/\/\S+$/gm)).toEqual([link.href, accountUrl]);
   expect(message.text).not.toContain(".zip");
   const [reference, grant] = scope.split("~") as [string, string];
   const next = mailLink(1).scope.split("~")[1];
