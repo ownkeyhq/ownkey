@@ -351,6 +351,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/storage/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read storage usage and plan limits for the current seller and their products. */
+        get: operations["releases.storageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/releases": {
         parameters: {
             query?: never;
@@ -3120,6 +3137,53 @@ export interface operations {
                     "application/json": {
                         /** @description payment id */
                         payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.storageUsage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        committed_bytes: number;
+                        reserved_bytes: number;
+                        /** @enum {string} */
+                        tier: "operator_managed" | "trial" | "start" | "grow" | "pro" | "scale" | "inactive";
+                        file_limit_bytes: number | null;
+                        storage_limit_bytes: number | null;
+                        available_bytes: number | null;
+                        products: {
+                            committed_bytes: number;
+                            reserved_bytes: number;
+                            product_id: string;
+                        }[];
                     };
                 };
             };

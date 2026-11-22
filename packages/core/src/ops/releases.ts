@@ -11,11 +11,11 @@ import {
   chooseTargetAsset,
   visibleTo,
 } from "../releases/choose";
-import { withReleaseFileWrite } from "../releases/pause";
+import { storageUsage, withQuotaFileWrite } from "../releases/quota";
 import { compareVersions, isVersion } from "../releases/semver";
-import { putOnce, storedSha256 } from "../releases/store";
+import { type NewAsset, storeAsset } from "../releases/store";
 import type { Db, OpContext } from "./context";
-import { defineOp, Refusal, type Upload } from "./registry";
+import { defineOp, Refusal } from "./registry";
 import { chunks, findProduct, id, isoTime, nowIso, ref, timestamps, unique } from "./shared";
 
 const channel = z.enum(["stable", "beta"]);
@@ -308,51 +308,8 @@ async function checkPlans(ctx: OpContext, productId: string, planIds: string[]):
   }
 }
 
-export function contentTypeOf(name: string): string {
-  return name.toLowerCase().endsWith(".zip") ? "application/zip" : "application/octet-stream";
-}
-
-interface NewAsset {
-  release: ReleaseRow;
-  filename: string;
-  planIds: string[] | null;
-  replaces: string | null;
-  upload: Upload;
-}
-
-export function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
-  return withReleaseFileWrite(ctx.files, () => storeAsset(ctx, asset));
-}
-
-async function storeAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
-  const r2Key = `${ctx.auth.sellerId}/${asset.release.productId}/${asset.release.version}/${asset.filename}`;
-  const [existing] = await ctx.db
-    .select({ id: releaseAssets.id })
-    .from(releaseAssets)
-    .where(eq(releaseAssets.r2Key, r2Key));
-  if (existing) {
-    await asset.upload.stream.cancel().catch(() => {});
-    throw new Refusal("conflict", `This release already has ${asset.filename}`, 409);
-  }
-  const stored = await putOnce(ctx.files, r2Key, asset.upload, contentTypeOf(asset.filename));
-  if (!stored.written && (await storedSha256(ctx.files, r2Key)) !== stored.sha256) {
-    throw new Refusal("conflict", `Other bytes are stored at ${r2Key}`, 409);
-  }
-  const assetId = newId("ast");
-  await unique(
-    ctx.db.insert(releaseAssets).values({
-      id: assetId,
-      sellerId: ctx.auth.sellerId,
-      releaseId: asset.release.id,
-      filename: asset.filename,
-      r2Key,
-      sha256: stored.sha256,
-      size: stored.size,
-      planIds: asset.planIds,
-      replaces: asset.replaces,
-    }),
-    `This release already has ${asset.filename}`,
-  );
+export async function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
+  const assetId = await withQuotaFileWrite(ctx, () => storeAsset(ctx, asset));
   await purgeLatest(ctx, asset.release.productId);
   const [row] = await ctx.db.select().from(releaseAssets).where(eq(releaseAssets.id, assetId));
   if (!row) throw new Error("asset vanished after insert");
@@ -384,7 +341,25 @@ export async function createRelease(
   return releaseId;
 }
 
+const usageBytes = z.number().int().nonnegative();
+const byteTotals = z.object({ committed_bytes: usageBytes, reserved_bytes: usageBytes });
+
 export const releaseOps = [
+  defineOp({
+    name: "releases.storageUsage",
+    summary: "Read storage usage and plan limits for the current seller and their products.",
+    scope: "read",
+    input: z.strictObject({}),
+    output: byteTotals.extend({
+      tier: z.enum(["operator_managed", "trial", "start", "grow", "pro", "scale", "inactive"]),
+      file_limit_bytes: usageBytes.nullable(),
+      storage_limit_bytes: usageBytes.nullable(),
+      available_bytes: usageBytes.nullable(),
+      products: z.array(byteTotals.extend({ product_id: z.string() })),
+    }),
+    http: { method: "GET", path: "/v1/storage/usage" },
+    handler: storageUsage,
+  }),
   defineOp({
     name: "releases.create",
     summary: "Create a release (one version of a product). Add its files with releases.addAsset.",

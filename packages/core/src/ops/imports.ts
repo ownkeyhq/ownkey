@@ -21,7 +21,7 @@ import {
   runPayments,
   runSubscriptions,
 } from "../providers/lemonsqueezy/import-keys";
-import { withReleaseFileWrite } from "../releases/pause";
+import { withQuotaFileWrite } from "../releases/quota";
 import { lemonSqueezyFor } from "./connections";
 
 const runners: Record<
@@ -166,7 +166,7 @@ export const importOps = [
       const s = await session(ctx, input);
       const wanted = ordered(input.parts);
       const run = () => runImport(s, wanted, input.rerun);
-      return wanted.includes("files") ? withReleaseFileWrite(ctx.files, run) : run();
+      return wanted.includes("files") ? withQuotaFileWrite(ctx, run) : run();
     },
   }),
   defineOp({

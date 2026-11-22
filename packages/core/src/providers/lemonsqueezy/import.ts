@@ -14,11 +14,11 @@ import { toHex } from "../../encoding";
 import { newId } from "../../ids";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
-import { contentTypeOf, createRelease, purgeLatest } from "../../ops/releases";
+import { createRelease, purgeLatest } from "../../ops/releases";
 import { chunks } from "../../ops/shared";
 import { suffixed } from "../../releases/choose";
 import { compareVersions, isVersion } from "../../releases/semver";
-import { putOnce, storedSha256 } from "../../releases/store";
+import { type PreparedReservation, storeAsset, withReservedAssets } from "../../releases/store";
 import {
   fetchFiles,
   fetchProducts,
@@ -486,6 +486,7 @@ async function storeCluster(
   s: Session,
   release: typeof releases.$inferSelect,
   cluster: Cluster,
+  takeReservation: (filename: string) => PreparedReservation | undefined,
 ): Promise<string> {
   const existing = await s.ctx.db
     .select()
@@ -504,37 +505,33 @@ async function storeCluster(
     }
     return same.id;
   }
-  const r2Key = `${s.ctx.auth.sellerId}/${release.productId}/${release.version}/${cluster.filename}`;
-  const stored = await putOnce(
-    s.ctx.files,
-    r2Key,
-    streamOf(cluster.bytes),
-    contentTypeOf(cluster.filename),
-  );
-  if (!stored.written && (await storedSha256(s.ctx.files, r2Key)) !== stored.sha256) {
-    throw new Error(`other bytes are stored at ${r2Key}`);
+  try {
+    return await storeAsset(
+      s.ctx,
+      {
+        release,
+        filename: cluster.filename,
+        upload: streamOf(cluster.bytes),
+        planIds: cluster.planIds,
+        replaces: cluster.replaces,
+      },
+      takeReservation(cluster.filename),
+    );
+  } catch (error) {
+    if (!(error instanceof Refusal) || error.code !== "conflict") throw error;
+    const [winner] = await s.ctx.db
+      .select({ id: releaseAssets.id })
+      .from(releaseAssets)
+      .where(
+        and(
+          eq(releaseAssets.releaseId, release.id),
+          eq(releaseAssets.filename, cluster.filename),
+          eq(releaseAssets.sha256, cluster.sha256),
+        ),
+      );
+    if (!winner) throw error;
+    return winner.id;
   }
-  const assetId = newId("ast");
-  await s.ctx.db
-    .insert(releaseAssets)
-    .values({
-      id: assetId,
-      sellerId: s.ctx.auth.sellerId,
-      releaseId: release.id,
-      filename: cluster.filename,
-      r2Key,
-      sha256: stored.sha256,
-      size: stored.size,
-      planIds: cluster.planIds,
-      replaces: cluster.replaces,
-    })
-    .onConflictDoNothing();
-  const [row] = await s.ctx.db
-    .select({ id: releaseAssets.id })
-    .from(releaseAssets)
-    .where(eq(releaseAssets.r2Key, r2Key));
-  if (!row) throw new Error("asset vanished after insert");
-  return row.id;
 }
 
 async function recordRefs(
@@ -567,15 +564,13 @@ async function importGroup(
   const version = first.version as string;
   const downloaded: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
   const seen = new Map<string, Uint8Array<ArrayBuffer>>();
-  let limited: RateLimited | null = null;
   for (const file of group) {
     let bytes: Uint8Array<ArrayBuffer>;
     try {
       bytes = await download(s, file);
     } catch (error) {
       if (!(error instanceof RateLimited)) throw error;
-      limited = limitedBy(limited, error);
-      continue;
+      return error;
     }
     const digest = await sha256(bytes);
     bump(counts, "files_downloaded");
@@ -583,7 +578,6 @@ async function importGroup(
     if (!seen.has(digest)) seen.set(digest, bytes);
     downloaded.push({ file, sha256: digest, bytes: seen.get(digest) as Uint8Array<ArrayBuffer> });
   }
-  if (downloaded.length === 0) return limited;
   const [before] = await s.ctx.db
     .select({ yankedAt: releases.yankedAt })
     .from(releases)
@@ -608,22 +602,27 @@ async function importGroup(
   );
   if (drafts.length > 0) bump(counts, "files_skipped_draft", drafts.length);
   const clusters = clusterGroup(kept, planNames, known);
-  const refs: { fileId: string; assetId: string; note: string }[] = [];
-  for (const cluster of clusters) {
-    const before = await s.ctx.db
-      .select({ id: releaseAssets.id })
-      .from(releaseAssets)
-      .where(eq(releaseAssets.releaseId, release.id));
-    const assetId = await storeCluster(s, release, cluster);
-    if (!before.some((a) => a.id === assetId)) bump(counts, "assets_created");
-    for (const [i, file] of cluster.files.entries()) {
-      refs.push({ fileId: file.id, assetId, note: i === 0 ? "asset" : "same bytes" });
+  const newFiles = clusters
+    .filter((cluster) => !known.some((asset) => asset.sha256 === cluster.sha256))
+    .map((cluster) => ({ filename: cluster.filename, size: cluster.bytes.length }));
+  await withReservedAssets(s.ctx, release.productId, newFiles, async (takeReservation) => {
+    const refs: { fileId: string; assetId: string; note: string }[] = [];
+    for (const cluster of clusters) {
+      const before = await s.ctx.db
+        .select({ id: releaseAssets.id })
+        .from(releaseAssets)
+        .where(eq(releaseAssets.releaseId, release.id));
+      const assetId = await storeCluster(s, release, cluster, takeReservation);
+      if (!before.some((asset) => asset.id === assetId)) bump(counts, "assets_created");
+      for (const [i, file] of cluster.files.entries()) {
+        refs.push({ fileId: file.id, assetId, note: i === 0 ? "asset" : "same bytes" });
+      }
     }
-  }
-  await recordRefs(s, refs);
+    await recordRefs(s, refs);
+  });
   await purgeLatest(s.ctx, release.productId);
   bump(counts, "files_imported", kept.length);
-  return limited;
+  return null;
 }
 
 async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, report: Report) {
@@ -698,7 +697,11 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
       const groupLimited = await importGroup(s, group, counts, planNames);
       if (groupLimited) limited = limitedBy(limited, groupLimited);
     } catch (error) {
-      if (error instanceof Refusal && error.status === 502) throw error;
+      if (
+        error instanceof Refusal &&
+        (error.status === 502 || error.code === "storage_unavailable")
+      )
+        throw error;
       for (const file of group) {
         report.failed.push({
           ls_file_id: file.id,
