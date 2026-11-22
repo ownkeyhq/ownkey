@@ -56,14 +56,16 @@ class OwnkeyAccount extends HTMLElement {
   #purchase: string | null = null;
   #sessionChannel: BroadcastChannel | null = null;
 
-  #onSessionChange = () => this.#post({ type: "ownkey:browser-session-changed" });
+  #sessionChanged(hideAccount: boolean) {
+    this.#post({ type: "ownkey:browser-session-changed", hideAccount });
+  }
 
   #onPageShow = (event: PageTransitionEvent) => {
-    if (event.persisted) this.#onSessionChange();
+    if (event.persisted) this.#sessionChanged(false);
   };
 
   #onVisibilityChange = () => {
-    if (document.visibilityState === "visible") this.#onSessionChange();
+    if (document.visibilityState === "visible") this.#sessionChanged(false);
   };
 
   #onHashChange = () => {
@@ -99,7 +101,7 @@ class OwnkeyAccount extends HTMLElement {
     window.addEventListener("hashchange", this.#onHashChange);
     if (browserSession) {
       this.#sessionChannel = new BroadcastChannel(sessionChannel);
-      this.#sessionChannel.onmessage = this.#onSessionChange;
+      this.#sessionChannel.onmessage = () => this.#sessionChanged(true);
       window.addEventListener("pageshow", this.#onPageShow);
       document.addEventListener("visibilitychange", this.#onVisibilityChange);
     }

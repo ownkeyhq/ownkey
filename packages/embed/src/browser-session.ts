@@ -4,7 +4,6 @@ const operations = [
   "browserSession.exchange",
   "browserSession.status",
   "browserSession.logout",
-  "account.requestSignIn",
   "account.get",
   "account.deactivateSite",
   "account.downloadLink",

@@ -464,17 +464,24 @@ each operation's input. It supplies the brand from the route. Allowed operations
 
 | Operation | Input |
 |---|---|
-| `account.requestSignIn` | `{email, return_url}`, a same-origin return URL |
 | `browserSession.exchange` | `{code}`, the code from the email fragment |
-| `browserSession.status`, `browserSession.logout`, `account.get` | `{}` |
+| `browserSession.status`, `account.get` | `{}` |
+| `browserSession.logout` | `{session_id}` from exchange or status |
 | `purchase.recover` | `{scope}`, the purchase reference or existing signed purchase proof |
 | `account.deactivateSite` | `{activation}` |
 | `account.downloadLink` | `{license, product?}` |
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
 
-Sign-in requests reply with `{"sent":true}`. Exchange, status and logout reply
-`{"ok":true}`. Account and purchase operations keep their existing reply bodies. Errors use
+The iframe requests the email directly with
+`POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
+where the return URL is on the brand's registered storefront origin. This route uses the
+usual per-IP and per-email limits and replies `{"sent":true}`. Exchange limits attempts by
+code so buyers sharing a storefront proxy have independent limits.
+
+Exchange and status reply
+`{"ok":true,"session_id":"ses_…"}`. The session ID identifies the session for logout and grants
+no access. Logout replies `{"ok":true}`. Account and purchase operations keep their existing reply bodies. Errors use
 `{"error":{"code":"…","message":"…"}}`. A missing, expired, revoked or wrong-audience
 credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
 for 15 minutes, works once, and is bound to the brand, exact storefront origin and Ownkey
@@ -486,9 +493,11 @@ The gateway sets `__Host-ownkey-buyer=<opaque>; Path=/; HttpOnly; Secure; SameSi
 Max-Age=2592000` on exchange and authenticated activity. The browser stores it on the storefront
 host. Ownkey stores its digest bound to the issuing brand, storefront origin and API
 environment. The credential appears only in cookie headers, and the bearer API rejects it.
-Logout revokes it before returning the same cookie with an empty value and `Max-Age=0`. It is
-safe to retry logout. Storefront tabs serialize cookie requests and refresh their view after
-session changes. Every authenticated request checks the deadline in Ownkey.
+Logout revokes the matching session before returning the same cookie with an empty value and
+`Max-Age=0`. It is safe to retry logout. If another tab has replaced the session, the old
+logout receives HTTP 409 `session_changed` without changing the cookie. Storefront tabs
+serialize cookie requests and refresh their view after session changes. Every authenticated
+request checks the deadline in Ownkey.
 
 Run the Worker and browser checks from the repository root:
 

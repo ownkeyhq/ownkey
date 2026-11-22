@@ -7,7 +7,7 @@ export type License = Account["licenses"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
 export type CheckoutState = "processing" | "paid" | "unavailable";
 export type AccountAccess =
-  | { kind: "browser"; parentOrigin: string }
+  | { kind: "browser"; parentOrigin: string; sessionId: string }
   | { kind: "bearer"; token: string };
 
 type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
@@ -82,6 +82,23 @@ function authenticated(
     : call(method, path, access.token, input);
 }
 
+async function browserSessionId(
+  parentOrigin: string,
+  operation: "browserSession.exchange" | "browserSession.status",
+  input?: { code: string },
+) {
+  const data = await browserCall(parentOrigin, operation, input);
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("session_id" in data) ||
+    typeof data.session_id !== "string"
+  ) {
+    throw new ApiError(503, "invalid_reply", "");
+  }
+  return data.session_id;
+}
+
 export const api = {
   requestSignIn: (
     { brand, ...input }: { brand: string; email: string; return_url?: string },
@@ -89,17 +106,21 @@ export const api = {
   ) =>
     (parentOrigin === null
       ? call("POST", "/v1/account/sign-in-links", null, { brand, ...input })
-      : browserCall(parentOrigin, "account.requestSignIn", input)) as Promise<
-      Output<"account.requestSignIn">
-    >,
+      : call(
+          "POST",
+          `/app/account/${id(brand)}/browser-session/sign-in-links`,
+          null,
+          input,
+        )) as Promise<Output<"account.requestSignIn">>,
   createSession: (code: string) =>
     call("POST", "/v1/account/sessions", null, { code }) as Promise<
       Output<"account.createSession">
     >,
   exchangeBrowser: (parentOrigin: string, code: string) =>
-    browserCall(parentOrigin, "browserSession.exchange", { code }),
-  browserStatus: (parentOrigin: string) => browserCall(parentOrigin, "browserSession.status"),
-  logoutBrowser: (parentOrigin: string) => browserCall(parentOrigin, "browserSession.logout"),
+    browserSessionId(parentOrigin, "browserSession.exchange", { code }),
+  browserStatus: (parentOrigin: string) => browserSessionId(parentOrigin, "browserSession.status"),
+  logoutBrowser: (parentOrigin: string, sessionId: string) =>
+    browserCall(parentOrigin, "browserSession.logout", { session_id: sessionId }),
   get: (access: AccountAccess, brand: string) =>
     authenticated(
       access,

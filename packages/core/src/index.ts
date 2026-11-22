@@ -23,7 +23,7 @@ export { newLicenseKey } from "./licenses/keys";
 export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
-export { runBrowserSession } from "./ops/browser-session";
+export { requestBrowserSignIn, runBrowserSession } from "./ops/browser-session";
 export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { dashboardRegistry, registry } from "./ops/index";

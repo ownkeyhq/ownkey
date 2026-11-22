@@ -147,9 +147,9 @@ async function fixture() {
   const shop = `https://127.0.0.1:${main}`;
   const other = `https://localhost:${main}`;
   const staging = `https://127.0.0.1:${secondary}`;
-  let heldRead = null;
+  let heldRequest = null;
   let blockedPosts = 0;
-  let failedLogout = false;
+  let failedOperation = null;
 
   async function storefront(request, response, url) {
     if (url.pathname === route) {
@@ -189,14 +189,14 @@ async function fixture() {
         },
         body,
       });
-      if (operation === "account.get" && heldRead !== null) {
-        const { reached, released } = heldRead;
-        heldRead = null;
+      if (heldRequest?.operation === operation) {
+        const { reached, released } = heldRequest;
+        heldRequest = null;
         reached.resolve();
         await released.promise;
       }
-      if (operation === "browserSession.logout" && failedLogout) {
-        failedLogout = false;
+      if (operation === failedOperation) {
+        failedOperation = null;
         response.writeHead(503, { "Content-Type": "application/json" }).end('{"error":{}}');
         return;
       }
@@ -310,22 +310,20 @@ async function fixture() {
     other,
     staging,
     purchase: purchase.href,
-    holdRead() {
+    hold(operation) {
       const reached = Promise.withResolvers();
       const released = Promise.withResolvers();
-      heldRead = { reached, released };
+      heldRequest = { operation, reached, released };
       return { reached: reached.promise, release: released.resolve };
     },
     blockedPosts: () => blockedPosts,
-    failNextLogout() {
-      failedLogout = true;
+    failNext(operation) {
+      failedOperation = operation;
     },
-    expire: () =>
+    expire: (kind = "browser_customer") =>
       db
-        .prepare(
-          "UPDATE sessions SET expires_at = ? WHERE kind = 'browser_customer' AND used_at IS NULL",
-        )
-        .bind(new Date(Date.now() - 1).toISOString())
+        .prepare("UPDATE sessions SET expires_at = ? WHERE kind = ? AND used_at IS NULL")
+        .bind(new Date(Date.now() - 1).toISOString(), kind)
         .run(),
     reset: async () => {
       await outbox.delete("latest");
@@ -362,6 +360,15 @@ async function signInLink(page, world) {
   await account(page).getByRole("button", { name: "Email me a sign-in link" }).click();
   await account(page).getByRole("heading", { name: "Check your email" }).waitFor();
   return world.latestLink();
+}
+
+async function reached(held) {
+  await Promise.race([
+    held.reached,
+    delay(10_000, undefined, { ref: false }).then(() => {
+      throw new Error("The held request did not reach the proxy");
+    }),
+  ]);
 }
 
 async function buyerCookie(context, shop) {
@@ -454,14 +461,58 @@ async function verify(engine, world) {
     assert.equal((await buyerCookie(context, world.shop)) === credential, true);
     await b.goto(`${world.shop}/account/`);
     await signedIn(b);
-    const held = world.holdRead();
+    const apiFrame = b.frames().find((frame) => frame !== b.mainFrame());
+    assert.ok(apiFrame);
+    assert.equal(
+      await apiFrame.evaluate(
+        async ({ email, site, gateway }) => {
+          const response = await fetch(`${gateway}/sign-in-links`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, return_url: `${site}/account/` }),
+          });
+          return response.ok;
+        },
+        { email, site: world.shop, gateway },
+      ),
+      true,
+    );
+    const replace = world.hold("browserSession.exchange");
+    await b.goto(await world.latestLink());
+    await reached(replace);
+    const rejected = a.waitForResponse(
+      (response) =>
+        response.url() === `${world.shop}${route}` &&
+        response.request().postDataJSON()?.operation === "browserSession.logout",
+    );
+    try {
+      await account(a).getByRole("button", { name: "Sign out", exact: true }).click();
+      await account(a).getByRole("button", { name: "Signing out…" }).waitFor();
+    } finally {
+      replace.release();
+    }
+    assert.equal((await rejected).status(), 409);
+    await signedIn(a);
+    await signedIn(b);
+    assert.equal((await buyerCookie(context, world.shop)) !== credential, true);
+    process.stdout.write(`${engine}: stale logout preserved the replacement session\n`);
+
+    world.failNext("browserSession.status");
+    const resumed = a.waitForResponse(
+      (response) => response.url() === `${world.shop}${route}` && response.status() === 503,
+    );
+    await a.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    );
+    await resumed;
+    await a.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await signedIn(a);
+
+    const held = world.hold("account.get");
     await a.reload();
-    await Promise.race([
-      held.reached,
-      delay(10_000, undefined, { ref: false }).then(() => {
-        throw new Error("The second read did not reach the proxy");
-      }),
-    ]);
+    await reached(held);
     try {
       await account(b).getByRole("button", { name: "Sign out", exact: true }).click();
       await account(b).getByRole("button", { name: "Signing out…" }).waitFor();
@@ -492,9 +543,10 @@ async function verify(engine, world) {
       `${engine}: browser restart, ordered two-tab logout, used code and expiry passed\n`,
     );
 
+    await world.reset();
     await a.goto(await signInLink(a, world));
     await signedIn(a);
-    world.failNextLogout();
+    world.failNext("browserSession.logout");
     await account(a).getByRole("button", { name: "Sign out", exact: true }).click();
     await account(a).getByRole("alert").getByText("Could not sign out. Try again.").waitFor();
     await account(a).getByRole("button", { name: "Sign out", exact: true }).click();
@@ -509,9 +561,23 @@ async function verify(engine, world) {
       (await context.cookies(world.shop)).some(({ name }) => name === cookieName),
       false,
     );
-    await a.reload();
+    await b.reload();
+    await signedOut(b);
+    const invalid = new URL(legacyLink);
+    invalid.hash = new URLSearchParams({ ownkey_code: `okc_${"0".repeat(32)}` }).toString();
+    const badCode = a.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/v1/account/sessions" && response.status() === 401,
+    );
+    await a.goto(invalid.href);
+    await badCode;
+    await signedIn(a);
+    await world.expire("customer");
+    await account(a).getByRole("button", { name: "Deactivate", exact: true }).click();
     await signedOut(a);
-    process.stdout.write(`${engine}: logout retry and legacy in-memory session passed\n`);
+    process.stdout.write(
+      `${engine}: transient resume, logout retry and legacy token expiry passed\n`,
+    );
   } finally {
     await context.close();
   }

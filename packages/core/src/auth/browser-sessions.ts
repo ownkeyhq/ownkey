@@ -31,7 +31,7 @@ export async function exchangeBrowserCode(
   code: string,
   previousToken: string | null,
   now: Date,
-): Promise<string | null> {
+): Promise<{ token: string; id: string } | null> {
   if (!isSignInCode(code)) return null;
   const at = now.toISOString();
   const token = newToken("okb_");
@@ -64,7 +64,7 @@ export async function exchangeBrowserCode(
       )
       .bind(at, at, previousHash, audience.sellerId, id),
   ]);
-  return inserted?.meta.changes === 1 ? token : null;
+  return inserted?.meta.changes === 1 ? { token, id } : null;
 }
 
 export async function touchBrowserSession(
@@ -72,36 +72,39 @@ export async function touchBrowserSession(
   audience: BrowserAudience,
   token: string | null,
   now: Date,
-): Promise<string | null> {
+): Promise<{ id: string; subject_id: string } | null> {
   const hash = await browserHash(token, audience);
   if (hash === null) return null;
   const at = now.toISOString();
-  const row = await d1
+  return d1
     .prepare(
       `UPDATE sessions SET updated_at = max(updated_at, ?), expires_at = max(expires_at, ?)
        WHERE hash = ? AND seller_id = ? AND kind = 'browser_customer' AND used_at IS NULL
          AND expires_at > ?
-       RETURNING subject_id`,
+       RETURNING id, subject_id`,
     )
     .bind(at, browserExpiry(now), hash, audience.sellerId, at)
-    .first<{ subject_id: string }>();
-  return row?.subject_id ?? null;
+    .first<{ id: string; subject_id: string }>();
 }
 
 export async function revokeBrowserSession(
   d1: D1Database,
   audience: BrowserAudience,
   token: string | null,
+  expectedId: string,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const hash = await browserHash(token, audience);
-  if (hash === null) return;
+  if (hash === null) return true;
   const at = now.toISOString();
-  await d1
+  const row = await d1
     .prepare(
-      `UPDATE sessions SET used_at = max(updated_at, ?), updated_at = max(updated_at, ?)
-       WHERE hash = ? AND seller_id = ? AND kind = 'browser_customer' AND used_at IS NULL`,
+      `UPDATE sessions SET used_at = coalesce(used_at, max(updated_at, ?)),
+          updated_at = CASE WHEN used_at IS NULL THEN max(updated_at, ?) ELSE updated_at END
+       WHERE id = ? AND hash = ? AND seller_id = ? AND kind = 'browser_customer'
+       RETURNING id`,
     )
-    .bind(at, at, hash, audience.sellerId)
-    .run();
+    .bind(at, at, expectedId, hash, audience.sellerId)
+    .first<{ id: string }>();
+  return row !== null;
 }

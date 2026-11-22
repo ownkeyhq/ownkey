@@ -105,6 +105,7 @@ type RequestOptions = {
   headers?: Record<string, string>;
   method?: string;
   search?: string;
+  signIn?: boolean;
 };
 async function gateway(body: unknown, options: RequestOptions = {}) {
   const {
@@ -114,21 +115,25 @@ async function gateway(body: unknown, options: RequestOptions = {}) {
     headers,
     method = "POST",
     search = "",
+    signIn = false,
   } = options;
   const execution = createExecutionContext();
   const response = await worker.fetch(
-    new Request(`${apiOrigin}/app/account/${brand}/browser-session${search}`, {
-      method,
-      headers: {
-        Origin: peer,
-        "Content-Type": "application/json",
-        "CF-Connecting-IP": clientIp(),
-        ...headers,
+    new Request(
+      `${apiOrigin}/app/account/${brand}/browser-session${signIn ? "/sign-in-links" : ""}${search}`,
+      {
+        method,
+        headers: {
+          Origin: peer,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": clientIp(),
+          ...headers,
+        },
+        ...(method === "POST"
+          ? { body: typeof body === "string" ? body : JSON.stringify(body) }
+          : {}),
       },
-      ...(method === "POST"
-        ? { body: typeof body === "string" ? body : JSON.stringify(body) }
-        : {}),
-    }),
+    ),
     { ...env, API_ORIGIN: apiOrigin },
     execution,
   );
@@ -154,14 +159,12 @@ function operation(
 }
 
 async function code(options: RequestOptions = {}) {
-  const result = await operation(
-    "account.requestSignIn",
+  const result = await gateway(
     {
       email: buyer,
       return_url: `${options.site ?? site}/account/`,
     },
-    undefined,
-    options,
+    { ...options, signIn: true },
   );
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual({ sent: true });
@@ -180,14 +183,18 @@ async function code(options: RequestOptions = {}) {
 
 async function cookieOf(response: Response) {
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ ok: true });
+  const body = (await response.json()) as { ok: boolean; session_id: string };
+  expect(body).toEqual({
+    ok: true,
+    session_id: expect.stringMatching(/^ses_[0-9a-hjkmnp-tv-z]{20}$/),
+  });
   const cookie = response.headers.get("set-cookie");
   expect(
     /^__Host-ownkey-buyer=okb_[0-9a-hjkmnp-tv-z]{32}; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000$/.test(
       cookie ?? "",
     ),
   ).toBe(true);
-  return cookie!.split(";")[0]!;
+  return { cookie: cookie!.split(";")[0]!, sessionId: body.session_id };
 }
 
 const login = async () =>
@@ -214,11 +221,9 @@ it("enforces a strict, cookie-only, non-cacheable gateway on the API host", asyn
     [gateway({ operation: "browserSession.status", input: { brand: world.second.brand.id } }), 400],
     [operation("account.downloadLink", { license: 2 }), 400],
     [operation("account.downloadLink", { license: "x".repeat(81) }), 400],
-    [operation("account.requestSignIn", { email: buyer }), 400],
-    [
-      operation("account.requestSignIn", { email: buyer, return_url: `${stagingSite}/account/` }),
-      400,
-    ],
+    [operation("account.requestSignIn", { email: buyer }), 404],
+    [gateway({ email: buyer }, { signIn: true }), 400],
+    [gateway({ email: buyer, return_url: `${otherSite}/account/` }, { signIn: true }), 403],
     [operation("account.createSession"), 404],
     [operation("browserSession.status", {}, undefined, { search: "?x=1" }), 400],
     [operation("browserSession.status", {}, undefined, { site: "" }), 403],
@@ -268,7 +273,7 @@ it("consumes a 15-minute storefront code once and binds it to storefront, brand 
     operation("browserSession.exchange", { code: token }),
   ]);
   expect(requests.map((response) => response.status).sort()).toEqual([200, 401]);
-  const cookie = await cookieOf(requests.find((response) => response.ok)!);
+  const { cookie } = await cookieOf(requests.find((response) => response.ok)!);
   const valid = await operation("account.get", {}, cookie);
   expect(valid.status).toBe(200);
   expect(await valid.json()).toMatchObject({
@@ -309,8 +314,18 @@ it("consumes a 15-minute storefront code once and binds it to storefront, brand 
   expect((await operation("browserSession.exchange", { code: expired })).status).toBe(401);
 });
 
+it("keeps direct sign-in request limits separate from the cookie exchange", async () => {
+  const token = await code();
+  vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValue({ success: false });
+  expect(
+    (await gateway({ email: buyer, return_url: `${site}/account/` }, { signIn: true })).status,
+  ).toBe(429);
+  await cookieOf(await operation("browserSession.exchange", { code: token }));
+  expect(mail).toHaveLength(1);
+});
+
 it("restricts browser account actions to the cookie customer and brand", async () => {
-  const cookie = await login();
+  const { cookie } = await login();
   for (const license of world.licenses.slice(1)) {
     for (const name of ["account.downloadLink", "account.renew", "account.manageSubscription"]) {
       expect((await operation(name, { license }, cookie)).status).toBe(404);
@@ -328,10 +343,12 @@ it("restricts browser account actions to the cookie customer and brand", async (
 });
 
 it("renews at the deadline minus one millisecond, never moves backward, and refuses at equality", async () => {
-  const cookie = await login();
+  const { cookie, sessionId } = await login();
   const renewedAt = start + 30 * day - 1;
   vi.setSystemTime(renewedAt);
-  await cookieOf(await operation("browserSession.status", {}, cookie));
+  expect((await cookieOf(await operation("browserSession.status", {}, cookie))).sessionId).toBe(
+    sessionId,
+  );
   const extended = await currentTimes();
   expect(extended).toEqual({
     expires_at: new Date(renewedAt + 30 * day).toISOString(),
@@ -350,16 +367,22 @@ it("renews at the deadline minus one millisecond, never moves backward, and refu
 
 it("revokes a previous session on reexchange and logout prevents a later read or write", async () => {
   const first = await login();
-  const cookie = await cookieOf(
-    await operation("browserSession.exchange", { code: await code() }, first),
+  const { cookie, sessionId } = await cookieOf(
+    await operation("browserSession.exchange", { code: await code() }, first.cookie),
   );
-  expect((await operation("browserSession.status", {}, first)).status).toBe(401);
+  expect((await operation("browserSession.status", {}, first.cookie)).status).toBe(401);
 
-  const denied = await operation("browserSession.logout", {}, cookie, { site: otherSite });
+  const stale = await operation("browserSession.logout", { session_id: first.sessionId }, cookie);
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ error: { code: "session_changed" } });
+  expect(stale.headers.has("set-cookie")).toBe(false);
+
+  const logout = { session_id: sessionId };
+  const denied = await operation("browserSession.logout", logout, cookie, { site: otherSite });
   expect(denied.status).toBe(403);
   expect((await operation("browserSession.status", {}, cookie)).status).toBe(200);
-  for (const presented of [cookie, undefined]) {
-    const loggedOut = await operation("browserSession.logout", {}, presented);
+  for (const presented of [cookie, cookie, undefined]) {
+    const loggedOut = await operation("browserSession.logout", logout, presented);
     expect(loggedOut.status).toBe(200);
     expect(await loggedOut.json()).toEqual({ ok: true });
     expect(loggedOut.headers.get("set-cookie")).toBe(
@@ -393,7 +416,9 @@ it("model: authenticated activity and logout preserve the idle deadline and stor
         apiOrigin: env.API_ORIGIN,
       }),
     );
-    const cookie = await cookieOf(await operation("browserSession.exchange", { code: token }));
+    const { cookie, sessionId } = await cookieOf(
+      await operation("browserSession.exchange", { code: token }),
+    );
     let now = start;
     let expiry = start + 30 * day;
     let update = start;
@@ -435,7 +460,11 @@ it("model: authenticated activity and logout preserve the idle deadline and stor
         },
         "another tab signs out": async () => {
           vi.setSystemTime(now);
-          const response = await operation("browserSession.logout", {}, cookie);
+          const response = await operation(
+            "browserSession.logout",
+            { session_id: sessionId },
+            cookie,
+          );
           wrongStatus ||= response.status !== 200;
           revoked = true;
           wrongTimes ||= (await currentTimes()) !== null;

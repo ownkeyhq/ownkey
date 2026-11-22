@@ -17,7 +17,7 @@ export type ParentMessage =
   | { type: "code"; code: string }
   | { type: "session"; token: string }
   | { type: "purchase"; scope: string }
-  | { type: "browser-session-changed" };
+  | { type: "browser-session-changed"; hideAccount: boolean };
 
 const codeParam = "ownkey_code";
 const purchaseParam = "ownkey_purchase";
@@ -127,7 +127,9 @@ export function readParentMessage(
   if (data.type === "ownkey:session" && typeof data.token === "string" && data.token !== "") {
     return { type: "session", token: data.token };
   }
-  if (data.type === "ownkey:browser-session-changed") return { type: "browser-session-changed" };
+  if (data.type === "ownkey:browser-session-changed" && typeof data.hideAccount === "boolean") {
+    return { type: "browser-session-changed", hideAccount: data.hideAccount };
+  }
   if (
     data.type === "ownkey:purchase" &&
     typeof data.scope === "string" &&

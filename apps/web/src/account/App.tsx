@@ -35,44 +35,71 @@ export function App({ page }: { page: Page }) {
   const [logout, setLogout] = useState<Logout>("idle");
   const generation = useRef(0);
   const intent = useRef<"exchange" | "logout" | null>(null);
+  const restorePending = useRef<boolean | null>(null);
   const bearer = useRef(false);
   const lastCode = useRef<string | null>(null);
 
-  const restore = useCallback(() => {
-    if (browserOrigin === null || intent.current !== null || bearer.current) return;
-    const attempt = ++generation.current;
-    setSession((current) =>
-      current.kind === "initial" || current.kind === "signedIn"
-        ? { kind: "checking", wasSignedIn: current.kind === "signedIn" }
-        : current,
-    );
-    api.browserStatus(browserOrigin).then(
-      () => {
-        if (attempt === generation.current) {
+  useEffect(() => {
+    if (session.kind === "signedOut") bearer.current = false;
+  }, [session.kind]);
+
+  const restore = useCallback(
+    (hideAccount = false) => {
+      if (browserOrigin === null || intent.current !== null || bearer.current) return;
+      const attempt = ++generation.current;
+      setSession((current) =>
+        current.kind === "initial" || (hideAccount && current.kind === "signedIn")
+          ? { kind: "checking", wasSignedIn: current.kind === "signedIn" }
+          : current,
+      );
+      api.browserStatus(browserOrigin).then(
+        (sessionId) => {
+          if (attempt === generation.current) {
+            setLogout("idle");
+            setSession((current) =>
+              current.kind === "signedIn" &&
+              current.access.kind === "browser" &&
+              current.access.sessionId === sessionId
+                ? current
+                : {
+                    kind: "signedIn",
+                    access: { kind: "browser", parentOrigin: browserOrigin, sessionId },
+                    revision: attempt,
+                  },
+            );
+          }
+        },
+        (error: unknown) => {
+          if (attempt !== generation.current) return;
           setLogout("idle");
-          setSession({
-            kind: "signedIn",
-            access: { kind: "browser", parentOrigin: browserOrigin },
-            revision: attempt,
-          });
-        }
-      },
-      (error: unknown) => {
-        if (attempt !== generation.current) return;
-        setLogout("idle");
-        setSession((current) =>
-          error instanceof ApiError && error.status === 401
-            ? current.kind === "signedOut"
-              ? current
-              : {
-                  kind: "signedOut",
-                  notice: current.kind === "checking" && current.wasSignedIn ? "ended" : null,
-                }
-            : { kind: "signedOut", notice: "unavailable" },
-        );
-      },
-    );
-  }, [browserOrigin]);
+          setSession((current) =>
+            error instanceof ApiError && error.status === 401
+              ? current.kind === "signedOut"
+                ? current
+                : {
+                    kind: "signedOut",
+                    notice:
+                      current.kind === "signedIn" ||
+                      (current.kind === "checking" && current.wasSignedIn)
+                        ? "ended"
+                        : null,
+                  }
+              : current.kind === "signedIn"
+                ? current
+                : { kind: "signedOut", notice: "unavailable" },
+          );
+        },
+      );
+    },
+    [browserOrigin],
+  );
+
+  const settleIntent = useCallback(() => {
+    intent.current = null;
+    const reopen = restorePending.current;
+    restorePending.current = null;
+    if (reopen !== null) restore(reopen);
+  }, [restore]);
 
   const exchange = useCallback(
     (code: string) => {
@@ -85,8 +112,8 @@ export function App({ page }: { page: Page }) {
       const signIn = async (): Promise<AccountAccess> => {
         if (browserOrigin !== null) {
           try {
-            await api.exchangeBrowser(browserOrigin, code);
-            return { kind: "browser", parentOrigin: browserOrigin };
+            const sessionId = await api.exchangeBrowser(browserOrigin, code);
+            return { kind: "browser", parentOrigin: browserOrigin, sessionId };
           } catch (error) {
             if (!(error instanceof ApiError && error.code === "invalid_code")) throw error;
           }
@@ -96,13 +123,12 @@ export function App({ page }: { page: Page }) {
       signIn().then(
         (access) => {
           if (attempt !== generation.current) return;
-          intent.current = null;
           bearer.current = access.kind === "bearer";
           setSession({ kind: "signedIn", access, revision: attempt });
+          settleIntent();
         },
         (error: unknown) => {
           if (attempt !== generation.current) return;
-          intent.current = null;
           setSession((current) =>
             current.kind === "signedIn"
               ? current
@@ -111,10 +137,11 @@ export function App({ page }: { page: Page }) {
                   notice: error instanceof ApiError && error.status === 401 ? "expired" : "failed",
                 },
           );
+          settleIntent();
         },
       );
     },
-    [browserOrigin],
+    [browserOrigin, settleIntent],
   );
 
   const started = useRef(false);
@@ -125,16 +152,21 @@ export function App({ page }: { page: Page }) {
   }, [exchange, page.initialCode]);
 
   const canRestore = page.checkout === null || page.waitingForPurchase || purchase !== null;
+  const browserSignedIn = session.kind === "signedIn" && session.access.kind === "browser";
   useEffect(
     () =>
       onParentMessage((message) => {
         if (message.type === "code") exchange(message.code);
         else if (message.type === "purchase") setPurchase(message.scope);
         else if (message.type === "browser-session-changed") {
-          if (canRestore) restore();
+          if (canRestore || browserSignedIn) {
+            if (intent.current === null) restore(message.hideAccount);
+            else restorePending.current = message.hideAccount || restorePending.current === true;
+          }
         } else {
           generation.current++;
           intent.current = null;
+          restorePending.current = null;
           bearer.current = true;
           setLogout("idle");
           setSession({
@@ -144,7 +176,7 @@ export function App({ page }: { page: Page }) {
           });
         }
       }),
-    [canRestore, exchange, restore],
+    [browserSignedIn, canRestore, exchange, restore],
   );
 
   useEffect(() => {
@@ -168,14 +200,13 @@ export function App({ page }: { page: Page }) {
   const access = session.kind === "signedIn" ? session.access : null;
   const revision = session.kind === "signedIn" ? session.revision : null;
   const endSession = useCallback(() => {
-    if (access === null || revision !== generation.current) return;
-    bearer.current = false;
+    if (access === null) return;
     setSession((current) =>
       current.kind === "signedIn" && current.access === access
         ? { kind: "signedOut", notice: "ended" }
         : current,
     );
-  }, [access, revision]);
+  }, [access]);
 
   const signOut = useCallback(() => {
     if (access === null || intent.current !== null) return;
@@ -187,20 +218,25 @@ export function App({ page }: { page: Page }) {
     }
     intent.current = "logout";
     setLogout("pending");
-    api.logoutBrowser(access.parentOrigin).then(
+    api.logoutBrowser(access.parentOrigin, access.sessionId).then(
       () => {
         if (attempt !== generation.current) return;
-        intent.current = null;
         setLogout("idle");
         setSession({ kind: "signedOut", notice: null });
+        settleIntent();
       },
-      () => {
+      (error: unknown) => {
         if (attempt !== generation.current) return;
-        intent.current = null;
-        setLogout("failed");
+        if (error instanceof ApiError && error.code === "session_changed") {
+          restorePending.current = true;
+          setLogout("idle");
+        } else {
+          setLogout("failed");
+        }
+        settleIntent();
       },
     );
-  }, [access]);
+  }, [access, settleIntent]);
 
   if (page.purchaseUrl !== null && (purchase !== null || page.waitingForPurchase)) {
     const purchaseUrl = page.purchaseUrl;
