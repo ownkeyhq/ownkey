@@ -35,7 +35,12 @@ async function saveReceipt(receipt: Receipt) {
 
 function refusalMessage(error: unknown) {
   const failure = importError(error);
+  if (failure instanceof ApiError && failure.status !== 503) return errorText(failure);
   return failure instanceof Error && failure.message ? failure.message : errorText(failure);
+}
+
+function permanent(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
 }
 
 export function EddImport({
@@ -59,7 +64,7 @@ export function EddImport({
   const plan = useOp(
     "imports.edd.plan",
     { job: job ?? "" },
-    { enabled: receipt?.status === "ready", retry: false },
+    { enabled: receipt?.status === "ready", retry: false, refetchOnWindowFocus: false },
   );
   const reserve = useOpMutation("imports.edd.reserve", { invalidates: [] });
   const advance = useOpMutation("imports.edd.run", { invalidates: [] });
@@ -143,9 +148,7 @@ export function EddImport({
           if (next.status !== "ready") break;
         }
       } catch (error) {
-        if (error instanceof ApiError && error.status !== 0 && error.status !== 503) {
-          setBlocked(job);
-        }
+        if (permanent(error)) setBlocked(job);
         await refetchStatus();
         throw new Error(refusalMessage(error));
       } finally {
@@ -172,6 +175,8 @@ export function EddImport({
   if (job && !receipt) {
     if (status.error instanceof ApiError && status.error.status === 404) {
       body = <Empty title="This import was not found" action={newImportButton("primary")} />;
+    } else if (status.error instanceof ApiError && status.error.status === 403) {
+      body = <Empty title="Only an owner or admin can open EDD imports" />;
     } else if (status.error) {
       body = <LoadFailure error={status.error} retry={refresh} />;
     } else {
@@ -284,8 +289,15 @@ export function EddImport({
     );
     if (plan.error) error ??= refusalMessage(plan.error);
     buttons =
-      blocked === job || plan.error ? (
+      blocked === job || (plan.error && !plan.data && permanent(plan.error)) ? (
         newImportButton()
+      ) : plan.error && !plan.data ? (
+        <>
+          {newImportButton()}
+          <Button variant="primary" onClick={() => void plan.refetch()}>
+            Try again
+          </Button>
+        </>
       ) : plan.data ? (
         <WriteButton variant="primary" disabled={action.busy} onClick={() => void runImport()}>
           {continuation ? "Continue import" : "Run import"}

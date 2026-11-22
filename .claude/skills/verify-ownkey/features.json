@@ -74,7 +74,9 @@
       "route": "/overview",
       "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
       "steps": [
-        { "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]" }
+        {
+          "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
+        }
       ],
       "proof": [
         "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
@@ -89,10 +91,18 @@
       "route": "/overview",
       "url": "^/overview\\?period=12m$",
       "steps": [
-        { "click": "role=combobox[name=\"Period\"s]" },
-        { "click": "role=option[name=\"Last 12 months\"s]" },
-        { "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"" },
-        { "reload": true }
+        {
+          "click": "role=combobox[name=\"Period\"s]"
+        },
+        {
+          "click": "role=option[name=\"Last 12 months\"s]"
+        },
+        {
+          "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\""
+        },
+        {
+          "reload": true
+        }
       ],
       "proof": [
         "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"",
@@ -107,7 +117,9 @@
       "route": "/overview",
       "url": "^/events\\?status=failed$",
       "steps": [
-        { "wait": "role=heading[name=\"Needs attention\"s]" },
+        {
+          "wait": "role=heading[name=\"Needs attention\"s]"
+        },
         {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
@@ -1174,7 +1186,11 @@
         },
         {
           "files": "role=dialog >> input[type=file]",
-          "value": [{ "fixture": "edd-envelope" }]
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
         },
         {
           "click": "role=dialog >> role=button[name=\"Upload\"s]"
@@ -1199,6 +1215,64 @@
         "role=dialog >> [role=status]:text-is(\"Import finished.\")",
         "role=dialog >> dl >> div:has(dt:text-is(\"Past orders\")) >> dd:text-is(\"1\")"
       ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/providers/edd/**"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "imports-edd-reopen",
+      "title": "Close a paused EDD import and reopen its store to continue",
+      "path": "/settings/imports?source=con_verifyedd",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
+      "steps": [
+        {
+          "respond": "**/app/ops/imports.edd.run",
+          "with": [
+            {
+              "after": "role=dialog >> role=button[name=\"Pausing…\"s][disabled]",
+              "passthrough": true
+            },
+            {
+              "passthrough": true
+            }
+          ]
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Run import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Pause\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Close\"s]"
+        },
+        {
+          "click": "tr:has-text(\"verification-edd\") >> nth=0"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": ["role=dialog >> role=button[name=\"Continue import\"s]"],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
         "packages/core/src/ops/imports-edd.ts",

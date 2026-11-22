@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatDate } from "../../../../shared/format.ts";
 import {
+  count,
   Drawer,
   Empty,
   Page,
@@ -186,8 +187,14 @@ function LastImport({ connection }: { connection: string }) {
         Loading imports…
       </span>
     );
-  const { failed, finishedAt, next } = importProgress(data.runs);
+  const { failed, finishedAt, next, filesFailed } = importProgress(data.runs);
   if (!data.runs.length) return <span className="text-muted">Not imported</span>;
+  if (finishedAt && filesFailed)
+    return (
+      <Status tone="warn">
+        Imported {formatDate(finishedAt)}, {count(filesFailed, "file")} failed
+      </Status>
+    );
   if (finishedAt) return <>Imported {formatDate(finishedAt)}</>;
   if (failed) return <Status tone="danger">Failed at {failed.label}</Status>;
   return next ? <Status tone="warn">Paused at {next.label}</Status> : null;

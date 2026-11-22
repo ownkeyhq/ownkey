@@ -82,6 +82,7 @@ export function importProgress(runs: readonly ImportRun[]) {
     failed: rows.find(({ run }) => run?.status === "failed"),
     finishedAt,
     done: rows.filter(({ run }) => run?.status === "done").length,
+    filesFailed: rows.find(({ key }) => key === "files")?.run?.counts.files_failed ?? 0,
   };
 }
 

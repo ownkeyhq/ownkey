@@ -190,16 +190,23 @@ export function DryRun({ report }: { report: Output<"imports.lemonsqueezy.plan">
         </div>
       )}
       <div className="mt-3 grid gap-2 text-[13px] text-muted empty:hidden">
-        {products.some(({ product }) => product === null) && (
+        {products.some(({ product, candidates }) => product === null && candidates.length < 2) && (
           <p>
             Products without a match are skipped with their plans, files and keys. Give the Ownkey
             product the same name or slug as in Lemon Squeezy, then run the dry run again.
           </p>
         )}
+        {products.some(({ product, candidates }) => product === null && candidates.length > 1) && (
+          <p>
+            Products that match several Ownkey products are skipped too. Change the names or slugs
+            so only one matches, then run the dry run again.
+          </p>
+        )}
         {files && files.variant_without_plan > 0 && (
           <p>
-            {number(files.variant_without_plan)} files belong to variants without a plan and are
-            skipped.
+            {number(files.variant_without_plan)} files belong to variants without a plan yet. They
+            are imported once Products and plans creates the plan, unless their product has no
+            match.
           </p>
         )}
         {files && files.bundle_variant > 0 && (

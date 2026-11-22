@@ -77,10 +77,18 @@ export function EddPreflight({ plan }: { plan: Output<"imports.edd.plan"> }) {
               </dl>
             </div>
           ))}
-          <p className="text-[13px] text-muted">
-            Items with an issue are skipped. Everything else is imported. To include them, fix the
-            mappings and start a new import.
-          </p>
+          {Object.keys(plan.issues).length + Object.keys(plan.historySkipped).length > 0 && (
+            <p className="text-[13px] text-muted">
+              Licenses, sites and orders listed above are skipped. Everything else is imported. To
+              include them, fix the mappings and start a new import.
+            </p>
+          )}
+          {Object.keys(plan.billingIssues).length > 0 && (
+            <p className="text-[13px] text-muted">
+              Licenses under Billing to check are imported. Their renewals stay on hold until their
+              billing is verified.
+            </p>
+          )}
         </div>
       )}
     </Section>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
-import { Drawer, useBusyAction, WriteButton } from "../../../kit/index.ts";
+import { count, Drawer, useBusyAction, WriteButton } from "../../../kit/index.ts";
 import { queryClient, useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { importError } from "./import-error.ts";
@@ -132,7 +132,9 @@ export function LemonSqueezyImport({
   } else if (loop && current) {
     message = `Importing ${current.label.toLowerCase()}…${summary ? ` ${summary}` : ""}`;
   } else if (finished && progress.finishedAt) {
-    message = `Imported ${formatDateTime(progress.finishedAt)}. Import again to pick up changes in Lemon Squeezy. Nothing is created twice.`;
+    message = progress.filesFailed
+      ? `Imported ${formatDateTime(progress.finishedAt)}, but ${count(progress.filesFailed, "file")} failed. Fix them in Lemon Squeezy, then import again. Nothing is created twice.`
+      : `Imported ${formatDateTime(progress.finishedAt)}. Import again to pick up changes in Lemon Squeezy. Nothing is created twice.`;
   } else if (continuation && current) {
     message = `Stopped at ${current.label}. Continue to pick up where it stopped.`;
   }

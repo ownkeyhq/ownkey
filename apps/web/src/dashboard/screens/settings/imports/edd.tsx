@@ -23,6 +23,23 @@ import { importError } from "./import-error.ts";
 
 type Brand = Output<"brands.list">["brands"][number];
 
+const jobKey = (source: string) => `ownkey.edd-job.${source}`;
+
+function rememberedJob(source: string) {
+  try {
+    return localStorage.getItem(jobKey(source)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberJob(source: string, job: string | undefined) {
+  try {
+    if (job) localStorage.setItem(jobKey(source), job);
+    else localStorage.removeItem(jobKey(source));
+  } catch {}
+}
+
 export function EddStores({
   brands,
   sidebarBrand,
@@ -43,7 +60,12 @@ export function EddStores({
 
   function open(next?: string) {
     void navigate({
-      search: (previous) => ({ ...previous, id: undefined, source: next, job: undefined }),
+      search: (previous) => ({
+        ...previous,
+        id: undefined,
+        source: next,
+        job: next ? rememberedJob(next) : undefined,
+      }),
     });
   }
 
@@ -92,7 +114,7 @@ export function EddStores({
             text={
               defaultBrand
                 ? "Add your EDD store once. Each import then uploads a fresh export from it."
-                : "Add a brand first, then connect its Lemon Squeezy store."
+                : "Add a brand first, then add its EDD store."
             }
             action={defaultBrand ? add() : <Link to="/settings/brands">Open brands</Link>}
           />
@@ -116,13 +138,14 @@ export function EddStores({
           brand={brands.find((brand) => brand.id === selected.brand_id)?.name ?? "—"}
           job={job}
           onClose={open}
-          setJob={(next) =>
-            navigate({
+          setJob={(next) => {
+            rememberJob(selected.id, next);
+            return navigate({
               replace: true,
               search: (previous) =>
                 previous.source === selected.id ? { ...previous, job: next } : previous,
-            })
-          }
+            });
+          }}
         />
       ) : !id && source ? (
         <Drawer key={source} title="Import from EDD" onClose={() => open()}>
