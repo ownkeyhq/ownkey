@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { ZodError, z } from "zod";
 import { connections, importRuns } from "../../db/schema";
 import { newId } from "../../ids";
@@ -49,6 +49,10 @@ export const eddJobReceipt = z.object({
   counts,
   expiresAt: z.iso.datetime(),
 });
+export const eddJobHistory = eddJobReceipt.pick({ id: true, status: true, counts: true }).extend({
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+});
 export const eddJobPlan = z.object({
   counts: z.object({
     licenses: z.int().nonnegative(),
@@ -73,8 +77,12 @@ function snapshotJobs() {
   return and(eq(importRuns.part, part), eq(importRuns.source, source));
 }
 
+function ownedSnapshotJobs(sellerId: string) {
+  return and(snapshotJobs(), eq(importRuns.sellerId, sellerId));
+}
+
 function ownedJob(sellerId: string, id: string) {
-  return and(snapshotJobs(), eq(importRuns.id, id), eq(importRuns.sellerId, sellerId));
+  return and(ownedSnapshotJobs(sellerId), eq(importRuns.id, id));
 }
 
 async function loadJob(ctx: JobContext, id: string) {
@@ -193,16 +201,60 @@ export async function sweepEddSnapshots(ctx: Pick<JobContext, "db" | "files">, n
   }
 }
 
-export async function reserveEddJob(ctx: JobContext, connectionId: string) {
-  admin(ctx);
+async function loadEddSource(ctx: Pick<JobContext, "auth" | "db">, connectionId: string) {
   const [row] = await selectEddSources(ctx.db, ctx.auth.sellerId, eq(connections.id, connectionId));
   const selected = eddSource.safeParse(row);
   if (!selected.success)
     throw new Refusal("not_found", "No registered EDD source with that ID", 404);
+  return selected.data;
+}
+
+export async function listEddJobs(
+  ctx: Pick<JobContext, "auth" | "db">,
+  {
+    source: connectionId,
+    before,
+    limit,
+  }: {
+    source: string;
+    before?: string | undefined;
+    limit: number;
+  },
+) {
+  await loadEddSource(ctx, connectionId);
+  const where = and(
+    ownedSnapshotJobs(ctx.auth.sellerId),
+    eq(importRuns.connectionId, connectionId),
+  );
+  const cursor =
+    before === undefined
+      ? undefined
+      : ctx.db
+          .select({ startedAt: importRuns.startedAt, id: importRuns.id })
+          .from(importRuns)
+          .where(and(where, eq(importRuns.id, before)));
+  const rows = await ctx.db
+    .select({
+      id: importRuns.id,
+      status: importRuns.status,
+      counts: importRuns.counts,
+      startedAt: importRuns.startedAt,
+      finishedAt: importRuns.finishedAt,
+    })
+    .from(importRuns)
+    .where(and(where, cursor && sql`(${importRuns.startedAt}, ${importRuns.id}) < (${cursor})`))
+    .orderBy(desc(importRuns.startedAt), desc(importRuns.id))
+    .limit(limit);
+  return { jobs: eddJobHistory.array().parse(rows) };
+}
+
+export async function reserveEddJob(ctx: JobContext, connectionId: string) {
+  admin(ctx);
+  const selected = await loadEddSource(ctx, connectionId);
 
   const id = newId("imp");
   const now = ctx.now().toISOString();
-  const report: Metadata = { brandId: selected.data.brand_id, storeSlug: selected.data.slug };
+  const report: Metadata = { brandId: selected.brand_id, storeSlug: selected.slug };
   await ctx.db.insert(importRuns).values({
     id,
     sellerId: ctx.auth.sellerId,

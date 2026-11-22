@@ -7,8 +7,10 @@ import { catchUpEddLicense, eddCatchUpInput } from "../providers/edd/catch-up";
 import { eddSource, eddSourceFields, selectEddSources } from "../providers/edd/connection";
 import {
   advanceEddJob,
+  eddJobHistory,
   eddJobPlan,
   eddJobReceipt,
+  listEddJobs,
   planEddJob,
   reserveEddJob,
   statusOfEddJob,
@@ -65,6 +67,19 @@ export const eddImportOps = [
       });
       return { sources };
     },
+  }),
+  defineOp({
+    name: "imports.edd.listJobs",
+    summary: "List the saved EDD import jobs for a source, newest first.",
+    scope: "read",
+    input: z.object({
+      source: id("EDD source"),
+      before: id("EDD import job").optional().describe("id of the last job of the previous page"),
+      limit: z.int().min(1).max(200).default(50),
+    }),
+    output: z.object({ jobs: z.array(eddJobHistory) }),
+    http: { method: "GET", path: "/v1/imports/edd/sources/{source}/jobs" },
+    handler: (ctx, input) => listEddJobs(ctx, input),
   }),
   defineOp({
     name: "imports.edd.reserve",
