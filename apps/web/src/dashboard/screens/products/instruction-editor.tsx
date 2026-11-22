@@ -2,7 +2,14 @@ import { renderInstructions } from "@ownkey/core/markdown";
 import { Markdown } from "@tiptap/markdown";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
-import { type Editor, EditorContent, Extension, useEditor, useEditorState } from "@tiptap/react";
+import {
+  type Editor,
+  EditorContent,
+  Extension,
+  Mark,
+  useEditor,
+  useEditorState,
+} from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, Check, Italic, Link2, List, ListOrdered, X } from "lucide-react";
@@ -17,14 +24,29 @@ function instructionUrl(value: string) {
 const InstructionStarterKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension) =>
-      extension.name === "link"
+      extension instanceof Mark && extension.name === "link"
         ? extension.extend({
+            addAttributes() {
+              return {
+                ...this.parent?.(),
+                title: {
+                  default: null,
+                  parseHTML: (element) => element.getAttribute("title"),
+                },
+              };
+            },
             renderMarkdown(node, helpers) {
               const href = String(node.attrs?.href ?? "");
               const destination = /[()\s]/.test(href)
                 ? `<${href.replaceAll("<", "%3C").replaceAll(">", "%3E")}>`
                 : href;
-              return `[${helpers.renderChildren(node)}](${destination})`;
+              const title = String(node.attrs?.title ?? "")
+                .replaceAll("&", "&amp;")
+                .replaceAll("\\", "\\\\")
+                .replaceAll('"', '\\"')
+                .replaceAll("\r", "&#13;")
+                .replaceAll("\n", "&#10;");
+              return `[${helpers.renderChildren(node)}](${destination}${title ? ` "${title}"` : ""})`;
             },
           })
         : extension,

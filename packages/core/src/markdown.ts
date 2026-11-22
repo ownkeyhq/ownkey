@@ -10,6 +10,10 @@ export function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function escapeHtmlPreservingEntities(value: string): string {
+  return escapeHtml(value).replace(/&amp;((?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/gi, "&$1");
+}
+
 const emailStyles = {
   p: "margin:0 0 6px",
   ol: "margin:0 0 6px;padding-left:20px",
@@ -35,10 +39,7 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
       .map((token, index) => {
         switch (token.type) {
           case "text":
-            return textWithBreaks(token.text).replace(
-              /&amp;((?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/gi,
-              "&$1",
-            );
+            return escapeHtmlPreservingEntities(token.text).replaceAll("\n", "<br>");
           case "escape": {
             const next = tokens[index + 1];
             const legacyNetworkPath =
@@ -57,7 +58,10 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
             if (url?.protocol !== "https:" && url?.protocol !== "mailto:") {
               return escapeHtml(token.raw);
             }
-            return `<a href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank"${style("a")}>${inline(token.tokens ?? [])}</a>`;
+            const title = token.title
+              ? ` title="${escapeHtmlPreservingEntities(token.title)}"`
+              : "";
+            return `<a href="${escapeHtml(url.href)}"${title} rel="noopener noreferrer" target="_blank"${style("a")}>${inline(token.tokens ?? [])}</a>`;
           }
           default:
             return textWithBreaks(token.raw);
