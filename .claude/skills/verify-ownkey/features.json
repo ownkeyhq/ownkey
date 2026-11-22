@@ -653,6 +653,7 @@
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -677,6 +678,7 @@
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -739,6 +741,7 @@
       "proof": "tr:has-text(\"Verification Studio for Independent\") >> text=\"Polar · Test\"",
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -760,6 +763,7 @@
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -780,6 +784,7 @@
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -798,11 +803,12 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^Polar · Test\\.?$/] >> text=\"Webhook secret\"",
-        "role=dialog[name=/^Polar · Test\\.?$/] >> text=/Ownkey recorded a tax-inclusive default/"
+        "role=dialog[name=/^Polar · Test\\. Checkout for Verification Studio/] >> text=\"Webhook secret\"",
+        "role=dialog[name=/^Polar · Test\\./] >> text=/Ownkey recorded a tax-inclusive default/"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -823,6 +829,7 @@
       "proof": "role=dialog >> role=alert >> text=\"Something went wrong. Try again.\"",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
@@ -841,7 +848,274 @@
       "proof": "button[disabled][title^=\"View only.\"]:has-text(\"Test connection\")",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "apps/web/src/dashboard/screens/price-warning.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "brand-edit",
+      "title": "Edit a brand field from its row and see the saved value",
+      "path": "/settings/brands?id=brd_verifyworkshop",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:text-is(\"Sender name\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Sender name\"s]",
+          "value": "Workshop Support"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "wait": "role=dialog >> div:has(> dt:text-is(\"Sender name\")) >> text=\"Workshop Support\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> div:has(> dt:text-is(\"Sender name\")) >> text=\"Workshop Support\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
+        "apps/web/src/dashboard/kit/drawer.tsx",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "brand-add-invalid",
+      "title": "Add brand keeps the input and shows an invalid account URL beside the field",
+      "path": "/settings/brands",
+      "route": "/settings/brands",
+      "url": "^/settings/brands$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Add brand\"s] >> nth=0"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify Draft Brand"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Account URL\"s]",
+          "value": "http://example.test/account"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add brand\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=alert >> text=\"Enter an HTTPS address such as https://example.com/account.\"",
+        "role=dialog >> input[name=\"account_url\"][aria-invalid=\"true\"]",
+        "role=dialog >> input[name=\"slug\"][value=\"verify-draft-brand\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
+        "apps/web/src/dashboard/kit/drawer.tsx",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "brand-edit-support",
+      "title": "Support sees the brand Edit actions disabled",
+      "path": "/settings/brands?id=brd_verifyworkshop",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Edit\") >> nth=0",
+        "button[disabled][title^=\"View only.\"]:has-text(\"Add brand\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-form.tsx",
+        "apps/web/src/dashboard/kit/drawer.tsx",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "connection-add-delete",
+      "title": "Add a Polar connection, open it, then delete it",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Add connection\"s] >> nth=0"
+        },
+        {
+          "fill": "role=dialog >> label:has-text(\"Organization access token\") + input",
+          "value": "polar_oat_verify_synthetic_token_0001"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Organization ID\"s]",
+          "value": "00000000-0000-4000-8000-0000000000aa"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add connection\"s]"
+        },
+        {
+          "wait": "role=dialog[name=/^Polar\\. Verification Studio/] >> text=\"Access token\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete connection\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Delete connection\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "hidden": "role=dialog"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connection-delete-in-use",
+      "title": "A refused delete explains it and offers Set closed",
+      "path": "/settings/connections?id=con_verifypolar",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete connection\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Delete connection\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=alert >> text=\"This connection is in use. Set it closed instead.\""
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Set closed\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Change state\"s]",
+        "role=dialog >> input[type=radio][value=\"closed\"]:checked"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connection-replace-key",
+      "title": "Replace a Lemon Squeezy API key without showing it",
+      "path": "/settings/connections?id=con_verifylemon",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:text-is(\"API key\")) >> role=button[name=\"Replace\"s]"
+        },
+        {
+          "fill": "role=dialog >> label:has-text(\"New API key\") + input",
+          "value": "verify-synthetic-lemon-api-key-0001"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=status >> text=\"API key replaced.\"",
+        "role=dialog >> div:has(> dt:text-is(\"API key\")) >> text=\"Set\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connection-state",
+      "title": "Set a closing date on a legacy connection",
+      "path": "/settings/connections?id=con_verifylemon",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:text-is(\"State\")) >> role=button[name=\"Change\"s]"
+        },
+        {
+          "fill": "role=dialog >> input[type=date]",
+          "value": "2027-03-31"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save state\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=status >> text=\"State saved.\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> div:has(> dt:text-is(\"Stops charging on\")) >> text=\"Mar 31, 2027\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connections-support",
+      "title": "Support sees connection writes disabled",
+      "path": "/settings/connections?id=con_verifylemon",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "steps": [],
+      "proof": [
+        "button[disabled][title^=\"View only.\"]:has-text(\"Add connection\")",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Replace\") >> nth=0"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
@@ -856,7 +1130,7 @@
       "url": "^/settings/api-keys$",
       "steps": [],
       "proof": [
-        "tr:has-text(\"Fixture read key\") >> text=\"Read\"",
+        "tr:has-text(\"Fixture read key\") >> text=\"Read only\"",
         "tr:has-text(\"Fixture read key\") >> text=\"Never\""
       ],
       "code": [
@@ -981,6 +1255,43 @@
         "apps/web/src/dashboard/screens/settings/api-keys.tsx",
         "apps/web/src/dashboard/auth/session-state.ts",
         "apps/worker/src/web.ts",
+        "packages/core/src/ops/api-keys.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "api-keys-revoked",
+      "title": "A revoked key leaves the active list and shows under the revoked toggle",
+      "path": "/settings/api-keys?id=apk_verifyread",
+      "route": "/settings/api-keys",
+      "url": "^/settings/api-keys$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Revoke key\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Revoke key\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Close\"s]"
+        },
+        {
+          "hidden": "role=dialog"
+        },
+        {
+          "click": "role=button[name=/^Show \\d+ revoked keys?$/]"
+        }
+      ],
+      "proof": [
+        "role=button[name=\"Hide revoked keys\"s][expanded=true]",
+        "tr:has-text(\"Fixture read key\") >> role=cell >> nth=1"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/api-keys.tsx",
         "packages/core/src/ops/api-keys.ts"
       ],
       "role": "owner",
