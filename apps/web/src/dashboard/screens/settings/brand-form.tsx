@@ -279,7 +279,11 @@ export function BrandForm(props: BrandFormProps) {
     name: keyof typeof maxLengths,
     label: string,
     help?: string,
-    { mono, type = "text" }: { mono?: boolean; type?: "text" | "email" } = {},
+    {
+      mono,
+      placeholder,
+      type = "text",
+    }: { mono?: boolean; placeholder?: string | undefined; type?: "text" | "email" } = {},
   ) {
     return (
       <Field label={label} help={help} error={fieldErrors[name]}>
@@ -291,6 +295,7 @@ export function BrandForm(props: BrandFormProps) {
             className={mono ? "font-mono" : undefined}
             data-autofocus={focus === name || undefined}
             value={draft[name]}
+            placeholder={placeholder}
             maxLength={maxLengths[name]}
             readOnly={busy}
             onChange={(event) => change(name, event.target.value)}
@@ -302,6 +307,7 @@ export function BrandForm(props: BrandFormProps) {
 
   const preview = draft.logo_url.trim();
   const primary = draft.primary.trim();
+  const brandName = draft.name.trim() || brand?.name;
   const fields = (
     <div className="grid gap-5 wrap-anywhere">
       {field("name", "Name", "Shown to buyers in emails and on the account page.")}
@@ -360,7 +366,12 @@ export function BrandForm(props: BrandFormProps) {
         )}
       </Field>
       <p className="mt-2 text-[13px] font-medium text-muted">Email</p>
-      {field("from_name", "Sender name", "Emails show the brand name as the sender.")}
+      {field(
+        "from_name",
+        "Sender name",
+        `Shown as the From name on emails to buyers. Leave empty to use the brand name${brandName ? `, ${brandName}` : ""}.`,
+        { placeholder: brandName },
+      )}
       {field("from_email", "Reply-to address", "Buyers' replies to license emails go here.", {
         type: "email",
       })}
