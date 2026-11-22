@@ -726,11 +726,11 @@
           "click": "role=option[name=\"Custom dates\"s]"
         },
         {
-          "fill": "label:text-is(\"From\") + input",
+          "fill": "label:has-text(\"From\") > input",
           "value": "2000-01-01"
         },
         {
-          "fill": "label:text-is(\"To\") + input",
+          "fill": "label:has-text(\"To\") > input",
           "value": "2000-01-31"
         },
         {
@@ -742,8 +742,8 @@
       ],
       "proof": [
         "role=combobox[name=\"Period\"s] >> text=\"Custom dates\"",
-        "label:text-is(\"From\") + input[value=\"2000-01-01\"]",
-        "label:text-is(\"To\") + input[value=\"2000-01-31\"]",
+        "label:has-text(\"From\") > input[value=\"2000-01-01\"]",
+        "label:has-text(\"To\") > input[value=\"2000-01-31\"]",
         "text=\"No payments match\""
       ],
       "code": [

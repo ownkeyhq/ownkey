@@ -1,13 +1,12 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useId } from "react";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
 import {
   Button,
   Empty,
-  Field,
-  Input,
   Page,
   providerName,
   Select,
@@ -43,6 +42,7 @@ export function Payments() {
   const preset = paymentPeriods.find(({ value }) => value === period);
   const custom = from !== undefined || to !== undefined;
   const dateError = from && to && to < from ? "The end date must be on or after the start." : null;
+  const dateErrorId = useId();
   const list = useInfiniteQuery({
     queryKey: ["payments.list", "pages", { brand, provider, period, from, to }],
     enabled: filterReady && !dateError,
@@ -103,37 +103,40 @@ export function Payments() {
           value={custom ? "custom" : (period ?? "all")}
           onChange={setPeriod}
         />
-        {custom ? (
-          <div className="flex flex-wrap gap-2">
-            {(["from", "to"] as const).map((key) => (
-              <Field
+        {custom
+          ? (["from", "to"] as const).map((key) => (
+              <label
                 key={key}
-                label={key === "from" ? "From" : "To"}
-                error={key === "to" ? dateError : null}
+                className="inline-flex h-9 items-center gap-2 rounded-input border border-border pr-2 pl-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary aria-invalid:border-danger"
+                aria-invalid={key === "to" && dateError ? true : undefined}
               >
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="date"
-                    className="h-9 min-h-0 w-fit py-0"
-                    value={(key === "from" ? from : to) ?? ""}
-                    onChange={(event) => {
-                      const value = event.target.value || undefined;
-                      void navigate({
-                        search: (previous) => ({
-                          ...previous,
-                          id: undefined,
-                          period: undefined,
-                          [key]: value,
-                        }),
-                        replace: true,
-                      });
-                    }}
-                  />
-                )}
-              </Field>
-            ))}
-          </div>
+                <span className="text-muted">{key === "from" ? "From" : "To"}</span>
+                <input
+                  type="date"
+                  className="bg-transparent tabular-nums outline-none"
+                  aria-invalid={key === "to" && dateError ? true : undefined}
+                  aria-describedby={key === "to" && dateError ? dateErrorId : undefined}
+                  value={(key === "from" ? from : to) ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value || undefined;
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        id: undefined,
+                        period: undefined,
+                        [key]: value,
+                      }),
+                      replace: true,
+                    });
+                  }}
+                />
+              </label>
+            ))
+          : null}
+        {dateError ? (
+          <p id={dateErrorId} role="alert" className="ok-error basis-full">
+            {dateError}
+          </p>
         ) : null}
       </div>
       {providersFailed?.error ? (
