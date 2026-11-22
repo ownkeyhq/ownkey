@@ -1,0 +1,105 @@
+@import "tailwindcss" source("./");
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "../shared/base.css" layer(base);
+
+:root {
+  --bg: #ffffff;
+  --fg: #0b0b0c;
+  --muted: #6b6b73;
+  --border: #e6e6e9;
+  --plate: #f4f4f5;
+  --frame: #ffffff;
+  --subtle: #f7f7f8;
+  --hover: #f4f4f5;
+  --primary: #0b0b0c;
+  --primary-fg: #ffffff;
+  --ok: #137a3d;
+  --warn: #9a5b00;
+  --danger: #c4232d;
+  --scrim: rgb(11 11 12 / 0.16);
+  --font:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --page-pad: 40px;
+  --page-top: 48px;
+  --gap-section: 48px;
+  --row-pad: 13px;
+  --stat-size: 36px;
+  --title-size: 30px;
+  --bg-subtle: var(--subtle);
+  --text: var(--fg);
+  --text-muted: var(--muted);
+  --accent: var(--primary);
+  --accent-text: var(--primary-fg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0a0b;
+    --fg: #f4f4f5;
+    --muted: #9b9ba3;
+    --border: #26262b;
+    --plate: #121214;
+    --frame: #18181b;
+    --subtle: #1c1c1f;
+    --hover: #232327;
+    --primary: #f4f4f5;
+    --primary-fg: #0b0b0c;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --danger: #ff6b6b;
+    --scrim: rgb(0 0 0 / 0.5);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-plate: var(--plate);
+  --color-frame: var(--frame);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-scrim: var(--scrim);
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --radius-input: 10px;
+  --radius-frame: 12px;
+}
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font: 400 14px / 1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  strong,
+  b,
+  th,
+  legend,
+  label {
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+:is(.sign-in-page, .shell) .wordmark {
+  font-weight: 500;
+}

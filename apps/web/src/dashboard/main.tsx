@@ -1,4 +1,4 @@
-import "../shared/base.css";
+import "./styles.css";
 import "./dashboard.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

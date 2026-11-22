@@ -240,6 +240,46 @@ describe("rule-17: seller signup links", () => {
   });
 });
 
+describe("dashboard URLs", () => {
+  it.each(["/", "/customers", "/settings/api-keys?id=x"])(
+    "serves the dashboard with config at %s with signup disabled",
+    async (path) => {
+      const response = await request(path, undefined, env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/html");
+      expect(await response.text()).toContain(
+        '<script id="ownkey-config" type="application/json">',
+      );
+    },
+  );
+
+  it("keeps the signed-out response as JSON", async () => {
+    const response = await request("/app/me", undefined, env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: { code: "signed_out", message: "Sign in" } });
+  });
+
+  it("does not serve the dashboard on the API origin", async () => {
+    const response = await request("/customers", undefined, env, {}, env.API_ORIGIN);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "not_found" } });
+  });
+
+  it.each(["/health", "/v1/products", "/openapi.json"])(
+    "keeps %s on the app origin out of the dashboard",
+    async (path) => {
+      const response = await request(path, undefined, env);
+      expect(response.headers.get("content-type") ?? "").toContain("application/json");
+    },
+  );
+
+  it("leaves missing assets as 404", async () => {
+    const response = await request("/assets/missing.js", undefined, env);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type") ?? "").not.toContain("text/html");
+  });
+});
+
 describe("seller signup failure paths", () => {
   it.each(["", "{", "null", JSON.stringify({ email: "wrong", seller_name: " " })])(
     "refuses an invalid request body %#",

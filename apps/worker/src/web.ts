@@ -114,6 +114,18 @@ const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
 const apiKeySessionFreshnessMs = 15 * 60 * 1000;
 
+const dashboard = async (c: Context<AppEnv>) => {
+  const enabled = signupEnabled(c.env);
+  const signup = c.req.path === "/signup" || c.req.path === "/signup/confirm";
+  if (signup && !enabled) return notFound(c);
+  return page(
+    c,
+    "/dashboard.html",
+    { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
+    "'none'",
+  );
+};
+
 export function mountWeb(app: Hono<AppEnv>): void {
   app.get("/embed.js", async (c) => {
     if (!onApi(c)) return notFound(c);
@@ -164,20 +176,6 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
   mountRest(app, purchaseRegistry, "public");
   mountRest(app, purchaseRegistry, "customer");
-
-  const dashboard = async (c: Context<AppEnv>) => {
-    const enabled = signupEnabled(c.env);
-    if (!onApp(c) || (c.req.path !== "/" && !enabled)) return notFound(c);
-    return page(
-      c,
-      "/dashboard.html",
-      { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
-      "'none'",
-    );
-  };
-  app.get("/", dashboard);
-  app.get("/signup", dashboard);
-  app.get("/signup/confirm", dashboard);
 
   for (const op of signupRegistry.values()) {
     app.post(op.http.path, async (c) => {
@@ -330,5 +328,20 @@ export function mountWeb(app: Hono<AppEnv>): void {
       if (error instanceof Refusal) return refusal(c, error);
       throw error;
     }
+  });
+}
+
+export function mountDashboardPages(app: Hono<AppEnv>): void {
+  app.get("*", (c, next) => {
+    const path = c.req.path;
+    if (
+      !onApp(c) ||
+      path.startsWith("/app/") ||
+      path.startsWith("/assets/") ||
+      path.startsWith("/embed-test/")
+    ) {
+      return next();
+    }
+    return dashboard(c);
   });
 }
