@@ -3,7 +3,6 @@ import type { OpName, Output } from "@ownkey/sdk";
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
 import type { operations } from "../../../../packages/sdk/src/openapi.ts";
 import { ApiError, parseResponse } from "../shared/errors.ts";
-import { handleError } from "./query.ts";
 
 export type { Output };
 
@@ -104,9 +103,6 @@ export async function upload<N extends UploadOpName>(
     return (await parseResponse(
       new Response(xhr.responseText || null, { status: xhr.status }),
     )) as Output<N>;
-  } catch (error) {
-    handleError(error);
-    throw error;
   } finally {
     signal?.removeEventListener("abort", abort);
   }

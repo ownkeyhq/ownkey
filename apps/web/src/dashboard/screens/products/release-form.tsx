@@ -1,4 +1,5 @@
-import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
+import { useBlocker } from "@tanstack/react-router";
+import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import { type Output, op, upload } from "../../api.ts";
@@ -19,8 +20,8 @@ import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { formatBytes } from "./format-bytes.ts";
 import {
-  clearMissingReplacements,
   type FileErrors,
+  matchesUploadSettings,
   nextUploadStep,
   type QueuedFile,
   replacementTargets,
@@ -51,11 +52,6 @@ function refreshReleases() {
   });
 }
 
-function confirmLeaving(event: BeforeUnloadEvent) {
-  event.preventDefault();
-  event.returnValue = true;
-}
-
 async function sendFile(
   product: string,
   release: UploadRelease,
@@ -65,22 +61,17 @@ async function sendFile(
   onProgress: (loaded: number) => void,
 ) {
   try {
-    window.addEventListener("beforeunload", confirmLeaving);
-    try {
-      await upload(
-        "releases.addAsset",
-        {
-          release: release.id,
-          filename: file.name,
-          ...(file.planIds ? { plan_ids: file.planIds } : {}),
-          ...(replaces ? { replaces } : {}),
-        },
-        file.file,
-        { signal, onProgress },
-      );
-    } finally {
-      window.removeEventListener("beforeunload", confirmLeaving);
-    }
+    await upload(
+      "releases.addAsset",
+      {
+        release: release.id,
+        filename: file.name,
+        ...(file.planIds ? { plan_ids: file.planIds } : {}),
+        ...(replaces ? { replaces } : {}),
+      },
+      file.file,
+      { signal, onProgress },
+    );
   } catch (error) {
     const retried = file.status.state === "failed" || file.status.state === "canceled";
     if (!retried || !(error instanceof ApiError) || error.status !== 409) throw error;
@@ -96,7 +87,14 @@ async function sendFile(
       const sha256 = Array.from(new Uint8Array(hash), (byte) =>
         byte.toString(16).padStart(2, "0"),
       ).join("");
-      if (sha256 === asset.sha256) return;
+      if (sha256 === asset.sha256) {
+        if (matchesUploadSettings(asset, file.planIds, replaces ?? null)) return;
+        throw new ApiError(
+          409,
+          error.code,
+          "This file is already uploaded with other download settings. Change them back, or remove the file.",
+        );
+      }
     }
     throw new ApiError(
       409,
@@ -137,12 +135,12 @@ export function ReleaseForm({
   const picker = useRef<HTMLInputElement>(null);
   const fileId = useRef(0);
   const active = useRef<AbortController | null>(null);
+  const unconfirmedVersions = useRef(new Set<string>());
   const needsRefresh = useRef(false);
 
   useEffect(
     () => () => {
       active.current?.abort();
-      window.removeEventListener("beforeunload", confirmLeaving);
       if (needsRefresh.current) void refreshReleases();
     },
     [],
@@ -151,6 +149,17 @@ export function ReleaseForm({
   const { files, release, phase } = queue;
   const isUploading = phase === "uploading";
   const busy = phase === "creating" || isUploading || phase === "moving";
+  const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
+  const blockNavigation = phase === "creating" || phase === "moving" || canCancelUpload;
+  useBlocker({
+    shouldBlockFn: useCallback(() => {
+      if (!window.confirm("Files are still uploading. Leave and stop the upload?")) return true;
+      active.current?.abort();
+      return false;
+    }, []),
+    enableBeforeUnload: blockNavigation,
+    disabled: !blockNavigation,
+  });
   const targets = replacementTargets(files, assets);
   const fileErrors = validateUploadFiles(files, assets, new Set(plans.map(({ id }) => id)));
   const needsPlans = files.some(({ status }) => status.state !== "uploaded") && !plansQuery.data;
@@ -160,7 +169,7 @@ export function ReleaseForm({
   function editFiles(edit: (files: QueuedFile[]) => QueuedFile[]) {
     setQueue((current) => ({
       ...current,
-      files: clearMissingReplacements(edit(current.files), assets),
+      files: edit(current.files),
     }));
   }
 
@@ -194,12 +203,37 @@ export function ReleaseForm({
         switch (step.step) {
           case "create": {
             update({ ...current, phase: "creating" });
-            const created = await create.mutateAsync({
-              product,
-              version: submittedVersion,
-              channel: step.channel,
-              notes: notes.trim() || null,
-            });
+            let created: Release;
+            try {
+              created = await create.mutateAsync({
+                product,
+                version: submittedVersion,
+                channel: step.channel,
+                notes: notes.trim() || null,
+              });
+            } catch (failure) {
+              if (failure instanceof TypeError) unconfirmedVersions.current.add(submittedVersion);
+              if (
+                !(failure instanceof ApiError) ||
+                failure.status !== 409 ||
+                !unconfirmedVersions.current.has(submittedVersion)
+              ) {
+                throw failure;
+              }
+              signal.throwIfAborted();
+              const { releases } = await op("releases.list", { product }).catch(
+                (error: unknown) => {
+                  handleError(error);
+                  throw error;
+                },
+              );
+              signal.throwIfAborted();
+              const saved = releases.find(({ version }) => version === submittedVersion);
+              if (!saved || saved.assets.length > 0 || saved.channel !== step.channel)
+                throw failure;
+              created = saved;
+              setNotes(saved.notes ?? "");
+            }
             needsRefresh.current = true;
             update({ ...current, release: created });
             break;
@@ -256,11 +290,12 @@ export function ReleaseForm({
             return;
         }
       }
-      update({ ...current, phase: "stopped" });
     } catch (failure) {
       if (signal.aborted) return;
       if (current.phase === "moving") {
         setError("The files are uploaded, but the release is still on beta. Try again.");
+      } else if (current.phase === "creating" && failure instanceof TypeError) {
+        setError("The release may not be saved. Check your connection and try again.");
       } else if (failure instanceof ApiError && failure.status === 409) {
         setVersionError(`This product already has version ${submittedVersion}.`);
       } else if (
@@ -275,12 +310,12 @@ export function ReleaseForm({
       }
       update({ ...current, phase: "stopped" });
     } finally {
+      if (signal.aborted && current.phase !== "stopped") update({ ...current, phase: "stopped" });
       active.current = null;
     }
   }
 
   const stopped = phase === "stopped" && release !== undefined;
-  const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
   const uploadedCount = files.filter(({ status }) => status.state === "uploaded").length;
   const action = stopped
     ? next.step === "move"
@@ -304,7 +339,7 @@ export function ReleaseForm({
             ? fileLead +
               (existing.channel === "stable"
                 ? " Sites are offered each file as soon as it is uploaded."
-                : "")
+                : " The release stays on beta until you move it to stable.")
             : `${stableVersion ? `Stable is on ${stableVersion}.` : "No stable release yet."} ${fileLead}`}
         </span>
       }
@@ -592,6 +627,11 @@ function FileRow({
                 onChange={(event) => change({ replacement: event.target.value })}
               >
                 <option value="">Nothing, an extra file</option>
+                {file.replacement && !targets.has(file.replacement) ? (
+                  <option value={file.replacement} disabled>
+                    Choose a file
+                  </option>
+                ) : null}
                 {Array.from(targets, ([id, name]) => (
                   <option key={id} value={id}>
                     {name}

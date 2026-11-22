@@ -43,11 +43,16 @@ export function replacementTargets(files: QueuedFile[], assets: Asset[]) {
   ]);
 }
 
-export function clearMissingReplacements(files: QueuedFile[], assets: Asset[]) {
-  const targets = replacementTargets(files, assets);
-  return files.map((file) =>
-    file.replacement && !targets.has(file.replacement) ? { ...file, replacement: "" } : file,
-  );
+export function matchesUploadSettings(
+  asset: Pick<Release["assets"][number], "plan_ids" | "replaces">,
+  planIds: QueuedFile["planIds"],
+  replaces: string | null,
+) {
+  if (asset.replaces !== replaces) return false;
+  if (asset.plan_ids === null || planIds === null) return asset.plan_ids === planIds;
+  const storedPlans = new Set(asset.plan_ids);
+  const pickedPlans = new Set(planIds);
+  return storedPlans.size === pickedPlans.size && planIds.every((id) => storedPlans.has(id));
 }
 
 export function setUploadStatus(queue: UploadQueue, id: string, status: FileStatus): UploadQueue {
