@@ -1713,6 +1713,48 @@ describe("subscription.migrated", () => {
     expect(await matches(sub.id)).toEqual(queued);
   });
 
+  it("keeps newer unassigned billing data when a conflicting migration is later resolved", async () => {
+    const { licenseId } = await importedLicense(3900);
+    const provider = "Lemon Squeezy";
+    const old = await predecessor(licenseId, provider);
+    const competitor = await lsSubscription(licenseId, "active", false);
+    const sub = subscription(ids().sub, {});
+    await deliverPolar(world.connection, event("subscription.updated", sub));
+    expect(await links(sub.id)).toEqual([{ license_id: null, migrated_from_id: null }]);
+
+    const newer = { ...sub, amount: 5900, status: "past_due", modified_at: "2027-01-01T00:00:00Z" };
+    const message = event("subscription.migrated", newer, {
+      provider,
+      provider_subscription_id: old.previousId,
+    });
+    expect((await deliverPolar(world.connection, message))?.retryMessages).toEqual([]);
+    expect(await links(sub.id)).toEqual([{ license_id: null, migrated_from_id: null }]);
+    const [queued] = await matches(sub.id);
+    expect(queued).toMatchObject({ reason: "subscription_conflict", resolved_at: null });
+
+    await env.DB.prepare(
+      "UPDATE subscriptions SET cancel_at_period_end = 1 WHERE connection_id = ? AND external_subscription_id = ?",
+    )
+      .bind(world.lsConnection, competitor)
+      .run();
+    expect(
+      (
+        await api(world.seller.admin, "POST", `/v1/match-queue/${queued.id}/resolve`, {
+          license: licenseId,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      await rows(
+        "SELECT license_id, migrated_from_id, amount, status FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+        world.connection,
+        sub.id,
+      ),
+    ).toEqual([
+      { license_id: licenseId, migrated_from_id: old.id, amount: 5900, status: "past_due" },
+    ]);
+  });
+
   it("rule-10: retries a changed snapshot and links when the competitor still will not charge", async () => {
     const { licenseId } = await importedLicense(3900);
     const provider = "Lemon Squeezy";

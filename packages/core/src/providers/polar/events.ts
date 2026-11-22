@@ -719,6 +719,12 @@ async function subscriptionMigrated(
     "subscription_conflict",
     sql`(${matchStillCurrent}) AND NOT ${alreadyLinked} AND ${renewable ? targetConflict : sql`1`}`,
   );
+  const queuedSnapshot = subscriptionSnapshot(
+    s,
+    sub,
+    sql`NULL`,
+    sql`${hasMatch} AND EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id IS NULL)`,
+  );
   const linkAllowed = sql`NOT ${hasMatch} AND (${matchStillCurrent}) AND NOT ${targetConflict}`;
   const records = renewable
     ? [
@@ -733,7 +739,7 @@ async function subscriptionMigrated(
       ]
     : [];
   return {
-    statements: [queueConflict, ...records],
+    statements: [queueConflict, queuedSnapshot, ...records],
     followUp: null,
     processedWhen: sql`${hasMatch} OR ${alreadyLinked}`,
   };
