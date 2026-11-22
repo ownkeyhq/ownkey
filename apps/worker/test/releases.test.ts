@@ -44,6 +44,61 @@ async function storedObject(id: string) {
 }
 
 describe("releases and assets", () => {
+  it("rejects REST and MCP writes during the pause and keeps buyer delivery available", async () => {
+    const rel = await release("0.9.0");
+    const existing = await upload(seller.admin, rel.id, "existing.zip", bytes("existing"));
+    expect(existing.status).toBe(200);
+    const link = await api(
+      seller.admin,
+      "POST",
+      `/v1/assets/${existing.body.id}/download-link`,
+      {},
+    );
+    expect(link.status).toBe(200);
+    const marker = "_ops/release-file-writes/paused";
+    const fence = "_ops/release-file-writes/quota-required";
+    const prefix = `${seller.sellerId}/assets/`;
+    const before = (await env.FILES.list({ prefix })).objects.map((object) => object.key);
+    expect(before).toHaveLength(1);
+    await env.FILES.put(marker, "");
+    try {
+      const rest = await upload(seller.admin, rel.id, "rest.zip", bytes("rest"));
+      expect(rest).toMatchObject({
+        status: 503,
+        body: { error: { code: "release_uploads_paused" } },
+      });
+      const mcp = await callTool(seller.admin, "releases_addAsset", {
+        release: rel.id,
+        filename: "mcp.zip",
+        content_base64: btoa("mcp"),
+      });
+      expect(mcp).toMatchObject({
+        isError: true,
+        data: { error: { code: "release_uploads_paused" } },
+      });
+      const list = await api(seller.read, "GET", `/v1/releases?product=${catalog.product.id}`);
+      expect(list.body.releases).toContainEqual(
+        expect.objectContaining({
+          id: rel.id,
+          assets: [expect.objectContaining({ filename: "existing.zip" })],
+        }),
+      );
+      expect((await env.FILES.list({ prefix })).objects.map((object) => object.key)).toEqual(
+        before,
+      );
+      const download = await SELF.fetch(link.body.url);
+      expect(download.status).toBe(200);
+      expect(await download.text()).toBe("existing");
+      await env.FILES.put(fence, "");
+      await env.FILES.delete(marker);
+      const resumed = await upload(seller.admin, rel.id, "rest.zip", bytes("rest"));
+      expect(resumed.status).toBe(200);
+      expect(await (await storedObject(resumed.body.id))?.text()).toBe("rest");
+    } finally {
+      await env.FILES.delete([marker, fence]);
+    }
+  });
+
   it("stores an upload once with its sha256 and a readable object", async () => {
     const rel = await release("1.0.0");
     const zip = bytes("zip one");

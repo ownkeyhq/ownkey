@@ -21,6 +21,7 @@ import {
   runPayments,
   runSubscriptions,
 } from "../providers/lemonsqueezy/import-keys";
+import { withQuotaFileWrite } from "../releases/quota";
 import { lemonSqueezyFor } from "./connections";
 
 const runners: Record<
@@ -163,52 +164,9 @@ export const importOps = [
     http: { method: "POST", path: "/v1/imports/lemonsqueezy/run" },
     handler: async (ctx, input) => {
       const s = await session(ctx, input);
-      const runs: z.input<typeof runOut>[] = [];
-      // A rerun opens a run for every requested part at once, so the calls that continue it
-      // find them running instead of the previous runs done.
-      if (input.rerun) for (const p of ordered(input.parts)) await openRun(s, p);
-      for (const p of ordered(input.parts)) {
-        const [last] = await ctx.db
-          .select()
-          .from(importRuns)
-          .where(and(eq(importRuns.connectionId, s.connection.id), eq(importRuns.part, p)))
-          .orderBy(desc(importRuns.startedAt), desc(importRuns.id))
-          .limit(1);
-        if (last?.status === "done" && !input.rerun) {
-          runs.push(toRun(last));
-          continue;
-        }
-        const run = await openRun(s, p);
-        const counts: Counts = { ...run.counts };
-        const report = (run.report as Report | null) ?? { unmapped: [], unplaced: [], failed: [] };
-        const runPart = runners[p];
-        if (p === "files") {
-          report.unplaced = [];
-          report.failed = [];
-          delete report.rate_limited;
-        }
-        if (p === "catalog") {
-          for (const name of Object.keys(counts)) delete counts[name];
-          report.unmapped = [];
-        }
-        let finished = false;
-        try {
-          finished = await runPart(s, counts, report, run);
-          if (p === "files") {
-            counts.files_failed = report.failed.length;
-            counts.files_unplaced = report.unplaced.length;
-          }
-          await closeRun(s, run.id, counts, report, finished, null);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          await closeRun(s, run.id, counts, report, false, message);
-          throw error;
-        }
-        const [row] = await ctx.db.select().from(importRuns).where(eq(importRuns.id, run.id));
-        if (row) runs.push(toRun(row));
-        if (!finished) return { done: false, wait_seconds: s.waitSeconds, runs };
-      }
-      return { done: true, wait_seconds: null, runs };
+      const wanted = ordered(input.parts);
+      const run = () => runImport(s, wanted, input.rerun);
+      return wanted.includes("files") ? withQuotaFileWrite(ctx, run) : run();
     },
   }),
   defineOp({
@@ -235,3 +193,53 @@ export const importOps = [
     },
   }),
 ];
+
+async function runImport(s: Session, wanted: Part[], rerun: boolean) {
+  const { ctx } = s;
+  const runs: z.input<typeof runOut>[] = [];
+  // A rerun opens a run for every requested part at once, so the calls that continue it
+  // find them running instead of the previous runs done.
+  if (rerun) for (const p of wanted) await openRun(s, p);
+  for (const p of wanted) {
+    const [last] = await ctx.db
+      .select()
+      .from(importRuns)
+      .where(and(eq(importRuns.connectionId, s.connection.id), eq(importRuns.part, p)))
+      .orderBy(desc(importRuns.startedAt), desc(importRuns.id))
+      .limit(1);
+    if (last?.status === "done" && !rerun) {
+      runs.push(toRun(last));
+      continue;
+    }
+    const run = await openRun(s, p);
+    const counts: Counts = { ...run.counts };
+    const report = (run.report as Report | null) ?? { unmapped: [], unplaced: [], failed: [] };
+    const runPart = runners[p];
+    if (p === "files") {
+      report.unplaced = [];
+      report.failed = [];
+      delete report.rate_limited;
+    }
+    if (p === "catalog") {
+      for (const name of Object.keys(counts)) delete counts[name];
+      report.unmapped = [];
+    }
+    let finished = false;
+    try {
+      finished = await runPart(s, counts, report, run);
+      if (p === "files") {
+        counts.files_failed = report.failed.length;
+        counts.files_unplaced = report.unplaced.length;
+      }
+      await closeRun(s, run.id, counts, report, finished, null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await closeRun(s, run.id, counts, report, false, message);
+      throw error;
+    }
+    const [row] = await ctx.db.select().from(importRuns).where(eq(importRuns.id, run.id));
+    if (row) runs.push(toRun(row));
+    if (!finished) return { done: false, wait_seconds: s.waitSeconds, runs };
+  }
+  return { done: true, wait_seconds: null, runs };
+}

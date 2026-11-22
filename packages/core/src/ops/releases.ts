@@ -11,7 +11,7 @@ import {
   chooseTargetAsset,
   visibleTo,
 } from "../releases/choose";
-import { storageUsage } from "../releases/quota";
+import { storageUsage, withQuotaFileWrite } from "../releases/quota";
 import { compareVersions, isVersion } from "../releases/semver";
 import { type NewAsset, storeAsset } from "../releases/store";
 import type { Db, OpContext } from "./context";
@@ -309,7 +309,7 @@ async function checkPlans(ctx: OpContext, productId: string, planIds: string[]):
 }
 
 export async function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
-  const assetId = await storeAsset(ctx, asset);
+  const assetId = await withQuotaFileWrite(ctx, () => storeAsset(ctx, asset));
   await purgeLatest(ctx, asset.release.productId);
   const [row] = await ctx.db.select().from(releaseAssets).where(eq(releaseAssets.id, assetId));
   if (!row) throw new Error("asset vanished after insert");

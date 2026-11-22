@@ -16,6 +16,7 @@
     "/settings/api-keys",
     "/signup",
     "/signup/confirm",
+    "/account/:brand",
     "*"
   ],
   "omit": {
@@ -41,6 +42,166 @@
     "apps/worker/migrations/**"
   ],
   "features": [
+    {
+      "route": "/products",
+      "path": "/products?id=prd_verifyblocks",
+      "url": "^/products\\?id=prd_verifyblocks$",
+      "id": "forced-colors-popover",
+      "title": "Give the instructions formatting popover a system outline",
+      "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "Unpack the archive."
+        },
+        {
+          "press": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "Shift+Home"
+        },
+        {
+          "outline": "role=group[name=\"Install formatting\"s]"
+        }
+      ],
+      "proof": "role=group[name=\"Install formatting\"s] >> role=button[name=\"Bold\"s]",
+      "role": "owner",
+      "code": ["apps/web/src/dashboard/screens/products/instruction-editor.tsx"],
+      "forcedColors": "active",
+      "seller": "full"
+    },
+    {
+      "route": "/customers",
+      "path": "/customers?id=cus_verify01",
+      "url": "^/customers\\?id=cus_verify01$",
+      "id": "forced-colors-menu",
+      "title": "Give the license actions menu a system outline",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "outline": "role=menu"
+        }
+      ],
+      "proof": "role=menu >> role=menuitem[name=\"Disable license\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "apps/web/src/dashboard/components/ui/dropdown-menu.tsx"
+      ],
+      "forcedColors": "active",
+      "seller": "full"
+    },
+    {
+      "route": "/customers",
+      "path": "/customers?id=cus_verify01",
+      "url": "^/customers\\?id=cus_verify01$",
+      "id": "forced-colors-dialog",
+      "title": "Give the confirmation dialog a system outline",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Disable license\"s]"
+        },
+        {
+          "outline": "role=alertdialog[name=\"Disable this license?\"s]"
+        }
+      ],
+      "proof": "role=alertdialog[name=\"Disable this license?\"s] >> text=\"Sites stop getting updates and new activations are refused.\"",
+      "role": "owner",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "apps/web/src/dashboard/components/ui/alert-dialog.tsx"
+      ],
+      "forcedColors": "active",
+      "seller": "full"
+    },
+    {
+      "route": "/customers",
+      "path": "/customers?id=cus_verify01",
+      "url": "^/customers\\?id=cus_verify01$",
+      "id": "forced-colors-drawer",
+      "title": "Give the customer drawer a system outline",
+      "steps": [
+        {
+          "outline": "role=dialog[name=/^Buyer 01\\.?$/]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"VERIFY-DEMO-01\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "apps/web/src/dashboard/components/ui/sheet.tsx"
+      ],
+      "forcedColors": "active",
+      "seller": "full"
+    },
+    {
+      "id": "buyer-account-site-paths",
+      "title": "Show different site paths on the same host",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccountbundle",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountbundle$",
+      "proof": ["text=\"network.example.test/editorial\"", "text=\"network.example.test/shop\""],
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/downloads/**"
+      ]
+    },
+    {
+      "id": "buyer-account-bundle-limit",
+      "title": "Count activations across products and show the limit per product",
+      "path": "/account/brd_verifystudio",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountbundle$",
+      "steps": [
+        {
+          "wait": "role=link[name=/Publisher Bundle/] >> text=\"3 sites · 2 per product\""
+        },
+        {
+          "click": "role=link[name=/Publisher Bundle/]"
+        }
+      ],
+      "proof": [
+        "section:has(h2:text-is(\"Sites\")) >> text=\"3 production sites · 2 per product\"",
+        "section:has(h2:text-is(\"Sites\")) >> text=\"studio.example.test\""
+      ],
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/downloads/**"
+      ]
+    },
+    {
+      "id": "buyer-account-lifetime-download",
+      "title": "Download the latest release after paid access ends",
+      "path": "/account/brd_verifystudio?license=lic_verifyretained",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyretained$",
+      "steps": [
+        {
+          "wait": "text=\"Expired\""
+        },
+        {
+          "download": "role=button[name=\"Download 2.4.0\"s]",
+          "filename": "retained-blocks.zip"
+        }
+      ],
+      "proof": "text=/^This license expired on /",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "apps/worker/src/web.ts",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/downloads/**"
+      ]
+    },
     {
       "id": "sign-in",
       "title": "Signed-out dashboard",

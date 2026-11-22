@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
+import { withReleaseFileWrite } from "./pause";
 
 const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
@@ -70,6 +71,10 @@ async function storageReady(d1: D1Database) {
 
 function storageUnavailable() {
   return new Refusal("storage_unavailable", "Release storage is temporarily unavailable", 503);
+}
+
+export async function withQuotaFileWrite<T>(ctx: OpContext, write: () => Promise<T>): Promise<T> {
+  return withReleaseFileWrite(ctx.files, write, (await storageReady(ctx.d1)) ? "quota" : "legacy");
 }
 
 export async function storageUsage(ctx: OpContext) {
