@@ -10,7 +10,7 @@ const product = "prd_verifybundle";
 const license = "lic_verify01";
 const key = "VERIFY-DEMO-01";
 const customerEmail = "buyer@example.test";
-const accountCustomer = "cus_verify08";
+const accountCustomer = "cus_verify52";
 const retainedAsset = "verify/retained-blocks.zip";
 const retainedZip = Buffer.from("UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", "base64");
 const crockford = "0123456789abcdefghjkmnpqrstvwxyz";

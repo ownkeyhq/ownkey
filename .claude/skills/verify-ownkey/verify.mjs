@@ -33,6 +33,7 @@ import { buyerSignInLink, seed, signInLink } from "./seed.mjs";
 const featureMap = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
 const { features, shared, routeSource, routes, omit } = featureMap;
 const buyerRoute = "/account/:brand";
+const buyerRouteSource = "apps/worker/src/web.ts";
 
 const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--port <port>]
   serve
@@ -122,11 +123,13 @@ async function map() {
     Array.from(source.matchAll(/\bpath:\s*["'](\/[^"']*)["']/g), ([, path]) => path),
   );
   if (/\bnotFoundComponent:/.test(source)) found.add("*");
-  const workerRoutes = readFileSync(join(root, "apps/worker/src/web.ts"), "utf8");
+  const workerRoutes = readFileSync(join(root, buyerRouteSource), "utf8");
   if (workerRoutes.includes(`app.get("${buyerRoute}"`)) found.add(buyerRoute);
   for (const route of found) if (!routes.includes(route)) fail(`undeclared route ${route}`);
   for (const route of routes) {
-    if (!found.has(route)) fail(`route ${route} missing from ${routeSource}`);
+    if (!found.has(route)) {
+      fail(`route ${route} missing from ${route === buyerRoute ? buyerRouteSource : routeSource}`);
+    }
     if (!features.some((entry) => entry.route === route) && !omit[route]) {
       fail(`uncovered route ${route}`);
     }
