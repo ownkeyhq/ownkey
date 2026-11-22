@@ -3,10 +3,14 @@ import type { Output } from "../../api.ts";
 type Release = Output<"releases.list">["releases"][number];
 export type UploadRelease = Pick<Release, "id" | "version" | "channel">;
 type Asset = Pick<Release["assets"][number], "id" | "filename" | "plan_ids">;
+type DownloadSettings = Pick<Release["assets"][number], "plan_ids" | "replaces">;
 
-type FileStatus =
-  | { state: "waiting" | "uploading" | "uploaded" | "canceled" }
-  | { state: "failed"; error: string; stored?: true };
+type FileStatus = { state: "waiting" | "uploading" | "uploaded" | "canceled" } | FailedUpload;
+
+type FailedUpload = { state: "failed"; error: string } & (
+  | { server: "not_stored" | "unknown" }
+  | { server: "stored"; stored: DownloadSettings }
+);
 
 export type QueuedFile = {
   id: string;
@@ -43,8 +47,15 @@ export function replacementTargets(files: QueuedFile[], assets: Asset[]) {
   ]);
 }
 
+export function canRecoverRelease(
+  release: Pick<Release, "assets" | "yanked_at" | "channel">,
+  channel: UploadRelease["channel"],
+) {
+  return release.assets.length === 0 && release.yanked_at === null && release.channel === channel;
+}
+
 export function matchesUploadSettings(
-  asset: Pick<Release["assets"][number], "plan_ids" | "replaces">,
+  asset: DownloadSettings,
   planIds: QueuedFile["planIds"],
   replaces: string | null,
 ) {
@@ -53,6 +64,24 @@ export function matchesUploadSettings(
   const storedPlans = new Set(asset.plan_ids);
   const pickedPlans = new Set(planIds);
   return storedPlans.size === pickedPlans.size && planIds.every((id) => storedPlans.has(id));
+}
+
+export function failedUpload(
+  previous: FileStatus,
+  error: string,
+  server: "not_stored" | "unknown",
+): FailedUpload {
+  if (previous.state === "failed" && previous.server !== "not_stored")
+    return { ...previous, error };
+  return { state: "failed", error, server: previous.state === "canceled" ? "unknown" : server };
+}
+
+export function keepUploadedSettings(stored: DownloadSettings, targets: Map<string, string>) {
+  return {
+    planIds: stored.plan_ids,
+    replacement: Array.from(targets).find(([, name]) => name === stored.replaces)?.[0] ?? "",
+    status: { state: "uploaded" },
+  } as const;
 }
 
 export function setUploadStatus(queue: UploadQueue, id: string, status: FileStatus): UploadQueue {
