@@ -107,26 +107,16 @@ export const productOps = [
       const brand = await findBrand(ctx, input.brand);
       const id = newId("prd");
       const instructions = input.install_instructions;
-      // Drizzle includes every declared column in INSERT. The database can omit wp_slug and kind.
-      const insert = (withKind: boolean) =>
-        unique(
-          ctx.db.run(sql`
-            INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
-              ${withKind ? sql`, kind` : sql``}
-              ${instructions == null ? sql`` : sql`, install_instructions`})
-            VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
-              ${input.key_prefix ?? null}
-              ${withKind ? sql`, 'app'` : sql``}
-              ${instructions == null ? sql`` : sql`, ${instructions}`})
-          `),
-          `A product with slug "${input.slug}" already exists`,
-        );
-      await insert(true)
-        .catch((error) => {
-          if (!isMissingProductColumn(error, "kind")) throw error;
-          return insert(false);
-        })
-        .catch(rethrowProductWriteError);
+      await unique(
+        ctx.db.run(sql`
+          INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
+            ${instructions == null ? sql`` : sql`, install_instructions`})
+          VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
+            ${input.key_prefix ?? null}
+            ${instructions == null ? sql`` : sql`, ${instructions}`})
+        `),
+        `A product with slug "${input.slug}" already exists`,
+      ).catch(rethrowProductWriteError);
       return toProduct(await findProduct(ctx, id));
     },
   }),

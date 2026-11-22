@@ -13,6 +13,11 @@ import {
 } from "./polar";
 
 it("P-F1: product operations and purchase and account reads survive the legacy column drop", async () => {
+  const legacyColumns = await env.DB.prepare(
+    "SELECT name FROM pragma_table_info('products') WHERE name IN ('kind', 'wp_slug')",
+  ).all();
+  expect(legacyColumns.results).toEqual([]);
+
   const { seller, brand, product, plan, connection } = await seedPolarWorld();
   fakeProviders();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
@@ -28,11 +33,6 @@ it("P-F1: product operations and purchase and account reads survive the legacy c
     event("order.paid", order(orderId, { subscription: subscription("sub_product_fields", {}) })),
   );
   const license = await licenseOfOrder(seller.sellerId, orderId);
-  await env.DB.batch([
-    env.DB.prepare("ALTER TABLE products DROP COLUMN kind"),
-    env.DB.prepare("ALTER TABLE products DROP COLUMN wp_slug"),
-  ]);
-
   const path = "/v1/products";
   const install_instructions = "Unpack the ZIP.";
   const patched = await api(seller.admin, "PATCH", `${path}/${product.id}`, {
