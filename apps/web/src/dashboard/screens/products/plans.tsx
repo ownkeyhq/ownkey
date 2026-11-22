@@ -10,10 +10,14 @@ import {
   Section,
   Table,
   Truncate,
+  useDrawerView,
+  WriteButton,
 } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
+import { PlanForm } from "./plan-form.tsx";
+import { ProviderPriceForm } from "./provider-price-form.tsx";
 
 type Plan = Output<"plans.list">["plans"][number];
 type Price = Plan["provider_prices"][number];
@@ -26,6 +30,7 @@ function billing(interval: Plan["interval"], count: number | null) {
 }
 
 export function ProductPlans({ product }: { product: Output<"products.get"> }) {
+  const { replace } = useDrawerView();
   const plans = useOp("plans.list", {});
   if (!plans.data) {
     return plans.error ? (
@@ -37,44 +42,72 @@ export function ProductPlans({ product }: { product: Output<"products.get"> }) {
     );
   }
 
+  const create = () => replace(<PlanForm product={product} />);
   const ownPlans = plans.data.plans.filter((plan) => plan.product_id === product.id);
   if (ownPlans.length === 0) {
-    return <Empty title="No plans yet" text="Create a plan with the CLI or the API." />;
+    return (
+      <Empty
+        title="No plans yet"
+        text="A plan sets the price, the site limit and how long updates last."
+        action={<WriteButton onClick={create}>Create plan</WriteButton>}
+      />
+    );
   }
 
-  return ownPlans.map((plan) => (
-    <Section key={plan.id} title={plan.name}>
-      <Facts
-        items={[
-          ["Type", plan.kind === "bundle" ? "Bundle" : "Single"],
-          ["Production sites", plan.activation_limit ?? "Unlimited"],
-          ["Free local and staging sites", plan.free_sites],
-          ["Billing", billing(plan.interval, plan.interval_count)],
-          ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"],
-          [
-            "Support",
-            plan.support_interval
-              ? count(plan.support_interval_count ?? 1, plan.support_interval)
-              : "No support period",
-          ],
-          [
-            "Price",
-            plan.price_amount !== null && plan.currency
-              ? formatMoney(plan.price_amount, plan.currency)
-              : "—",
-          ],
-          [
-            "Renewal price",
-            plan.renewal_amount !== null && plan.currency
-              ? formatMoney(plan.renewal_amount, plan.currency)
-              : "—",
-          ],
-        ]}
-      />
-      {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
-      <ProviderPrices prices={plan.provider_prices} brand={product.brand_id} />
-    </Section>
-  ));
+  return (
+    <div className="wrap-anywhere [&>.ok-section:nth-child(2)]:mt-0">
+      <div className="mb-4 flex justify-end">
+        <WriteButton size="sm" onClick={create}>
+          Create plan
+        </WriteButton>
+      </div>
+      {ownPlans.map((plan) => (
+        <Section
+          key={plan.id}
+          title={plan.name}
+          aside={
+            <WriteButton
+              variant="ghost"
+              size="sm"
+              onClick={() => replace(<PlanForm product={product} plan={plan} />)}
+            >
+              Edit
+            </WriteButton>
+          }
+        >
+          <Facts
+            items={[
+              ["Type", plan.kind === "bundle" ? "Bundle" : "Single"],
+              ["Production sites", plan.activation_limit ?? "Unlimited"],
+              ["Free local and staging sites", plan.free_sites],
+              ["Billing", billing(plan.interval, plan.interval_count)],
+              ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"],
+              [
+                "Support",
+                plan.support_interval
+                  ? count(plan.support_interval_count ?? 1, plan.support_interval)
+                  : "No support period",
+              ],
+              [
+                "Price",
+                plan.price_amount !== null && plan.currency
+                  ? formatMoney(plan.price_amount, plan.currency)
+                  : "—",
+              ],
+              [
+                "Renewal price",
+                plan.renewal_amount !== null && plan.currency
+                  ? formatMoney(plan.renewal_amount, plan.currency)
+                  : "—",
+              ],
+            ]}
+          />
+          {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
+          <ProviderPrices plan={plan} brand={product.brand_id} />
+        </Section>
+      ))}
+    </div>
+  );
 }
 
 function Grants({ ids }: { ids: string[] }) {
@@ -102,7 +135,9 @@ function Grants({ ids }: { ids: string[] }) {
   );
 }
 
-function ProviderPrices({ prices, brand }: { prices: Price[]; brand: string }) {
+function ProviderPrices({ plan, brand }: { plan: Plan; brand: string }) {
+  const { replace } = useDrawerView();
+  const prices = plan.provider_prices;
   const connections = useOp("connections.list", { brand }, { enabled: prices.length > 0 });
   const name = (price: Price) => {
     const connection = connections.data?.connections.find(({ id }) => id === price.connection_id);
@@ -120,9 +155,20 @@ function ProviderPrices({ prices, brand }: { prices: Price[]; brand: string }) {
 
   return (
     <div className="mt-5">
-      <h3 className="mb-2 font-medium">Provider prices</h3>
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        <h3 className="font-medium">Provider prices</h3>
+        <WriteButton
+          variant="ghost"
+          size="sm"
+          onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
+        >
+          Map price
+        </WriteButton>
+      </div>
       {prices.length === 0 ? (
-        <p className="text-muted">No provider prices</p>
+        <p className="text-muted">
+          No provider prices. Checkouts and webhooks can't find this plan yet.
+        </p>
       ) : !connections.data ? (
         connections.error ? (
           <LoadFailure error={connections.error} retry={() => void connections.refetch()} />

@@ -113,17 +113,26 @@ function fixtures() {
 
   const blocks = "prd_verifyblocks";
   const themes = "prd_verifythemes";
-  for (const [id, brand_id, slug, name, key_prefix] of [
-    [product, mainBrand, "publisher-bundle", "Publisher Bundle", "VERIFY"],
-    [blocks, mainBrand, "layout-blocks", "Layout Blocks", "BLOCKS"],
-    [themes, plainBrand, "studio-themes", "Studio Themes", "THEMES"],
+  for (const [id, brand_id, slug, name, key_prefix, install_instructions] of [
+    [
+      product,
+      mainBrand,
+      "publisher-bundle",
+      "Publisher Bundle",
+      "VERIFY",
+      "Unzip the download.\nCopy the publisher folder to your server and run ./install.",
+    ],
+    [
+      blocks,
+      mainBrand,
+      "layout-blocks",
+      "Layout Blocks",
+      "BLOCKS",
+      "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
+    ],
+    [themes, plainBrand, "studio-themes", "Studio Themes", "THEMES", null],
   ]) {
-    owned("products", id, {
-      brand_id,
-      slug,
-      name,
-      key_prefix,
-    });
+    owned("products", id, { brand_id, slug, name, key_prefix, install_instructions });
   }
   const bundlePlan = "pln_verifybundle";
   const blocksPlan = "pln_verifyblocks";
@@ -194,6 +203,17 @@ function fixtures() {
     });
   }
 
+  const seller = quote(fullSeller);
+  const walkProducts = `SELECT id FROM products WHERE seller_id = ${seller} AND slug LIKE 'verify-catalog-%'`;
+  const walkPlans = `SELECT id FROM plans WHERE seller_id = ${seller} AND (name LIKE 'Verify catalog%' OR product_id IN (${walkProducts}))`;
+  rows.push(
+    `DELETE FROM provider_prices WHERE seller_id = ${seller} AND (plan_id IN (${walkPlans}) OR external_price_id LIKE 'verify-catalog-%');`,
+    `DELETE FROM plan_grants WHERE seller_id = ${seller} AND (plan_id IN (${walkPlans}) OR product_id IN (${walkProducts}));`,
+    `DELETE FROM plans WHERE id IN (${walkPlans});`,
+    `DELETE FROM release_assets WHERE seller_id = ${seller} AND release_id IN (SELECT id FROM releases WHERE seller_id = ${seller} AND (version LIKE '9.9.%' OR product_id IN (${walkProducts})));`,
+    `DELETE FROM releases WHERE seller_id = ${seller} AND (version LIKE '9.9.%' OR product_id IN (${walkProducts}));`,
+    `DELETE FROM products WHERE id IN (${walkProducts});`,
+  );
   const stableRelease = "rel_verifystable";
   for (const [id, version, channel, released_at, yanked_at] of [
     [stableRelease, "2.0.0", "stable", day(-7), null],
