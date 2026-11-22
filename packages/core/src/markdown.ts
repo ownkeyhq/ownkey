@@ -1,4 +1,5 @@
 import { marked, type Token } from "marked";
+import { followsLegacyNetworkPathPrefix } from "./instruction-text";
 
 export function escapeHtml(value: string): string {
   return value
@@ -41,7 +42,9 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
           case "escape": {
             const next = tokens[index + 1];
             const legacyNetworkPath =
-              token.raw === "\\\\" && next?.type === "text" && /^[^\s\\]+\\/.test(next.raw);
+              token.raw === "\\\\" &&
+              next?.type === "text" &&
+              followsLegacyNetworkPathPrefix(next.raw);
             return textWithBreaks(legacyNetworkPath ? token.raw : token.text);
           }
           case "br":

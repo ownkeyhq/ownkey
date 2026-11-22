@@ -1,4 +1,12 @@
-import { type FormEvent, useContext, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import type { DashboardInput, Output } from "../../api.ts";
 import {
@@ -74,6 +82,13 @@ export function ProductForm(props: ProductFormProps) {
   }, []);
 
   const InstructionEditor = editorLoad.kind === "ready" ? editorLoad.Editor : null;
+  const instructionsSection = useRef<HTMLFieldSetElement>(null);
+  const templateInput = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (InstructionEditor && document.activeElement === instructionsSection.current) {
+      templateInput.current?.focus();
+    }
+  }, [InstructionEditor]);
   const [template, setTemplate] = useState<{
     name: string;
     previous: Pick<typeof draft, InstructionField>;
@@ -240,7 +255,12 @@ export function ProductForm(props: ProductFormProps) {
         "Key prefix",
         "New license keys start with it. Leave empty to start them with OK.",
       )}
-      <fieldset className="grid min-w-0 gap-4 border-t border-border pt-4">
+      <fieldset
+        className="grid min-w-0 gap-4 border-t border-border pt-4"
+        ref={instructionsSection}
+        tabIndex={-1}
+        data-autofocus={editing?.focus === "instructions" || undefined}
+      >
         <legend className="pr-2 font-medium">Buyer instructions</legend>
         <Field label="Template">
           {(attrs) => (
@@ -249,7 +269,7 @@ export function ProductForm(props: ProductFormProps) {
               className={nativeSelectClass}
               value={template?.name ?? ""}
               disabled={busy || !canWrite || !InstructionEditor}
-              data-autofocus={editing?.focus === "instructions" || undefined}
+              ref={templateInput}
               onChange={(event) => {
                 const starter = instructionTemplates.find(
                   (item) => item.name === event.target.value,

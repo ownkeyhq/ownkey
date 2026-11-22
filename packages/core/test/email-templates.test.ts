@@ -174,3 +174,16 @@ it("uses the same license target when the expired license has no recorded price"
   expect(mail.html).toContain(`href="${renewal.licenseUrl}"`);
   expect(mail.html).toContain(">Renew</a>");
 });
+
+it.each([String.raw`\\server\share`, String.raw`\\\\server\\share`])(
+  "keeps a network path copyable in both email formats",
+  (path) => {
+    const email = licenseIssued({
+      ...brand,
+      ...license,
+      installInstructions: `Copy to ${path}.`,
+    });
+    expect(email.text).toContain(String.raw`Copy to \\server\share.`);
+    expect(email.html).toContain(String.raw`Copy to \\server\share.</p>`);
+  },
+);

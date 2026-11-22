@@ -2540,6 +2540,9 @@
           "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
         },
         {
+          "wait": "role=dialog >> select:focus"
+        },
+        {
           "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
           "value": "Unpack the archive."
         },
