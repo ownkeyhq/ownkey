@@ -14,7 +14,9 @@ configured bindings are valid. Remove the inbox secret to stop alerts.
 1. Use a disposable Worker with a fresh D1 database and R2 bucket and isolated
    queues. Apply the Worker migrations. Bind `DB`, `FILES`, `EVENTS`,
    `EMAIL_QUEUE`, `ALERTS_PROVIDER_DLQ`, `ALERTS_EMAIL_DLQ`, and the hosted
-   `EMAIL` service. Supply the alert secrets outside Git, set `EMAIL_FROM`
+   `EMAIL` service. Give the temporary Worker its own `CREDENTIALS_KEY`
+   (32 random bytes encoded as base64) and `DOWNLOAD_HMAC_KEY` (at least 32
+   characters). Supply these and the alert secrets outside Git. Set `EMAIL_FROM`
    to the authorized sender, set `ENVIRONMENT=staging`, and set
    `ALERTS_CF_WORKER_NAME` to the temporary Worker’s name. Keep invocation
    logs and Logpush off.

@@ -24,9 +24,11 @@ try {
   if (!success || !Array.isArray(result?.bindings)) throw new Error();
   const bindings = new Map(result.bindings.map((binding) => [binding.name, binding]));
   const checks = {
-    encryptedBindings: ["ALERTS_EMAIL_TO", "ALERTS_CF_ACCOUNT_ID", "ALERTS_CF_ANALYTICS_TOKEN"].every(
-      (name) => bindings.get(name)?.type === "secret_text",
-    ),
+    encryptedBindings: [
+      "ALERTS_EMAIL_TO",
+      "ALERTS_CF_ACCOUNT_ID",
+      "ALERTS_CF_ANALYTICS_TOKEN",
+    ].every((name) => bindings.get(name)?.type === "secret_text"),
     worker:
       bindings.get("ALERTS_CF_WORKER_NAME")?.type === "plain_text" &&
       bindings.get("ALERTS_CF_WORKER_NAME")?.text === worker,
