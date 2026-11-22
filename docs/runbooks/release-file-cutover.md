@@ -11,7 +11,7 @@ without the files part during the pause. Buyer downloads and dry runs stay avail
 - From a production-authorized terminal, confirm that Wrangler can read the active deployment and
   target bucket. The operator needs permission to put and delete the two control objects. Use a
   Cloudflare API token with R2 read permission for the coordinator's read-only probe. Load it from the
-  credential store as `CLOUDFLARE_API_TOKEN` alongside `CLOUDFLARE_ACCOUNT_ID`.
+  credential store as `UPLOAD_PAUSE_READ_TOKEN` alongside `CLOUDFLARE_ACCOUNT_ID`.
 - Confirm any R2 lifecycle policy preserves the entire `_ops/release-file-writes/` prefix,
   including writer registrations and the permanent quota fence. Use one operator for control
   changes. Keep marker data empty and credentials out of command arguments and terminal traces.
@@ -38,15 +38,15 @@ wr r2 bucket lifecycle list ownkey-production
 
 ## Pause and drain
 
-After the gate deploys, use the coordinator's `upload-pause.mjs accept` with `SERIES_COMMIT` set
+After the gate deploys, use `node --import tsx scripts/check-release-file-cutover.mjs accept` with `SERIES_COMMIT` set
 to the gate merge commit. It checks both origins and the inactive controls without writing anything.
 For the cutover, put the marker and use the same script with `drain`. It reports only whether the
 marker is present and the active prefix is empty.
 
 ```sh
 marker=ownkey-production/_ops/release-file-writes
-printf '' | wr r2 object put "$marker/paused" --pipe --remote
-node "$UPLOAD_PAUSE_PROBE" drain
+printf '' | wr r2 object put "$marker/paused" --pipe --remote &&
+  node --import tsx scripts/check-release-file-cutover.mjs drain
 ```
 
 Leave `paused` present throughout drain and quota deployment. Each request registers before its
@@ -70,11 +70,11 @@ Keep the rollout held on read errors or ambiguous writer outcomes.
    only after the fence put succeeds. The fence keeps the pause-only version closed even if
    propagation leaves a request on that version or a request reaches admission late.
 3. Keep `quota-required` in place on subsequent releases. Check the deployed commit and controls
-   through read-only probes.
+   with `node --import tsx scripts/check-release-file-cutover.mjs resumed` and `SERIES_COMMIT` set to the quota merge commit.
 
 ```sh
-printf '' | wr r2 object put "$marker/quota-required" --pipe --remote
-wr r2 object delete "$marker/paused" --remote
+printf '' | wr r2 object put "$marker/quota-required" --pipe --remote &&
+  wr r2 object delete "$marker/paused" --remote
 ```
 
 ## Failed deployment

@@ -54,3 +54,49 @@ it("drains admitted writers and keeps the legacy version fenced after quota resu
     await files.delete([pause, quotaRequired, completedKey]);
   }
 });
+
+it("rejects a request whose registration lands after the operator pauses and observes drain", async () => {
+  const { FILES: files } = env;
+  const marker = "_ops/release-file-writes/paused";
+  const prefix = "_ops/release-file-writes/active/";
+  const assetKey = "release-file-pause-fixture/late";
+  let startRegistration!: () => void;
+  const registrationStarted = new Promise<void>((resolve) => {
+    startRegistration = resolve;
+  });
+  let finishRegistration!: () => void;
+  const canRegister = new Promise<void>((resolve) => {
+    finishRegistration = resolve;
+  });
+  const delayedFiles = new Proxy(files, {
+    get(target, property, receiver) {
+      if (property === "put") {
+        return async (key: string, value: string) => {
+          startRegistration();
+          await canRegister;
+          return target.put(key, value);
+        };
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const upload = withReleaseFileWrite(delayedFiles, () => files.put(assetKey, "unexpected"));
+  try {
+    await registrationStarted;
+    await files.put(marker, "");
+    expect((await files.list({ prefix })).objects).toEqual([]);
+    const rejected = expect(upload).rejects.toMatchObject({
+      code: "release_uploads_paused",
+      status: 503,
+    });
+    finishRegistration();
+    await rejected;
+    expect(await files.head(assetKey)).toBeNull();
+    expect((await files.list({ prefix })).objects).toEqual([]);
+  } finally {
+    finishRegistration();
+    await upload.catch(() => {});
+    await files.delete([marker, assetKey]);
+  }
+});
