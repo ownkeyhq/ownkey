@@ -6,6 +6,8 @@ const operations = [
   "browserSession.logout",
   "account.get",
   "account.deactivateSite",
+  "account.deactivateDevice",
+  "account.releases",
   "account.downloadLink",
   "account.manageSubscription",
   "account.renew",

@@ -1,142 +1,410 @@
 .account {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 32px 16px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  --section-gap: 56px;
+  --raised-padding: 28px;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 40px 16px 48px;
 }
 
-.embedded .account {
-  max-width: none;
-  padding: 4px;
+.account.narrow {
+  max-width: 472px;
+  padding-top: 72px;
+}
+.inline-account {
+  padding-top: 16px;
+}
+.inline-account.narrow {
+  padding-top: 40px;
 }
 
 .account-header {
-  display: flex;
-  align-items: center;
+  margin-bottom: 28px;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
   min-height: 36px;
 }
-
-.account-user {
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.buyer-links {
-  gap: 12px;
-}
-
-.buyer-links button[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: default;
-}
-
 .brand-logo {
   display: block;
   max-height: 32px;
-  max-width: 200px;
+  max-width: min(200px, 100%);
   object-fit: contain;
 }
-
 .brand-name {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
+}
+.account-header > :last-child:not(.brand-name, .brand-logo) {
+  margin-inline-start: auto;
+}
+.buyer-links {
+  gap: 12px;
+}
+.buyer-links > a,
+.back-link {
+  font-size: 13px;
+  color: var(--muted);
+}
+.back-link {
+  gap: 6px;
+  width: fit-content;
+  text-decoration: none;
+}
+.back-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
 }
 
-.sign-in {
-  max-width: 400px;
+.account-view {
+  display: grid;
+  gap: var(--section-gap);
+}
+.title-row {
+  align-items: start;
+}
+.license-title {
+  flex: 1;
+  align-items: start;
 }
 
-.inline-account > :is(.sign-in, .sign-in-confirmation) {
+.title-row .status {
+  margin-top: 7px;
+}
+.section-stack {
+  display: grid;
+  gap: 12px;
+}
+.action-stack {
+  display: grid;
+  gap: 16px;
+}
+.account-popover .menu-trigger {
+  width: 36px;
+  height: 36px;
+}
+.account-popover .account-menu {
+  width: 280px;
+  padding: 14px;
+}
+.account-popover .avatar {
+  flex: 0 0 auto;
+}
+.account-menu .avatar {
+  width: 40px;
+  height: 40px;
+}
+.account-menu .account-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.account-menu .account-actions {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.account-actions > button {
   width: 100%;
-  max-width: 400px;
-  margin-inline: auto;
 }
 
-.inline-account > .account-header {
-  justify-content: flex-end;
+.raised-card,
+.list-card {
+  background: var(--frame);
+  border-radius: var(--radius-card);
+  min-width: 0;
 }
 
-.purchase-download {
-  min-height: 44px;
-  max-width: 100%;
-  line-height: 1.3;
-  white-space: normal;
+.raised-card {
+  padding: var(--raised-padding);
+  box-shadow:
+    0 0 0 0.5px var(--ring),
+    var(--shadow-xs);
+}
+
+.list-card {
+  border: 1px solid var(--border);
+  padding: 6px 22px;
+}
+.list-card,
+.list-rows {
+  margin: 0;
+  list-style: none;
+}
+.list-rows {
+  padding: 0;
+}
+.list-row {
+  position: relative;
+  padding: 14px 16px;
+  margin: 0 -16px;
   overflow-wrap: anywhere;
 }
 
+:is(.list-card, .list-rows) > .list-row + .list-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 16px auto;
+  height: 1px;
+  background: var(--hover);
+}
+
+.list-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.list-link:hover {
+  background: var(--hover);
+  border-radius: var(--radius-row);
+}
+.list-row:has(> .list-link) {
+  padding: 0;
+}
+.list-row:has(> .list-link:hover)::before,
+.list-row:has(> .list-link:hover) + .list-row::before {
+  visibility: hidden;
+}
+.list-link > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.list-link > svg,
+.provider-round,
+.provider-mark {
+  flex-shrink: 0;
+}
+.provider-round {
+  border-radius: 50%;
+}
+.purchase-item-title {
+  font-size: 16px;
+}
+.purchase-item-meta {
+  text-align: end;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.sign-in {
+  gap: 6px;
+}
+.sign-in h1,
+.sign-in .notice {
+  margin-bottom: 10px;
+}
+.sign-in .input {
+  min-height: 48px;
+}
+.sign-in .btn-large {
+  width: 100%;
+}
+.inline-sign-in .input {
+  min-height: 32px;
+  padding: 0;
+  border-radius: 0;
+}
+.inline-sign-in {
+  margin-top: 12px;
+}
+.inline-sign-in .sign-in-confirmation {
+  margin-top: 12px;
+}
 .purchase-sign-in summary {
+  width: fit-content;
+  color: var(--muted);
   cursor: pointer;
 }
 
-.purchase-sign-in > .sign-in {
-  margin-top: 16px;
+.purchase-download {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-.license {
+.download-row {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-}
-
-.license h2 {
-  margin-bottom: 2px;
-}
-
-.sites-head {
-  align-items: baseline;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.download-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.site-list,
-.download-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.site {
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.download-row .account-menu {
+  inset-inline: 0 auto;
+  transform-origin: top left;
 }
 
-.site,
-.download-item {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+.download-extras {
+  flex-wrap: nowrap;
 }
-
-.site:last-child,
-.download-item:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
+.download-groups {
+  display: grid;
+  gap: 12px;
 }
-
-.download-item > button {
+.download-groups :is(h2, h3) {
+  font: 400 13px / 1.5 var(--font);
+  color: var(--muted);
+}
+.download-groups .list-row:last-child {
+  padding-bottom: 2px;
+}
+.download-item .btn {
+  flex-shrink: 0;
+}
+.license-panels {
+  gap: 12px;
+}
+.panel-heading .icon-button {
+  margin-inline-end: -8px;
+}
+.step-text {
+  white-space: pre-wrap;
+}
+.step-number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  color: var(--muted);
+}
+.step-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.step-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.step-row h3 {
+  margin-bottom: 5px;
+}
+.release-latest {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--well);
+}
+.release-row > button {
   flex-shrink: 0;
 }
 
-.sites > .muted {
-  padding-top: 8px;
+.usage-meter {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  appearance: none;
+  background: var(--well);
+}
+.usage-meter::-webkit-meter-bar {
+  height: 4px;
+  border: 0;
+  background: var(--well);
+}
+.usage-meter::-webkit-meter-optimum-value {
+  border-radius: 999px;
+  background: var(--fg);
+}
+.usage-meter[data-full="true"]::-webkit-meter-optimum-value {
+  background: var(--warn);
+}
+.usage-meter::-moz-meter-bar {
+  border-radius: 999px;
+  background: var(--fg);
+}
+.usage-meter[data-full="true"]::-moz-meter-bar {
+  background: var(--warn);
+}
+.activation-row {
+  row-gap: 4px;
+}
+.activation-row > div {
+  flex: 1;
+}
+.activation-message {
+  margin-top: 4px;
+}
+.show-all {
+  justify-self: start;
+  font-size: 13px;
+}
+.payment-amount {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.provider-line svg {
+  color: var(--fg);
+}
+.provider-line > svg,
+.billing .btn > svg {
+  flex-shrink: 0;
+}
+.purchase-footer {
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.license-actions .warn {
-  flex-basis: 100%;
+@media (max-width: 639px) {
+  .account {
+    --section-gap: 40px;
+    --raised-padding: 20px;
+    --title-size: 26px;
+  }
+  .title-row,
+  .license-title {
+    flex-wrap: wrap;
+  }
+  .title-row:has(.account-popover) {
+    flex-wrap: nowrap;
+  }
+  .download-row {
+    position: relative;
+  }
+  .download-row .menu-anchor {
+    position: static;
+  }
+  .download-row .account-menu {
+    inset: calc(100% + 6px) 0 auto auto;
+    transform-origin: top right;
+  }
+  .purchase-item-meta {
+    font-size: 12px;
+  }
 }
 
-@media (max-width: 520px) {
-  .license {
-    padding: 16px;
+@media (max-width: 380px) {
+  .activation-row {
+    flex-wrap: wrap;
+  }
+  .activation-row > div {
+    flex-basis: 100%;
+  }
+  .activation-row > .hold-button {
+    margin-left: -10px;
+  }
+}
+
+.purchase-item-term,
+.payment-refund {
+  display: block;
+}
+.purchase-item-title {
+  overflow-wrap: anywhere;
+}
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
   }
 }

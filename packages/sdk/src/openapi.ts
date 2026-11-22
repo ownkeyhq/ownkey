@@ -1329,7 +1329,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in customer's licenses for one brand: keys, sites, paid-until dates, renewal and available downloads. */
+        /** The signed-in customer's licenses for one brand: keys, sites, devices, payments, renewal and available downloads. */
         get: operations["account.get"];
         put?: never;
         post?: never;
@@ -1356,6 +1356,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/devices/{activation}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate one of the signed-in customer's devices, freeing its slot. */
+        post: operations["account.deactivateDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/licenses/{license}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the stable, downloadable releases of the signed-in customer's licensed product. */
+        get: operations["account.releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account/licenses/{license}/download-link": {
         parameters: {
             query?: never;
@@ -1365,7 +1399,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A one-hour download link for the latest version the signed-in customer's license gets. Select an included product for a bundle. */
+        /** A one-hour download link for the selected or latest version the signed-in customer's license gets. Select an included product for a bundle. */
         post: operations["account.downloadLink"];
         delete?: never;
         options?: never;
@@ -6649,11 +6683,13 @@ export interface operations {
                             product: {
                                 id: string;
                                 name: string;
+                                install_instructions: string | null;
                             };
                             plan: {
                                 id: string;
                                 name: string;
                                 interval: ("month" | "year") | null;
+                                interval_count: number;
                             };
                             /** @enum {string} */
                             status: "valid" | "expired" | "disabled";
@@ -6661,6 +6697,7 @@ export interface operations {
                             paid_until: string | null;
                             support_until: string | null;
                             activation_limit: number | null;
+                            site_exemption: boolean;
                             sites: {
                                 id: string;
                                 product_id: string;
@@ -6670,15 +6707,44 @@ export interface operations {
                                 first_seen_at: string;
                                 last_seen_at: string;
                             }[];
+                            devices: {
+                                id: string;
+                                label: string;
+                                platform: string | null;
+                                first_seen_at: string;
+                                last_seen_at: string;
+                            }[];
+                            payments: {
+                                id: string;
+                                paid_at: string;
+                                /** @enum {string} */
+                                kind: "new" | "renewal" | "upgrade";
+                                amount: number;
+                                currency: string;
+                                provider: string;
+                                refunded_amount: number;
+                            }[];
+                            renewal_price: {
+                                amount: number;
+                                currency: string;
+                            } | null;
+                            disabled_reason: ("chargeback" | "refund" | "manual") | null;
                             renewable: boolean;
                             renew_blocked_by: ("disabled" | "lifetime" | "subscription_active" | "past_due" | "subscription_paused") | null;
                             subscription: {
                                 /** @enum {string} */
                                 status: "active" | "past_due" | "canceled" | "ended" | "paused";
+                                provider: string;
+                                amount: number | null;
+                                currency: string | null;
                                 cancel_at_period_end: boolean;
                                 current_period_end: string | null;
                                 /** @description the provider offers a page to manage it */
                                 manageable: boolean;
+                            } | null;
+                            latest_release: {
+                                version: string;
+                                released_at: string;
                             } | null;
                             /** @description the version a download gives, when allowed */
                             latest_version: string | null;
@@ -6753,6 +6819,90 @@ export interface operations {
             };
         };
     };
+    "account.deactivateDevice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activation: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deactivated: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "account.releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                license: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        releases: {
+                            version: string;
+                            released_at: string;
+                            notes_summary: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "account.downloadLink": {
         parameters: {
             query?: never;
@@ -6767,6 +6917,7 @@ export interface operations {
                 "application/json": {
                     /** @description product id */
                     product?: string;
+                    version?: string;
                 };
             };
         };

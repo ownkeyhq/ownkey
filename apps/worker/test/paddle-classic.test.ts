@@ -244,6 +244,7 @@ async function fixture({ secondBrand = false, importPurchase = false } = {}) {
   }
   return {
     seller,
+    brand,
     connection,
     ids,
     input,
@@ -430,7 +431,7 @@ it("rejects historical adjustment evidence belonging to another order, time, cur
 
 it("shows only the remaining amount of a live full refund after an archived partial refund", async () => {
   const world = await fixture({ importPurchase: true });
-  const { seller, connection, ids } = world;
+  const { seller, connection, ids, brand } = world;
   expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
   const path = `/v1/connections/${connection}/paddle-classic/historical-adjustments`;
   const input = {
@@ -444,6 +445,12 @@ it("shows only the remaining amount of a live full refund after an archived part
     refunded_at: "2024-06-03T00:00:00Z",
   };
   expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  const session = await api(seller.admin, "POST", `/v1/customers/${ids.customer}/sessions`);
+  expect(session.status).toBe(200);
+  const account = () => api(session.body.token, "GET", `/v1/account?brand=${brand.id}`);
+  expect((await account()).body.licenses[0].payments).toEqual([
+    expect.objectContaining({ id: ids.payment, provider: "edd", refunded_amount: 400 }),
+  ]);
   expect((await api(seller.admin, "POST", path, { ...input, kind: "chargeback" })).status).toBe(
     409,
   );
@@ -460,6 +467,9 @@ it("shows only the remaining amount of a live full refund after an archived part
   });
   const refundList = await api(seller.read, "GET", `/v1/payments/${ids.payment}/refunds`);
   expect(refundList.body.refunds).toMatchObject([{ amount: 400 }, { amount: 1300 }]);
+  expect((await account()).body.licenses[0].payments).toEqual([
+    expect.objectContaining({ id: ids.payment, refunded_amount: 1700 }),
+  ]);
   expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
     { disabledReason: "refund" },
   ]);

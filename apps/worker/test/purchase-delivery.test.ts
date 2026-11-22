@@ -362,6 +362,7 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
         reference,
         state: "ready",
         download_url: downloadUrl,
+        version: "1.2.3",
       },
     },
   });

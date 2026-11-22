@@ -3,25 +3,12 @@ import { api, type CheckoutState } from "./api.ts";
 
 type State = CheckoutState | "checking" | "failed";
 
-const content: Record<State, { title: string; description?: string }> = {
-  checking: { title: "Checking payment status…" },
-  processing: {
-    title: "Payment is processing",
-    description: "Check again in a moment, or return to your account.",
-  },
-  paid: {
-    title: "Payment confirmed",
-    description:
-      "Open your account to see your purchases. For a new purchase, check your email for a download link.",
-  },
-  unavailable: {
-    title: "Payment status unavailable",
-    description: "Open your account to find your purchases.",
-  },
-  failed: {
-    title: "Payment status did not load",
-    description: "Try checking again, or open your account.",
-  },
+const content: Record<State, [string, string]> = {
+  checking: ["Checking your payment.", "One moment."],
+  processing: ["Payment is processing.", "Usually under a minute."],
+  paid: ["Payment confirmed.", "Check your email for the download."],
+  unavailable: ["We can't see this payment yet.", "It may still go through."],
+  failed: ["Payment status did not load.", "Try checking again, or open your account."],
 };
 
 export function CheckoutView({
@@ -53,12 +40,13 @@ export function CheckoutView({
     };
   }, [brand, reference, state]);
 
-  const message = content[state];
+  const [title, detail] = content[state];
   return (
     <section className="stack">
       <div className="stack" aria-live="polite" aria-atomic="true">
-        <h1>{message.title}</h1>
-        {message.description && <p className="muted">{message.description}</p>}
+        <h1>
+          {title} <span className="muted">{detail}</span>
+        </h1>
       </div>
       <div className="row buyer-links">
         {accountUrl !== null && (
@@ -69,7 +57,7 @@ export function CheckoutView({
         {state !== "paid" && state !== "unavailable" && (
           <button
             type="button"
-            className="btn btn-link"
+            className="btn"
             aria-disabled={state === "checking"}
             onClick={() => setState("checking")}
           >

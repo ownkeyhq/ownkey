@@ -168,6 +168,29 @@ export async function latestFor(ctx: OpContext, productId: string, planId: strin
   return latestIn(await stableReleases(ctx, productId), planId);
 }
 
+export async function accountReleases(
+  ctx: OpContext,
+  productId: string,
+  planId: string,
+  releaseVersion?: string,
+) {
+  const rows = await ctx.db
+    .select()
+    .from(releases)
+    .where(
+      and(
+        stableForProduct(productId),
+        eq(releases.sellerId, ctx.auth.sellerId),
+        isNull(releases.yankedAt),
+        releaseVersion === undefined ? undefined : eq(releases.version, releaseVersion),
+      ),
+    );
+  return (await withAssets(ctx, rows)).flatMap((release) => {
+    const asset = chooseAsset(release.assets, planId);
+    return asset === null ? [] : [{ release, asset }];
+  });
+}
+
 export function latestIn<R extends { assets: ChoosableAsset[] }>(
   releases: R[],
   planId: string | null,

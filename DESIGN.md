@@ -16,8 +16,8 @@ the account page (`apps/worker/test/web-assets.test.ts`).
   no icon tiles, no gradients. Shadows distinguish raised surfaces.
 - The account page belongs to the brand: its logo and `brands.colors.primary` replace the
   Ownkey accent. Nothing else of the brand is themed, so every brand stays readable.
-- The dashboard looks like the same product as `www.ownkey.dev`: its tokens, Geist type,
-  two-tone headings and pill primary button.
+- The dashboard and account share the tokens, Geist type, two-tone headings and pill buttons
+  of `www.ownkey.dev`. Each surface loads its own styles.
 
 ## Dashboard
 
@@ -63,7 +63,7 @@ Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 48px, `--gap-s
 - Focus: a 2px `--primary` outline with 2px offset on every interactive element.
 - Icons: hugeicons (`@hugeicons/react`, `@hugeicons/core-free-icons`) at 16px, stroke 1.5;
   chevrons and arrows from `lucide-react`. Provider marks (Lemon Squeezy, Paddle, Polar, EDD)
-  are monochrome in `currentColor` (`kit/provider-mark.tsx`).
+  are monochrome in `currentColor` (`apps/web/src/shared/provider-mark.tsx`).
 
 ### Components
 
@@ -121,40 +121,75 @@ uses the kit and adds no parallel component.
 
 ## Account
 
-### Tokens
+### Tokens and typography
 
-CSS custom properties on `:root`, overridden under `@media (prefers-color-scheme: dark)`.
+The account declares its palette in `apps/web/src/shared/base.css` and applies dark values
+with `prefers-color-scheme`. It shares the dashboard values for `--bg`, `--fg`, `--muted`,
+`--border`, `--plate`, `--frame`, `--subtle`, `--hover`, `--ok`, `--warn`, `--danger` and
+`--scrim`.
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--bg` | `#ffffff` | `#0b0b0c` | page |
-| `--bg-subtle` | `#f7f7f8` | `#141416` | sidebars, table headers, code |
-| `--border` | `#e6e6e9` | `#26262b` | 1px dividers and inputs |
-| `--text` | `#0b0b0c` | `#f4f4f5` | body and headings |
-| `--text-muted` | `#6b6b73` | `#9b9ba3` | secondary values, labels |
-| `--accent` | `#0b0b0c` | `#f4f4f5` | primary button; the account page sets it from the brand |
-| `--accent-text` | `#ffffff` | `#0b0b0c` | text on the accent |
-| `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed states |
-| `--ok` | `#137a3d` | `#4ade80` | valid / paid states |
-| `--warn` | `#9a5b00` | `#fbbf24` | expiring, past due |
+| Token | Light | Dark |
+|---|---|---|
+| `--well` | `#f0f0f2` | `#1f1f23` |
+| `--ring` | `rgb(0 0 0 / 8%)` | `rgb(255 255 255 / 12%)` |
+| `--shadow-strength` | 1 | 6 |
 
-- Type: the system stack (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
-  Arial, sans-serif`); monospace (`ui-monospace, SFMono-Regular, Menlo, monospace`) only for
-  license keys, ids and versions, which people copy. Sizes 13, 14 (body), 16, 20, 28; weights
-  400, 500, 600.
-- Spacing on a 4px grid: 4, 8, 12, 16, 24, 32, 48. Radius 6 for controls, 10 for panels.
-- Focus: a 2px `--accent` ring with 2px offset on every interactive element.
-- Status is a word with a small dot in its color, never color alone.
+Raised surfaces use the half-pixel ring and two-layer `--shadow-xs` for cards or `--shadow-md`
+for menus and account popovers. `--shadow-lg` is for dashboard dialogs and drawers. Every
+shadow alpha scales with `--shadow-strength`. List cards use a 1px `--border` and radius 24px.
 
-### Components
+The brand's primary color supplies `--accent` and its contrasting `--accent-fg`. The neutral
+pair comes from `--fg` and `--bg`. In dark mode the neutral pair also takes over when the brand
+color has less than 3:1 contrast against the background. Use the accent for the primary action
+and the 2px focus ring, with a 2px offset.
 
-- Buttons: primary (accent fill), secondary (border), danger (text in `--danger`, border on
-  hover). One primary per view.
-- Empty states say what is missing and name the next action. Errors keep the user's input and
-  say how to recover.
-- Copy buttons change their label to "Copied" for 1.5 s and keep their width.
+Geist and Geist Mono load from the account origin. Body is 14px/1.5 with weights 400 and 500.
+Titles use 30px, or 26px below 640px, with weight 400 and −0.02em tracking. The first phrase uses
+`--fg` and the supporting phrase uses `--muted`. Section headings use 20px, labels use 13px,
+and keys and versions use monospace.
 
-### Layout
+### Components and layout
 
-- Account: one column, max width 720px, 16px side gutter on phones, no horizontal scroll at
-  320px. In an iframe the page has no outer margin and reports its height to the parent.
+- Keep one column up to 760px wide, with 16px side gutters and 40px top padding. Leave 56px
+  between sections, or 40px below 640px. Sign-in content is 440px wide with 72px top padding.
+  The hosted view shows the brand mark. The embedded view reports its height to the parent.
+- Key and download cards are raised with 28px padding, or 20px below 640px. Keep lists in
+  plain bordered cards with 6px vertical and 22px horizontal padding. Rows use 14px vertical
+  padding and extend 16px past the content edge. Inset dividers align with text and disappear
+  beside a hovered interactive row. Interactive rows use radius 14px.
+- Buttons use a pill at 30px, 36px or 44px. Primary uses the accent, secondary uses an inset
+  border, soft uses `--well`, and ghost uses a transparent background. Show one primary
+  action per view. A busy action keeps its place and reports errors nearby.
+- The key plate uses `--well`, radius 22px, and wraps the full key. Copy uses a 32px icon
+  button with a check on success, 200ms transitions, a 1600ms reset, and a polite status
+  announcement.
+- Site and device deactivation uses a 1200ms hold with a left-to-right fill. Release, leave,
+  cancel, blur and Escape cancel an unfinished hold. Space and Enter work without repeat.
+  An assistive click confirms once. Confirmation and failure appear next to the action.
+- Use anchored menus with a 32px trigger, radius 14px, 4px padding and 36px items. Arrow keys
+  move focus. Escape returns focus to the trigger. Tab and an outside click dismiss the menu.
+  The account popover shares the menu surface and is non-modal.
+- The 36px avatar shows Gravatar with a no-referrer image and falls back to initials. The
+  account popover shows identity, the purchase count and sign-out.
+- Open installation steps and versions in sibling cards beneath the key and download card.
+  Keep one panel open. Escape closes it and returns focus to the trigger. Use inline
+  feedback and disclosure in the iframe, with no fixed overlays or modal dialogs.
+- Reduce motion by removing button scale and menu motion. Copy transitions use opacity
+  alone, and the hold keeps an immediate visual cue while its timer runs.
+
+### License states
+
+| State | Visible status | Notice and action |
+|---|---|---|
+| Renews automatically | | Billing shows the date and known price. Download is primary. |
+| Canceled, more than 30 days | | Renewable licenses explain when to renew. Download is primary. |
+| Renewable, ends within 30 days | Ends in N days | Renew is primary. |
+| Past due | Payment failed | Update payment method is primary when available. |
+| Paused | | Billing shows the pause. Download is primary. |
+| Expired | Expired | Show the end date. Renew is primary when available. Plans with lifetime download rights retain the latest download. |
+| Disabled | Disabled | Explain the known cause and provide support guidance. |
+| Lifetime | | Billing identifies the one-time purchase. Download is primary. |
+
+A visible status has a 6px dot and a text label. Notice boxes use radius 14px, a tone at 35%
+for the border and at 7% for the fill. License expiry copy explains renewal without promising
+what the product does after expiry.

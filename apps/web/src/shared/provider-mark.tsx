@@ -1,6 +1,6 @@
 import { Store01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { cn } from "../lib/utils.ts";
+import { clsx } from "clsx";
 
 interface Mark {
   viewBox: string;
@@ -72,7 +72,7 @@ export function ProviderMark({
       <HugeiconsIcon
         icon={Store01Icon}
         size={size}
-        className={cn("shrink-0", className)}
+        className={clsx("shrink-0", className)}
         aria-hidden="true"
       />
     );
@@ -84,7 +84,7 @@ export function ProviderMark({
       viewBox={mark.viewBox}
       width={size}
       height={size}
-      className={cn("shrink-0", mark.round && "rounded-full", className)}
+      className={clsx("shrink-0", mark.round && "rounded-full provider-round", className)}
       fill="currentColor"
       aria-hidden="true"
     >

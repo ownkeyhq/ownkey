@@ -475,7 +475,11 @@ describe("public WordPress and customer account", () => {
           expect.objectContaining({
             id: tenant.license,
             key: tenant.key,
-            product: { id: tenant.product.id, name: tenant.product.name },
+            product: {
+              id: tenant.product.id,
+              name: tenant.product.name,
+              install_instructions: tenant === b ? "Install Seller B" : null,
+            },
             latest_version: tenant.version,
             sites: expect.arrayContaining([
               expect.objectContaining({ product_id: tenant.product.id, site_url: site }),

@@ -331,7 +331,12 @@ it("keeps direct sign-in request limits separate from the cookie exchange", asyn
 it("restricts browser account actions to the cookie customer and brand", async () => {
   const { cookie } = await login();
   for (const license of world.licenses.slice(1)) {
-    for (const name of ["account.downloadLink", "account.renew", "account.manageSubscription"]) {
+    for (const name of [
+      "account.downloadLink",
+      "account.releases",
+      "account.renew",
+      "account.manageSubscription",
+    ]) {
       expect((await operation(name, { license }, cookie)).status).toBe(404);
     }
   }
@@ -340,6 +345,28 @@ it("restricts browser account actions to the cookie customer and brand", async (
       404,
     );
   }
+  const devices = world.sites.map(() => newId("act"));
+  await env.DB.batch(
+    devices.map((device, index) =>
+      env.DB.prepare(`INSERT INTO activations (id, seller_id, license_id, product_id, site_url,
+      site_url_normalized, instance_id, kind, first_seen_at, last_seen_at)
+      SELECT ?, seller_id, license_id, product_id, '', ?, ?, 'machine', first_seen_at, last_seen_at
+      FROM activations WHERE id = ?`).bind(device, device, device, world.sites[index]),
+    ),
+  );
+  const releaseList = await operation("account.releases", { license: world.licenses[0] }, cookie);
+  expect(releaseList.status).toBe(200);
+  expect(await releaseList.json()).toEqual({ releases: [] });
+  for (const activation of devices.slice(1)) {
+    expect((await operation("account.deactivateDevice", { activation }, cookie)).status).toBe(404);
+  }
+  const resetDevice = await operation(
+    "account.deactivateDevice",
+    { activation: devices[0] },
+    cookie,
+  );
+  expect(resetDevice.status).toBe(200);
+  expect(await resetDevice.json()).toEqual({ deactivated: true });
   const removed = await operation("account.deactivateSite", { activation: world.sites[0] }, cookie);
   expect(removed.status).toBe(200);
   const listed = await operation("account.get", {}, cookie);
