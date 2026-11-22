@@ -219,7 +219,6 @@ function CustomerRecords({
   const required = [
     connections,
     payments,
-    ...(needsEddSources ? [eddSources] : []),
     ...(showLicenses ? [products, plans, brands, warnings] : []),
   ];
   const failed = required.find((query) => !query.data && query.error);

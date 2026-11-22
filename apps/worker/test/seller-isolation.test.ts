@@ -67,6 +67,7 @@ async function seedTenant(label: "a" | "b") {
     product,
     plan,
     customer,
+    connection: connection.body.id,
     license,
     event,
     key,
@@ -256,6 +257,30 @@ describe("seller isolation", () => {
       }
     },
   );
+
+  it("reads one provider event through REST with a read key and through the dashboard", async () => {
+    const event = {
+      id: a.event,
+      connection_id: a.connection,
+      type: "order_created",
+      status: "processed",
+      attempts: 0,
+      received_at: "2026-01-01T00:00:00.000Z",
+      processed_at: null,
+      error: null,
+    };
+    const res = await api(a.seller.read, "GET", `/v1/provider-events/${a.event}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(event);
+    expect(await a.dashboard("providerEvents.get", { event: a.event })).toEqual(event);
+  });
+
+  it.each(["another seller's", "an unknown"])("returns 404 for %s provider event", async (kind) => {
+    const event = kind === "another seller's" ? b.event : "evt_unknown";
+    const res = await api(a.seller.read, "GET", `/v1/provider-events/${event}`);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: "not_found", message: `No event "${event}"` } });
+  });
 
   it("keeps the other seller's records intact after ordinary writes through all four surfaces", async () => {
     const tables = [

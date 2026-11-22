@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
@@ -15,11 +15,24 @@ const pageSize = 50;
 export function Customers() {
   const { q, id, tab } = useSearch({ from: "/customers" });
   const navigate = useNavigate({ from: "/customers" });
-  const [submitted, setSubmitted] = useState<string>();
+  const router = useRouter();
+  const entryKey = useRouterState({ select: (state) => state.location.state.__TSR_key });
+  const [submission, setSubmission] = useState<{ entryKey: string | undefined; query: string }>();
+  const submitted = submission?.entryKey === entryKey ? submission?.query : undefined;
   const query = submitted ?? q;
 
+  useEffect(() => {
+    const current = router.history.location;
+    if (current.state.__TSR_key !== entryKey) return;
+    setSubmission((current) => (current?.entryKey === entryKey ? current : undefined));
+    const { legacyCustomerKey, ...state } = current.state;
+    if (legacyCustomerKey === undefined) return;
+    router.history.replace(current.href, state);
+    setSubmission({ entryKey: router.history.location.state.__TSR_key, query: legacyCustomerKey });
+  }, [entryKey, router]);
+
   function clear() {
-    setSubmitted(undefined);
+    setSubmission(undefined);
     void navigate({ search: (previous) => ({ brand: previous.brand }) });
   }
 
@@ -29,7 +42,7 @@ export function Customers() {
         initial={query ?? ""}
         onSearch={(query) => {
           if (!query) return clear();
-          setSubmitted(query);
+          setSubmission({ entryKey, query });
         }}
       />
       {query ? (
@@ -37,7 +50,8 @@ export function Customers() {
           query={query}
           submitted={submitted !== undefined}
           onMatch={(id, byKey) => {
-            setSubmitted(undefined);
+            if (router.history.location.state.__TSR_key !== entryKey) return;
+            setSubmission(undefined);
             void navigate({
               search: (previous) =>
                 byKey
@@ -47,7 +61,8 @@ export function Customers() {
             });
           }}
           onEmailMiss={() => {
-            setSubmitted(undefined);
+            if (router.history.location.state.__TSR_key !== entryKey) return;
+            setSubmission(undefined);
             void navigate({ search: (previous) => ({ brand: previous.brand, q: query }) });
           }}
           onClear={clear}

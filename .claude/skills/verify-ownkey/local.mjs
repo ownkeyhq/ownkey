@@ -223,7 +223,8 @@ async function lsof(args) {
   try {
     return (await run("lsof", args)).stdout.trim();
   } catch (error) {
-    if (error.code === 1 && !error.stderr) return "";
+    const stdout = error.stdout?.trim();
+    if (stdout || error.code === 1) return stdout ?? "";
     throw error;
   }
 }

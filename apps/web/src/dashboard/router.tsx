@@ -1,4 +1,5 @@
 import {
+  createBrowserHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -193,6 +194,8 @@ const signupConfirmRoute = createRoute({
   path: "/signup/confirm",
 });
 
+const dashboardHistory = createBrowserHistory();
+
 function replaceLegacyHash() {
   const { pathname, hash, search } = location;
   if (pathname !== "/" || !hash.startsWith("#/")) return;
@@ -214,16 +217,22 @@ function replaceLegacyHash() {
     } catch {}
   }
   const q = new URLSearchParams(query).get("q");
+  const state = { ...dashboardHistory.location.state };
   if (target === "/customers") {
     if (q !== null) params.q = q;
-    if (typeof params.q !== "string" || !params.q.includes("@")) delete params.q;
+    if (typeof params.q !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(params.q.trim())) {
+      if (typeof params.q === "string" && params.q.trim())
+        state.legacyCustomerKey = params.q.trim();
+      delete params.q;
+    }
   }
-  history.replaceState(history.state, "", target + defaultStringifySearch(params));
+  dashboardHistory.replace(target + defaultStringifySearch(params), state);
 }
 
 replaceLegacyHash();
 
 export const router = createRouter({
+  history: dashboardHistory,
   routeTree: rootRoute.addChildren([
     indexRoute,
     customersRoute,
@@ -240,6 +249,10 @@ export const router = createRouter({
 });
 
 declare module "@tanstack/react-router" {
+  interface HistoryState {
+    legacyCustomerKey?: string;
+  }
+
   interface Register {
     router: typeof router;
   }

@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useContext } from "react";
-import { errorText } from "../../../shared/errors.ts";
+import { ApiError, errorText } from "../../../shared/errors.ts";
 import { formatDateTime } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
 import {
@@ -21,22 +21,18 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
-import { queryClient, useOpMutation } from "../../query.ts";
+import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
 
-type ProviderEvent = Output<"providerEvents.list">["events"][number];
+type ProviderEvent = Output<"providerEvents.get">;
 const statuses = { failed: "Failed", pending: "Pending", processed: "Processed" } as const;
 const statusOptions = [
   { value: "all", label: "All" },
   ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
 ];
 const pageSize = 50;
-const eventLookupPageSize = 200;
-const eventLookupPages = 5;
-
-const eventKey = (id: string) => ["providerEvents.list", "event", id] as const;
 
 export function Events() {
   const { connection, id, status } = useSearch({ from: "/events" });
@@ -127,7 +123,6 @@ export function Events() {
             events={rows}
             connections={connections.data}
             onOpen={(event) => {
-              queryClient.setQueryData(eventKey(event.id), event);
               void navigate({
                 search: (previous) => ({ ...previous, id: event.id }),
               });
@@ -156,6 +151,8 @@ export function Events() {
         <EventDrawer
           key={id}
           id={id}
+          initialData={rows?.find((event) => event.id === id)}
+          initialDataUpdatedAt={events.dataUpdatedAt}
           connections={connections.data}
           onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
         />
@@ -220,38 +217,29 @@ function EventStatus({ status }: { status: ProviderEvent["status"] }) {
   );
 }
 
-async function findEvent(id: string, signal: AbortSignal) {
-  let before: string | undefined;
-  for (let page = 0; page < eventLookupPages; page += 1) {
-    signal.throwIfAborted();
-    const { events } = await op("providerEvents.list", {
-      limit: eventLookupPageSize,
-      ...(before === undefined ? {} : { before }),
-    });
-    const found = events.find((event) => event.id === id);
-    if (found) return found;
-    if (events.length < eventLookupPageSize) break;
-    before = events.at(-1)?.id;
-  }
-  return null;
-}
-
 function EventDrawer({
   id,
+  initialData,
+  initialDataUpdatedAt,
   connections,
   onClose,
 }: {
   id: string;
+  initialData: ProviderEvent | undefined;
+  initialDataUpdatedAt: number;
   connections: Map<string, ActivityConnection> | undefined;
   onClose: () => void;
 }) {
-  const record = useQuery({
-    queryKey: eventKey(id),
-    queryFn: ({ signal }) => findEvent(id, signal),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const event = record.data;
+  const record = useOp(
+    "providerEvents.get",
+    { event: id },
+    {
+      ...(initialData && { initialData, initialDataUpdatedAt }),
+      retry: false,
+    },
+  );
+  const missing = record.error instanceof ApiError && record.error.status === 404;
+  const event = missing ? undefined : record.data;
   const connection = event && connections?.get(event.connection_id);
 
   return (
@@ -296,17 +284,17 @@ function EventDrawer({
             />
           </Section>
         </>
-      ) : record.error ? (
-        <LoadFailure error={record.error} retry={() => void record.refetch()} />
-      ) : event === null ? (
+      ) : missing ? (
         <Empty
-          title="This event is not in the latest 1,000 events."
+          title="This event was not found"
           action={
             <Link to="/events" search={(previous) => ({ ...previous, id: undefined })} replace>
               Back to events
             </Link>
           }
         />
+      ) : record.error ? (
+        <LoadFailure error={record.error} retry={() => void record.refetch()} />
       ) : (
         <p className="text-muted" role="status">
           Loading event…

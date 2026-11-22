@@ -1,6 +1,7 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { connections, providerEvents } from "../db/schema";
+import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { id, nowIso } from "./shared";
 
@@ -30,6 +31,23 @@ function toEvent(row: EventRow): z.input<typeof eventOut> {
     processed_at: row.processedAt,
     error: row.error,
   };
+}
+
+async function requireEvent(ctx: OpContext, event: string) {
+  const [matched] = await ctx.db
+    .select({ event: providerEvents })
+    .from(providerEvents)
+    .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
+    .where(
+      and(
+        eq(providerEvents.sellerId, ctx.auth.sellerId),
+        eq(providerEvents.id, event),
+        ne(connections.provider, "edd"),
+      ),
+    )
+    .limit(1);
+  if (!matched) throw new Refusal("not_found", `No event "${event}"`, 404);
+  return matched.event;
 }
 
 export const providerEventOps = [
@@ -68,6 +86,15 @@ export const providerEventOps = [
     },
   }),
   defineOp({
+    name: "providerEvents.get",
+    summary: "Read one incoming provider event by id.",
+    scope: "read",
+    input: z.object({ event: id("event") }),
+    output: eventOut,
+    http: { method: "GET", path: "/v1/provider-events/{event}" },
+    handler: async (ctx, input) => toEvent(await requireEvent(ctx, input.event)),
+  }),
+  defineOp({
     name: "providerEvents.replay",
     summary:
       "Apply a provider event again: it goes back to pending and into the queue. Payments and refunds are keyed by their provider ids, so a replay adds nothing twice.",
@@ -76,20 +103,7 @@ export const providerEventOps = [
     output: eventOut,
     http: { method: "POST", path: "/v1/provider-events/{event}/replay" },
     handler: async (ctx, input) => {
-      const [matched] = await ctx.db
-        .select({ event: providerEvents })
-        .from(providerEvents)
-        .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
-        .where(
-          and(
-            eq(providerEvents.sellerId, ctx.auth.sellerId),
-            eq(providerEvents.id, input.event),
-            ne(connections.provider, "edd"),
-          ),
-        )
-        .limit(1);
-      if (!matched) throw new Refusal("not_found", `No event "${input.event}"`, 404);
-      const { event: row } = matched;
+      const row = await requireEvent(ctx, input.event);
       if (row.body === null) {
         throw new Refusal("conflict", "This event's body was deleted after 90 days", 409);
       }

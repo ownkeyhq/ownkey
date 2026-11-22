@@ -353,6 +353,7 @@ describe("EDD source registration", () => {
       receivedAt: "2025-04-05T07:59:59.000Z",
       body: raw,
     });
+    expect((await api(seller.read, "GET", `/v1/provider-events/${event}`)).status).toBe(404);
     expect((await api(seller.admin, "POST", `/v1/provider-events/${event}/replay`)).status).toBe(
       404,
     );

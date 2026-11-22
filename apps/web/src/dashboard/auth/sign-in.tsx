@@ -1,8 +1,9 @@
+import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { errorText } from "../../shared/errors.ts";
 import { session } from "../api.ts";
 import { Button, Field, Heading, Input, useBusyAction } from "../kit/index.ts";
-import { type Notice, signupEnabled } from "./session-state.ts";
+import { type Notice, rememberReturnPath, signupEnabled } from "./session-state.ts";
 
 const notices = {
   expired: "This sign-in link is used or expired. Ask for a new one.",
@@ -25,6 +26,7 @@ export function SessionError({ message }: { message: string }) {
 }
 
 export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boolean }) {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [sent, setSent] = useState(false);
@@ -35,7 +37,14 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
     void run(async () => {
       try {
         if (signingUp) await session.requestSignupLink(email.trim(), sellerName.trim());
-        else await session.requestLink(email.trim());
+        else {
+          const current = router.state.location;
+          const [, params, match] = router.getMatchedRoutes(current.pathname);
+          if (match && match.path !== "/" && params["**"] === undefined) {
+            rememberReturnPath(current.pathname + current.searchStr);
+          }
+          await session.requestLink(email.trim());
+        }
       } catch (failure) {
         throw new Error(errorText(failure));
       }

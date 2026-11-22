@@ -41,8 +41,7 @@ function validReturnPath(path: string) {
   return /^\/(?![/\\])/.test(path) && new URL(path, location.origin).origin === location.origin;
 }
 
-function rememberReturnPath() {
-  const path = location.pathname + location.search;
+export function rememberReturnPath(path = location.pathname + location.search) {
   try {
     if (validReturnPath(path)) localStorage.setItem(returnKey, path);
   } catch {}
@@ -107,6 +106,5 @@ async function checkSession(replace: (path: string) => void) {
   }
   const user = await me();
   if (user && signingUp && taken === null) replace("/");
-  if (!user && taken === null && !signingUp && location.pathname !== "/") rememberReturnPath();
   setState(user ? { kind: "signedIn", user } : { kind: "signedOut", notice: null });
 }
