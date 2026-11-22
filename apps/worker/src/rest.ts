@@ -7,30 +7,13 @@ import {
   Refusal,
   type Registry,
   runOp,
-  type Upload,
   usesQuery,
 } from "@ownkey/core";
 import type { Context, Hono } from "hono";
 import { type AppEnv, opContext, publicOpContext, refusal, secretKeyAuth } from "./context";
+import { queryInput, uploadOf } from "./upload";
 
 const maxJsonBytes = 1_000_000;
-const maxUploadBytes = 100_000_000;
-
-function queryInput(op: Op, url: URL): Record<string, unknown> {
-  const properties = nonPathInput(op).properties ?? {};
-  const out: Record<string, unknown> = {};
-  for (const [name, property] of Object.entries(properties)) {
-    const values = url.searchParams.getAll(name);
-    if (values.length === 0) continue;
-    const type = property.type;
-    if (type === "array") out[name] = values;
-    else if (type === "integer" || type === "number") out[name] = Number(values[0]);
-    else if (type === "boolean")
-      out[name] = values[0] === "true" ? true : values[0] === "false" ? false : values[0];
-    else out[name] = values[0];
-  }
-  return out;
-}
 
 async function jsonInput(c: Context<AppEnv>): Promise<Record<string, unknown>> {
   const declared = Number(c.req.header("content-length") ?? "0");
@@ -48,21 +31,6 @@ async function jsonInput(c: Context<AppEnv>): Promise<Record<string, unknown>> {
     throw new Refusal("invalid_input", "The body must be a JSON object", 400);
   }
   return body as Record<string, unknown>;
-}
-
-function uploadOf(c: Context<AppEnv>): Upload {
-  const header = c.req.header("content-length");
-  const length = Number(header);
-  if (header === undefined || !Number.isSafeInteger(length) || length < 0) {
-    throw new Refusal("length_required", "Send the file with a Content-Length", 411);
-  }
-  if (length > maxUploadBytes) throw new Refusal("too_large", "The file is over 100 MB", 413);
-  const contentEncoding = c.req.header("content-encoding");
-  return {
-    stream: c.req.raw.body ?? new Blob([]).stream(),
-    length,
-    ...(contentEncoding === undefined ? {} : { contentEncoding }),
-  };
 }
 
 type Mount = "public" | "customer" | "secret" | "proxy";
@@ -104,7 +72,9 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
         }
         const params: Record<string, string> = {};
         for (const name of pathParams(op.http.path)) params[name] = c.req.param(name) ?? "";
-        const rest = usesQuery(op) ? queryInput(op, new URL(c.req.url)) : await jsonInput(c);
+        const rest = usesQuery(op)
+          ? queryInput(nonPathInput(op), new URL(c.req.url))
+          : await jsonInput(c);
         const upload = op.upload ? uploadOf(c) : null;
         const result = await runOp(
           registry,

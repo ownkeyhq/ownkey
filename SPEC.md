@@ -530,6 +530,8 @@ valid purchase email link through All purchases.
 
 First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
 
+The dashboard calls operations through `POST /app/ops/{op}` on the app origin, with the session cookie and an `Origin` equal to the app origin. Operations that take a file (`releases.addAsset`, `imports.edd.upload`) go through `POST /app/uploads/{op}` instead, with the same session and origin rules, an owner or admin session, the file as an `application/octet-stream` body and the other input as query parameters. The REST route's limits apply: a `Content-Length` is required and a file is at most 100 MB, and the EDD envelope keeps its own 10 MiB limit. Publishing a release with files creates it on `beta`, uploads every file, then moves it to the chosen channel, so update checks see it only once all its files are stored.
+
 ## 15. Outgoing webhooks
 
 Events: `license.created`, `license.renewed`, `license.disabled`, `license.expired`, `activation.created`, `activation.deleted`, `customer.updated`. Signed with Standard Webhooks, retried through a Queue with growing delays for up to 24 hours.

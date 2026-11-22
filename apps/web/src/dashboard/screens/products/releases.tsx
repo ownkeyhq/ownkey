@@ -19,21 +19,12 @@ import {
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
+import { formatBytes } from "./format-bytes.ts";
 import { ReleaseForm } from "./release-form.tsx";
 
 type Release = Output<"releases.list">["releases"][number];
 
-function formatBytes(bytes: number) {
-  const units = ["B", "KB", "MB", "GB", "TB"] as const;
-  const index = bytes < 1024 ? 0 : Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
-  return `${(bytes / 1024 ** index).toLocaleString("en", { maximumFractionDigits: 1 })} ${units[index]}`;
-}
-
-export function ProductReleases({
-  product,
-}: {
-  product: Pick<Output<"products.get">, "id" | "slug">;
-}) {
+export function ProductReleases({ product }: { product: Pick<Output<"products.get">, "id"> }) {
   const { replace } = useDrawerView();
   const releases = useOp("releases.list", { product: product.id });
   const [open, setOpen] = useState<string>();
@@ -49,13 +40,14 @@ export function ProductReleases({
   }
 
   const entries = releases.data.releases;
-  function create() {
+  function publish(existing?: Release) {
     const stable = entries.find(({ channel, yanked_at }) => channel === "stable" && !yanked_at);
     replace(
       <ReleaseForm
         product={product.id}
         stableVersion={stable?.version}
-        onCreated={(id) => {
+        {...(existing ? { existing } : {})}
+        onSaved={(id) => {
           setCreated(id);
           setOpen(id);
         }}
@@ -67,8 +59,8 @@ export function ProductReleases({
     return (
       <Empty
         title="No releases yet"
-        text="Create a release, then add its files with the CLI. Sites are offered a release once it has a file."
-        action={<WriteButton onClick={create}>Create release</WriteButton>}
+        text="Publish the first release so licensed sites can download and update."
+        action={<WriteButton onClick={() => publish()}>Publish release</WriteButton>}
       />
     );
   }
@@ -76,8 +68,8 @@ export function ProductReleases({
   return (
     <>
       <div className="mb-4 flex justify-end">
-        <WriteButton size="sm" onClick={create}>
-          Create release
+        <WriteButton size="sm" onClick={() => publish()}>
+          Publish release
         </WriteButton>
       </div>
       <ShowMore
@@ -97,7 +89,7 @@ export function ProductReleases({
               onOpen: () => setOpen(open === release.id ? undefined : release.id),
               disclosure: {
                 expanded: open === release.id,
-                content: <ReleaseFiles release={release} slug={product.slug} />,
+                content: <ReleaseFiles release={release} onAddFiles={() => publish(release)} />,
               },
               cells: [
                 <Mono key="version">
@@ -121,7 +113,7 @@ export function ProductReleases({
   );
 }
 
-function ReleaseFiles({ release, slug }: { release: Release; slug: string }) {
+function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: () => void }) {
   const { canWrite } = useContext(RoleContext);
   const downloadLink = useOpMutation("releases.downloadLink", { invalidates: [] });
   const plans = useOp(
@@ -139,10 +131,7 @@ function ReleaseFiles({ release, slug }: { release: Release; slug: string }) {
         <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
       ) : null}
       {release.assets.length === 0 ? (
-        <p className="text-muted">
-          No files yet. Add one with{" "}
-          <Mono>{`ownkey releases push ${slug} ${release.version} <file>`}</Mono>
-        </p>
+        <p className="text-muted">No files yet.</p>
       ) : (
         <ul className="grid divide-y divide-border">
           {release.assets.map((asset) => (
@@ -186,7 +175,7 @@ function ReleaseFiles({ release, slug }: { release: Release; slug: string }) {
           Yanked on {formatDate(release.yanked_at)}. Sites are no longer offered it.
         </p>
       ) : (
-        <ReleaseActions release={release} />
+        <ReleaseActions release={release} onAddFiles={onAddFiles} />
       )}
       <Details>
         <Facts items={[["Release ID", <Mono key="release-id">{release.id}</Mono>]]} />
@@ -218,7 +207,7 @@ function ReleaseFiles({ release, slug }: { release: Release; slug: string }) {
   );
 }
 
-function ReleaseActions({ release }: { release: Release }) {
+function ReleaseActions({ release, onAddFiles }: { release: Release; onAddFiles: () => void }) {
   const setChannel = useOpMutation("releases.setChannel", { invalidates: ["releases"] });
   const yank = useOpMutation("releases.yank", { invalidates: ["releases"] });
   const { busy, error, run } = useBusyAction();
@@ -226,6 +215,9 @@ function ReleaseActions({ release }: { release: Release }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <WriteButton size="sm" disabled={busy} onClick={onAddFiles}>
+        Add files
+      </WriteButton>
       <WriteButton
         size="sm"
         busy={busy}

@@ -72,6 +72,10 @@ export async function openPage(browser, config, options) {
       return (origin === config.app || origin === config.api) && pathname.startsWith("/assets/");
     };
     page.on("pageerror", (error) => failures.push(`page error: ${error.message}`));
+    page.on("dialog", (dialog) => {
+      failures.push(`dialog: ${dialog.message()}`);
+      void dialog.dismiss();
+    });
     page.on("requestfailed", (request) => {
       if (ownAsset(request)) {
         failures.push(`asset ${new URL(request.url()).pathname}: ${request.failure()?.errorText}`);

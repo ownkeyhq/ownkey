@@ -68,6 +68,46 @@ export async function op<N extends DashboardOpName>(
   return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
 }
 
+type UploadOpName = "releases.addAsset" | "imports.edd.upload";
+
+export async function upload<N extends UploadOpName>(
+  name: N,
+  input: DashboardInput<N>,
+  file: Blob,
+  {
+    onProgress,
+    signal,
+  }: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<Output<N>> {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    for (const item of Array.isArray(value) ? value : [value]) query.append(key, String(item));
+  }
+
+  const xhr = new XMLHttpRequest();
+  const abort = () => xhr.abort();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      xhr.open("POST", `/app/uploads/${name}?${query}`);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      if (onProgress) xhr.upload.onprogress = ({ loaded, total }) => onProgress(loaded, total);
+      xhr.onload = () => resolve();
+      xhr.onerror = () => reject(new ApiError(0, "network", ""));
+      xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+      signal?.addEventListener("abort", abort, { once: true });
+      xhr.send(file);
+    });
+    return (await parseResponse(
+      new Response(xhr.responseText || null, { status: xhr.status }),
+    )) as Output<N>;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
 export async function me(): Promise<Me | null> {
   try {
     return (await send("GET", "/app/me")) as Me;
