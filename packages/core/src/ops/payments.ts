@@ -18,6 +18,7 @@ import {
   connectionColumns,
   connections,
   customers,
+  historicalPaddleAdjustments,
   licenses,
   matchQueue,
   payments,
@@ -27,6 +28,7 @@ import {
 } from "../db/schema";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
+import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import {
   parsePolarWebhook,
   polarSubscription,
@@ -363,6 +365,67 @@ function groupRefunds(rows: Parameters<typeof toRefund>[0][]) {
   return byPayment;
 }
 
+async function readRefunds(ctx: OpContext, sourcePayments: Pick<PaymentRow, "id" | "amount">[]) {
+  if (sourcePayments.length === 0) return [];
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const archive = historicalPaddleAdjustments;
+  const archiveAvailable = await hasHistoricalPaddleAdjustments(ctx.d1);
+  const {
+    externalOrderId: _order,
+    taxAmount: _tax,
+    ...historicalColumns
+  } = getTableColumns(archive);
+  const pages = chunks(
+    sourcePayments.map((payment) => payment.id),
+    1,
+  );
+  const [live, historical] = await Promise.all([
+    Promise.all(
+      pages.map((ids) =>
+        db
+          .select(refundColumns)
+          .from(refunds)
+          .where(and(eq(refunds.sellerId, sellerId), inArray(refunds.paymentId, ids))),
+      ),
+    ),
+    Promise.all(
+      archiveAvailable
+        ? pages.map((ids) =>
+            db
+              .select(historicalColumns)
+              .from(archive)
+              .where(and(eq(archive.sellerId, sellerId), inArray(archive.paymentId, ids))),
+          )
+        : [],
+    ),
+  ]);
+  const amounts = new Map(sourcePayments.map(({ id, amount }) => [id, amount]));
+  const remaining = new Map<string, number>();
+  const archived = historical.flat();
+  for (const row of archived) {
+    remaining.set(
+      row.paymentId,
+      (remaining.get(row.paymentId) ?? amounts.get(row.paymentId) ?? 0) - row.amount,
+    );
+  }
+  const oldestFirst = (a: Parameters<typeof toRefund>[0], b: Parameters<typeof toRefund>[0]) =>
+    a.refundedAt.localeCompare(b.refundedAt) || a.id.localeCompare(b.id);
+  const current = live
+    .flat()
+    .sort(oldestFirst)
+    .map((row) => {
+      const balance = remaining.get(row.paymentId);
+      if (balance === undefined) return row;
+      const amount = Math.min(row.amount, Math.max(0, balance));
+      remaining.set(row.paymentId, balance - amount);
+      return { ...row, amount };
+    });
+  return [...archived, ...current].sort(oldestFirst);
+}
+
 function toPayment(p: PaymentRow, paymentRefunds: z.input<typeof refundOut>[]) {
   return {
     id: p.id,
@@ -410,19 +473,7 @@ async function sellerPayments(ctx: OpContext, limit: number, filters: (SQL | und
     .where(and(eq(payments.sellerId, sellerId), ...filters))
     .orderBy(desc(payments.paidAt), desc(payments.id))
     .limit(limit);
-  const refundRows = await Promise.all(
-    chunks(
-      rows.map((p) => p.id),
-      1,
-    ).map((ids) =>
-      db
-        .select(refundColumns)
-        .from(refunds)
-        .where(and(eq(refunds.sellerId, sellerId), inArray(refunds.paymentId, ids)))
-        .orderBy(asc(refunds.refundedAt), asc(refunds.id)),
-    ),
-  );
-  const byPayment = groupRefunds(refundRows.flat());
+  const byPayment = groupRefunds(await readRefunds(ctx, rows));
   return rows.map(({ provider, customer_email, customer_name, ...p }) => ({
     ...toPayment(p, byPayment.get(p.id) ?? []),
     provider,
@@ -443,25 +494,13 @@ async function listCustomerPayments(
 ): Promise<z.output<typeof paymentMoneyOut>> {
   const customer = await findCustomer(ctx, customerId);
   const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customer.id));
-  const [rows, refundRows] = await Promise.all([
-    (includeMoney
-      ? ctx.db.select(paymentMoneyColumns).from(payments)
-      : ctx.db.select(paymentColumns).from(payments)
-    )
-      .where(mine)
-      .orderBy(desc(payments.paidAt), desc(payments.id)),
-    ctx.db
-      .select(refundColumns)
-      .from(refunds)
-      .where(
-        and(
-          eq(refunds.sellerId, ctx.auth.sellerId),
-          inArray(refunds.paymentId, ctx.db.select({ id: payments.id }).from(payments).where(mine)),
-        ),
-      )
-      .orderBy(asc(refunds.refundedAt), asc(refunds.id)),
-  ]);
-  const byPayment = groupRefunds(refundRows);
+  const rows = await (includeMoney
+    ? ctx.db.select(paymentMoneyColumns).from(payments)
+    : ctx.db.select(paymentColumns).from(payments)
+  )
+    .where(mine)
+    .orderBy(desc(payments.paidAt), desc(payments.id));
+  const byPayment = groupRefunds(await readRefunds(ctx, rows));
   return {
     payments: rows.map((p) => toPayment(p, byPayment.get(p.id) ?? [])),
   };
@@ -537,16 +576,12 @@ export const paymentOps = [
     http: { method: "GET", path: "/v1/payments/{payment}/refunds" },
     handler: async (ctx, input) => {
       const [payment] = await ctx.db
-        .select({ id: payments.id })
+        .select({ id: payments.id, amount: payments.amount })
         .from(payments)
         .where(and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.id, input.payment)))
         .limit(1);
       if (!payment) throw new Refusal("not_found", `No payment "${input.payment}"`, 404);
-      const rows = await ctx.db
-        .select(refundColumns)
-        .from(refunds)
-        .where(and(eq(refunds.sellerId, ctx.auth.sellerId), eq(refunds.paymentId, payment.id)))
-        .orderBy(asc(refunds.refundedAt), asc(refunds.id));
+      const rows = await readRefunds(ctx, [payment]);
       return { refunds: rows.map(toRefund) };
     },
   }),

@@ -283,6 +283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/paddle-classic/historical-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a verified historical Paddle Classic adjustment without changing license access. */
+        post: operations["connections.importPaddleClassicAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/paddle-classic/subscriptions": {
         parameters: {
             query?: never;
@@ -2806,6 +2823,63 @@ export interface operations {
                         /** @constant */
                         deleted: true;
                         id: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.importPaddleClassicAdjustment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description payment id */
+                    payment: string;
+                    edd_order_id: string;
+                    order_id: string;
+                    adjustment_id: string;
+                    /** @enum {string} */
+                    kind: "refund" | "chargeback";
+                    /** @description Verified pre-tax amount in minor units */
+                    amount: number;
+                    tax_amount?: number;
+                    currency: string;
+                    /** Format: date-time */
+                    refunded_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description refund id */
+                        adjustment: string;
                     };
                 };
             };

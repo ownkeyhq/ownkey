@@ -72,19 +72,23 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
   if (row.connection.provider === "paddle_classic") {
     const event = parsePaddleClassicAlert(JSON.parse(row.event.body ?? "null"));
     if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
-    const { statements, renewalPersisted } = await applyPaddleClassicAlert(
+    const { statements, renewalPersisted, adjustmentAllowed } = await applyPaddleClassicAlert(
       ctx,
       row.connection,
       event,
     );
-    const results = await env.DB.batch([...statements, processed(renewalPersisted)]);
-    if (renewalPersisted && !results.at(-1)?.meta.changes) {
+    const completed = adjustmentAllowed ?? renewalPersisted;
+    const results = await env.DB.batch([...statements, processed(completed)]);
+    if (completed && !results.at(-1)?.meta.changes) {
       const [current] = await db
         .select({ status: providerEvents.status })
         .from(providerEvents)
         .where(eq(providerEvents.id, eventId))
         .limit(1);
       if (current?.status !== "processed") {
+        if (adjustmentAllowed) {
+          throw new PermanentError("Paddle Classic adjustment needs historical reconciliation");
+        }
         throw new Error("Paddle Classic renewal is waiting for its payment to be recorded");
       }
     }
