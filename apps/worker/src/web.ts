@@ -3,6 +3,7 @@ import {
   dashboardRegistry,
   endSession,
   exchangeUserCode,
+  inputSchema,
   log,
   publicBrand,
   purchaseAccountUrl,
@@ -20,6 +21,7 @@ import type { Context, Hono } from "hono";
 import { mountBrowserSession } from "./browser-session";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
 import { mountRest } from "./rest";
+import { queryInput, uploadOf } from "./upload";
 
 const cookieName = "ownkey_session";
 const maxJsonBytes = 1_000_000;
@@ -349,6 +351,51 @@ export function mountWeb(app: Hono<AppEnv>): void {
         opContext(c, user.auth),
         name,
         keyInput ?? (await body(c)),
+      );
+      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      return c.json(result.data as object);
+    } catch (error) {
+      if (error instanceof Refusal) return refusal(c, error);
+      throw error;
+    }
+  });
+
+  app.post("/app/uploads/:name", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!onApp(c) || !sameOrigin(c)) return notFound(c);
+    try {
+      const user = await userAuth(
+        { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+        sessionCookie(c),
+      );
+      if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
+      const name = c.req.param("name");
+      const op = dashboardRegistry.get(name);
+      if (op?.upload !== true || op.scope === "customer" || op.scope === "public") {
+        throw new Refusal("unknown_op", `No operation "${name}" for the dashboard`, 404);
+      }
+      if (op.scope === "admin" && user.auth.scope !== "admin") {
+        throw new Refusal("forbidden", `"${name}" needs an admin session`, 403);
+      }
+      const mediaType = c.req.header("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+      if (mediaType !== "application/octet-stream") {
+        return c.json(
+          {
+            error: {
+              code: "unsupported_media_type",
+              message: "Send the file as application/octet-stream",
+            },
+          },
+          415,
+        );
+      }
+      const upload = uploadOf(c);
+      const result = await runOp(
+        dashboardRegistry,
+        opContext(c, user.auth),
+        name,
+        queryInput(inputSchema(op), new URL(c.req.url)),
+        upload,
       );
       if (!result.ok) return c.json({ error: result.error }, result.status as 400);
       return c.json(result.data as object);

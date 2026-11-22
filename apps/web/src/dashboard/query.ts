@@ -10,7 +10,7 @@ import { ApiError } from "../shared/errors.ts";
 import { type DashboardInput, type DashboardOpName, type DashboardOutput, op } from "./api.ts";
 import { endExpiredSession } from "./auth/session-state.ts";
 
-function handleError(error: unknown) {
+export function handleError(error: unknown) {
   if (error instanceof ApiError && error.status === 401 && endExpiredSession()) {
     queryClient.clear();
   }

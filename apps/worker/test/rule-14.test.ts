@@ -2,6 +2,7 @@ import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:
 import { hashApiKey, log } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
+import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, seedSeller, upload } from "./helpers";
 import { order, seedLicense, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
 
@@ -53,6 +54,41 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     expect(logs).not.toContain(licenseKey);
     expect(logs).not.toContain(apiKey);
     expect(logs).not.toContain("plain");
+  });
+
+  it("keeps the dashboard upload's release id and filename out of logs", async () => {
+    const cookie = await signIn(await seedDashboardUser());
+    async function create(name: string, body: object) {
+      const response = await dashboard(`/app/ops/${name}.create`, { cookie, body });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { id: string }).id;
+    }
+    const brand = await create("brands", { slug: "log-fixture", name: "Log fixture" });
+    const product = await create("products", {
+      brand,
+      slug: "log-product",
+      name: "Log product",
+      key_prefix: "LOG",
+    });
+    const release = await create("releases", { product, version: "1.0.0" });
+    const filename = "synthetic-sensitive-upload.zip";
+    const query = new URLSearchParams({ release, filename });
+    const { logs, body } = await captureExchange(
+      new Request(`${env.APP_ORIGIN}/app/uploads/releases.addAsset?${query}`, {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Origin: env.APP_ORIGIN,
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "1",
+        },
+        body: new Uint8Array([1]),
+      }),
+    );
+    expect(JSON.parse(body)).toMatchObject({ release_id: release, filename });
+    expect(logs).toContain("/app/uploads/releases.addAsset?release=[redacted]&filename=[redacted]");
+    expect(logs).not.toContain(release);
+    expect(logs).not.toContain(filename);
   });
 
   it("redacts a secret key that sits in a path segment", async () => {
