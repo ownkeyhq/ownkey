@@ -7,6 +7,7 @@ import { d1, wrangler } from "./local.mjs";
 const brand = "brd_verifystudio";
 const product = "prd_verifyblocks";
 const license = "lic_verify02";
+const customer = "cus_verify01";
 const buyer = "buyer@example.test";
 const storefront = "https://instructions.localhost";
 const embeddedApi = "https://api.instructions.localhost";
@@ -74,13 +75,15 @@ export async function checkBuyerInstructions(config, options, out) {
     await withBrowser(config, async (browser) => {
       const { context, page, failures } = await openPage(browser, config, options);
       const account = `${config.api}/account/${brand}`;
+      const send = (operation, data) =>
+        page.request.post(`${config.app}/app/ops/${operation}`, {
+          data,
+          headers: { Origin: config.app },
+        });
       await page.route("https://assets.example.test/**", (route) => route.abort());
       try {
         const mail = await captureEmail(config, /^Layout Blocks is ready$/, () =>
-          page.request.post(`${config.app}/app/ops/emails.resendLicense`, {
-            data: { license },
-            headers: { Origin: config.app },
-          }),
+          send("emails.resendLicense", { license }),
         );
         await page.goto("about:blank");
         await page.setContent(mail);
@@ -120,9 +123,7 @@ export async function checkBuyerInstructions(config, options, out) {
         await noHorizontalScroll(page);
 
         const login = await captureEmail(config, /^Sign in to /, () =>
-          page.request.post(`${config.api}/v1/account/sign-in-links`, {
-            data: { brand, email: buyer },
-          }),
+          send("emails.sendSignInLink", { brand, customer }),
         );
         await page.goto("about:blank");
         await page.setContent(login);

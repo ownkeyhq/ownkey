@@ -813,6 +813,11 @@ describe("a new purchase on Polar", () => {
   });
 
   it("sends the key email once from the shared mailbox with the brand name and support reply address", async () => {
+    expect(
+      await api(world.seller.admin, "PATCH", `/v1/products/${world.product.id}`, {
+        activate_instructions: "Paste the **key**.",
+      }),
+    ).toMatchObject({ status: 200 });
     const p = await purchase();
     const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "m1" });
     const [email] = await rows("SELECT id FROM emails WHERE license_id = ?", p.license.id);
@@ -827,10 +832,11 @@ describe("a new purchase on Polar", () => {
     const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
     expect(message.html).toContain(`href="${accountUrl}"`);
     expect(message.text).toContain(accountUrl);
+    expect(message.text).toContain("2. Activate\nPaste the **key**.");
+    expect(message.html).toContain("Paste the <strong>key</strong>.");
     for (const body of [message.text, message.html.replaceAll("<wbr>", "")]) {
       expect(body).toContain("Sign in with the email address you used at checkout.");
       expect(body).toContain("download your files from the account page.");
-      expect(body).toContain("If your product asks for a license key after installation");
       expect(body).toContain(p.license.key);
     }
     const [row] = await rows("SELECT status, attempts, sent_at FROM emails WHERE id = ?", email.id);
