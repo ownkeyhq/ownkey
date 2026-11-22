@@ -562,8 +562,21 @@ it("accepts only the signed opt-out and cancels queued and future reminders for 
   const url = new URL(link);
   const tampered = new URL(url);
   tampered.searchParams.set("license", other.license);
-  const request = (target: URL) => SELF.fetch(new URL(target.pathname + target.search, origin));
-  const refused = await request(tampered);
+  const request = (target: URL, init: RequestInit = {}) =>
+    SELF.fetch(new URL(target.pathname + target.search, origin), init);
+  const scan = await request(url);
+  expect(scan.status).toBe(200);
+  expect(scan.headers.get("Referrer-Policy")).toBe("no-referrer");
+  const confirmation = await scan.text();
+  expect(confirmation).toContain('method="post"');
+  expect(confirmation).toContain("Stop reminders for this license");
+  expect(confirmation).not.toContain("requestSubmit()");
+  const navigation = await request(url, {
+    headers: { "Sec-Fetch-User": "?1", "Sec-Fetch-Mode": "navigate" },
+  });
+  expect(await navigation.text()).toContain("requestSubmit()");
+  expect((await request(url, { method: "HEAD" })).status).toBe(200);
+  const refused = await request(tampered, { method: "POST" });
   expect(refused.status).toBe(403);
   expect(await refused.json()).toMatchObject({ error: { code: "invalid_signature" } });
 
@@ -572,7 +585,7 @@ it("accepts only the signed opt-out and cancels queued and future reminders for 
   await tick(next);
   const beforeOptOut = await rows(world);
   for (let click = 0; click < 2; click++) {
-    const result = await request(url);
+    const result = await request(url, { method: "POST" });
     expect(result.status).toBe(200);
     expect(result.headers.get("Cache-Control")).toBe("no-store");
   }
@@ -629,5 +642,16 @@ it("caps delivery at one notice per UTC day when an older message catches up", a
   await deliver({ emailId: first.id }, 2);
   await deliver({ emailId: second.id }, 2);
   expect(send).toHaveBeenCalledTimes(1);
+  const skipped = (await rows(world)).find((row) => row.status === "skipped");
+  if (!skipped) throw new Error("missing suppressed notice");
+  const dlq = createMessageBatch("ownkey-email-dlq-staging", [
+    {
+      id: "synthetic-dead-letter",
+      timestamp: Date.now(),
+      attempts: 5,
+      body: { emailId: skipped.id },
+    },
+  ]);
+  await worker.queue(dlq, env, createExecutionContext());
   expect((await rows(world)).map((row) => row.status).sort()).toEqual(["sent", "skipped"]);
 });

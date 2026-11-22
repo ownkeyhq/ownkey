@@ -17620,7 +17620,7 @@
       }
     },
     "/app/reminders/stop": {
-      "get": {
+      "post": {
         "operationId": "reminders.stop",
         "summary": "Stop renewal reminders for a license using the signed link from its email",
         "tags": [

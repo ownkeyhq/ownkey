@@ -370,5 +370,5 @@ export async function markDeadEmails(ctx: OpContext, ids: string[]): Promise<voi
       error: sql`coalesce(${emails.error}, 'dead-lettered')`,
       updatedAt: ctx.now().toISOString(),
     })
-    .where(and(inArray(emails.id, ids), sql`${emails.status} <> 'sent'`));
+    .where(and(inArray(emails.id, ids), sql`${emails.status} NOT IN ('sent', 'skipped')`));
 }

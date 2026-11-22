@@ -47,7 +47,7 @@ export const stopReminders = defineOp({
   summary: "Stop renewal reminders for a license using the signed link from its email",
   scope: "public",
   mcp: false,
-  http: { method: "GET", path: "/app/reminders/stop" },
+  http: { method: "POST", path: "/app/reminders/stop", body: false },
   input: z.object({
     license: z.string().regex(/^lic_[a-z0-9]{1,40}$/),
     customer: z.string().regex(/^cus_[a-z0-9]{1,40}$/),

@@ -1499,10 +1499,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Stop renewal reminders for a license using the signed link from its email */
-        get: operations["reminders.stop"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Stop renewal reminders for a license using the signed link from its email */
+        post: operations["reminders.stop"];
         delete?: never;
         options?: never;
         head?: never;

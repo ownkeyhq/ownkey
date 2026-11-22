@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b553cc5b-c44c-4b39-80d9-41640876cc10",
+  "id": "bac2acbb-031a-48bd-8bb6-7a0e1642bfa6",
   "prevId": "03a36240-9b48-42d2-84a3-82cee4eef560",
   "tables": {
     "licenses": {
@@ -1474,6 +1474,14 @@
           "name": "emails_customer_idx",
           "columns": [
             "customer_id"
+          ],
+          "isUnique": false
+        },
+        "emails_seller_license_idx": {
+          "name": "emails_seller_license_idx",
+          "columns": [
+            "seller_id",
+            "license_id"
           ],
           "isUnique": false
         },

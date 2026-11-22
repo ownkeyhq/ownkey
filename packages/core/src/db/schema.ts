@@ -622,6 +622,7 @@ export const emails = sqliteTable(
   (t) => [
     uniqueIndex("emails_seller_dedupe_unique").on(t.sellerId, t.dedupeKey),
     index("emails_customer_idx").on(t.customerId),
+    index("emails_seller_license_idx").on(t.sellerId, t.licenseId),
     index("emails_status_created_idx").on(t.status, t.createdAt),
     index("emails_to_created_idx").on(t.to, t.createdAt),
   ],
