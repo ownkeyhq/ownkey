@@ -54,7 +54,9 @@ reclaiming its reservation.
 
 Apply the additive migration through CI. Enable signing only after the provider and
 end-to-end checks pass on staging. Use a separate signer scoped to the private production
-bucket. A Worker without a valid `R2_DIRECT_UPLOAD_SIGNER` refuses direct grants with 503.
+bucket. Save the signer JSON in the repository Actions secret `R2_DIRECT_UPLOAD_SIGNER`. The
+production deploy verifies the account and bucket and deploys the secret with the Worker. A Worker
+without a valid signer refuses direct grants with 503.
 The existing binary and inline paths remain available under their own size limits.
 
 Run this read-only contract check with `OWNKEY_DIRECT_ACCEPT_KEY` loaded from the credential

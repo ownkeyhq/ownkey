@@ -2,6 +2,13 @@ const api = "https://api.ownkey.dev";
 const names = ["prepareUpload", "confirmUpload", "cancelUpload", "publish"];
 
 async function verify() {
+  const page = await fetch("https://app.ownkey.dev/signin", { signal: AbortSignal.timeout(15000) });
+  if (!page.ok) return false;
+  const config = /<script id="ownkey-config" type="application\/json">([^<]*)<\/script>/.exec(
+    await page.text(),
+  )?.[1];
+  if (!config || JSON.parse(config).direct_upload_enabled !== true) return false;
+
   const response = await fetch(`${api}/openapi.json`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) return false;
   const spec = await response.json();

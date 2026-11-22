@@ -25,11 +25,12 @@ fi
 
 if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ] ||
   [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ] || [ "$backup_enabled" = true ] ||
+  [[ ${R2_DIRECT_UPLOAD_SIGNER:-} =~ [^[:space:]] ]] ||
   { [ -n "${ALERTS_EMAIL_TO:-}" ] && [ -n "${ALERTS_CF_ANALYTICS_TOKEN:-}" ] &&
     [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; }; then
   ownkey_secrets_file=$(mktemp)
   trap 'rm -f "$ownkey_secrets_file"' EXIT
-  node - "$ownkey_secrets_file" "$backup_enabled" <<'JS'
+  node - "$ownkey_secrets_file" "$backup_enabled" "$env" <<'JS'
 const fs = require("node:fs");
 const { z } = require("zod");
 const {
@@ -38,6 +39,7 @@ const {
   BRAND_EMAIL_SENDERS,
   CLOUDFLARE_ACCOUNT_ID,
   D1_BACKUP_API_TOKEN,
+  R2_DIRECT_UPLOAD_SIGNER,
 } = process.env;
 const secrets = {};
 if (process.argv[3] === "true") {
@@ -76,6 +78,22 @@ if (ALERTS_EMAIL_TO?.trim() && ALERTS_CF_ANALYTICS_TOKEN?.trim() && CLOUDFLARE_A
     ALERTS_CF_ACCOUNT_ID: account,
     ALERTS_CF_ANALYTICS_TOKEN: ALERTS_CF_ANALYTICS_TOKEN.trim(),
   });
+}
+if (R2_DIRECT_UPLOAD_SIGNER?.trim()) {
+  try {
+    const signer = JSON.parse(R2_DIRECT_UPLOAD_SIGNER);
+    if (
+      !/^[a-f0-9]{32}$/.test(signer?.account ?? "") ||
+      signer.account !== CLOUDFLARE_ACCOUNT_ID?.trim() ||
+      signer.bucket !== `ownkey-${process.argv[4]}` ||
+      !/^[a-f0-9]{32}$/.test(signer.accessKeyId ?? "") ||
+      !/^[a-f0-9]{64}$/.test(signer.secretAccessKey ?? "")
+    ) throw new Error();
+    secrets.R2_DIRECT_UPLOAD_SIGNER = JSON.stringify(signer);
+  } catch {
+    process.stderr.write("Invalid or wrong-environment R2 release upload signer.\n");
+    process.exit(1);
+  }
 }
 fs.writeFileSync(process.argv[2], JSON.stringify(secrets));
 JS
