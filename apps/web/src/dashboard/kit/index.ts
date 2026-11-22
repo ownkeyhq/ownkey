@@ -1,3 +1,4 @@
+export { ProviderMark, providerName } from "../../shared/provider-mark.tsx";
 export { Button, WriteButton } from "./button.tsx";
 export { Confirm } from "./confirm.tsx";
 export { count, Empty, Facts, Mono, type Row, Rows, Section, Truncate } from "./content.tsx";
@@ -7,7 +8,6 @@ export { Choice, Field, Input, SearchField } from "./field.tsx";
 export { Menu, type MenuItem, writeItem } from "./menu.tsx";
 export { Tabs } from "./navigation.tsx";
 export { Heading, Page, PageHead, type Stat, Stats } from "./page.tsx";
-export { ProviderMark, providerName } from "./provider-mark.tsx";
 export { READ_ONLY, RoleContext } from "./role.tsx";
 export { Select } from "./select.tsx";
 export { Status, type Tone } from "./status.tsx";

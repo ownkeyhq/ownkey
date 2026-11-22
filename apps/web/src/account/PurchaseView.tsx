@@ -19,12 +19,14 @@ export function PurchaseView({
   access,
   endSession,
   signIn,
+  accountUrl,
 }: {
   brand: string;
   scope: string;
   access: AccountAccess | null;
   endSession: () => void;
-  signIn: (reference: string, secondary: boolean) => ReactNode;
+  signIn: (reference: string) => ReactNode;
+  accountUrl: string | null;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -113,8 +115,9 @@ export function PurchaseView({
   if (load.kind === "failed") {
     return (
       <section className="stack">
-        <h1>Your purchase</h1>
-        <p role="status">Your purchase did not load.</p>
+        <h1>
+          Your purchase did not load. <span className="muted">The link still works.</span>
+        </h1>
         <div>
           <button type="button" className="btn" onClick={recheck}>
             Try again
@@ -136,80 +139,130 @@ export function PurchaseView({
     );
   }
 
-  const product = load.purchase.product;
-  const bundle = load.purchase.bundle_downloads;
+  const { product, bundle_downloads: bundle, version } = load.purchase;
   const available =
     load.kind === "link" ? load.purchase.state === "ready" : load.purchase.downloadable;
+  if (load.kind === "link" && load.purchase.state === "expired") {
+    return (
+      <section className="raised-card stack">
+        <h1>This download link expired.</h1>
+        <p className="muted">Email links work for one hour. Sign in to get fresh downloads.</p>
+        {signIn(load.purchase.reference)}
+      </section>
+    );
+  }
+
+  const showInstall =
+    available && (bundle === null || bundle.some((file) => file.source === "included"));
   return (
-    <section className="stack">
-      <h1 className="wrap">{product.name}</h1>
-      {available ? (
-        <div>
-          {bundle ? (
-            <BundleDownloads
-              downloads={bundle}
-              heading="h2"
-              busy={busy}
-              disabled={busy !== null}
-              onDownload={download}
-            />
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary purchase-download"
-              disabled={busy !== null}
-              onClick={() => download()}
-            >
-              {busy ? "Preparing download…" : `Download ${product.name}`}
-            </button>
-          )}
-          {downloadFailed && (
-            <p role="status" className="muted">
-              The download did not start. Try again.
-            </p>
-          )}
-        </div>
-      ) : (
-        <p role="status" className="notice">
-          {load.kind === "link" && load.purchase.state === "expired"
-            ? "This download link expired."
-            : bundle
-              ? "The bundle downloads are currently unavailable."
-              : "The ZIP is currently unavailable."}
-        </p>
-      )}
-      {available && (bundle === null || bundle.some((file) => file.source === "included")) && (
-        <div>
-          <h2>Install</h2>
-          <p className="muted wrap" style={{ whiteSpace: "pre-wrap" }}>
-            {product.install_instructions || genericInstructions}
-          </p>
-        </div>
-      )}
-      {load.kind === "license" ? (
-        <>
+    <section className="account-view">
+      <div className="section-stack">
+        <p className="muted small">Thank you for your purchase</p>
+        <h1 className="wrap">
+          {product.name} is ready. <span className="muted">Here is how to set it up.</span>
+        </h1>
+      </div>
+      <ol className="list-card">
+        <li className="list-row step-row">
+          <span className="step-number" aria-hidden="true">
+            1
+          </span>
           <div>
-            <h2>License key</h2>
-            <div className="keybox">
-              <span className="mono">{load.purchase.key}</span>
-              <CopyButton value={load.purchase.key} />
-            </div>
-          </div>
-          {!available && (
-            <div>
-              <button type="button" className="btn" onClick={recheck}>
+            <h3>Download</h3>
+            {available ? (
+              bundle ? (
+                <BundleDownloads
+                  downloads={bundle}
+                  heading="h3"
+                  busy={busy}
+                  disabled={busy !== null}
+                  onDownload={download}
+                />
+              ) : (
+                <div className="download-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-large purchase-download"
+                    disabled={busy !== null}
+                    onClick={() => download()}
+                  >
+                    {busy ? "Preparing download…" : `Download ${product.name}`}
+                  </button>
+                  {version && (
+                    <span className="small muted">
+                      Version <span className="mono">{version}</span>
+                    </span>
+                  )}
+                </div>
+              )
+            ) : (
+              <p role="status" className="notice">
+                {bundle
+                  ? "The bundle downloads are currently unavailable."
+                  : "The ZIP is currently unavailable."}
+              </p>
+            )}
+            {downloadFailed && (
+              <p role="status" className="muted small">
+                The download did not start. Try again.
+              </p>
+            )}
+            {!available && load.kind === "license" && (
+              <button type="button" className="btn btn-small" onClick={recheck}>
                 Check again
               </button>
+            )}
+          </div>
+        </li>
+        {showInstall && (
+          <li className="list-row step-row">
+            <span className="step-number" aria-hidden="true">
+              2
+            </span>
+            <div>
+              <h3>Install</h3>
+              <p className="muted step-text">
+                {product.install_instructions || genericInstructions}
+              </p>
             </div>
-          )}
-        </>
-      ) : available ? (
-        <details className="purchase-sign-in">
-          <summary>Find your license key</summary>
-          {signIn(load.purchase.reference, true)}
-        </details>
-      ) : (
-        signIn(load.purchase.reference, false)
+          </li>
+        )}
+        <li className="list-row step-row">
+          <span className="step-number" aria-hidden="true">
+            {showInstall ? 3 : 2}
+          </span>
+          <div>
+            <h3>License key</h3>
+            {load.kind === "license" ? (
+              <div className="keybox">
+                <span className="mono">{load.purchase.key}</span>
+                <CopyButton value={load.purchase.key} />
+              </div>
+            ) : (
+              <>
+                <p className="muted">The key is in your purchase email.</p>
+                {available ? (
+                  <details className="purchase-sign-in">
+                    <summary>Can't find the email?</summary>
+                    {signIn(load.purchase.reference)}
+                  </details>
+                ) : (
+                  signIn(load.purchase.reference)
+                )}
+              </>
+            )}
+          </div>
+        </li>
+      </ol>
+      {accountUrl !== null && (
+        <div className="spread purchase-footer">
+          <p className="small muted">
+            Your key, sites, other versions and receipts are in your account.
+          </p>
+          <a className="btn" href={accountUrl} target="_top">
+            Open your account
+          </a>
+        </div>
       )}
     </section>
   );

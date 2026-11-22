@@ -75,6 +75,7 @@ export const purchaseRegistry = createRegistry([
           reference: z.string(),
           state: linkState,
           download_url: z.string().nullable(),
+          version: z.string().nullable(),
           bundle_downloads: z.array(bundleDownloadOut.extend({ url: z.string() })).nullable(),
         })
         .nullable(),
@@ -122,6 +123,7 @@ export const purchaseRegistry = createRegistry([
           reference: scope.reference,
           state,
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
+          version: available && access?.ok ? access.asset.version : null,
           bundle_downloads: bundle,
         },
       };
@@ -139,6 +141,7 @@ export const purchaseRegistry = createRegistry([
           id: z.string(),
           key: z.string(),
           downloadable: z.boolean(),
+          version: z.string().nullable(),
           bundle_downloads: z.array(bundleDownloadOut).nullable(),
         })
         .nullable(),
@@ -156,15 +159,17 @@ export const purchaseRegistry = createRegistry([
         row.plan.kind === "bundle" ? await bundleDownloads(ctx, row.license, row.plan, now) : null;
       const asset =
         bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
+      const downloadable =
+        bundle === null
+          ? asset !== null && (await ctx.files.head(asset.r2Key)) !== null
+          : bundle.length > 0;
       return {
         purchase: {
           product: { name: row.name, install_instructions: row.installInstructions },
           id: row.license.id,
           key: row.license.key,
-          downloadable:
-            bundle === null
-              ? asset !== null && (await ctx.files.head(asset.r2Key)) !== null
-              : bundle.length > 0,
+          downloadable,
+          version: downloadable ? (asset?.version ?? null) : null,
           bundle_downloads: bundle?.map(({ file }) => file) ?? null,
         },
       };

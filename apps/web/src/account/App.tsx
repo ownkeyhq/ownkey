@@ -1,10 +1,22 @@
 import { takeAccountFragment } from "@ownkey/embed";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "lucide-react";
+import {
+  type FormEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { Avatar } from "../shared/Avatar.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
+import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
 import { CheckoutView } from "./CheckoutView.tsx";
 import { type Brand, onParentMessage, type Page } from "./context.ts";
-import { LicenseCard } from "./LicenseCard.tsx";
+import { LicensePage } from "./LicensePage.tsx";
+import { licenseState, usageText } from "./license-state.ts";
 import { PurchaseView } from "./PurchaseView.tsx";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
@@ -25,7 +37,7 @@ const notices: Record<Exclude<Notice, null>, string> = {
 };
 
 export function App({ page }: { page: Page }) {
-  const inlineAccount = page.parentOrigin !== null && page.purchaseUrl === null;
+  const inlineAccount = page.embedded;
   const [purchase, setPurchase] = useState(page.initialPurchase);
   const [session, setSession] = useState<Session>(
     page.initialCode === null ? { kind: "initial" } : { kind: "exchanging" },
@@ -249,8 +261,8 @@ export function App({ page }: { page: Page }) {
     const purchaseUrl = page.purchaseUrl;
     return (
       <main className="account">
-        <header className="account-header">
-          <BrandMark brand={page.brand} />
+        <header className="row account-header">
+          {!inlineAccount && <BrandMark brand={page.brand} />}
           <div className="row buyer-links">
             {page.accountUrl !== null && (
               <a href={page.accountUrl} target="_top">
@@ -272,7 +284,8 @@ export function App({ page }: { page: Page }) {
             scope={purchase}
             access={access}
             endSession={endSession}
-            signIn={(reference, secondary) =>
+            accountUrl={page.accountUrl}
+            signIn={(reference) =>
               session.kind === "exchanging" ? (
                 <p className="muted" aria-live="polite">
                   Signing you in…
@@ -282,7 +295,6 @@ export function App({ page }: { page: Page }) {
                   page={page}
                   notice={session.kind === "signedOut" ? session.notice : null}
                   purchaseReturn={`${purchaseUrl}#${new URLSearchParams({ ownkey_purchase: reference })}`}
-                  secondary={secondary}
                 />
               )
             }
@@ -295,9 +307,11 @@ export function App({ page }: { page: Page }) {
   if (page.checkout !== null && (page.checkout.reference !== null || session.kind === "initial")) {
     return (
       <main className="account">
-        <header className="account-header">
-          <BrandMark brand={page.brand} />
-        </header>
+        {!inlineAccount && (
+          <header className="row account-header">
+            <BrandMark brand={page.brand} />
+          </header>
+        )}
         <CheckoutView
           brand={page.brand.id}
           reference={page.checkout.reference}
@@ -309,9 +323,12 @@ export function App({ page }: { page: Page }) {
   }
 
   return (
-    <main className={inlineAccount ? "account inline-account" : "account"}>
+    <main
+      className={`account${inlineAccount ? " inline-account" : ""}${session.kind === "signedIn" ? "" : " narrow"}`}
+    >
       {session.kind === "signedIn" ? (
         <SignedIn
+          key={revision}
           page={page}
           access={session.access}
           logout={logout}
@@ -322,7 +339,7 @@ export function App({ page }: { page: Page }) {
       ) : (
         <>
           {!inlineAccount && (
-            <header className="account-header">
+            <header className="row account-header">
               <BrandMark brand={page.brand} />
             </header>
           )}
@@ -358,13 +375,12 @@ function SignInForm({
   page,
   notice,
   purchaseReturn,
-  secondary = false,
 }: {
   page: Page;
   notice: Notice;
   purchaseReturn?: string;
-  secondary?: boolean;
 }) {
+  const emailId = useId();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "resending" | "resent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -397,7 +413,9 @@ function SignInForm({
   if (state === "sent" || state === "resending" || state === "resent") {
     return (
       <section className="stack sign-in-confirmation" aria-live="polite">
-        <h1>Check your email</h1>
+        <h1>
+          Check your email. <span className="muted">The link is on its way.</span>
+        </h1>
         <p className="wrap">
           If {email.trim()} has a license, {state === "resent" ? "another" : "a"} sign-in link is on
           its way. It works once, for 15 minutes.
@@ -414,7 +432,7 @@ function SignInForm({
             aria-disabled={state === "resending"}
             onClick={() => send(true)}
           >
-            {state === "resending" ? "Sending…" : "Resend sign-in link"}
+            {state === "resending" ? "Sending…" : "Send again"}
           </button>
           <button
             type="button"
@@ -433,48 +451,76 @@ function SignInForm({
     );
   }
 
+  const inline = purchaseReturn !== undefined;
+  const input = (
+    <input
+      className="input"
+      id={emailId}
+      type="email"
+      name="email"
+      autoComplete="email"
+      required
+      aria-label={inline ? "Purchase email" : undefined}
+      placeholder={inline ? "Purchase email" : undefined}
+      disabled={state === "sending"}
+      maxLength={254}
+      value={email}
+      onChange={(event) => setEmail(event.target.value)}
+    />
+  );
+  const sendingNow = state === "sending";
+
   return (
     <form
-      className="stack sign-in"
+      className={`stack sign-in${inline ? " inline-sign-in" : ""}`}
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
         send(false);
       }}
     >
-      {purchaseReturn === undefined ? <h1>Sign in</h1> : <h2>Sign in with your purchase email</h2>}
+      {!inline && (
+        <h1>
+          Sign in. <span className="muted">Your {page.brand.name} keys and downloads.</span>
+        </h1>
+      )}
       {notice !== null && (
         <p className="notice" role="status">
           {notices[notice]}
         </p>
       )}
-      <label className="field">
-        <span>Email</span>
-        <input
-          className="input"
-          type="email"
-          name="email"
-          autoComplete="email"
-          required
-          disabled={state === "sending"}
-          maxLength={254}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
+      {inline ? (
+        <div className="keybox">
+          {input}
+          <button
+            type="submit"
+            className="icon-button btn-primary"
+            disabled={sendingNow}
+            aria-label={sendingNow ? "Sending…" : "Email me a sign-in link"}
+          >
+            {sendingNow ? (
+              <LoaderCircle size={16} strokeWidth={1.75} className="spinner" aria-hidden="true" />
+            ) : (
+              <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="field">
+            <label htmlFor={emailId}>Purchase email</label>
+            {input}
+          </div>
+          <button type="submit" className="btn btn-primary btn-large" disabled={sendingNow}>
+            {sendingNow ? "Sending…" : "Email me a sign-in link"}
+          </button>
+          <p className="small muted">No password. The link works once, for 15 minutes.</p>
+        </>
+      )}
       {error !== null && (
         <p className="error small" role="alert">
           {error}
         </p>
       )}
-      <div>
-        <button
-          type="submit"
-          className={secondary ? "btn" : "btn btn-primary"}
-          disabled={state === "sending"}
-        >
-          {state === "sending" ? "Sending…" : "Email me a sign-in link"}
-        </button>
-      </div>
     </form>
   );
 }
@@ -500,6 +546,10 @@ function SignedIn({
   showBrand: boolean;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [selected, setSelected] = useState(() =>
+    new URLSearchParams(location.search).get("license"),
+  );
+  const activationRefresh = useRef(0);
 
   const fail = useCallback(
     (error: unknown): string => {
@@ -509,51 +559,148 @@ function SignedIn({
     [onSessionEnd],
   );
 
-  const refresh = useCallback(
-    (quiet: boolean) => {
-      if (!quiet) setLoad({ kind: "loading" });
-      api.get(access, page.brand.id).then(
-        (account) => setLoad({ kind: "ok", account }),
-        (error: unknown) => {
-          fail(error);
-          if (!quiet) setLoad({ kind: "error", message: errorText(error, "") });
-        },
-      );
-    },
-    [access, page.brand.id, fail],
-  );
+  const loading = load.kind === "loading";
+  useEffect(() => {
+    if (!loading) return;
+    let current = true;
+    void api.get(access, page.brand.id).then(
+      (account) => {
+        if (current) setLoad({ kind: "ok", account });
+      },
+      (error: unknown) => {
+        if (!current) return;
+        fail(error);
+        setLoad({ kind: "error", message: errorText(error, "") });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [access, loading, page.brand.id, fail]);
 
-  useEffect(() => refresh(false), [refresh]);
+  useEffect(() => {
+    const restoreLicense = () => setSelected(new URLSearchParams(location.search).get("license"));
+    window.addEventListener("popstate", restoreLicense);
+    return () => window.removeEventListener("popstate", restoreLicense);
+  }, []);
+
+  function licenseHref(id: string | null) {
+    const url = new URL(location.href);
+    if (id === null) url.searchParams.delete("license");
+    else url.searchParams.set("license", id);
+    return url.href;
+  }
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, id: string | null) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    history.pushState(history.state, "", licenseHref(id));
+    setSelected(id);
+    window.scrollTo(0, 0);
+  }
+
+  function removeActivation(id: string) {
+    const revision = ++activationRefresh.current;
+    setLoad((current) =>
+      current.kind !== "ok"
+        ? current
+        : {
+            kind: "ok",
+            account: {
+              ...current.account,
+              licenses: current.account.licenses.map((license) => ({
+                ...license,
+                sites: license.sites.filter((site) => site.id !== id),
+                devices: license.devices.filter((device) => device.id !== id),
+              })),
+            },
+          },
+    );
+    void api.get(access, page.brand.id).then(
+      (account) => {
+        if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
+      },
+      (error: unknown) => {
+        if (revision === activationRefresh.current) fail(error);
+      },
+    );
+  }
+
+  const account = load.kind === "ok" ? load.account : null;
+  const customer = account?.customer;
+  const licenses = account?.licenses ?? [];
+  const single = licenses.length === 1;
+  const license = single ? licenses[0] : licenses.find((item) => item.id === selected);
+  const avatar = customer && (
+    <div className="account-popover">
+      <Menu role="dialog" label="Your account" trigger={<Avatar {...customer} />}>
+        <div className="section-stack">
+          <div className="account-identity">
+            <Avatar {...customer} />
+            <div className="wrap">
+              {customer.name && <p>{customer.name}</p>}
+              <p className={customer.name ? "small muted" : undefined}>{customer.email}</p>
+            </div>
+          </div>
+          <p className="small muted">
+            {licenses.length} {single ? "purchase" : "purchases"} with this email
+          </p>
+          <div className="account-actions">
+            <SignOutButton logout={logout} onSignOut={onSignOut} />
+            {logout === "failed" && <SignOutError />}
+          </div>
+        </div>
+      </Menu>
+    </div>
+  );
 
   return (
     <>
-      <header className="account-header">
-        {showBrand && <BrandMark brand={page.brand} />}
-        <div className="row account-user">
-          {load.kind === "ok" && <span className="muted wrap">{load.account.customer.email}</span>}
-          <SignOutButton logout={logout} onSignOut={onSignOut} />
-        </div>
-      </header>
-      {logout === "failed" && <SignOutError />}
+      {(showBrand || account === null) && (
+        <header className="row account-header">
+          {showBrand && <BrandMark brand={page.brand} />}
+          {account === null && <SignOutButton logout={logout} onSignOut={onSignOut} />}
+        </header>
+      )}
+      {logout === "failed" && account === null && <SignOutError />}
       {load.kind === "loading" && (
-        <p className="muted" aria-live="polite">
+        <p className="muted" role="status">
           Loading your licenses…
         </p>
       )}
       {load.kind === "error" && (
-        <div className="stack" role="alert">
-          <p className="error">Your licenses did not load. {load.message}</p>
+        <section className="stack">
+          <h1>
+            Your purchases did not load. <span className="muted">Nothing is lost.</span>
+          </h1>
+          {load.message && (
+            <p className="error small" role="alert">
+              {load.message}
+            </p>
+          )}
           <div>
-            <button type="button" className="btn" onClick={() => refresh(false)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setLoad({ kind: "loading" });
+              }}
+            >
               Try again
             </button>
           </div>
-        </div>
+        </section>
       )}
-      {load.kind === "ok" &&
-        (load.account.licenses.length === 0 ? (
+      {account !== null &&
+        (licenses.length === 0 ? (
           <section className="stack">
-            <h1>No purchases found</h1>
+            <div className="spread title-row">
+              <h1>
+                No purchases. <span className="muted">Not with this email.</span>
+              </h1>
+              {avatar}
+            </div>
             <p className="muted">
               If you bought with a different email address, sign in with that address.
             </p>
@@ -573,20 +720,65 @@ function SignedIn({
               )}
             </div>
           </section>
+        ) : license ? (
+          <LicensePage
+            key={license.id}
+            license={license}
+            access={access}
+            page={page}
+            avatar={avatar}
+            back={
+              single ? null : (
+                <a
+                  className="row back-link"
+                  href={licenseHref(null)}
+                  onClick={(event) => navigate(event, null)}
+                >
+                  <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" /> All purchases
+                </a>
+              )
+            }
+            onActivationRemoved={removeActivation}
+            onError={fail}
+          />
         ) : (
-          <div className="stack">
-            <h1 className="visually-hidden">Licenses</h1>
-            {load.account.licenses.map((license) => (
-              <LicenseCard
-                key={license.id}
-                license={license}
-                access={access}
-                page={page}
-                onChanged={() => refresh(true)}
-                onError={fail}
-              />
-            ))}
-          </div>
+          <section className="account-view">
+            <div className="spread title-row">
+              <h1>Purchases.</h1>
+              {avatar}
+            </div>
+            <ul className="list-card">
+              {licenses.map((item) => {
+                const { status, term } = licenseState(item);
+                const sites = item.sites.filter((site) => site.kind === "production").length;
+                const devices = item.devices.length;
+                const noun = devices > 0 ? (sites > 0 ? "paid activation" : "device") : "site";
+                return (
+                  <li className="list-row" key={item.id}>
+                    <a
+                      className="list-row list-link"
+                      href={licenseHref(item.id)}
+                      onClick={(event) => navigate(event, item.id)}
+                    >
+                      <span>
+                        <span className="purchase-item-title">{item.product.name}</span>
+                        <span className="muted small purchase-item-term">
+                          {item.plan.name} · {term}
+                        </span>
+                      </span>
+                      <span className="muted small purchase-item-meta">
+                        {status && (
+                          <span className={`status status-${status.tone}`}>{status.label}</span>
+                        )}
+                        {usageText(sites + devices, item.activation_limit, noun)}
+                      </span>
+                      <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ))}
     </>
   );
@@ -596,7 +788,7 @@ function SignOutButton({ logout, onSignOut }: { logout: Logout; onSignOut: () =>
   return (
     <button
       type="button"
-      className="btn btn-small"
+      className="btn btn-small btn-soft"
       disabled={logout === "pending"}
       onClick={onSignOut}
     >

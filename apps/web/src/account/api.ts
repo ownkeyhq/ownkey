@@ -5,6 +5,7 @@ import { ApiError, parseResponse } from "../shared/errors.ts";
 export type Account = Output<"account.get">;
 export type License = Account["licenses"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
+export type Release = Output<"account.releases">["releases"][number];
 export type CheckoutState = "processing" | "paid" | "unavailable";
 export type AccountAccess =
   | { kind: "browser"; parentOrigin: string; sessionId: string }
@@ -16,6 +17,7 @@ export type PurchaseLink = {
   reference: string;
   state: "ready" | "expired" | "unavailable";
   download_url: string | null;
+  version: string | null;
   bundle_downloads: (BundleDownload & { url: string })[] | null;
 };
 export type PurchaseLicense = {
@@ -23,6 +25,7 @@ export type PurchaseLicense = {
   id: string;
   key: string;
   downloadable: boolean;
+  version: string | null;
   bundle_downloads: BundleDownload[] | null;
 };
 
@@ -163,11 +166,27 @@ export const api = {
           access.token,
           {},
         )) as Promise<Output<"account.deactivateSite">>,
-  downloadLink: (access: AccountAccess, license: string, product?: string) =>
+  deactivateDevice: (access: AccountAccess, activation: string) =>
     (access.kind === "browser"
-      ? browserCall(access.parentOrigin, "account.downloadLink", { license, product })
+      ? browserCall(access.parentOrigin, "account.deactivateDevice", { activation })
+      : call(
+          "POST",
+          `/v1/account/devices/${id(activation)}/deactivate`,
+          access.token,
+          {},
+        )) as Promise<Output<"account.deactivateDevice">>,
+  releases: (access: AccountAccess, license: string) =>
+    (access.kind === "browser"
+      ? browserCall(access.parentOrigin, "account.releases", { license })
+      : call("GET", `/v1/account/licenses/${id(license)}/releases`, access.token)) as Promise<
+      Output<"account.releases">
+    >,
+  downloadLink: (access: AccountAccess, license: string, product?: string, version?: string) =>
+    (access.kind === "browser"
+      ? browserCall(access.parentOrigin, "account.downloadLink", { license, product, version })
       : call("POST", `/v1/account/licenses/${id(license)}/download-link`, access.token, {
           product,
+          version,
         })) as Promise<Output<"account.downloadLink">>,
   renew: (access: AccountAccess, license: string) =>
     (access.kind === "browser"

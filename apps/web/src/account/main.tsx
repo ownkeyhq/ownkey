@@ -1,3 +1,5 @@
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "../shared/base.css";
 import "./account.css";
 import { StrictMode } from "react";
@@ -11,8 +13,13 @@ listenToParent(page);
 
 const accent = accentColors(page.brand.primary);
 if (accent !== null) {
-  document.documentElement.style.setProperty("--accent", accent.accent);
-  document.documentElement.style.setProperty("--accent-text", accent.text);
+  const { style } = document.documentElement;
+  style.setProperty("--brand-accent", accent.accent);
+  style.setProperty("--brand-accent-fg", accent.text);
+  if (accent.dark) {
+    style.setProperty("--brand-dark-accent", accent.accent);
+    style.setProperty("--brand-dark-accent-fg", accent.text);
+  }
 }
 if (page.embedded) document.documentElement.classList.add("embedded");
 if (page.brand.name !== "") document.title = `${page.brand.name} account`;

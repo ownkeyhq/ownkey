@@ -1,0 +1,87 @@
+import { formatDate, formatMoney } from "../shared/format.ts";
+import { providerName } from "../shared/provider-mark.tsx";
+import type { License } from "./api.ts";
+
+type Status = { label: string; tone: "warn" | "danger" };
+
+export function licenseState(license: License) {
+  const subscription = license.subscription;
+  const paid = license.paid_until;
+  const days = paid === null ? Infinity : Math.ceil((Date.parse(paid) - Date.now()) / 86_400_000);
+  const end = paid === null ? null : formatDate(paid);
+  const renews = license.renew_blocked_by === "subscription_active";
+  const pastDue = license.renew_blocked_by === "past_due";
+  const paused = subscription?.status === "paused";
+  const retry = subscription?.current_period_end;
+  const retryDate = retry && Date.parse(retry) > Date.now() ? formatDate(retry) : null;
+  const provider = subscription?.provider;
+  const price =
+    subscription?.amount != null && subscription.currency
+      ? formatMoney(subscription.amount, subscription.currency)
+      : null;
+  const renewal = retry ? formatDate(retry) : end;
+
+  let status: Status | null = null;
+  let notice: string | null = null;
+  let billing: string;
+
+  if (license.status === "disabled") {
+    status = { label: "Disabled", tone: "danger" };
+    billing =
+      license.disabled_reason !== "refund" && license.disabled_reason !== "chargeback"
+        ? "This license was disabled. Contact support if this is a mistake."
+        : "This license was disabled after a refund or a chargeback. Contact support if this is a mistake.";
+    notice = billing;
+  } else if (pastDue) {
+    status = { label: "Payment failed", tone: "danger" };
+    notice = subscription?.manageable
+      ? "The last payment failed. Update the payment method to keep updates."
+      : "The last payment failed.";
+    billing =
+      retryDate && provider
+        ? `The last payment failed. ${providerName(provider)} tries again on ${retryDate}.`
+        : "The last payment failed.";
+  } else if (license.status === "expired" && end !== null) {
+    status = { label: "Expired", tone: "warn" };
+    notice = `This license expired on ${end}. Renew to keep using ${license.product.name} with updates and support. The key stays the same.`;
+    billing = `Ended on ${end}.`;
+  } else if (paused) {
+    billing = "Paused.";
+  } else if (renews && renewal !== null) {
+    billing = `Renews on ${renewal}${price === null ? "" : ` for ${price}`}.`;
+  } else if (end !== null) {
+    if (days <= 30)
+      status = { label: `Ends in ${days} ${days === 1 ? "day" : "days"}`, tone: "warn" };
+    if (license.renewable) {
+      notice = `This license does not renew by itself. Renew before ${end} to keep updates. Renewing early loses nothing.`;
+    }
+    billing =
+      subscription?.status === "canceled" || subscription?.cancel_at_period_end
+        ? `Canceled. Updates continue until ${end}.`
+        : `Paid until ${end}.`;
+  } else {
+    billing = "One-time purchase. Updates never stop.";
+  }
+
+  return {
+    status,
+    notice,
+    billing,
+    term:
+      license.status === "expired" && end !== null
+        ? `Expired ${end}`
+        : renews && renewal !== null
+          ? `Renews ${renewal}`
+          : end === null
+            ? "Lifetime updates"
+            : `Paid until ${end}`,
+    renewPrimary: license.renewable && (license.status === "expired" || days <= 30),
+    updatePayment: subscription?.status === "past_due",
+  };
+}
+
+export function usageText(count: number, limit: number | null, noun: string, unlimited = "") {
+  return limit === null
+    ? `${count} ${noun}${count === 1 ? "" : "s"}${unlimited}`
+    : `${count} of ${limit} ${noun}${limit === 1 ? "" : "s"}`;
+}

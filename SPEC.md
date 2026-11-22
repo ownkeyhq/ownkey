@@ -411,6 +411,9 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
 * `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. Update links and the release download-link operation include the same Unix expiry as `?expires={exp}` so installed WordPress clients can refresh a cached link. The download route uses the signed expiry. For a key checked by Ownkey, the link carries the license. Starting in M2, `plugins-api` checks the key with the existing backend, then uses the authenticated seller-scoped `releases.downloadLink` operation (`POST /v1/assets/{asset}/download-link`) to request a link with no `license_id` (OWNKEY-179). That path covers Lemon Squeezy keys until the M3 switch and EDD keys until M7.
 * The latest-release metadata is cached in the Cache API for 5 minutes and purged on a new release.
+* A signed-in buyer with a valid single-product license can list the stable releases that have
+  an asset for its plan and request a download link for one of those versions. Yanked releases
+  and beta releases are excluded. The ordinary latest-download path keeps the plan's download policy.
 
 ## 12. Email
 
@@ -440,7 +443,17 @@ The customer account supports these integrations.
 | hosted | `https://api.ownkey.dev/account/{brand}` | email sign-in link |
 | headless | customer API with a token | embed token |
 
-Inside: purchased products with plan and `paid_until`, the key with a copy button, sites with a Deactivate button, a download of the latest version, Renew for keys that meet the conditions in section 5, Upgrade, and a link to manage the subscription at the provider. The iframe reports its height and close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). The look comes from `brands`.
+The account opens a purchases list or the only license. A license page shows the key, releases,
+activation usage, billing and payments. The `license` query parameter identifies the open
+license in the account document, including inside the iframe. The iframe reports its height and
+close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Brand settings provide
+the logo and accent.
+
+`account.get` returns the buyer's licenses for that brand, including the latest downloadable
+release, subscription provider, payments tied to that license and customer, sites, and devices.
+Sites and machine activations have separate deactivation operations. A device label uses a short
+suffix of its stored fingerprint hash when no name is recorded. Customer operations are available
+through REST, the SDK and the first-party browser gateway. The seller MCP transport omits them.
 
 ### First-party buyer sessions
 
@@ -478,7 +491,9 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `browserSession.logout` | `{session_id}` from exchange or status |
 | `purchase.recover` | `{scope}`, the purchase reference or existing signed purchase proof |
 | `account.deactivateSite` | `{activation}` |
-| `account.downloadLink` | `{license, product?}` |
+| `account.deactivateDevice` | `{activation}` |
+| `account.releases` | `{license}` |
+| `account.downloadLink` | `{license, product?, version?}` |
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
 
@@ -492,7 +507,7 @@ buyers with valid codes can still sign in.
 
 Exchange and status reply
 `{"ok":true,"session_id":"ses_…"}`. The session ID identifies the session for logout and grants
-no access. Logout replies `{"ok":true}`. Account and purchase operations keep their existing reply bodies. Errors use
+no access. Logout replies `{"ok":true}`. Account and purchase operations return their registry outputs. Errors use
 `{"error":{"code":"…","message":"…"}}`. A missing, expired, revoked or wrong-audience
 credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
 for 15 minutes, works once, and is bound to the brand, exact storefront origin and Ownkey

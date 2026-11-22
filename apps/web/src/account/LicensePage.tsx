@@ -1,0 +1,479 @@
+import { ArrowUpRight, Ellipsis, X } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { CopyButton } from "../shared/CopyButton.tsx";
+import { formatDate, formatMoney } from "../shared/format.ts";
+import { Menu } from "../shared/Menu.tsx";
+import { ProviderMark, providerName } from "../shared/provider-mark.tsx";
+import { Activations } from "./Activations.tsx";
+import { type AccountAccess, api, type License, type Release } from "./api.ts";
+import { BundleDownloads } from "./BundleDownloads.tsx";
+import type { Page } from "./context.ts";
+import { licenseState } from "./license-state.ts";
+
+type Action =
+  | "download"
+  | "renew"
+  | "manage"
+  | `site:${string}`
+  | `device:${string}`
+  | `file:${string}`
+  | `version:${string}`;
+type Feedback =
+  | { action: Action; kind: "error"; message: string }
+  | { action: Action; kind: "blocked"; url: string; label: string };
+type Panel = "install" | "versions";
+type ReleaseLoad =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; releases: Release[] };
+
+const paymentKinds = { new: "Purchase", renewal: "Renewal", upgrade: "Upgrade" };
+
+export function LicensePage({
+  license,
+  access,
+  page,
+  avatar,
+  back,
+  onActivationRemoved,
+  onError,
+}: {
+  license: License;
+  access: AccountAccess;
+  page: Page;
+  avatar: ReactNode;
+  back: ReactNode;
+  onActivationRemoved: (id: string) => void;
+  onError: (error: unknown) => string;
+}) {
+  const [busy, setBusy] = useState<Action | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [releaseLoad, setReleaseLoad] = useState<ReleaseLoad>({ kind: "loading" });
+  const action = useRef<Action | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelClose = useRef<HTMLButtonElement>(null);
+  const panelTitle = useId();
+  const alive = useRef(true);
+  const [hasDevices] = useState(license.devices.length > 0);
+  const [hasSites] = useState(license.sites.length > 0 || license.devices.length === 0);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  async function run(next: Action, work: () => Promise<void>) {
+    if (action.current !== null) return false;
+    action.current = next;
+    setBusy(next);
+    setFeedback(null);
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      setFeedback({ action: next, kind: "error", message: onError(error) });
+      return false;
+    } finally {
+      action.current = null;
+      setBusy(null);
+    }
+  }
+
+  function openTab(url: string, label: string, source: Action) {
+    if (!alive.current) return;
+    const tab = window.open(url, "_blank");
+    if (tab === null) setFeedback({ action: source, kind: "blocked", url, label });
+    else tab.opener = null;
+  }
+
+  const state = licenseState(license);
+  const bundle = license.bundle_downloads;
+  const release = license.latest_release;
+  const install = license.product.install_instructions?.trim()
+    ? license.product.install_instructions
+    : null;
+  const showDownload = license.status === "valid" && release !== null;
+  const showManage = license.subscription?.manageable;
+  const paymentPrimary = license.status !== "disabled" && state.updatePayment && showManage;
+  const billingPrimary = state.renewPrimary || paymentPrimary;
+  const subscription = license.subscription;
+  const provider = subscription ? providerName(subscription.provider) : null;
+  const renewPrice = license.renewal_price;
+  const interval = license.plan.interval;
+  const count = license.plan.interval_count;
+  const period =
+    interval === null ? "" : count === 1 ? ` a ${interval}` : ` every ${count} ${interval}s`;
+  const renewLabel =
+    renewPrice === null
+      ? "Renew"
+      : `Renew for ${formatMoney(renewPrice.amount, renewPrice.currency)}${period}`;
+
+  useEffect(() => {
+    if (panel === null) return;
+    panelClose.current?.focus({ preventScroll: true });
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setPanel(null);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [panel]);
+
+  function closePanel() {
+    setPanel(null);
+    trigger.current?.focus({ preventScroll: true });
+  }
+
+  function loadReleases() {
+    setReleaseLoad({ kind: "loading" });
+    void api.releases(access, license.id).then(
+      ({ releases }) => setReleaseLoad({ kind: "ready", releases }),
+      (error: unknown) => setReleaseLoad({ kind: "error", message: onError(error) }),
+    );
+  }
+
+  function download(source: Action, product?: string, version?: string) {
+    void run(source, async () => {
+      const { url } = await api.downloadLink(access, license.id, product, version);
+      if (alive.current) location.assign(url);
+    });
+  }
+
+  function actionFeedback(...sources: Action[]) {
+    if (feedback === null || !sources.includes(feedback.action)) return null;
+    return feedback.kind === "error" ? (
+      <p className="error small" role="alert">
+        {feedback.message}
+      </p>
+    ) : (
+      <p className="small" role="status">
+        The browser blocked a new tab.{" "}
+        <a href={feedback.url} target="_blank" rel="noopener noreferrer">
+          {feedback.label}
+        </a>
+      </p>
+    );
+  }
+
+  const menuItems = [
+    ...(showDownload
+      ? [
+          {
+            label: "All versions",
+            onSelect: () => {
+              setPanel("versions");
+              loadReleases();
+            },
+          },
+        ]
+      : []),
+    ...(install !== null
+      ? [{ label: "Installation steps", onSelect: () => setPanel("install") }]
+      : []),
+  ];
+
+  return (
+    <div className="account-view">
+      <div className="section-stack">
+        {back && (
+          <div className="spread">
+            {back}
+            {avatar}
+          </div>
+        )}
+        <div className="spread title-row">
+          <div className="spread license-title">
+            <h1 className="wrap">
+              {license.product.name}. <span className="muted">{license.plan.name}.</span>
+            </h1>
+            {state.status && (
+              <span className={`status status-${state.status.tone}`}>{state.status.label}</span>
+            )}
+          </div>
+          {!back && avatar}
+        </div>
+        {state.notice && (
+          <p className={`notice wrap${state.status?.tone === "danger" ? " notice-danger" : ""}`}>
+            {state.notice}
+          </p>
+        )}
+      </div>
+
+      <div className="stack license-panels">
+        <section className="raised-card action-stack">
+          <div className="section-stack">
+            <h2 className="small muted">License key</h2>
+            <div className="keybox">
+              <span className="mono">{license.key}</span>
+              <CopyButton value={license.key} />
+            </div>
+          </div>
+          {bundle !== null
+            ? license.status === "valid" &&
+              bundle.length > 0 && (
+                <BundleDownloads
+                  downloads={bundle}
+                  heading="h3"
+                  busy={busy?.startsWith("file:") ? busy.slice(5) : null}
+                  disabled={busy !== null}
+                  onDownload={(product) => download(`file:${product}`, product)}
+                  feedback={(product) => actionFeedback(`file:${product}`)}
+                />
+              )
+            : (showDownload || menuItems.length > 0) && (
+                <div className="section-stack">
+                  <div className="download-row">
+                    {showDownload && (
+                      <button
+                        type="button"
+                        className={`btn btn-large purchase-download${billingPrimary ? "" : " btn-primary"}`}
+                        disabled={busy !== null}
+                        onClick={() => download("download")}
+                      >
+                        {busy === "download" ? "Preparing…" : `Download ${release.version}`}
+                      </button>
+                    )}
+                    <div className="row download-extras">
+                      {showDownload && (
+                        <span className="muted small">
+                          Released {formatDate(release.released_at)}
+                        </span>
+                      )}
+                      {menuItems.length > 0 && (
+                        <Menu
+                          role="menu"
+                          label="Download options"
+                          triggerRef={trigger}
+                          trigger={<Ellipsis size={16} strokeWidth={1.75} aria-hidden="true" />}
+                          metadata={
+                            showDownload &&
+                            `Version ${release.version} · Released ${formatDate(release.released_at)}`
+                          }
+                          items={menuItems}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {actionFeedback("download")}
+                </div>
+              )}
+        </section>
+        {panel !== null && (
+          <section className="list-card" aria-labelledby={panelTitle}>
+            <div className="spread list-row panel-heading">
+              <h2 id={panelTitle}>{panel === "install" ? "Installation steps" : "All versions"}</h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={panel === "install" ? "Close installation steps" : "Close all versions"}
+                ref={panelClose}
+                onClick={closePanel}
+              >
+                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            {panel === "install" ? (
+              <ol className="list-rows">
+                <li className="list-row step-row">
+                  <span className="step-number" aria-hidden="true">
+                    1
+                  </span>
+                  <div>
+                    <h3>Install</h3>
+                    <p className="step-text muted">{install}</p>
+                  </div>
+                </li>
+              </ol>
+            ) : releaseLoad.kind === "loading" ? (
+              <p className="list-row muted small" role="status">
+                Loading versions…
+              </p>
+            ) : releaseLoad.kind === "error" ? (
+              <div className="list-row spread">
+                <p className="error small" role="alert">
+                  {releaseLoad.message}
+                </p>
+                <button type="button" className="btn btn-small" onClick={loadReleases}>
+                  Try again
+                </button>
+              </div>
+            ) : releaseLoad.releases.length === 0 ? (
+              <p className="list-row muted small">No versions available.</p>
+            ) : (
+              <ul className="list-rows">
+                {releaseLoad.releases.map((item, index) => (
+                  <li key={item.version} className="list-row">
+                    <div className="spread release-row">
+                      <div>
+                        <p className="row">
+                          <span className="mono">{item.version}</span>
+                          {index === 0 && (
+                            <span className="muted small release-latest">Latest</span>
+                          )}
+                        </p>
+                        <p className="muted small">
+                          {formatDate(item.released_at)}
+                          {item.notes_summary && ` · ${item.notes_summary}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`Download ${item.version}`}
+                        disabled={busy !== null}
+                        onClick={() => download(`version:${item.version}`, undefined, item.version)}
+                      >
+                        {busy === `version:${item.version}` ? "Preparing…" : "Download"}
+                      </button>
+                    </div>
+                    {actionFeedback(`version:${item.version}`)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+      </div>
+
+      {hasSites && (
+        <Activations
+          license={license}
+          noun="site"
+          sharedUsage={hasDevices}
+          busy={busy !== null}
+          onDeactivate={(id) =>
+            run(`site:${id}`, async () => {
+              await api.deactivateSite(access, id);
+            })
+          }
+          onDone={onActivationRemoved}
+          errorFor={(id) =>
+            feedback?.kind === "error" && feedback.action === `site:${id}` ? feedback.message : null
+          }
+        />
+      )}
+      {hasDevices && (
+        <Activations
+          license={license}
+          noun="device"
+          sharedUsage={hasSites}
+          busy={busy !== null}
+          onDeactivate={(id) =>
+            run(`device:${id}`, async () => {
+              await api.deactivateDevice(access, id);
+            })
+          }
+          onDone={onActivationRemoved}
+          errorFor={(id) =>
+            feedback?.kind === "error" && feedback.action === `device:${id}`
+              ? feedback.message
+              : null
+          }
+        />
+      )}
+
+      <section className="section-stack billing">
+        <h2>Billing</h2>
+        <p className="wrap">{state.billing}</p>
+        {(subscription || license.support_until) && (
+          <div className="row small muted provider-line">
+            {subscription && (
+              <>
+                <span>Billed by</span>
+                <ProviderMark provider={subscription.provider} className="provider-mark" />
+                <span>{provider}</span>
+              </>
+            )}
+            {license.support_until && (
+              <span>
+                {subscription ? "· " : ""}Support until {formatDate(license.support_until)}
+              </span>
+            )}
+          </div>
+        )}
+        {(license.renewable || showManage) && (
+          <div className="row">
+            {license.renewable && (
+              <button
+                type="button"
+                className={`btn${state.renewPrimary ? " btn-primary" : ""}`}
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("renew", async () => {
+                    const { url } = await api.renew(access, license.id);
+                    if (page.embedded) openTab(url, "Open the checkout", "renew");
+                    else if (alive.current) location.assign(url);
+                  })
+                }
+              >
+                {busy === "renew" ? "Opening…" : renewLabel}
+              </button>
+            )}
+            {showManage && subscription && (
+              <button
+                type="button"
+                className={`btn${paymentPrimary ? " btn-primary" : ""}`}
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("manage", async () => {
+                    const { url } = await api.manage(access, license.id, page.returnUrl);
+                    openTab(
+                      url,
+                      state.updatePayment
+                        ? "Open the payment method page"
+                        : "Open the subscription page",
+                      "manage",
+                    );
+                  })
+                }
+              >
+                <ProviderMark provider={subscription.provider} className="provider-mark" />
+                {busy === "manage"
+                  ? "Opening…"
+                  : state.updatePayment
+                    ? "Update payment method"
+                    : `Manage in ${provider}`}
+                <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+        {actionFeedback("renew", "manage")}
+      </section>
+
+      <section className="section-stack">
+        <h2>Payments</h2>
+        <ul className="list-card">
+          {license.payments.length === 0 && (
+            <li className="list-row muted small">No payments yet.</li>
+          )}
+          {license.payments.map((payment) => (
+            <li key={payment.id} className="spread list-row">
+              <div>
+                <p>{formatDate(payment.paid_at)}</p>
+                <p className="small muted row">
+                  {paymentKinds[payment.kind]}
+                  <span aria-hidden="true">·</span>
+                  <ProviderMark className="provider-mark" provider={payment.provider} />
+                  {providerName(payment.provider)}
+                </p>
+              </div>
+              <p className="payment-amount">
+                {formatMoney(payment.amount, payment.currency)}
+                {payment.refunded_amount > 0 && (
+                  <span className="muted small payment-refund">
+                    Refund {formatMoney(payment.refunded_amount, payment.currency)}
+                  </span>
+                )}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
