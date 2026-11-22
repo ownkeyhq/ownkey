@@ -1,23 +1,34 @@
 import { env } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { seal } from "../../../packages/core/src/crypto/secretbox";
-import { api, seedCatalog, seedSeller } from "./helpers";
+import { api } from "./helpers";
+import {
+  deliverPolar,
+  event,
+  fakeProviders,
+  licenseOfOrder,
+  order,
+  seedPolarWorld,
+  subscription,
+} from "./polar";
 
 it("P-F1: product operations and purchase and account reads survive the legacy column drop", async () => {
-  const seller = await seedSeller();
-  const { brand, product, plan } = await seedCatalog(seller);
+  const { seller, brand, product, plan, connection } = await seedPolarWorld();
+  fakeProviders();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
   await api(seller.admin, "PATCH", `/v1/brands/${brand.id}`, {
     domain: "fixture.example",
     account_url: "https://fixture.example/purchase/",
     embed_origins: ["https://fixture.example"],
   });
+  const orderId = "ord_product_fields";
+  await deliverPolar(
+    connection,
+    event("order.paid", order(orderId, { subscription: subscription("sub_product_fields", {}) })),
+  );
+  const license = await licenseOfOrder(seller.sellerId, orderId);
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO customers (id, seller_id, email) VALUES ('cus_fields', ?, 'buyer@example.test')",
-    ).bind(seller.sellerId),
-    env.DB.prepare(
-      "INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source) VALUES ('lic_fields', ?, 'TEST-FIELDS', 'TEST-FIELDS', ?, ?, 'cus_fields', 'manual')",
-    ).bind(seller.sellerId, product.id, plan.id),
     env.DB.prepare("ALTER TABLE products DROP COLUMN kind"),
     env.DB.prepare("ALTER TABLE products DROP COLUMN wp_slug"),
   ]);
@@ -57,12 +68,24 @@ it("P-F1: product operations and purchase and account reads survive the legacy c
     body: { version: null },
   });
 
-  const { body: session } = await api(seller.admin, "POST", "/v1/customers/cus_fields/sessions");
+  const { body: session } = await api(
+    seller.admin,
+    "POST",
+    `/v1/customers/${license.customer_id}/sessions`,
+  );
   expect(await api(session.token, "GET", `/v1/account?brand=${brand.id}`)).toMatchObject({
     status: 200,
-    body: { licenses: [{ id: "lic_fields", product: { id: product.id, name: product.name } }] },
+    body: { licenses: [{ id: license.id, product: { id: product.id, name: product.name } }] },
   });
-  const scope = await seal(env.CREDENTIALS_KEY, "lic_fields", `ownkey:purchase:v1:${brand.id}`);
+  expect(
+    await api(session.token, "POST", `/v1/account/licenses/${license.id}/manage`, {
+      return_url: "https://fixture.example/purchase/",
+    }),
+  ).toMatchObject({
+    status: 200,
+    body: { url: "https://sandbox.polar.sh/portal/session_1" },
+  });
+  const scope = await seal(env.CREDENTIALS_KEY, license.id, `ownkey:purchase:v1:${brand.id}`);
   expect(
     await api(null, "POST", `/app/account/${brand.id}/purchase/link`, { scope }),
   ).toMatchObject({

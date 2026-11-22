@@ -472,7 +472,7 @@ export const accountOps = [
         .limit(1);
       if (!account) throw new Refusal("not_found", "No subscription to manage", 404);
       const [brand] = await ctx.db
-        .select()
+        .select({ brands })
         .from(brands)
         .innerJoin(products, eq(products.brandId, brands.id))
         .where(eq(products.id, license.productId))

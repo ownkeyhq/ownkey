@@ -323,12 +323,34 @@ it("serves and updates products before the installation instructions migration",
     status: 200,
     body: { name: "Renamed Before Migration", install_instructions: null },
   });
-  expect(await api(seller.read, "GET", "/v1/products")).toMatchObject({
+  const refusal = {
+    status: 503,
+    body: { error: { code: "install_instructions_unavailable" } },
+  };
+  expect(
+    await api(seller.admin, "PATCH", `/v1/products/${created.body.id}`, {
+      name: "Name must stay",
+      install_instructions: "Unpack the ZIP.",
+    }),
+  ).toMatchObject(refusal);
+  expect(
+    await api(seller.admin, "POST", "/v1/products", {
+      brand: brand.id,
+      slug: "instructions-before-migration",
+      name: "Instructions Before Migration",
+      install_instructions: "Unpack the ZIP.",
+    }),
+  ).toMatchObject(refusal);
+  expect(await api(seller.read, "GET", `/v1/products?brand=${brand.id}`)).toMatchObject({
     status: 200,
     body: {
-      products: expect.arrayContaining([
-        expect.objectContaining({ id: created.body.id, install_instructions: null }),
-      ]),
+      products: [
+        {
+          ...created.body,
+          name: "Renamed Before Migration",
+          updated_at: expect.any(String),
+        },
+      ],
     },
   });
 });

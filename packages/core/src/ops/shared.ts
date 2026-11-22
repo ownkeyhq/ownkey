@@ -79,7 +79,11 @@ export function isMissingProductColumn(error: unknown, column: "kind" | "install
   const messages =
     column === "kind"
       ? ["table products has no column named kind"]
-      : ["no such column: products.install_instructions", "no such column: install_instructions"];
+      : [
+          "table products has no column named install_instructions",
+          "no such column: products.install_instructions",
+          "no such column: install_instructions",
+        ];
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     const message = cause.message
       .replace(/^D1_ERROR: /, "")

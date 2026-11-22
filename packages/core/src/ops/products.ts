@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { products } from "../db/schema";
 import { newId } from "../ids";
-import { defineOp } from "./registry";
+import { defineOp, Refusal } from "./registry";
 import {
   definedOnly,
   findBrand,
@@ -21,6 +21,17 @@ const keyPrefix = z
   .string()
   .regex(/^[A-Z][A-Z0-9]{1,7}$/, "2 to 8 upper-case letters or digits, starting with a letter");
 const installInstructionsInput = z.string().trim().max(2000).nullable().optional();
+
+function rethrowProductWriteError(error: unknown): never {
+  if (isMissingProductColumn(error, "install_instructions")) {
+    throw new Refusal(
+      "install_instructions_unavailable",
+      "Installation instructions are temporarily unavailable",
+      503,
+    );
+  }
+  throw error;
+}
 
 const productOut = z.object({
   id: z.string(),
@@ -110,12 +121,12 @@ export const productOps = [
           `),
           `A product with slug "${input.slug}" already exists`,
         );
-      try {
-        await insert(true);
-      } catch (error) {
-        if (!isMissingProductColumn(error, "kind")) throw error;
-        await insert(false);
-      }
+      await insert(true)
+        .catch((error) => {
+          if (!isMissingProductColumn(error, "kind")) throw error;
+          return insert(false);
+        })
+        .catch(rethrowProductWriteError);
       return toProduct(await findProduct(ctx, id));
     },
   }),
@@ -148,12 +159,8 @@ export const productOps = [
         try {
           await update(set);
         } catch (error) {
-          if (
-            set.installInstructions !== null ||
-            !isMissingProductColumn(error, "install_instructions")
-          ) {
-            throw error;
-          }
+          if (set.installInstructions !== null) rethrowProductWriteError(error);
+          if (!isMissingProductColumn(error, "install_instructions")) throw error;
           await update({ name: set.name, keyPrefix: set.keyPrefix });
         }
       }
