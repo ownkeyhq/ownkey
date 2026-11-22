@@ -424,7 +424,7 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 ### Buyer instructions
 
-* Sellers can edit Install and Activate in the product drawer and start from a template. Both fields use Markdown. Existing values stay in place. Supported formatting is paragraphs, line breaks, bold, italic, ordered and bulleted lists with one nested level, and HTTPS or mailto links.
+* Sellers can edit Install and Activate in the product drawer and start from a template. Both fields use Markdown. Existing values stay in place. Supported formatting is paragraphs, line breaks, bold, italic, ordered and bulleted lists with one nested level, and HTTPS or mailto links with optional titles.
 * The purchase page, the account's installation card and the license email use the same allowlisted renderer. An empty field omits its instructions. The buyer still receives a key when the activation instructions are empty.
 
 ### Purchase delivery (OWNKEY-229)

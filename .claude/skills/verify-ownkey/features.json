@@ -2672,6 +2672,24 @@
           "value": "Enter"
         },
         {
+          "click": "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/setup)\"]"
+        },
+        {
+          "press": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "End"
+        },
+        {
+          "press": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "Enter"
+        },
+        {
+          "paste": "role=dialog >> role=textbox[name=\"Install\"s]",
+          "value": "<a href=\"https://example.test/guide\" title=\"Setup &amp; &amp;copy; &quot;guide&quot; \\ manual\">Read the guide.</a> <a href=\"https://example.test/step\" title=\"001\">Read step 1.</a>"
+        },
+        {
+          "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/guide\"][title='Setup & &copy; \"guide\" \\\\ manual']"
+        },
+        {
           "click": "role=dialog >> role=button[name=\"Save changes\"s]"
         },
         {
@@ -2685,7 +2703,9 @@
         }
       ],
       "proof": [
-        "role=dialog >> role=textbox[name=\"Install\"s] >> ul >> a[href=\"https://example.test/setup)\"] >> strong",
+        "role=dialog >> role=textbox[name=\"Install\"s] >> ul >> a[href=\"https://example.test/setup)\"]:not([title]) >> strong",
+        "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/guide\"][title='Setup & &copy; \"guide\" \\\\ manual']",
+        "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/step\"][title=\"001\"]",
         "role=dialog >> role=textbox[name=\"Activate\"s] >> text=Paste the key."
       ],
       "code": [

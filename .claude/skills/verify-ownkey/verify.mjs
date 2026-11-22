@@ -195,7 +195,15 @@ async function applySteps(page, steps, file) {
     else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
     else if (step.hidden) await page.locator(step.hidden).waitFor({ state: "hidden" });
     else if (step.fill) await page.locator(step.fill).fill(step.value);
-    else if (step.press) await page.locator(step.press).press(step.value);
+    else if (step.paste) {
+      await page.locator(step.paste).evaluate((editor, html) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/html", html);
+        editor.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, step.value);
+    } else if (step.press) await page.locator(step.press).press(step.value);
     else if (step.type) await page.locator(step.type).pressSequentially(step.value);
     else if (step.select) await page.locator(step.select).selectOption(step.value);
     else throw new Error(`Unknown feature step: ${JSON.stringify(step)}`);
