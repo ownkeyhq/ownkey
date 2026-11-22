@@ -11,7 +11,10 @@ import {
   classicOrderId,
   classicSubscriptionId,
 } from "../providers/paddle-classic/events";
-import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
+import {
+  hasHistoricalPaddleAdjustments,
+  historicalPaddleOrderConflict,
+} from "../providers/paddle-classic/history";
 import {
   confirmedRenewalRef,
   hasOneOffOrder,
@@ -231,6 +234,13 @@ export const paddleClassicOps = [
         AND kind = ${initialOrderRef} AND external_id = ${input.order_id}
         AND target_id = ${input.imported_payment} AND note IS ${note}`;
       const oneOffOrder = hasOneOffOrder(connection.id, input.order_id, input.imported_payment);
+      const historicalConflict = await historicalPaddleOrderConflict(
+        ctx.d1,
+        sellerId,
+        connection.id,
+        input.order_id,
+        input.imported_payment,
+      );
       const replacementEvidence = replacement
         ? sql`AND src.external_store_id IS NOT NULL AND EXISTS (
           SELECT 1 FROM external_refs source_license
@@ -282,7 +292,7 @@ export const paddleClassicOps = [
           JOIN connections con ON con.id = ${connection.id} AND con.state <> 'closed'
           WHERE licenses.id = ${input.license} AND licenses.seller_id = ${sellerId}
             AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${anchorPayment})
-            AND NOT ${oneOffOrder}
+            AND NOT ${oneOffOrder} AND NOT ${historicalConflict}
             AND NOT EXISTS (
               SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
               WHERE c.provider = 'paddle_classic' AND
@@ -308,7 +318,8 @@ export const paddleClassicOps = [
         ),
         statement(
           ctx.d1,
-          sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias}) AND NOT ${oneOffOrder}`,
+          sql`SELECT id FROM (${bound}) WHERE EXISTS (${alias})
+            AND NOT ${oneOffOrder} AND NOT ${historicalConflict}`,
         ),
       ]);
       const row = read?.results[0];
@@ -341,6 +352,13 @@ export const paddleClassicOps = [
       const { id: connectionId, sellerId } = await liveClassicConnection(ctx, input.connection);
       const now = nowIso(ctx);
       const oneOffOrder = hasOneOffOrder(connectionId, input.order_id, input.imported_payment);
+      const historicalConflict = await historicalPaddleOrderConflict(
+        ctx.d1,
+        sellerId,
+        connectionId,
+        input.order_id,
+        input.imported_payment,
+      );
       const pair = sql`
         SELECT ${newId("xrf")} AS id, ${renewalOrderRef} AS kind, ${input.order_id} AS external_id
         UNION ALL SELECT ${newId("xrf")}, ${renewalPaymentRef}, ${input.subscription_payment_id}`;
@@ -363,7 +381,7 @@ export const paddleClassicOps = [
             AND p.external_payment_id = 'edd-order:' || p.external_order_id
             AND src.provider = 'edd' AND src.mode = 'live' AND src.seller_id = ${sellerId}
             AND src.brand_id = product.brand_id
-            AND NOT ${oneOffOrder}
+            AND NOT ${oneOffOrder} AND NOT ${historicalConflict}
             AND NOT EXISTS (
               SELECT 1 FROM payments existing WHERE existing.connection_id = s.connection_id
                 AND (existing.external_payment_id = ${input.subscription_payment_id} OR existing.external_order_id = ${input.order_id})
@@ -391,7 +409,7 @@ export const paddleClassicOps = [
           WHERE p.id = ${input.imported_payment} AND p.seller_id = ${sellerId}
             AND s.seller_id = ${sellerId} AND s.connection_id = ${connectionId}
             AND s.external_subscription_id = ${input.subscription_id}
-            AND NOT ${oneOffOrder}
+            AND NOT ${oneOffOrder} AND NOT ${historicalConflict}
             AND (SELECT count(*) FROM external_refs WHERE connection_id = s.connection_id AND target_id = p.id
               AND ((kind = ${renewalOrderRef} AND external_id = ${input.order_id})
                 OR (kind = ${renewalPaymentRef} AND external_id = ${input.subscription_payment_id}))) = 2`,
@@ -431,6 +449,13 @@ export const paddleClassicOps = [
       const mode = input.order_mode ?? "purchase";
       const kind = mode === "purchase" ? "new" : "renewal";
       const sources = selectEddSources(ctx.db, sellerId, isNotNull(connections.externalStoreId));
+      const historicalConflict = await historicalPaddleOrderConflict(
+        ctx.d1,
+        sellerId,
+        connectionId,
+        input.order_id,
+        input.imported_payment,
+      );
       const exactRef = sql`r.connection_id = ${connectionId} AND r.kind = ${oneOffOrderRef}
         AND r.external_id = ${input.order_id} AND r.target_id = ${input.imported_payment}
         AND r.seller_id = ${sellerId} AND r.note IS ${mode}`;
@@ -450,6 +475,7 @@ export const paddleClassicOps = [
           AND p.external_order_id GLOB '[1-9]*' AND p.external_order_id NOT GLOB '*[^0-9]*'
           AND instr(p.external_order_id, char(0)) = 0
           AND p.external_payment_id = 'edd-order:' || p.external_order_id
+          AND NOT ${historicalConflict}
           AND (
             SELECT count(*) = 1 AND max(
               source_license.seller_id = ${sellerId}

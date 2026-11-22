@@ -6,3 +6,20 @@ export async function hasHistoricalPaddleAdjustments(d1: D1Database): Promise<bo
       .first()) !== null
   );
 }
+
+import { sql } from "drizzle-orm";
+
+export async function historicalPaddleOrderConflict(
+  d1: D1Database,
+  seller: string,
+  connection: string,
+  order: string,
+  payment: string,
+) {
+  if (!(await hasHistoricalPaddleAdjustments(d1))) return sql`0`;
+  return sql`EXISTS (SELECT 1 FROM historical_paddle_adjustments h WHERE h.seller_id = ${seller}
+    AND (
+      (h.external_order_id = ${order} AND (h.connection_id <> ${connection} OR h.payment_id <> ${payment}))
+      OR (h.payment_id = ${payment} AND (h.connection_id <> ${connection} OR h.external_order_id <> ${order}))
+    ))`;
+}

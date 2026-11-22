@@ -466,6 +466,31 @@ it("shows only the remaining amount of a live full refund after an archived part
   ]);
 });
 
+it("rejects binding an archived standalone order to a different EDD payment", async () => {
+  const world = await fixture({ importPurchase: true });
+  const { seller, connection, ids } = world;
+  const another = await world.writeHistory("21", "new", firstPayment);
+  const archived = await api(
+    seller.admin,
+    "POST",
+    `/v1/connections/${connection}/paddle-classic/historical-adjustments`,
+    {
+      payment: ids.payment,
+      edd_order_id: "20",
+      order_id: oneOffOrder,
+      adjustment_id: "1001",
+      kind: "refund",
+      amount: 1700,
+      currency: "USD",
+      refunded_at: "2024-06-03T00:00:00Z",
+    },
+  );
+  expect(archived.status).toBe(200);
+  const { bind } = oneOffBinding(world);
+  expect((await bind({ imported_payment: another })).status).toBe(409);
+  expect((await bind()).body).toEqual({ payment: ids.payment });
+});
+
 it("settles signed standalone adjustments against two exact EDD payments on one license", async () => {
   const world = await fixture({ secondBrand: true, importPurchase: true });
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);

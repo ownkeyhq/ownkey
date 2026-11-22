@@ -179,9 +179,9 @@ async function applyAdjustment(
   }
   const archivedOrder = (await hasHistoricalPaddleAdjustments(d1))
     ? sql`EXISTS (SELECT 1 FROM historical_paddle_adjustments h JOIN payments p ON p.id = h.payment_id
-        WHERE h.seller_id = ${sellerId} AND h.connection_id = ${connectionId}
-          AND h.payment_id = ${payment.id} AND h.external_order_id = ${event.order_id}
-          AND ${time} <= p.imported_at)`
+        WHERE h.seller_id = ${sellerId} AND h.external_order_id = ${event.order_id}
+          AND (h.connection_id <> ${connectionId} OR h.payment_id <> ${payment.id}
+            OR ${time} <= p.imported_at))`
     : sql`0`;
   const archived = await statement(d1, sql`SELECT ${archivedOrder} AS matched`).first<number>(
     "matched",
