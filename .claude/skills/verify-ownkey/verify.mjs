@@ -207,6 +207,7 @@ async function checkFeature(browser, config, options, feature, file) {
   try {
     opened = await openPage(browser, config, {
       ...options,
+      width: feature.fitViewport?.width ?? options.width,
       session: feature.session !== false,
       seller: feature.seller ?? options.seller,
     });
@@ -222,6 +223,27 @@ async function checkFeature(browser, config, options, feature, file) {
     await settle(page);
     await screenshot(page, file);
     if (opened.failures.length) throw new Error(opened.failures.join("; "));
+    if (feature.fitViewport) {
+      const { selector } = feature.fitViewport;
+      const { viewport, pageWidth, left, right } = await page
+        .locator(selector)
+        .evaluate((element) => {
+          const { clientWidth, scrollWidth } = document.documentElement;
+          const { left, right } = element.getBoundingClientRect();
+          return { viewport: clientWidth, pageWidth: scrollWidth, left, right };
+        });
+      const widths = `viewport ${viewport}px, document ${pageWidth}px, ${selector} right edge ${Math.ceil(right)}px`;
+      if (
+        viewport !== feature.fitViewport.width ||
+        pageWidth > viewport ||
+        left < 0 ||
+        right > viewport
+      ) {
+        throw new Error(widths);
+      }
+      print(`ok ${feature.id} ${widths}`);
+      return;
+    }
     print(`ok ${feature.id}`);
   } catch (error) {
     let capture = "screenshot unavailable";
