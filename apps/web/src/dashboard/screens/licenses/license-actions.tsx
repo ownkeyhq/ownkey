@@ -87,14 +87,14 @@ export function LicenseActions({
   ];
 
   return (
-    <div className="grid shrink-0 justify-items-end gap-1">
+    <div className="contents">
       <Menu label="License actions" items={items.map((item) => writeItem(canWrite, item))} />
       {quick.error ? (
-        <p role="alert" className="ok-error max-w-52 text-right wrap-anywhere">
+        <p role="alert" className="ok-error basis-full wrap-anywhere">
           {quick.error}
         </p>
       ) : quick.busy || notice ? (
-        <p role="status" className="max-w-52 text-right wrap-anywhere text-muted">
+        <p role="status" className="basis-full wrap-anywhere text-muted">
           {quick.busy ? "Working…" : notice}
         </p>
       ) : null}

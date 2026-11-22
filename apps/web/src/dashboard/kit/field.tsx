@@ -122,7 +122,7 @@ export function SearchField({
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        className="h-9 min-h-0 py-0 pl-[34px]"
+        className="h-9 min-h-0 py-0 pl-[34px] [&::-webkit-search-cancel-button]:appearance-none"
       />
     </label>
   );
