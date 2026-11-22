@@ -1179,7 +1179,8 @@
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/brands.ts"
       ],
-      "seller": "full"
+      "seller": "full",
+      "role": "owner"
     },
     {
       "id": "product-key-prefix-invalid",
@@ -1205,7 +1206,8 @@
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/brands.ts"
       ],
-      "seller": "full"
+      "seller": "full",
+      "role": "owner"
     },
     {
       "id": "product-edit-instructions",
@@ -1453,7 +1455,8 @@
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/connections.ts"
       ],
-      "seller": "full"
+      "seller": "full",
+      "role": "owner"
     },
     {
       "id": "plan-map-price",
@@ -1640,7 +1643,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/products.ts"
       ],
-      "seller": "full"
+      "seller": "full",
+      "role": "owner"
     },
     {
       "id": "releases-support-read-only",
