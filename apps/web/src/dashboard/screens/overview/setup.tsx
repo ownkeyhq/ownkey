@@ -21,6 +21,12 @@ const steps = [
     action: "Create product",
     to: "/products",
   },
+  {
+    title: "Import from your old store",
+    text: "Bring customers, keys and payments from Lemon Squeezy or EDD. Skip it if you are starting fresh.",
+    action: "Open imports",
+    to: "/settings/imports",
+  },
 ] as const;
 
 export function Setup({ hasBrand }: { hasBrand: boolean }) {

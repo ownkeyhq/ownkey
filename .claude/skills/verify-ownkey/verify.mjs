@@ -164,7 +164,14 @@ async function prepareBrowser(config) {
 async function applySteps(page, steps, file) {
   for (const step of steps) {
     if (step.maxWidth && (page.viewportSize()?.width ?? Infinity) > step.maxWidth) continue;
-    if (step.click) await page.locator(step.click).click();
+    if (step.respond) {
+      if (!step.with?.length) throw new Error(`No responses for ${step.respond}`);
+      let index = 0;
+      await page.route(step.respond, (route) => {
+        const { status, body } = step.with[Math.min(index++, step.with.length - 1)];
+        return route.fulfill({ status, json: body });
+      });
+    } else if (step.click) await page.locator(step.click).click();
     else if (step.files) {
       const files = step.value.map(({ name, size, fill = 0 }) => ({
         name,
