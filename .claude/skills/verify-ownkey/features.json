@@ -687,22 +687,22 @@
     },
     {
       "id": "brand-checkout-save",
-      "title": "Save a checkout connection and verify the persisted value",
+      "title": "Clear a checkout connection, see it persisted, and see why a connection without a webhook secret cannot take payments",
       "path": "/settings/brands?id=brd_verifystudio",
       "route": "/settings/brands",
-      "url": "^/settings/brands$",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
       "steps": [
         {
           "click": "role=combobox[name=\"Checkout connection\"s]"
+        },
+        {
+          "wait": "role=option[name=\"Polar · Test · No webhook secret\"s][disabled]"
         },
         {
           "click": "role=option[name=\"None\"s]"
         },
         {
           "click": "role=button[name=\"Save\"s]"
-        },
-        {
-          "wait": "role=combobox[name=\"Checkout connection\"s] >> text=\"None\""
         },
         {
           "wait": "button:disabled:not([aria-busy]):has-text(\"Save\")"
@@ -718,27 +718,12 @@
         },
         {
           "click": "role=button[name=/^Verification Studio for Independent/]"
-        },
-        {
-          "click": "role=combobox[name=\"Checkout connection\"s]"
-        },
-        {
-          "click": "role=option[name=\"Polar · Test\"s]"
-        },
-        {
-          "click": "role=button[name=\"Save\"s]"
-        },
-        {
-          "wait": "button:disabled:not([aria-busy]):has-text(\"Save\")"
-        },
-        {
-          "click": "role=button[name=\"Close\"s]"
-        },
-        {
-          "reload": true
         }
       ],
-      "proof": "tr:has-text(\"Verification Studio for Independent\") >> text=\"Polar · Test\"",
+      "proof": [
+        "role=dialog >> text=\"A connection takes payments once its webhook secret is set.\"",
+        "role=dialog >> role=link[name=\"View connections\"s]"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
         "apps/web/src/dashboard/screens/settings/brand-form.tsx",
@@ -1001,9 +986,9 @@
     {
       "id": "connection-delete-in-use",
       "title": "A refused delete explains it and offers Set closed",
-      "path": "/settings/connections?id=con_verifypolar",
+      "path": "/settings/connections?id=con_verifypaddle",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "url": "^/settings/connections\\?id=con_verifypaddle$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
@@ -1025,6 +1010,43 @@
         "role=dialog >> role=heading[name=\"Change state\"s]",
         "role=dialog >> input[type=radio][value=\"closed\"]:checked"
       ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/dashboard/screens/activity/connections.tsx",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "connection-delete-checkout",
+      "title": "A refused delete of a brand's checkout connection points to the brand",
+      "path": "/settings/connections?id=con_verifypolar",
+      "route": "/settings/connections",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete connection\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Delete connection\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=alert >> text=/checkout uses this connection\\. Pick another checkout connection first\\.$/"
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Set closed\"s]"
+        },
+        {
+          "click": "role=dialog >> role=link[name=\"Change checkout\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Verification Studio for Independent/] >> role=combobox[name=\"Checkout connection\"s]",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
         "apps/web/src/dashboard/screens/settings/connection-form.tsx",

@@ -212,7 +212,9 @@ function ConnectionDrawer({
           />
         ) : null
       }
-      footer={connection ? <TestConnection connection={connection} /> : null}
+      footer={
+        connection ? <TestConnection key={connection.updated_at} connection={connection} /> : null
+      }
     >
       {loading ??
         (connection ? (
@@ -338,6 +340,8 @@ function ConnectionDetails({
   const warnings = useOp("connections.listPriceWarnings", {});
   const { key, verification, store } = connectionFields(connection.provider);
   const missing = !connection.has_webhook_secret;
+  const checkout = brand?.checkout_connection_id === connection.id ? brand : undefined;
+  const closed = connection.state === "closed";
 
   function changeState(closeInstead = false) {
     replace(
@@ -355,11 +359,23 @@ function ConnectionDetails({
       {notice && "deleteRefused" in notice ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="text-[13px] text-warn" role="alert">
-            This connection is in use. Set it closed instead.
+            {checkout
+              ? `${checkout.name}'s checkout uses this connection. Pick another checkout connection first.`
+              : closed
+                ? "This connection is in use, so Ownkey keeps it. It is already closed."
+                : "This connection is in use. Set it closed instead."}
           </p>
-          <WriteButton size="sm" onClick={() => changeState(true)}>
-            Set closed
-          </WriteButton>
+          {checkout ? (
+            <span className="ok-text-links">
+              <Link to="/settings/brands" search={{ id: checkout.id }}>
+                Change checkout
+              </Link>
+            </span>
+          ) : closed ? null : (
+            <WriteButton size="sm" onClick={() => changeState(true)}>
+              Set closed
+            </WriteButton>
+          )}
         </div>
       ) : notice ? (
         <p className="text-[13px] text-muted" role="status">

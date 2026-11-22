@@ -33,6 +33,16 @@ type FieldErrors = Partial<Record<BrandField, string>>;
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const colorPattern = /^#[0-9a-f]{6}$/i;
+const originPattern = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
+const maxLengths = {
+  name: 120,
+  slug: 64,
+  domain: 253,
+  account_url: 500,
+  logo_url: 500,
+  from_name: 120,
+  from_email: 254,
+} satisfies Record<Exclude<BrandField, "primary" | "embed_origins">, number>;
 
 function parseUrl(value: string) {
   try {
@@ -46,9 +56,8 @@ function originError(line: string) {
   return `“${line}” is not an origin. Use the form https://example.com.`;
 }
 
-function invalidOrigin(line: string) {
-  const url = parseUrl(line);
-  return !url || (url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== line;
+function normalizeOrigin(line: string) {
+  return line.replace(/\/$/, "");
 }
 
 function serverErrors(error: unknown, adding: boolean, origins: string[]) {
@@ -141,7 +150,9 @@ export function BrandForm(props: BrandFormProps) {
             slug: value
               .toLowerCase()
               .replace(/[^a-z0-9]+/g, "-")
-              .replace(/^-|-$/g, ""),
+              .replace(/^-/, "")
+              .slice(0, maxLengths.slug)
+              .replace(/-$/, ""),
           }
         : {}),
     }));
@@ -158,50 +169,80 @@ export function BrandForm(props: BrandFormProps) {
     event.preventDefault();
     if (busy || !canWrite) return;
 
-    const name = draft.name.trim();
     const slug = draft.slug.trim();
-    const accountUrl = draft.account_url.trim();
-    const logoUrl = draft.logo_url.trim();
     const primary = draft.primary.trim();
     const origins = draft.embed_origins
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
-    const normalizedOrigins = origins.map((line) => line.replace(/\/$/, ""));
-    const invalid = normalizedOrigins.findIndex(invalidOrigin);
+    const normalizedOrigins = origins.map(normalizeOrigin);
+    const colors = { ...brand?.colors };
+    if (primary) colors.primary = primary;
+    else delete colors.primary;
+    const input = {
+      name: draft.name.trim(),
+      domain: draft.domain.trim() || null,
+      account_url: draft.account_url.trim() || null,
+      embed_origins: normalizedOrigins,
+      logo_url: draft.logo_url.trim() || null,
+      colors: Object.keys(colors).length ? colors : null,
+      from_name: draft.from_name.trim() || null,
+      from_email: draft.from_email.trim() || null,
+    } satisfies Omit<DashboardInput<"brands.create">, "slug">;
+
+    const changes: Omit<DashboardInput<"brands.update">, "brand"> = {};
+    function includeChange<Field extends keyof typeof input>(field: Field, changed: boolean) {
+      if (changed) changes[field] = input[field];
+    }
+    if (brand) {
+      const fields = [
+        "name",
+        "domain",
+        "account_url",
+        "logo_url",
+        "from_name",
+        "from_email",
+      ] as const;
+      for (const field of fields) {
+        includeChange(field, (input[field] ?? "") !== (brand[field] ?? "").trim());
+      }
+      const sameOrigins =
+        brand.embed_origins.length === normalizedOrigins.length &&
+        brand.embed_origins.every(
+          (origin, index) => normalizeOrigin(origin.trim()) === normalizedOrigins[index],
+        );
+      includeChange("embed_origins", !sameOrigins);
+      includeChange("colors", primary !== (brand.colors?.primary ?? "").trim());
+    }
+
+    const submitted = brand ? changes : input;
     const errors: FieldErrors = {};
-    if (!name) errors.name = fieldMessages.name;
+    if (submitted.name === "") errors.name = fieldMessages.name;
     if (!brand && !slugPattern.test(slug)) errors.slug = fieldMessages.slug;
-    if (accountUrl && parseUrl(accountUrl)?.protocol !== "https:") {
+    if (submitted.account_url && parseUrl(submitted.account_url)?.protocol !== "https:") {
       errors.account_url = fieldMessages.account_url;
     }
-    if (logoUrl && parseUrl(logoUrl)?.protocol !== "https:")
+    if (submitted.logo_url && parseUrl(submitted.logo_url)?.protocol !== "https:")
       errors.logo_url = fieldMessages.logo_url;
-    if (primary && !colorPattern.test(primary)) errors.primary = fieldMessages.primary;
+    if (submitted.colors && primary && !colorPattern.test(primary)) {
+      errors.primary = fieldMessages.primary;
+    }
+    const invalid = submitted.embed_origins?.findIndex((line) => !originPattern.test(line)) ?? -1;
     const invalidLine = origins[invalid];
     if (invalidLine !== undefined) errors.embed_origins = originError(invalidLine);
     setFieldErrors(errors);
     setError(null);
     if (Object.keys(errors).length) return;
 
-    const colors = { ...brand?.colors };
-    if (primary) colors.primary = primary;
-    else delete colors.primary;
-    const input = {
-      name,
-      domain: draft.domain.trim() || null,
-      account_url: accountUrl || null,
-      embed_origins: normalizedOrigins,
-      logo_url: logoUrl || null,
-      colors: Object.keys(colors).length ? colors : null,
-      from_name: draft.from_name.trim() || null,
-      from_email: draft.from_email.trim() || null,
-    } satisfies Omit<DashboardInput<"brands.create">, "slug">;
+    if (brand && Object.keys(changes).length === 0) {
+      onClose();
+      return;
+    }
 
     const result = await run(async () => {
       try {
         return brand
-          ? await update.mutateAsync({ brand: brand.id, ...input })
+          ? await update.mutateAsync({ brand: brand.id, ...changes })
           : await create.mutateAsync({ ...input, slug });
       } catch (failure) {
         const { fields, footer } = serverErrors(failure, !brand, origins);
@@ -216,7 +257,7 @@ export function BrandForm(props: BrandFormProps) {
   }
 
   function field(
-    name: BrandField,
+    name: keyof typeof maxLengths,
     label: string,
     help?: string,
     { mono, type = "text" }: { mono?: boolean; type?: "text" | "email" } = {},
@@ -231,6 +272,7 @@ export function BrandForm(props: BrandFormProps) {
             className={mono ? "font-mono" : undefined}
             data-autofocus={focus === name || undefined}
             value={draft[name]}
+            maxLength={maxLengths[name]}
             readOnly={busy}
             onChange={(event) => change(name, event.target.value)}
           />
@@ -299,7 +341,7 @@ export function BrandForm(props: BrandFormProps) {
         )}
       </Field>
       <p className="mt-2 text-[13px] font-medium text-muted">Email</p>
-      {field("from_name", "Sender name")}
+      {field("from_name", "Sender name", "Emails show the brand name as the sender.")}
       {field("from_email", "Reply-to address", "Buyers' replies to license emails go here.", {
         type: "email",
       })}

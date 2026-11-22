@@ -251,19 +251,21 @@ function CheckoutConnection({
   const choice = draft === undefined ? saved : draft;
   const changed = choice !== saved;
   const current = connections.find((connection) => connection.id === choice);
-  const choices = [
-    { value: none, label: "None" },
-    ...connections
-      .filter(
-        ({ brand_id, state, provider }) =>
-          brand_id === brand.id &&
-          state === "active" &&
-          provider !== "lemonsqueezy" &&
-          provider !== "paddle_classic" &&
-          provider !== "edd",
-      )
-      .map(({ id, label }) => ({ value: id, label })),
-  ];
+  const checkoutOptions = connections
+    .filter(
+      ({ brand_id, state, provider }) =>
+        brand_id === brand.id &&
+        state === "active" &&
+        provider !== "lemonsqueezy" &&
+        provider !== "paddle_classic" &&
+        provider !== "edd",
+    )
+    .map(({ id, label, provider, has_webhook_secret }) => {
+      const disabled = provider === "polar" && !has_webhook_secret;
+      return { value: id, label: disabled ? `${label} · No webhook secret` : label, disabled };
+    });
+  const choices = [{ value: none, label: "None" }, ...checkoutOptions];
+  const missingSecret = checkoutOptions.some((option) => option.disabled);
   const value = choice ?? none;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -336,10 +338,21 @@ function CheckoutConnection({
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />
         </div>
       ) : null}
-      {saved === null && choices.length === 1 ? (
+      {saved === null && !checkoutOptions.some((option) => !option.disabled) ? (
         <p className="ok-text-links mt-3 text-[13px] text-muted">
-          This brand has no connection that can take payments.{" "}
-          <Link to="/settings/connections">View connections</Link>.
+          This brand has no connection that can take payments.
+          {missingSecret ? null : (
+            <>
+              {" "}
+              <Link to="/settings/connections">View connections</Link>.
+            </>
+          )}
+        </p>
+      ) : null}
+      {missingSecret ? (
+        <p className="ok-text-links mt-3 text-[13px] text-muted">
+          A connection takes payments once its webhook secret is set.{" "}
+          <Link to="/settings/connections">View connections</Link>
         </p>
       ) : null}
     </form>

@@ -4,6 +4,7 @@ import type { DashboardInput, Output } from "../../api.ts";
 import {
   Button,
   Choice,
+  Confirm,
   Drawer,
   DrawerForm,
   Field,
@@ -83,16 +84,6 @@ const modeOptions = [
   { value: "live", label: "Live", hint: "Real payments" },
   { value: "sandbox", label: "Test", hint: "A sandbox account" },
 ] as const;
-const stateOptions = [
-  { value: "active", label: "Active", hint: "Takes new purchases, renewals and events" },
-  {
-    value: "legacy",
-    label: "Legacy",
-    hint: "Receives events for what it still bills. No new checkouts.",
-  },
-  { value: "closed", label: "Closed", hint: "Ownkey ignores its events" },
-] as const;
-
 const verificationHelp = "Ownkey cannot verify events until it is set.";
 const publicKeyHelp = "Paste the whole key, including the BEGIN and END lines.";
 const invalidPublicKey = "This is not a Paddle Classic public key.";
@@ -445,26 +436,34 @@ export function ConnectionStateForm({
   const [state, setState] = useState<Connection["state"]>(
     closeInstead ? "closed" : connection.state,
   );
-  const [date, setDate] = useState(connection.closes_at?.slice(0, 10) ?? "");
-  const { busy, error, run, setError } = useBusyAction();
+  const initialDate = connection.closes_at?.slice(0, 10) ?? "";
+  const [date, setDate] = useState(initialDate);
+  const [confirming, setConfirming] = useState(false);
+  const { busy: submitting, error, run, setError } = useBusyAction();
   const save = useOpMutation("connections.setState", { invalidates: ["connections", "brands"] });
+  const busy = submitting || save.isPending;
   const closing = state === "closed" && connection.state !== "closed";
+  const checkout = brand?.checkout_connection_id === connection.id ? brand : undefined;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !canWrite) return;
-
-    const result = await run(() =>
-      save.mutateAsync({
-        connection: connection.id,
-        state,
-        closes_at: date ? `${date}T00:00:00.000Z` : null,
-      }),
-    );
-    if (result.ok) {
-      onSaved("State saved.");
-      back();
+    if (closing) {
+      setConfirming(true);
+      return;
     }
+    await run(saveState);
+  }
+
+  async function saveState() {
+    const closesAt = date ? `${date}T00:00:00.000Z` : null;
+    await save.mutateAsync({
+      connection: connection.id,
+      state,
+      ...(date === initialDate ? {} : { closes_at: closesAt }),
+    });
+    onSaved("State saved.");
+    back();
   }
 
   return (
@@ -485,7 +484,22 @@ export function ConnectionStateForm({
         <Choice
           legend="State"
           value={state}
-          options={stateOptions}
+          options={[
+            {
+              value: "active",
+              label: "Active",
+              hint:
+                connection.provider === "polar"
+                  ? "Takes new purchases, renewals and events"
+                  : "Receives events for its subscriptions",
+            },
+            {
+              value: "legacy",
+              label: "Legacy",
+              hint: "Receives events for what it still bills. No new checkouts.",
+            },
+            { value: "closed", label: "Closed", hint: "Ownkey ignores its events" },
+          ]}
           onChange={(next) => {
             setState(next);
             setError(null);
@@ -508,9 +522,9 @@ export function ConnectionStateForm({
           )}
         </Field>
       </fieldset>
-      {brand?.checkout_connection_id === connection.id && state !== "active" ? (
+      {checkout && state !== "active" ? (
         <p className="rounded-input border border-warn/35 px-3 py-2 text-[13px] text-warn wrap-anywhere">
-          {brand.name}'s checkout uses this connection. New purchases and renewals fail until you
+          {checkout.name}'s checkout uses this connection. New purchases and renewals fail until you
           pick another.
         </p>
       ) : null}
@@ -519,6 +533,22 @@ export function ConnectionStateForm({
           Close it only after its last subscription has moved to another provider.
         </p>
       ) : null}
+      <Confirm
+        title="Close this connection?"
+        text={
+          <p className="wrap-anywhere">
+            Ownkey stops recording its events, so renewals and refunds it still bills go unrecorded.
+            {checkout
+              ? ` ${checkout.name}'s checkout stops taking purchases until you pick another.`
+              : null}
+          </p>
+        }
+        confirm="Close connection"
+        busyLabel="Closing…"
+        open={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={saveState}
+      />
     </DrawerForm>
   );
 }

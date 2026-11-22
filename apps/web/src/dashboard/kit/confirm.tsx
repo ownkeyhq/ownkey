@@ -1,4 +1,11 @@
-import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -44,6 +51,21 @@ export function Confirm({
     setOpened(next);
     onOpenChange?.(next);
   }
+  const close = useRef(() => changeOpen(false));
+  close.current = () => changeOpen(false);
+
+  useEffect(() => {
+    if (!open) return;
+    // Radix leaves the drawer's Escape listener active under this dialog, so one Escape closed both.
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close.current();
+    }
+    window.addEventListener("keydown", dismiss, true);
+    return () => window.removeEventListener("keydown", dismiss, true);
+  }, [open]);
 
   async function submit() {
     const submittedFrom = session.current;
