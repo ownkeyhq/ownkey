@@ -67,7 +67,6 @@ describe("rule-01: a machine keeps its instance_id", () => {
       brand: world.product.brand_id,
       slug: "machine-grant",
       name: "Second product",
-      kind: "app",
     });
     expect(other.status).toBe(200);
     const bundle = await api(world.seller.admin, "POST", "/v1/plans", {

@@ -26,6 +26,7 @@ const zip = Uint8Array.from(
   (byte) => byte.charCodeAt(0),
 );
 const buyer = "buyer@example.test";
+const instructions = "Unpack the ZIP.\nActivate the plugin.";
 let world: PolarWorld;
 let queued: MailMessage[];
 let send: ReturnType<typeof captureMail>;
@@ -67,6 +68,7 @@ beforeEach(async () => {
       await api(world.seller.admin, "PATCH", `/v1/products/${world.product.id}`, {
         name: "Ghost Kit Pro",
         key_prefix: "GK",
+        install_instructions: instructions,
       })
     ).status,
   ).toBe(200);
@@ -158,7 +160,6 @@ async function theme(slug: string, name: string) {
     brand: world.brand.id,
     slug,
     name,
-    kind: "theme",
   });
   expect(created.status).toBe(200);
   return created.body.id as string;
@@ -339,13 +340,14 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
     status: 200,
     body: {
       purchase: {
-        product: { name: "Ghost Kit Pro", kind: "plugin" },
+        product: { name: "Ghost Kit Pro", install_instructions: instructions },
         reference,
         state: "ready",
         download_url: downloadUrl,
       },
     },
   });
+  expect(lookup.body.purchase.product).not.toHaveProperty("kind");
   expect(lookup.headers.get("cache-control")).toBe("no-store");
   expect(lookup.text).not.toContain(license.key);
   expect(await sessions()).toBe(before);
@@ -429,9 +431,15 @@ it("recovers the exact expired purchase through normal sign-in and excludes othe
     expect(recovered).toMatchObject({
       status: 200,
       body: {
-        purchase: { id: purchase.license.id, key: purchase.license.key, downloadable: true },
+        purchase: {
+          id: purchase.license.id,
+          key: purchase.license.key,
+          downloadable: true,
+          product: { name: "Ghost Kit Pro", install_instructions: instructions },
+        },
       },
     });
+    expect(recovered.body.purchase.product).not.toHaveProperty("kind");
     expect(recovered.text).not.toContain(otherLicense.license.key);
   }
   expect((await recover(token, mixed)).body).toEqual({ purchase: null });

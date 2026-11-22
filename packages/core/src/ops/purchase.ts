@@ -10,7 +10,7 @@ import { createRegistry, defineOp, Refusal } from "./registry";
 import { ref } from "./shared";
 
 const purchaseInput = z.object({ brand: ref("brand"), scope: z.string().max(600) });
-const product = z.object({ name: z.string(), kind: z.enum(["plugin", "theme", "app"]) });
+const product = z.object({ name: z.string(), install_instructions: z.string().nullable() });
 const linkState = z.enum(["ready", "expired", "unavailable"]);
 const checkoutStatus = z.object({ state: z.enum(["processing", "paid", "unavailable"]) });
 
@@ -118,7 +118,7 @@ export const purchaseRegistry = createRegistry([
             : "unavailable";
       return {
         purchase: {
-          product: { name: row.name, kind: row.kind },
+          product: { name: row.name, install_instructions: row.installInstructions },
           reference: scope.reference,
           state,
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
@@ -158,7 +158,7 @@ export const purchaseRegistry = createRegistry([
         bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
       return {
         purchase: {
-          product: { name: row.name, kind: row.kind },
+          product: { name: row.name, install_instructions: row.installInstructions },
           id: row.license.id,
           key: row.license.key,
           downloadable:

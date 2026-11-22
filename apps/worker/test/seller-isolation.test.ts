@@ -364,8 +364,15 @@ describe("seller isolation", () => {
     });
     expect(plan).toMatchObject({ isError: false, data: { id: b.plan.id, price_amount: 5900 } });
     expect(
-      await cli(b, "products", "update", b.product.id, "--wp-slug", "isolation-plugin"),
-    ).toMatchObject({ id: b.product.id, wp_slug: "isolation-plugin" });
+      await cli(
+        b,
+        "products",
+        "update",
+        b.product.id,
+        "--install-instructions",
+        "Install Seller B",
+      ),
+    ).toMatchObject({ id: b.product.id, install_instructions: "Install Seller B" });
     expect(
       await b.dashboard("licenses.setLimit", {
         license: b.license,
@@ -381,7 +388,7 @@ describe("seller isolation", () => {
       env.DB.prepare("SELECT id, price_amount FROM plans WHERE seller_id = ?").bind(
         b.seller.sellerId,
       ),
-      env.DB.prepare("SELECT id, wp_slug FROM products WHERE seller_id = ?").bind(
+      env.DB.prepare("SELECT id, install_instructions FROM products WHERE seller_id = ?").bind(
         b.seller.sellerId,
       ),
       env.DB.prepare("SELECT id, activation_limit FROM licenses WHERE seller_id = ?").bind(
@@ -391,7 +398,7 @@ describe("seller isolation", () => {
     expect(saved.map(({ results }) => results)).toEqual([
       [{ id: b.brand.id, from_name: "Seller B" }],
       [{ id: b.plan.id, price_amount: 5900 }],
-      [{ id: b.product.id, wp_slug: "isolation-plugin" }],
+      [{ id: b.product.id, install_instructions: "Install Seller B" }],
       [{ id: b.license, activation_limit: 3 }],
     ]);
   });
@@ -413,7 +420,7 @@ describe("public WordPress and customer account", () => {
     expect(refused.body).toEqual({ success: false, error: "license_key not found." });
     const update = await api(null, "POST", `/wp/v1/${a.product.id}/update`, {
       version: "0.9.0",
-      slug: a.product.wp_slug,
+      slug: a.product.slug,
       url: site,
     });
     expect(update.status).toBe(200);

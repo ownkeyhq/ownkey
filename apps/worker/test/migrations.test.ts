@@ -95,4 +95,26 @@ describe("migrations", () => {
       /UNIQUE constraint failed: activations.license_id, activations.product_id, activations.fingerprint_hash/,
     );
   });
+
+  it("backfills instructions for a product created before the column existed", async () => {
+    const db = env.TEST_MIGRATION_DB;
+    const index = env.TEST_MIGRATIONS.findIndex((migration) => migration.name.startsWith("0016_"));
+    expect(index).toBeGreaterThan(0);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+    await db.batch([
+      db.prepare("INSERT INTO sellers (id, name) VALUES ('sel_install', 'Fixture')"),
+      db.prepare(
+        "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_install', 'sel_install', 'fixture', 'Fixture')",
+      ),
+      db.prepare(
+        "INSERT INTO products (id, seller_id, brand_id, slug, name, kind) VALUES ('prd_install', 'sel_install', 'brd_install', 'fixture-theme', 'Fixture Theme', 'theme')",
+      ),
+    ]);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index, index + 1));
+    expect(
+      await db
+        .prepare("SELECT install_instructions FROM products WHERE id = 'prd_install'")
+        .first("install_instructions"),
+    ).toBe("Open your site's theme settings, upload the ZIP, and activate the theme.");
+  });
 });

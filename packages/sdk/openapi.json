@@ -1641,21 +1641,13 @@
                           "name": {
                             "type": "string"
                           },
-                          "kind": {
-                            "type": "string",
-                            "enum": [
-                              "plugin",
-                              "theme",
-                              "app"
-                            ]
-                          },
                           "key_prefix": {
                             "type": [
                               "string",
                               "null"
                             ]
                           },
-                          "wp_slug": {
+                          "install_instructions": {
                             "type": [
                               "string",
                               "null"
@@ -1673,9 +1665,8 @@
                           "brand_id",
                           "slug",
                           "name",
-                          "kind",
                           "key_prefix",
-                          "wp_slug",
+                          "install_instructions",
                           "created_at",
                           "updated_at"
                         ],
@@ -1755,14 +1746,6 @@
                     "minLength": 1,
                     "maxLength": 120
                   },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "plugin",
-                      "theme",
-                      "app"
-                    ]
-                  },
                   "key_prefix": {
                     "anyOf": [
                       {
@@ -1774,12 +1757,11 @@
                       }
                     ]
                   },
-                  "wp_slug": {
+                  "install_instructions": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 100,
-                        "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -1790,8 +1772,7 @@
                 "required": [
                   "brand",
                   "slug",
-                  "name",
-                  "kind"
+                  "name"
                 ]
               }
             }
@@ -1817,21 +1798,13 @@
                     "name": {
                       "type": "string"
                     },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "plugin",
-                        "theme",
-                        "app"
-                      ]
-                    },
                     "key_prefix": {
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "wp_slug": {
+                    "install_instructions": {
                       "type": [
                         "string",
                         "null"
@@ -1849,9 +1822,8 @@
                     "brand_id",
                     "slug",
                     "name",
-                    "kind",
                     "key_prefix",
-                    "wp_slug",
+                    "install_instructions",
                     "created_at",
                     "updated_at"
                   ],
@@ -1934,21 +1906,13 @@
                     "name": {
                       "type": "string"
                     },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "plugin",
-                        "theme",
-                        "app"
-                      ]
-                    },
                     "key_prefix": {
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "wp_slug": {
+                    "install_instructions": {
                       "type": [
                         "string",
                         "null"
@@ -1966,9 +1930,8 @@
                     "brand_id",
                     "slug",
                     "name",
-                    "kind",
                     "key_prefix",
-                    "wp_slug",
+                    "install_instructions",
                     "created_at",
                     "updated_at"
                   ],
@@ -2011,7 +1974,7 @@
       },
       "patch": {
         "operationId": "products.update",
-        "summary": "Change a product's name, kind, key prefix or WordPress slug.",
+        "summary": "Change a product's name, key prefix or installation instructions.",
         "tags": [
           "products"
         ],
@@ -2041,14 +2004,6 @@
                     "minLength": 1,
                     "maxLength": 120
                   },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "plugin",
-                      "theme",
-                      "app"
-                    ]
-                  },
                   "key_prefix": {
                     "anyOf": [
                       {
@@ -2060,12 +2015,11 @@
                       }
                     ]
                   },
-                  "wp_slug": {
+                  "install_instructions": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 100,
-                        "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                        "maxLength": 2000
                       },
                       {
                         "type": "null"
@@ -2098,21 +2052,13 @@
                     "name": {
                       "type": "string"
                     },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "plugin",
-                        "theme",
-                        "app"
-                      ]
-                    },
                     "key_prefix": {
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "wp_slug": {
+                    "install_instructions": {
                       "type": [
                         "string",
                         "null"
@@ -2130,9 +2076,8 @@
                     "brand_id",
                     "slug",
                     "name",
-                    "kind",
                     "key_prefix",
-                    "wp_slug",
+                    "install_instructions",
                     "created_at",
                     "updated_at"
                   ],

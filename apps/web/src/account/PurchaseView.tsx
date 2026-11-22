@@ -10,12 +10,8 @@ type Load =
   | { kind: "link"; purchase: PurchaseLink | null }
   | { kind: "license"; purchase: PurchaseLicense | null };
 
-const install = {
-  plugin:
-    "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
-  theme: "Open your site's theme settings, upload the ZIP, and activate the theme.",
-  app: "Unzip the download and follow the product’s installation instructions.",
-};
+const genericInstructions =
+  "Unzip the download and follow the product's installation instructions.";
 
 export function PurchaseView({
   brand,
@@ -184,7 +180,9 @@ export function PurchaseView({
       {available && (
         <div>
           <h2>Install</h2>
-          <p className="muted">{install[product.kind]} If asked, enter your license key.</p>
+          <p className="muted wrap" style={{ whiteSpace: "pre-wrap" }}>
+            {product.install_instructions || genericInstructions}
+          </p>
         </div>
       )}
       {load.kind === "license" ? (

@@ -10,7 +10,7 @@ export type AccountAccess =
   | { kind: "browser"; parentOrigin: string; sessionId: string }
   | { kind: "bearer"; token: string };
 
-type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
+type PurchaseProduct = { name: string; install_instructions: string | null };
 export type PurchaseLink = {
   product: PurchaseProduct;
   reference: string;

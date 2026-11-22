@@ -263,7 +263,11 @@ export const accountOps = [
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
       const rows = await ctx.db
-        .select({ license: licenses, plan: plans, product: products })
+        .select({
+          license: licenses,
+          plan: plans,
+          product: { id: products.id, name: products.name },
+        })
         .from(licenses)
         .innerJoin(plans, eq(plans.id, licenses.planId))
         .innerJoin(products, eq(products.id, licenses.productId))
@@ -478,7 +482,7 @@ export const accountOps = [
         .limit(1);
       if (!account) throw new Refusal("not_found", "No subscription to manage", 404);
       const [brand] = await ctx.db
-        .select()
+        .select({ brands })
         .from(brands)
         .innerJoin(products, eq(products.brandId, brands.id))
         .where(eq(products.id, license.productId))

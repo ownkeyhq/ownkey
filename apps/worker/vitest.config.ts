@@ -8,6 +8,7 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc", environment: "staging" },
         miniflare: {
+          d1Databases: ["TEST_MIGRATION_DB"],
           bindings: {
             COMMIT_SHA: "test-commit",
             TEST_MIGRATIONS: migrations,

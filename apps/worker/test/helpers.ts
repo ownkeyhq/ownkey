@@ -151,9 +151,7 @@ export async function seedCatalog(seller: Seller, suffix = "") {
     brand: brand.body.id,
     slug: `lazy-blocks-pro${suffix}`,
     name: "Lazy Blocks Pro",
-    kind: "plugin",
     key_prefix: "LZB",
-    wp_slug: "lazy-blocks-pro",
   });
   const plan = await api(seller.admin, "POST", "/v1/plans", {
     product: product.body.id,
