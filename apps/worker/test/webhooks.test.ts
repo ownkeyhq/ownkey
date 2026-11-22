@@ -500,6 +500,36 @@ describe("rule-06: replayed and out-of-order events", () => {
     expect(sub).toEqual({ status: "past_due", provider_updated_at: "2026-09-01T00:00:00.000Z" });
   });
 
+  it("queues a cancellation when a tied terminal snapshot applies", async () => {
+    const row = await license();
+    const active = await env.DB.prepare(
+      "SELECT provider_updated_at FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first<{ provider_updated_at: string }>();
+    if (!active) throw new Error("missing active subscription");
+    vi.setSystemTime(Date.parse(row.paid_until) - 14 * 86_400_000);
+    vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+    try {
+      await deliver("subscription_expired", "subscriptions", "900", {
+        ...subscription("900", {
+          status: "expired",
+          endsAt: row.paid_until,
+          updatedAt: active.provider_updated_at,
+        }),
+        cancelled: true,
+      });
+      const notice = await env.DB.prepare(
+        "SELECT status FROM emails WHERE license_id = ? AND template = 'subscription_canceled'",
+      )
+        .bind(row.id)
+        .first("status");
+      expect(notice).toBe("queued");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps ended when an older update arrives, and when one with the same time does", async () => {
     const ended = subscription("900", {
       status: "expired",
