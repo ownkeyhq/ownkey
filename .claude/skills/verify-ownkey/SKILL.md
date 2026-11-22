@@ -74,7 +74,8 @@ each feature's `code` globs. Run `check license-period-exact-submit` explicitly 
 exact-date write. It extends a synthetic license and is excluded from `check --all`. A step can
 also pick synthetic files (`{ "files": "<file input>", "value": [{ "name": "a.zip", "size": 1048576, "fill": 1 }] }`),
 lift a `--block` route (`{ "unblock": true }`), or save an intermediate screenshot beside the
-feature's (`{ "shot": "<suffix>" }`). The release upload walk writes too: after `seed`, run
+feature's (`{ "shot": "<suffix>" }`), or go back in history (`{ "back": true }`). A browser dialog
+(`confirm`, `beforeunload`) fails the feature. The release upload walk writes too: after `seed`, run
 `check release-publish-files-fail --block '**/app/uploads/*agency*'`, then
 `check release-add-files-retry`; version 9.9.2 can be published once per local database. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.

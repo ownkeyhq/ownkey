@@ -1791,6 +1791,58 @@
       "seller": "full"
     },
     {
+      "id": "release-upload-survives-tab-back",
+      "title": "Back to the previous tab of the same product keeps an upload running, without asking, and the release goes stable",
+      "path": "/products?id=prd_verifybundle&tab=overview",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "writes": true,
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Releases\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        },
+        {
+          "fill": "role=dialog >> input[name=version]",
+          "value": "9.9.8"
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "bundle-9.9.8.zip",
+              "size": 45000000,
+              "fill": 3
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=progressbar"
+        },
+        {
+          "back": true
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Releases\"s]"
+        },
+        {
+          "hidden": "role=dialog >> role=progressbar"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Releases\"s]"
+        }
+      ],
+      "proof": ["role=dialog >> tr:has-text(\"9.9.8\"):has-text(\"Stable\")"],
+      "code": ["apps/web/src/dashboard/screens/products/**", "apps/web/src/dashboard/api.ts"],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
       "id": "release-create",
       "title": "Publish a beta release without files",
       "path": "/products?id=prd_verifybundle&tab=releases",

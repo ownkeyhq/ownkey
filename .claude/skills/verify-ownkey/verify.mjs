@@ -173,6 +173,7 @@ async function applySteps(page, steps, file) {
       }));
       await page.locator(step.files).setInputFiles(files);
     } else if (step.unblock) await page.context().unrouteAll();
+    else if (step.back) await page.goBack();
     else if (step.shot) await screenshot(page, file.replace(/\.png$/, `-${step.shot}.png`));
     else if (step.key) await page.keyboard.press(step.key);
     else if (step.reload) await page.reload();
