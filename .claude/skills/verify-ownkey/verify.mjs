@@ -12,6 +12,7 @@ import {
   verifyReadOps,
   withBrowser,
 } from "./browser.mjs";
+import { eddEnvelope } from "./edd.mjs";
 import {
   build,
   command,
@@ -164,13 +165,25 @@ async function prepareBrowser(config) {
 async function applySteps(page, steps, file) {
   for (const step of steps) {
     if (step.maxWidth && (page.viewportSize()?.width ?? Infinity) > step.maxWidth) continue;
-    if (step.click) await page.locator(step.click).click();
+    if (step.respond) {
+      if (!step.with?.length) throw new Error(`No responses for ${step.respond}`);
+      let index = 0;
+      await page.route(step.respond, async (route) => {
+        const response = step.with[Math.min(index++, step.with.length - 1)];
+        if (response.after) await page.locator(response.after).waitFor({ state: "visible" });
+        if (response.passthrough) return route.continue();
+        if (!response.hold) return route.fulfill({ status: response.status, json: response.body });
+      });
+    } else if (step.click) await page.locator(step.click).click();
     else if (step.files) {
-      const files = step.value.map(({ name, size, fill = 0 }) => ({
-        name,
-        mimeType: "application/zip",
-        buffer: Buffer.alloc(size, fill),
-      }));
+      const files = step.value.map(({ name, size, fill = 0, fixture }) => {
+        if (fixture === "edd-envelope") return eddEnvelope();
+        return {
+          name,
+          mimeType: name.endsWith(".json") ? "application/json" : "application/zip",
+          buffer: Buffer.alloc(size, fill),
+        };
+      });
       await page.locator(step.files).setInputFiles(files);
     } else if (step.unblock) await page.context().unrouteAll();
     else if (step.back) await page.goBack();

@@ -68,6 +68,9 @@ has its own ports and data. The background Worker log is in the verification tem
 
 Fixtures upsert fixed ids in local D1. Re-running `seed` refreshes the fixture rows and keeps
 saved sessions. The read checks exercise dashboard POST operations as the full owner.
+The Workshop's Lemon Squeezy connection has three completed parts, paused payments, and an
+older failed files run. Seeding clears the Studio connection created by the Connect walk. The
+Studio EDD source has a ready job whose snapshot has expired.
 
 ## Feature map
 
@@ -82,3 +85,13 @@ feature's (`{ "shot": "<suffix>" }`), or go back in history (`{ "back": true }`)
 `check release-publish-files-fail --block '**/app/uploads/*agency*'`, then
 `check release-add-files-retry`; version 9.9.2 can be published once per local database. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.
+
+To supply synthetic JSON for an op, add a step such as
+`{ "respond": "**/app/ops/imports.lemonsqueezy.run", "with": [{ "status": 200, "body": { "done": true, "wait_seconds": null, "runs": [] } }] }`.
+The step serves responses in order and repeats the last one for later matching requests in the
+same feature, including after reload. Add it before the action that sends the request.
+
+For EDD, a files step can use `{ "fixture": "edd-envelope" }` as its file spec. It builds a synthetic
+envelope for the seeded Studio product and plan. An op response can use `{ "passthrough": true }`
+to reach the Worker or `{ "hold": true }` to leave the request unresolved through navigation.
+Set `"after"` to a visible selector to release a response when the page reaches that state.

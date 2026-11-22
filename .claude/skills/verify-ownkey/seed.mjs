@@ -83,6 +83,10 @@ function fixtures() {
   const legacyPaddle = "con_verifyovpaddle";
   const lemon = "con_verifylemon";
   const edd = "con_verifyedd";
+  rows.push(
+    `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(mainBrand)} AND provider = 'lemonsqueezy' AND mode = 'live' AND external_store_id = '1004';`,
+    `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(plainBrand)} AND provider = 'edd' AND mode = 'live' AND external_store_id = 'verification-edd-add';`,
+  );
   for (const [id, brand_id, provider, mode, state, external_store_id, tax_behavior] of [
     [
       polar,
@@ -125,6 +129,74 @@ function fixtures() {
     credentials: "",
     closes_at: null,
   });
+  const expiredJobStarted = day(-2);
+  owned(
+    "import_runs",
+    "imp_verifyeddexpired",
+    {
+      connection_id: edd,
+      source: "edd",
+      part: "snapshot",
+      status: "ready",
+      cursor: null,
+      counts: {},
+      report: {
+        brandId: mainBrand,
+        storeSlug: "verification-edd",
+        content: { size: 2, sha256: createHash("sha256").update("{}").digest("hex") },
+      },
+      started_at: expiredJobStarted,
+      finished_at: null,
+    },
+    expiredJobStarted,
+  );
+  for (const [suffix, part, status, daysAgo, counts, error] of [
+    ["oldfiles", "files", "failed", 4, {}, "Lemon Squeezy could not be reached"],
+    [
+      "catalog",
+      "catalog",
+      "done",
+      3,
+      { products_mapped: 3, plans_created: 5, products_unmapped: 1 },
+    ],
+    ["files", "files", "done", 2, { files_imported: 6, files_unplaced: 1 }],
+    ["customers", "customers", "done", 1, { customers_seen: 1480 }],
+    ["payments", "payments", "running", 0, { orders_seen: 1240, invoices_seen: 18 }],
+  ]) {
+    const started_at = day(-daysAgo);
+    owned(
+      "import_runs",
+      `imp_verify${suffix}`,
+      {
+        connection_id: lemon,
+        source: "lemonsqueezy",
+        part,
+        status,
+        counts,
+        report: {
+          unmapped:
+            part === "catalog"
+              ? [{ ls_product_id: "4", name: "Support Package", candidates: [] }]
+              : [],
+          failed: [],
+          unplaced:
+            suffix === "files"
+              ? [
+                  {
+                    ls_file_id: "900010",
+                    name: "starter.zip",
+                    reason: "no version and no stored file with its sha256",
+                  },
+                ]
+              : [],
+        },
+        started_at,
+        finished_at: status === "running" ? null : started_at,
+        error: error ?? null,
+      },
+      started_at,
+    );
+  }
   rows.push(
     `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
   );

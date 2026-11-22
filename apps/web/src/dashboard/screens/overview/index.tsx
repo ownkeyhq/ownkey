@@ -51,7 +51,7 @@ export function Overview() {
   return (
     <Page
       title={setup ? `Set up ${seller}` : (selected?.name ?? seller)}
-      rest={setup ? `${brands?.length ? 1 : 0} of 3 steps done.` : notice}
+      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : notice}
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
