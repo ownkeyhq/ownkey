@@ -264,20 +264,24 @@ export function invoiceRecords(
   if (!paidStatuses.has(invoice.status)) return [];
   const subscriptionId = String(invoice.subscription_id);
   if (invoice.billing_reason === "initial") {
-    if (orderIdOfInitial === null) return [];
     const receipt = s.paymentReceiptColumn ? invoice.urls?.invoice_url : undefined;
-    return [
-      ...(receipt === undefined
+    const receiptStatements =
+      receipt === undefined
         ? []
         : [
             statement(
               s.d1,
               sql`UPDATE payments SET receipt_url = ${receipt}
               WHERE seller_id = ${s.sellerId} AND connection_id = ${s.connectionId}
-                AND external_payment_id = ${orderIdOfInitial} AND kind = 'new'
-                AND receipt_url IS NULL`,
+                AND external_payment_id = (SELECT external_order_id FROM subscriptions
+                  WHERE seller_id = ${s.sellerId} AND connection_id = ${s.connectionId}
+                    AND external_subscription_id = ${subscriptionId})
+                AND kind = 'new' AND receipt_url IS NULL`,
             ),
-          ]),
+          ];
+    if (orderIdOfInitial === null) return receiptStatements;
+    return [
+      ...receiptStatements,
       ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice),
       ...settle(s.d1, licenseOfOrder(s.sellerId, orderIdOfInitial), s.now),
     ];

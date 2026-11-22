@@ -231,7 +231,7 @@ export async function applyWebhook(
     const paymentReceiptColumn =
       invoice.urls?.invoice_url !== undefined && (await hasPaymentReceiptColumn(s.d1));
     const orderId =
-      invoice.billing_reason === "initial" && (invoice.refunded_amount > 0 || paymentReceiptColumn)
+      invoice.billing_reason === "initial" && invoice.refunded_amount > 0
         ? await orderOfSubscription(ctx, connection.id, String(invoice.subscription_id))
         : null;
     const paymentMoneyColumns =

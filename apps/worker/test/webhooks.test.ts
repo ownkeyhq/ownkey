@@ -211,6 +211,34 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
 });
 
 describe("a purchase, in any order of its events", () => {
+  it("acknowledges an initial invoice with a receipt before its order or subscription", async () => {
+    await deliver("subscription_payment_success", "subscription-invoices", "4999", {
+      ...invoice({ reason: "initial" }),
+      urls: { invoice_url: "https://example.test/initial-invoice" },
+    });
+    expect(
+      await env.DB.prepare("SELECT status FROM provider_events WHERE connection_id = ?")
+        .bind(world.connection)
+        .first("status"),
+    ).toBe("processed");
+    expect((await state()).payments).toEqual([]);
+  });
+
+  it("copies an initial invoice receipt without treating the link as refund evidence", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    const receipt = "https://example.test/initial-invoice";
+    await deliver("subscription_payment_refunded", "subscription-invoices", "4999", {
+      ...invoice({ reason: "initial", status: "chargeback" }),
+      urls: { invoice_url: receipt },
+    });
+    const after = await state();
+    expect(after.payments).toMatchObject([{ external_payment_id: "100", receipt_url: receipt }]);
+    expect(after.refunds).toEqual([]);
+    expect((await license()).disabled_at).toBeNull();
+  });
+
   it("records payment evidence from the order and a renewal invoice", async () => {
     const receipt = "https://app.lemonsqueezy.com/my-orders/fixture";
     const invoiceReceipt = `${receipt}/subscription-invoice/fixture`;
