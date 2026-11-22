@@ -8,8 +8,8 @@ export type TableRow = {
   key: Key;
   cells: readonly ReactNode[];
 } & (
-  | { href?: string; onOpen?: never; disclosure?: never }
-  | { href?: never; onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+  | { onOpen?: never; disclosure?: never }
+  | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
 );
 
 export function Table({
@@ -48,7 +48,7 @@ export function Table({
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ key, cells, href, onOpen, disclosure }) => {
+          {rows.map(({ key, cells, onOpen, disclosure }) => {
             const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
             return (
               <Fragment key={key}>
@@ -62,13 +62,7 @@ export function Table({
                         className,
                       )}
                     >
-                      {key !== openColumn ? (
-                        cells[index]
-                      ) : href !== undefined ? (
-                        <a href={href} className="ok-row-link block min-w-0 text-left font-medium">
-                          {cells[index]}
-                        </a>
-                      ) : onOpen ? (
+                      {key === openColumn && onOpen ? (
                         <button
                           type="button"
                           onClick={onOpen}
@@ -87,9 +81,7 @@ export function Table({
                       className="ok-row-chevron w-[1%] border-b border-border pl-2 text-muted"
                       aria-hidden="true"
                     >
-                      {href !== undefined || onOpen ? (
-                        <Chevron size={14} strokeWidth={1.5} />
-                      ) : null}
+                      {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
                     </td>
                   ) : null}
                 </tr>

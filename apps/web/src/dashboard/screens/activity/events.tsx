@@ -21,7 +21,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
-import { useOpMutation } from "../../query.ts";
+import { queryClient, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
@@ -33,6 +33,10 @@ const statusOptions = [
   ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
 ];
 const pageSize = 50;
+const eventLookupPageSize = 200;
+const eventLookupPages = 5;
+
+const eventKey = (id: string) => ["providerEvents.list", "event", id] as const;
 
 export function Events() {
   const { connection, id, status } = useSearch({ from: "/events" });
@@ -55,7 +59,6 @@ export function Events() {
       events.length > pageSize ? events[pageSize - 1]?.id : undefined,
   });
   const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, pageSize));
-  const selected = rows?.find((event) => event.id === id);
 
   return (
     <Page title="Activity">
@@ -123,11 +126,12 @@ export function Events() {
           <EventsTable
             events={rows}
             connections={connections.data}
-            onOpen={(id) =>
+            onOpen={(event) => {
+              queryClient.setQueryData(eventKey(event.id), event);
               void navigate({
-                search: (previous) => ({ ...previous, id }),
-              })
-            }
+                search: (previous) => ({ ...previous, id: event.id }),
+              });
+            }}
           />
           {events.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -152,7 +156,6 @@ export function Events() {
         <EventDrawer
           key={id}
           id={id}
-          initial={selected}
           connections={connections.data}
           onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
         />
@@ -168,7 +171,7 @@ function EventsTable({
 }: {
   events: ProviderEvent[];
   connections: Map<string, ActivityConnection> | undefined;
-  onOpen: (id: string) => void;
+  onOpen: (event: ProviderEvent) => void;
 }) {
   return (
     <Table
@@ -187,7 +190,7 @@ function EventsTable({
         const connection = connections?.get(event.connection_id);
         return {
           key: event.id,
-          onOpen: () => onOpen(event.id),
+          onOpen: () => onOpen(event),
           cells: [
             <>
               <Mono>
@@ -218,36 +221,35 @@ function EventStatus({ status }: { status: ProviderEvent["status"] }) {
 }
 
 async function findEvent(id: string, signal: AbortSignal) {
-  const limit = 200;
   let before: string | undefined;
-  do {
+  for (let page = 0; page < eventLookupPages; page += 1) {
     signal.throwIfAborted();
     const { events } = await op("providerEvents.list", {
-      limit,
+      limit: eventLookupPageSize,
       ...(before === undefined ? {} : { before }),
     });
     const found = events.find((event) => event.id === id);
     if (found) return found;
-    before = events.length === limit ? events.at(-1)?.id : undefined;
-  } while (before);
+    if (events.length < eventLookupPageSize) break;
+    before = events.at(-1)?.id;
+  }
   return null;
 }
 
 function EventDrawer({
   id,
-  initial,
   connections,
   onClose,
 }: {
   id: string;
-  initial: ProviderEvent | undefined;
   connections: Map<string, ActivityConnection> | undefined;
   onClose: () => void;
 }) {
   const record = useQuery({
-    queryKey: ["providerEvents.list", "event", id],
+    queryKey: eventKey(id),
     queryFn: ({ signal }) => findEvent(id, signal),
-    initialData: initial,
+    staleTime: Infinity,
+    retry: false,
   });
   const event = record.data;
   const connection = event && connections?.get(event.connection_id);
@@ -256,9 +258,7 @@ function EventDrawer({
     <Drawer
       title={event?.type || "Event"}
       onClose={onClose}
-      footer={
-        event && event.status !== "processed" && connection ? <ReplayEvent id={event.id} /> : null
-      }
+      footer={event?.status === "failed" && connection ? <ReplayEvent id={event.id} /> : null}
     >
       {event ? (
         <>
@@ -299,7 +299,14 @@ function EventDrawer({
       ) : record.error ? (
         <LoadFailure error={record.error} retry={() => void record.refetch()} />
       ) : event === null ? (
-        <Empty title="Event not found" />
+        <Empty
+          title="This event is not in the latest 1,000 events."
+          action={
+            <Link to="/events" search={(previous) => ({ ...previous, id: undefined })} replace>
+              Back to events
+            </Link>
+          }
+        />
       ) : (
         <p className="text-muted" role="status">
           Loading event…

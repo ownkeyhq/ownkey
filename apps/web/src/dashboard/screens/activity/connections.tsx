@@ -5,10 +5,10 @@ import { useOp } from "../../query.ts";
 type Connection = Output<"connections.list">["connections"][number];
 export type ActivityConnection = Connection & { label: string };
 
-function connectionLabel(connection: Pick<Connection, "provider" | "mode">, brand?: string) {
+function connectionLabel(connection: Pick<Connection, "provider" | "mode">) {
   const provider = providerName(connection.provider);
   const mode = connection.mode === "sandbox" ? " · Test" : "";
-  return brand ? `${provider}${mode} · ${brand}` : `${provider}${mode}`;
+  return `${provider}${mode}`;
 }
 
 export function distinguishConnections(connections: readonly Connection[]): ActivityConnection[] {
@@ -41,8 +41,9 @@ export function useActivityConnections() {
   const data =
     connections.data && brands.data
       ? new Map(
-          connections.data.connections.map((connection) => {
-            const label = connectionLabel(connection, names.get(connection.brand_id));
+          distinguishConnections(connections.data.connections).map((connection) => {
+            const brand = names.get(connection.brand_id);
+            const label = brand ? `${connection.label} · ${brand}` : connection.label;
             return [connection.id, { ...connection, label }];
           }),
         )

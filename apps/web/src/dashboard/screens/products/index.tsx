@@ -1,13 +1,17 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Empty, Mono, Page, Table, Truncate } from "../../kit/index.ts";
+import { Empty, Page, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 
 export function Products() {
-  const { brand, id, tab } = useSearch({ from: "/products" });
+  const { id, tab } = useSearch({ from: "/products" });
+  const { filter: brand, filterReady } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
-  const list = useOp("products.list", brand === undefined ? {} : { brand });
+  const list = useOp("products.list", brand === undefined ? {} : { brand }, {
+    enabled: filterReady,
+  });
   const plans = useOp("plans.list", {}, { enabled: Boolean(list.data?.products.length) });
 
   const planCounts = new Map<string, number>();
@@ -38,7 +42,6 @@ export function Products() {
             head={[
               { key: "name", label: "Name", wide: true },
               { key: "plans", label: "Plans", className: "w-[1%] text-right tabular-nums" },
-              { key: "release", label: "Latest release", className: "w-[1%]" },
             ]}
             rows={list.data.products.map((product) => ({
               key: product.id,
@@ -54,7 +57,6 @@ export function Products() {
                   </span>
                 </>,
                 plans.data ? (planCounts.get(product.id) ?? 0) : "—",
-                <LatestRelease key="release" product={product.id} />,
               ],
             }))}
           />
@@ -74,23 +76,5 @@ export function Products() {
         />
       ) : null}
     </Page>
-  );
-}
-
-function LatestRelease({ product }: { product: string }) {
-  const list = useOp("releases.list", { product });
-  const release = list.data?.releases.find(({ yanked_at }) => yanked_at === null);
-  if (release) {
-    return (
-      <>
-        <Mono>{release.version}</Mono>
-        {release.channel === "beta" ? (
-          <span className="block text-[13px] text-muted">Beta</span>
-        ) : null}
-      </>
-    );
-  }
-  return (
-    <span className="text-muted">{list.data ? "None yet" : list.error ? "Unavailable" : "—"}</span>
   );
 }

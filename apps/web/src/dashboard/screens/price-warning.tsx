@@ -1,7 +1,12 @@
-export function PriceWarning() {
+import { cn } from "../lib/utils.ts";
+
+export function PriceWarning({ className }: { className?: string } = {}) {
   return (
     <p
-      className="mt-3 rounded-input border border-warn/35 px-3 py-2 text-[13px] text-warn"
+      className={cn(
+        "rounded-input border border-warn/35 px-3 py-2 text-[13px] text-warn",
+        className,
+      )}
       role="status"
     >
       Ownkey recorded a tax-inclusive default for this Polar account. If inclusive tax applies to a

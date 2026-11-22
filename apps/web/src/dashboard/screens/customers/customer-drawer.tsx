@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import type { Output } from "../../api.ts";
 import {
   Drawer,
+  DrawerForm,
   Empty,
   Field,
   Menu,
@@ -18,7 +19,6 @@ import { Emails, Payments, Profile } from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
 type Customer = Output<"customers.get">;
-type Brand = Output<"brands.list">["brands"][number];
 const tabs = [
   { value: "profile", label: "Profile" },
   { value: "licenses", label: "Licenses" },
@@ -40,7 +40,6 @@ export function CustomerDrawer({
 }) {
   const customer = useOp("customers.get", { customer: id });
   const licenses = useOp("licenses.listByCustomer", { customer: id });
-  const brands = useOp("brands.list", {});
   const data = customer.data;
   const error = customer.error ?? licenses.error;
   const nextTab =
@@ -49,7 +48,7 @@ export function CustomerDrawer({
   return (
     <Drawer
       title={data?.name || data?.email || "Customer"}
-      actions={data ? <CustomerActions customer={data} brands={brands.data?.brands ?? []} /> : null}
+      actions={data ? <CustomerActions customer={data} /> : null}
       tabs={
         data && nextTab ? (
           <Tabs tabs={tabs} current={nextTab} onChange={onTab} label="Customer sections" />
@@ -80,11 +79,13 @@ export function CustomerDrawer({
   );
 }
 
-function CustomerActions({ customer, brands }: { customer: Customer; brands: Brand[] }) {
+function CustomerActions({ customer }: { customer: Customer }) {
   const { canWrite } = useContext(RoleContext);
   const { replace } = useDrawerView();
   const [notice, setNotice] = useState<string>();
   const copy = useBusyAction();
+  const brands = useOp("brands.list", {});
+  const missingBrand = brands.data?.brands.length === 0;
 
   async function copyValue(value: string, label: string) {
     setNotice(undefined);
@@ -109,16 +110,13 @@ function CustomerActions({ customer, brands }: { customer: Customer; brands: Bra
           },
           writeItem(canWrite, {
             label: "Send sign-in link",
-            disabled: brands.length === 0,
-            reason: "A sign-in link needs a brand.",
+            disabled: brands.isPending || missingBrand,
+            ...(brands.isPending && { reason: "Loading brands…" }),
+            ...(missingBrand && { reason: "A sign-in link needs a brand." }),
             onSelect: () => {
               setNotice(undefined);
               replace(
-                <SignInForm
-                  customer={customer}
-                  brands={brands}
-                  onSent={() => setNotice("Sign-in link queued.")}
-                />,
+                <SignInForm customer={customer} onSent={() => setNotice("Sign-in link queued.")} />,
               );
             },
           }),
@@ -138,16 +136,23 @@ function CustomerActions({ customer, brands }: { customer: Customer; brands: Bra
   );
 }
 
-function SignInForm({
-  customer,
-  brands,
-  onSent,
-}: {
-  customer: Customer;
-  brands: Brand[];
-  onSent: () => void;
-}) {
+function SignInForm({ customer, onSent }: { customer: Customer; onSent: () => void }) {
+  const brands = useOp("brands.list", {}, { retryOnMount: false });
   const mutation = useOpMutation("emails.sendSignInLink", { invalidates: ["emails"] });
+  const options = brands.data?.brands;
+  if (!options?.length) {
+    return (
+      <DrawerForm title="Send a sign-in link">
+        {brands.error ? (
+          <LoadFailure error={brands.error} retry={() => void brands.refetch()} />
+        ) : (
+          <p role="status" className="text-muted">
+            {options ? "A sign-in link needs a brand." : "Loading brands…"}
+          </p>
+        )}
+      </DrawerForm>
+    );
+  }
   return (
     <ActionForm
       title="Send a sign-in link"
@@ -172,7 +177,7 @@ function SignInForm({
         >
           {(props) => (
             <select {...props} name="brand" required className={nativeSelectClass}>
-              {brands.map((brand) => (
+              {options.map((brand) => (
                 <option key={brand.id} value={brand.id}>
                   {brand.name}
                 </option>
@@ -196,6 +201,14 @@ function CustomerRecords({
 }) {
   const connections = useOp("connections.list", {});
   const payments = useOp("payments.listByCustomerWithMoney", { customer: customer.id });
+  const transactions = payments.data?.payments ?? [];
+  const connectionNames = new Map<string, { provider: string }>(
+    connections.data?.connections.map((item) => [item.id, item]),
+  );
+  const needsEddSources =
+    connections.data !== undefined &&
+    transactions.some((payment) => !connectionNames.has(payment.connection_id));
+  const eddSources = useOp("imports.edd.listSources", {}, { enabled: needsEddSources });
   const showLicenses = tab === "licenses" && licenses.length > 0;
   const products = useOp("products.list", {}, { enabled: showLicenses });
   const plans = useOp("plans.list", {}, { enabled: showLicenses });
@@ -206,6 +219,7 @@ function CustomerRecords({
   const required = [
     connections,
     payments,
+    ...(needsEddSources ? [eddSources] : []),
     ...(showLicenses ? [products, plans, brands, warnings] : []),
   ];
   const failed = required.find((query) => !query.data && query.error);
@@ -219,8 +233,9 @@ function CustomerRecords({
     );
   }
 
-  const connectionNames = new Map(connections.data?.connections.map((item) => [item.id, item]));
-  const transactions = payments.data?.payments ?? [];
+  for (const { id } of eddSources.data?.sources ?? []) {
+    if (!connectionNames.has(id)) connectionNames.set(id, { provider: "edd" });
+  }
   if (tab === "payments") {
     return <Payments payments={transactions} connections={connectionNames} licenses={licenses} />;
   }

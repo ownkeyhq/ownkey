@@ -17,7 +17,7 @@ import { LoadFailure } from "./load-failure.tsx";
 export type Payment = DashboardOutput<"payments.listByCustomerWithMoney">["payments"][number];
 type Customer = Output<"customers.get">;
 type License = Output<"licenses.listByCustomer">["licenses"][number];
-type Connection = Output<"connections.list">["connections"][number];
+type Connection = { provider: string };
 export type Connections = ReadonlyMap<string, Connection>;
 
 export function ConnectionLabel({ connection }: { connection: Connection | undefined }) {

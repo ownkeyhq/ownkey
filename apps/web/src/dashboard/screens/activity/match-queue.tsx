@@ -25,11 +25,9 @@ const matchStates = [
 
 function reasonLabel(reason: string) {
   switch (reason) {
-    case "no_license":
+    case "no_match":
       return "No license found";
-    case "multiple_candidates":
-    case "multiple_licenses":
-    case "More than one candidate":
+    case "several_matches":
       return "Several licenses match";
     default:
       return reason;
@@ -187,7 +185,10 @@ function MatchDrawer({
             />
           </div>
           <Section title="Subscription">
-            <PayloadSummary payload={match.payload} />
+            <SubscriptionSummary
+              payload={match.payload}
+              subscriptionId={match.external_subscription_id}
+            />
           </Section>
           <Section title="Candidate licenses">
             {match.candidates.length === 0 ? (
@@ -204,10 +205,6 @@ function MatchDrawer({
             <Facts
               items={[
                 ["Match ID", <Mono key="match-id">{match.id}</Mono>],
-                [
-                  "Subscription ID",
-                  <Mono key="subscription-id">{match.external_subscription_id}</Mono>,
-                ],
                 ["Connection ID", <Mono key="connection-id">{match.connection_id}</Mono>],
                 ...(match.resolved_license_id
                   ? [
@@ -239,32 +236,26 @@ function MatchDrawer({
   );
 }
 
-const payloadFields = [
-  ["provider", "Provider"],
-  ["old_provider", "Previous provider"],
-  ["old_subscription_id", "Previous subscription ID"],
-  ["new_subscription_id", "New subscription ID"],
-  ["external_subscription_id", "External subscription ID"],
-  ["order_id", "Order ID"],
-] as const;
-
-function PayloadSummary({ payload }: { payload: unknown }) {
+function SubscriptionSummary({
+  payload,
+  subscriptionId,
+}: {
+  payload: unknown;
+  subscriptionId: string;
+}) {
   const fields = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-  const items = payloadFields.flatMap(([field, label]) => {
-    const value = fields[field];
-    if (typeof value !== "string" && typeof value !== "number") return [];
-    const shown =
-      field === "provider" || field === "old_provider" ? (
-        providerName(String(value))
-      ) : (
-        <Mono key={field}>{value}</Mono>
-      );
-    return [[label, shown] as const];
-  });
-  return items.length ? (
-    <Facts items={items} />
-  ) : (
-    <p className="text-muted">No subscription details recorded</p>
+  const provider =
+    typeof fields.provider === "string" ? fields.provider.toLowerCase().replace(/[^a-z]/g, "") : "";
+  const previousId =
+    typeof fields.provider_subscription_id === "string" ? fields.provider_subscription_id : "";
+  return (
+    <Facts
+      items={[
+        ["Previous provider", provider ? providerName(provider) : "—"],
+        ["Previous subscription ID", <Mono key="previous-id">{previousId || "—"}</Mono>],
+        ["New subscription ID", <Mono key="new-id">{subscriptionId}</Mono>],
+      ]}
+    />
   );
 }
 

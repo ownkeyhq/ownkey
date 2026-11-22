@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import {
   createContext,
   type FormEventHandler,
@@ -11,11 +12,11 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { cn } from "../lib/utils.ts";
 import { CloseButton } from "./button.tsx";
-import { Back } from "./navigation.tsx";
 
 const DrawerViewContext = createContext<{
   replace: (view: ReactElement) => void;
   back: () => void;
+  setFormBusy: (busy: boolean) => void;
 } | null>(null);
 
 export function useDrawerView() {
@@ -33,14 +34,17 @@ type DrawerProps = {
   children: ReactNode;
   onClose: () => void;
   open?: boolean;
+  busy?: boolean;
 };
 
 export function Drawer({ open = true, ...props }: DrawerProps) {
   return open ? <DrawerFrame {...props} /> : null;
 }
 
-function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: DrawerProps) {
+function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, busy }: DrawerProps) {
   const [view, setView] = useState<ReactElement | null>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const dismissalBlocked = busy || formBusy;
   const opener = useRef<HTMLElement | null>(null);
   const formOpener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -54,10 +58,12 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
   }
 
   function back() {
+    setFormBusy(false);
     setView(null);
   }
 
   function close() {
+    if (dismissalBlocked) return;
     if (view) back();
     else onClose();
   }
@@ -77,7 +83,7 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
   }, [view]);
 
   return (
-    <DrawerViewContext.Provider value={{ replace, back }}>
+    <DrawerViewContext.Provider value={{ replace, back, setFormBusy }}>
       <Sheet
         open
         onOpenChange={(open) => {
@@ -87,6 +93,12 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
         <SheetContent
           ref={panel}
           aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (dismissalBlocked) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (dismissalBlocked) event.preventDefault();
+          }}
           onOpenAutoFocus={(event) => {
             opener.current =
               document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -112,7 +124,7 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose }: 
               ) : null}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 {actions}
-                <CloseButton onClick={close} />
+                <CloseButton onClick={close} disabled={Boolean(dismissalBlocked)} />
               </div>
             </header>
             {tabs ? <div className="shrink-0 pr-5 pl-7 max-[760px]:px-4">{tabs}</div> : null}
@@ -143,25 +155,36 @@ export function DrawerForm({
   onSubmit,
   footer,
   children,
+  busy = false,
 }: {
   title: string;
   lead?: ReactNode;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   footer?: ReactNode;
   children: ReactNode;
+  busy?: boolean;
 }) {
-  const { back } = useDrawerView();
+  const { back, setFormBusy } = useDrawerView();
+  useLayoutEffect(() => setFormBusy(busy), [busy, setFormBusy]);
   const className = "flex min-h-0 flex-1 flex-col";
   const content = (
     <>
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4">
         <div className="basis-full">
-          <Back onClick={back}>Back</Back>
+          <button
+            type="button"
+            className="-ml-1 inline-flex cursor-pointer items-center gap-1 text-[13px] text-muted enabled:hover:text-fg disabled:cursor-default disabled:opacity-50"
+            disabled={busy}
+            onClick={back}
+          >
+            <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+            Back
+          </button>
         </div>
         <SheetTitle className="min-w-0 flex-1 pt-[3px] text-[22px] leading-[1.5] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
           {title}
         </SheetTitle>
-        <CloseButton onClick={back} />
+        <CloseButton onClick={back} disabled={busy} />
       </header>
       {lead ? <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{lead}</div> : null}
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-auto px-7 py-6 max-[760px]:px-4">

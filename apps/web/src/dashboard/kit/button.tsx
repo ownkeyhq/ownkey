@@ -47,12 +47,19 @@ export function WriteButton({ disabled, title, ...props }: ButtonProps) {
   );
 }
 
-export function CloseButton({ onClick }: { onClick: () => void }) {
+export function CloseButton({
+  onClick,
+  disabled = false,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       aria-label="Close"
-      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:cursor-default disabled:opacity-50"
+      disabled={disabled}
       onClick={onClick}
     >
       <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />

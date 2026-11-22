@@ -16,6 +16,7 @@ export function Customers() {
   const { q, id, tab } = useSearch({ from: "/customers" });
   const navigate = useNavigate({ from: "/customers" });
   const [submitted, setSubmitted] = useState<string>();
+  const query = submitted ?? q;
 
   function clear() {
     setSubmitted(undefined);
@@ -25,20 +26,29 @@ export function Customers() {
   return (
     <Page title="Customers">
       <CustomerSearch
-        initial={q ?? ""}
+        initial={query ?? ""}
         onSearch={(query) => {
           if (!query) return clear();
           setSubmitted(query);
-          void navigate({ search: (previous) => ({ brand: previous.brand, q: query }) });
         }}
       />
-      {q ? (
+      {query ? (
         <CustomerResults
-          query={q}
-          openOnMatch={submitted === q && id === undefined}
-          onMatch={(id) => {
+          query={query}
+          submitted={submitted !== undefined}
+          onMatch={(id, byKey) => {
             setSubmitted(undefined);
-            void navigate({ search: (previous) => ({ ...previous, id }), replace: true });
+            void navigate({
+              search: (previous) =>
+                byKey
+                  ? { brand: previous.brand, id, tab: "licenses" }
+                  : { brand: previous.brand, q: query, id },
+              replace: submitted === undefined,
+            });
+          }}
+          onEmailMiss={() => {
+            setSubmitted(undefined);
+            void navigate({ search: (previous) => ({ brand: previous.brand, q: query }) });
           }}
           onClear={clear}
         />
@@ -144,13 +154,15 @@ function expectedMiss(error: Error | null) {
 
 function CustomerResults({
   query,
-  openOnMatch,
+  submitted,
   onMatch,
+  onEmailMiss,
   onClear,
 }: {
   query: string;
-  openOnMatch: boolean;
-  onMatch: (id: string) => void;
+  submitted: boolean;
+  onMatch: (id: string, byKey: boolean) => void;
+  onEmailMiss: () => void;
   onClear: () => void;
 }) {
   const byEmail = query.includes("@");
@@ -166,10 +178,12 @@ function CustomerResults({
   const lookup = customerId ? owner : byKey ? key : email;
   const match = byKey ? owner.data : email.data;
   const matchId = match?.id;
+  const missed = expectedMiss(lookup.error);
 
   useEffect(() => {
-    if (openOnMatch && matchId !== undefined) onMatch(matchId);
-  }, [openOnMatch, matchId, onMatch]);
+    if (matchId !== undefined && (submitted || byKey)) onMatch(matchId, byKey);
+    else if (submitted && byEmail && missed) onEmailMiss();
+  }, [submitted, byKey, matchId, byEmail, missed, onMatch, onEmailMiss]);
 
   if (match) return <CustomerTable customers={[match]} />;
   if (!lookup.error)

@@ -1,11 +1,12 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { Dialog } from "radix-ui";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiError, errorText } from "../../shared/errors.ts";
 import { Truncate } from "../kit/index.ts";
 import { useOp } from "../query.ts";
+import { useBrandSelection } from "./brand.ts";
 
 const groups = ["Customers", "Licenses", "Products"] as const;
 type Result = {
@@ -31,7 +32,7 @@ function maskKey(key: string) {
 
 export function Palette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const brand = useSearch({ from: "__root__", select: (search) => search.brand });
+  const { filter: brand, filterReady } = useBrandSelection();
   const [text, setText] = useState("");
   const [selected, setSelected] = useState<string>();
   const opener = useRef<HTMLElement | null>(null);
@@ -48,7 +49,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const canFindLicense = settled.length <= 200;
   const customer = useOp("customers.find", { email }, { enabled: exact && canFindCustomer });
   const license = useOp("licenses.find", { key: settled }, { enabled: exact && canFindLicense });
-  const products = useOp("products.list", brand ? { brand } : {});
+  const products = useOp("products.list", brand ? { brand } : {}, { enabled: filterReady });
   const results: Result[] = [];
   const foundCustomer = exact && canFindCustomer && customer.data;
   if (foundCustomer)
@@ -72,7 +73,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       open: () =>
         void navigate({
           to: "/customers",
-          search: (previous) => ({ q: previous.q, id: foundLicense.customer_id, tab: "licenses" }),
+          search: { id: foundLicense.customer_id, tab: "licenses" },
         }),
     });
   if (query !== "") {

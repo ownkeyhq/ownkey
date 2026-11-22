@@ -54,6 +54,7 @@ function isMarkedProvider(provider: string): provider is keyof typeof marks {
 }
 
 export function providerName(provider: string): string {
+  if (provider === "paddleclassic") return names.paddle_classic;
   return isMarkedProvider(provider) ? names[provider] : provider;
 }
 

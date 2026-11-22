@@ -18,7 +18,7 @@ import {
 import { useOp, useOpMutation } from "../../query.ts";
 import { ConnectionName, distinguishConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { PriceWarning } from "./price-warning.tsx";
+import { PriceWarning } from "../price-warning.tsx";
 
 type Connection = Output<"connections.list">["connections"][number];
 
@@ -191,7 +191,9 @@ function ConnectionDetails({
           ]}
         />
       </div>
-      {warnings.data?.connection_ids.includes(connection.id) ? <PriceWarning /> : null}
+      {warnings.data?.connection_ids.includes(connection.id) ? (
+        <PriceWarning className="mt-3" />
+      ) : null}
       {warnings.error && !warnings.data ? (
         <div className="mt-3">
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />

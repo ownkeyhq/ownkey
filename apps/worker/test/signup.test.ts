@@ -278,6 +278,15 @@ describe("dashboard URLs", () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("content-type") ?? "").not.toContain("text/html");
   });
+
+  it.each(["/signup/", "/signup/confirm/", "/favicon.ico", "/robots.txt", "/x.php"])(
+    "returns a JSON 404 at %s with signup disabled",
+    async (path) => {
+      const response = await request(path, undefined, env);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: { code: "not_found", message: "Not found" } });
+    },
+  );
 });
 
 describe("seller signup failure paths", () => {

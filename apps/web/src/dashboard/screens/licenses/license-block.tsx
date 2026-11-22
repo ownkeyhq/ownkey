@@ -36,7 +36,8 @@ export function LicenseBlock({
     );
   }
   const active = license.activations.filter(
-    (site) => site.kind === "production" && site.deactivated_at === null,
+    (site) =>
+      site.deactivated_at === null && (site.kind === "production" || !license.site_exemption),
   ).length;
   const disabled = license.disabled_at !== null;
   const expired = license.paid_until !== null && Date.parse(license.paid_until) < Date.now();
@@ -58,7 +59,7 @@ export function LicenseBlock({
         <LicenseActions
           license={license}
           plan={plan}
-          productionSites={active}
+          activeSites={active}
           priceWarning={priceWarning}
         />
       </header>
@@ -92,7 +93,7 @@ export function LicenseBlock({
 
       <div className="[--gap-section:24px]">
         <Section title="Sites">
-          <SitesTable sites={license.activations} />
+          <SitesTable sites={license.activations} siteExemption={license.site_exemption} />
         </Section>
         <Section title="Periods">
           <PeriodsTable periods={license.periods} payments={payments} connections={connections} />

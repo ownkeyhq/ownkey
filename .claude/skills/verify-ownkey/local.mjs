@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { constants, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,10 @@ export function local(portOption) {
     log: join(state, "worker.log"),
     owner: join(state, "server.json"),
   };
+}
+
+function readyFile(config, pid) {
+  return join(config.state, `ready-${pid}`);
 }
 
 export async function command(file, args, options = {}) {
@@ -127,6 +131,8 @@ export async function serve(config) {
     "--local",
   ]);
   process.stdout.write(migration.stdout);
+  const ownGroup =
+    Number((await run("ps", ["-p", String(process.pid), "-o", "pgid="])).stdout) === process.pid;
   const child = spawn(
     process.execPath,
     [
@@ -149,21 +155,65 @@ export async function serve(config) {
       "--var",
       "ENVIRONMENT:staging",
     ],
-    { cwd: worker, env: wranglerEnv(config), stdio: "inherit" },
+    { cwd: worker, env: wranglerEnv(config), stdio: "inherit", detached: !ownGroup },
   );
-  const onTerm = () => child.kill("SIGTERM");
-  const onInt = () => child.kill("SIGINT");
-  process.once("SIGTERM", onTerm);
-  process.once("SIGINT", onInt);
+  const group = ownGroup ? process.pid : child.pid;
+  const controller = new AbortController();
+  let forwarded;
+  let cleanupSignal = "SIGTERM";
+  let readyPids = [];
+  function forward(signal) {
+    if (forwarded) return;
+    forwarded = signal;
+    child.kill(signal);
+  }
+  const onTerm = () => forward("SIGTERM");
+  const onInt = () => forward("SIGINT");
+  process.on("SIGTERM", onTerm);
+  process.on("SIGINT", onInt);
+
+  async function watchListener() {
+    while (!controller.signal.aborted) {
+      if (readyPids.length) {
+        if (!(await listeners(config)).some((pid) => readyPids.includes(pid))) return null;
+      } else if ((await serverStatus(config)) === "ready" && !controller.signal.aborted) {
+        readyPids = await listeners(config);
+        if (readyPids.length && !controller.signal.aborted)
+          writeFileSync(readyFile(config, process.pid), "", { mode: 0o600 });
+      }
+      await delay(250, undefined, { signal: controller.signal });
+    }
+  }
+
   try {
-    await new Promise((done, fail) => {
+    const exit = new Promise((done, fail) => {
       child.once("error", fail);
-      child.once("exit", (code, signal) => {
-        if (code === 0 || signal === "SIGTERM" || signal === "SIGINT") done();
-        else fail(new Error(`Wrangler exited ${code ?? signal}`));
-      });
+      child.once("exit", (code, signal) => done({ code, signal }));
     });
+    const result = await Promise.race([exit, watchListener()]);
+    if (result === null) {
+      forwarded ??= "SIGTERM";
+      await signalOwnedGroup(group, process.pid, forwarded);
+      const exited = await Promise.race([
+        exit.then(() => true),
+        delay(5_000, false, { signal: controller.signal }),
+      ]);
+      if (!exited) cleanupSignal = "SIGKILL";
+      return;
+    }
+    const { code, signal } = result;
+    if (code === 0 || signal === "SIGTERM" || signal === "SIGINT") return;
+    if (forwarded && code === 128 + constants.signals[forwarded]) return;
+    if (readyPids.length && !(await listeners(config)).some((pid) => readyPids.includes(pid)))
+      return;
+    throw new Error(`Wrangler exited ${code ?? signal}`);
   } finally {
+    controller.abort();
+    if (group) {
+      const { owned } = await groupMembers(group);
+      for (const pid of owned) signalProcess(pid, cleanupSignal);
+    }
+    rmSync(readyFile(config, process.pid), { force: true });
     process.off("SIGTERM", onTerm);
     process.off("SIGINT", onInt);
   }
@@ -238,7 +288,7 @@ async function identity(pid) {
 async function waitForServer(config, pid) {
   for (let attempt = 0; attempt < 180; attempt += 1) {
     const status = await serverStatus(config);
-    if (status === "ready") return;
+    if (status === "ready" && (!pid || existsSync(readyFile(config, pid)))) return;
     if (status === "foreign" || (pid && !(await identity(pid)))) break;
     await delay(500);
   }
@@ -285,30 +335,60 @@ export async function start(config) {
   return "started";
 }
 
-function signalGroup(pid, signal) {
+function signalProcess(pid, signal) {
   try {
-    process.kill(-pid, signal);
+    process.kill(pid, signal);
   } catch (error) {
     if (error.code !== "ESRCH") throw error;
   }
 }
 
-export async function stop(config) {
-  const owned = readJson(config.owner);
-  if (!owned) return "already stopped";
-  if (owned.identity !== (await identity(owned.pid))) {
-    rmSync(config.owner);
-    return "already stopped";
+async function groupMembers(group, leader) {
+  const probe = run("ps", ["-ax", "-o", "pid=", "-o", "pgid=", "-o", "stat="]);
+  const { stdout } = await probe;
+  const members = stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([, pgid, state]) => Number(pgid) === group && !state.startsWith("Z"))
+    .map(([pid]) => Number(pid))
+    .filter((pid) => pid !== probe.child.pid);
+  if (members.length === 0) return { members, owned: [] };
+
+  const cwd = await lsof(["-a", "-p", members.join(","), "-d", "cwd", "-Fpn"]);
+  let pid;
+  const owned = [];
+  for (const entry of cwd.split("\n")) {
+    if (entry.startsWith("p")) pid = Number(entry.slice(1));
+    if (entry === `n${worker}` || (pid === leader && entry === `n${root}`)) owned.push(pid);
   }
-  signalGroup(owned.pid, "SIGTERM");
+  return { members, owned };
+}
+
+async function signalOwnedGroup(group, leader, signal) {
+  const { members, owned } = await groupMembers(group, leader);
+  if (owned.length === 0) return false;
+  if (owned.length === members.length) signalProcess(-group, signal);
+  else for (const pid of owned) signalProcess(pid, signal);
+  return true;
+}
+
+export async function stop(config) {
+  const server = readJson(config.owner);
+  if (!server) return "already stopped";
+  const leader = async () =>
+    server.identity === (await identity(server.pid)) ? server.pid : undefined;
+  const stopped = await signalOwnedGroup(server.pid, await leader(), "SIGTERM");
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const status = await serverStatus(config);
-    if ((status === "down" || status === "foreign") && !(await identity(owned.pid))) {
+    const { owned } = await groupMembers(server.pid, await leader());
+    if ((status === "down" || status === "foreign") && owned.length === 0) {
       rmSync(config.owner);
-      return "stopped";
+      rmSync(readyFile(config, server.pid), { force: true });
+      return stopped ? "stopped" : "already stopped";
     }
-    if (attempt === 19 && owned.identity === (await identity(owned.pid))) {
-      signalGroup(owned.pid, "SIGKILL");
+    if (attempt === 19) {
+      await signalOwnedGroup(server.pid, await leader(), "SIGKILL");
     }
     await delay(250);
   }

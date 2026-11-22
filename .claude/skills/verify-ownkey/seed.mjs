@@ -85,7 +85,6 @@ function fixtures() {
     ],
     [paddle, mainBrand, "paddle_classic", "sandbox", "active", "1001", null],
     [lemon, plainBrand, "lemonsqueezy", "live", "legacy", "1002", null],
-    [edd, plainBrand, "edd", "live", "active", null, null],
   ]) {
     owned("connections", id, {
       brand_id,
@@ -98,6 +97,15 @@ function fixtures() {
       closes_at: state === "legacy" ? day(90) : null,
     });
   }
+  owned("connections", edd, {
+    brand_id: mainBrand,
+    provider: "edd",
+    mode: "live",
+    state: "legacy",
+    external_store_id: "verification-edd",
+    credentials: "",
+    closes_at: null,
+  });
   rows.push(
     `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
   );
@@ -276,6 +284,7 @@ function fixtures() {
         enabled_at: null,
         disabled_reason: disabled_at ? "manual" : null,
         activation_limit: isBundle ? 50 : plan_id === lifetimePlan ? null : 3,
+        site_exemption: id === "lic_verify02" ? 0 : 1,
         locked_renewal_amount: null,
         locked_renewal_currency: null,
         source: isBundle ? "polar" : "paddle_classic",
@@ -293,11 +302,22 @@ function fixtures() {
       site_url: `https://${site}`,
       site_url_normalized: site,
       kind: "production",
-      first_seen_at: day(-30),
-      last_seen_at: day(-1),
+      first_seen_at: day(-60),
+      last_seen_at: day(-i),
       deactivated_at: null,
     });
   }
+  owned("activations", "act_verifylocal", {
+    license_id: "lic_verify02",
+    product_id: blocks,
+    instance_id: "verify-local",
+    site_url: "http://verify.local",
+    site_url_normalized: "verify.local",
+    kind: "local",
+    first_seen_at: day(-5),
+    last_seen_at: day(-1),
+    deactivated_at: null,
+  });
   for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [
     ["sub_verifyactive", license, polar, "active", 9900, "USD", day(330)],
     ["sub_verifypastdue", "lic_verify03", paddle, "past_due", 1500, "EUR", day(-2)],
@@ -325,7 +345,7 @@ function fixtures() {
     fee_amount,
   ] of [
     ["pay_verifyannual", license, polar, "new", 12900, "USD", day(-35), 2580, 620],
-    ["pay_verifymonthly", "lic_verify02", paddle, "renewal", 1500, "EUR", day(-20), 285, 80],
+    ["pay_verifymonthly", "lic_verify02", edd, "renewal", 1500, "EUR", day(-20), 285, 80],
   ]) {
     owned("payments", id, {
       customer_id: customer,
@@ -428,21 +448,20 @@ function fixtures() {
       ),
     });
   }
-  for (const [id, resolved_license_id, reason] of [
-    ["mtq_verifyopen1", null, "multiple_candidates"],
-    ["mtq_verifyopen2", null, "no_license"],
-    ["mtq_verifyresolved", license, "Matched to a synthetic license"],
+  for (const [id, external_subscription_id, resolved_license_id, reason, candidates] of [
+    ["mtq_verifyopen1", "verify-migration-one", null, "several_matches", [license, "lic_verify02"]],
+    ["mtq_verifyopen2", "verify-migration-two", null, "no_match", []],
+    ["mtq_verifyresolved", "verify-migration-resolved", license, "no_match", []],
   ]) {
     owned("match_queue", id, {
       connection_id: polar,
-      external_subscription_id: id,
+      external_subscription_id,
       payload: {
-        provider: "polar",
-        old_provider: "lemonsqueezy",
-        old_subscription_id: "verify-previous-subscription",
+        provider: "Lemon Squeezy",
+        provider_subscription_id: "verify-previous-subscription",
       },
       reason,
-      candidates: [license, "lic_verify02"],
+      candidates,
       resolved_license_id,
       resolved_at: resolved_license_id ? day(-4) : null,
     });
@@ -511,6 +530,7 @@ export const readOps = [
   ["releases.list", { product }],
   ["brands.list", {}],
   ["connections.list", {}],
+  ["imports.edd.listSources", {}],
   ["providerEvents.list", {}],
   ["matchQueue.list", {}],
   ["matchQueue.list", { resolved: true }],

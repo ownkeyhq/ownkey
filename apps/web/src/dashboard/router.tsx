@@ -214,7 +214,10 @@ function replaceLegacyHash() {
     } catch {}
   }
   const q = new URLSearchParams(query).get("q");
-  if (q && target === "/customers") params.q = q;
+  if (target === "/customers") {
+    if (q !== null) params.q = q;
+    if (typeof params.q !== "string" || !params.q.includes("@")) delete params.q;
+  }
   history.replaceState(history.state, "", target + defaultStringifySearch(params));
 }
 

@@ -241,6 +241,7 @@ function CreateKey({ onClose }: { onClose: () => void }) {
     <Drawer
       title={secret ? "Copy your API key" : "Create API key"}
       onClose={onClose}
+      busy={busy}
       footer={
         secret ? (
           <Button className="ml-auto" variant="primary" onClick={onClose}>
@@ -248,7 +249,9 @@ function CreateKey({ onClose }: { onClose: () => void }) {
           </Button>
         ) : (
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
             {stale ? (
               <WriteButton
                 variant="primary"

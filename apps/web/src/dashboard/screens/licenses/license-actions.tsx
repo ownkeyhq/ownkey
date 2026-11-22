@@ -14,18 +14,19 @@ import {
 } from "../../kit/index.ts";
 import { useOpMutation } from "../../query.ts";
 import { ActionForm, nativeSelectClass } from "../customers/action-form.tsx";
+import { PriceWarning } from "../price-warning.tsx";
 
 type License = Output<"licenses.get">;
 type Plan = Output<"plans.list">["plans"][number];
 
 export function LicenseActions({
   license,
-  productionSites,
+  activeSites,
   plan,
   priceWarning,
 }: {
   license: License;
-  productionSites: number;
+  activeSites: number;
   plan: Plan | undefined;
   priceWarning: boolean;
 }) {
@@ -40,13 +41,11 @@ export function LicenseActions({
   const input = { license: license.id };
 
   async function enableLicense() {
-    setNotice(undefined);
     const result = await quick.run(() => enable.mutateAsync(input));
     if (result.ok) setNotice("License enabled.");
   }
 
   async function resendEmail() {
-    setNotice(undefined);
     const result = await quick.run(() => resend.mutateAsync(input));
     if (result.ok) setNotice(`License email queued for ${result.value.to}.`);
   }
@@ -67,7 +66,7 @@ export function LicenseActions({
     {
       label: "Set site limit",
       disabled: quick.busy,
-      onSelect: () => replace(<SetLimit license={license} productionSites={productionSites} />),
+      onSelect: () => replace(<SetLimit license={license} activeSites={activeSites} />),
     },
     {
       label: "Set locked renewal price",
@@ -88,7 +87,19 @@ export function LicenseActions({
 
   return (
     <div className="contents">
-      <Menu label="License actions" items={items.map((item) => writeItem(canWrite, item))} />
+      <Menu
+        label="License actions"
+        items={items.map((item) =>
+          writeItem(canWrite, {
+            ...item,
+            onSelect: () => {
+              setNotice(undefined);
+              quick.setError(null);
+              void item.onSelect();
+            },
+          }),
+        )}
+      />
       {quick.error ? (
         <p role="alert" className="ok-error basis-full wrap-anywhere">
           {quick.error}
@@ -173,15 +184,17 @@ function AddPeriod({ license, paidUntil }: { license: string; paidUntil: string 
   );
 }
 
-function SetLimit({ license, productionSites }: { license: License; productionSites: number }) {
+function SetLimit({ license, activeSites }: { license: License; activeSites: number }) {
   const mutation = useOpMutation("licenses.setLimit", { invalidates: ["licenses"] });
   const [unlimited, setUnlimited] = useState(license.activation_limit === null);
   const [limit, setLimit] = useState(license.activation_limit?.toString() ?? "5");
+  const siteType = license.site_exemption ? "production " : "";
+  const exemption = license.site_exemption ? " Local and staging sites do not count." : "";
 
   return (
     <ActionForm
       title="Set site limit"
-      lead={`${productionSites} production ${productionSites === 1 ? "site" : "sites"} active now. Local and staging sites do not count.`}
+      lead={`${activeSites} ${siteType}${activeSites === 1 ? "site" : "sites"} active now.${exemption}`}
       submit="Save limit"
       onSave={() =>
         mutation.mutateAsync({
@@ -193,9 +206,9 @@ function SetLimit({ license, productionSites }: { license: License; productionSi
       {(error) => (
         <>
           <Field
-            label="Production sites"
+            label={license.site_exemption ? "Production sites" : "Sites"}
             help={
-              unlimited || !limit || Number(limit) >= productionSites
+              unlimited || !limit || Number(limit) >= activeSites
                 ? "An empty field means no limit."
                 : "Sites over the new limit stay active. New sites are refused until one is freed."
             }
@@ -260,16 +273,7 @@ function SetPrice({
     >
       {(error) => (
         <>
-          {priceWarning ? (
-            <p
-              className="rounded-input border border-warn/35 px-3 py-2 text-[13px] text-warn"
-              role="status"
-            >
-              Ownkey recorded a tax-inclusive default for this Polar account. If inclusive tax
-              applies to a checkout, tax comes out of the price and you may receive less than the
-              price you set.
-            </p>
-          ) : null}
+          {priceWarning ? <PriceWarning /> : null}
           <div className="grid grid-cols-2 items-start gap-4">
             <Field label="Amount" error={error}>
               {(props) => (

@@ -1,11 +1,12 @@
 import { Menu01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Me } from "../api.ts";
 import { SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { READ_ONLY, RoleContext } from "../kit/index.ts";
+import { useBrandSelection } from "./brand.ts";
 import { Palette } from "./palette.tsx";
 import { Sidebar, Wordmark } from "./sidebar.tsx";
 
@@ -17,7 +18,19 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const scroll = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { requested, brands, selected } = useBrandSelection();
+  const navigate = useNavigate();
   const canWrite = user.role !== "support";
+
+  useEffect(() => {
+    if (brands && requested !== undefined && !selected) {
+      void navigate({
+        to: ".",
+        search: (previous) => ({ ...previous, brand: undefined }),
+        replace: true,
+      });
+    }
+  }, [brands, requested, selected, navigate]);
 
   useEffect(() => {
     if (pathname) scroll.current?.scrollTo({ top: 0 });

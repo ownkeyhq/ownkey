@@ -6,7 +6,7 @@ import {
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { Me } from "../api.ts";
@@ -15,6 +15,7 @@ import { DropdownMenuContent, DropdownMenuTrigger } from "../components/ui/dropd
 import { count, Truncate } from "../kit/index.ts";
 import { cn } from "../lib/utils.ts";
 import { queryClient, useOp } from "../query.ts";
+import { useBrandSelection } from "./brand.ts";
 
 const nav = [
   { to: "/customers", label: "Customers", icon: UserIcon },
@@ -41,11 +42,8 @@ export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
 }
 
 function BrandSwitcher() {
-  const brand = useSearch({ from: "__root__", select: (search) => search.brand });
   const navigate = useNavigate();
-  const { data } = useOp("brands.list", {});
-  const options = data?.brands ?? [];
-  const selected = options.find(({ id, slug }) => id === brand || slug === brand);
+  const { brands: options = [], selected } = useBrandSelection();
   const label = selected?.name ?? "All brands";
 
   return (
@@ -98,7 +96,7 @@ function ActivityCount() {
   const total = failed + open;
   if (total === 0) return null;
 
-  const capped = failed === listLimit || open === listLimit || total > listLimit;
+  const capped = failed === listLimit || open === listLimit;
   const title = [
     failed === listLimit ? `${listLimit}+ failed events` : failed && count(failed, "failed event"),
     open === listLimit

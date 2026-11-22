@@ -118,7 +118,8 @@ const apiKeySessionFreshnessMs = 15 * 60 * 1000;
 
 const dashboard = async (c: Context<AppEnv>) => {
   const enabled = signupEnabled(c.env);
-  const signup = c.req.path === "/signup" || c.req.path === "/signup/confirm";
+  const path = c.req.path.replace(/\/$/, "");
+  const signup = path === "/signup" || path === "/signup/confirm";
   if (signup && !enabled) return notFound(c);
   return page(
     c,
@@ -350,7 +351,8 @@ export function mountDashboardPages(app: Hono<AppEnv>): void {
       !onApp(c) ||
       path.startsWith("/app/") ||
       path.startsWith("/assets/") ||
-      path.startsWith("/embed-test/")
+      path.startsWith("/embed-test/") ||
+      /[^/]+\.[^/.]+\/?$/.test(path)
     ) {
       return next();
     }

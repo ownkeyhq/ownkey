@@ -43,18 +43,19 @@ has its own ports and data. The background Worker log is in the verification tem
 ## Seed
 
 - `full` has `owner@example.test`, `admin@example.test`, and `support@example.test`, two brands,
-  and active Polar, Paddle Classic and EDD connections plus a legacy Lemon Squeezy connection.
+  and active Polar and Paddle Classic connections, a legacy Lemon Squeezy connection, and an
+  EDD import source.
   One brand has a long name, a synthetic logo URL, a primary color, and an inclusive-tax warning.
 - The three products include Publisher Bundle, whose annual plan grants the other two, and Studio
   Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
   beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
   metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
-- The 40 customers include a 254-character email, a 120-character name, and customers with no
+- The 52 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
   emails. Other licenses represent past-due, expired, disabled, and lifetime cases.
 - Activity includes one processed, two failed, and one pending provider event, and two open
-  match items and one resolved item with candidate licenses.
+  match items and one resolved item.
 - `empty` has an owner, `new@example.test`, and no business data. Use it to check first-run screens.
 
 Fixtures upsert fixed ids in local D1. Re-running `seed` refreshes the fixture rows and keeps

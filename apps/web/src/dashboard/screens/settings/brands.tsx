@@ -26,7 +26,7 @@ import {
   distinguishConnections,
 } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { PriceWarning } from "./price-warning.tsx";
+import { PriceWarning } from "../price-warning.tsx";
 
 type Brand = Output<"brands.list">["brands"][number];
 const none = "none";
@@ -276,7 +276,9 @@ function CheckoutConnection({
           {error}
         </p>
       ) : null}
-      {choice && warnings.data?.connection_ids.includes(choice) ? <PriceWarning /> : null}
+      {choice && warnings.data?.connection_ids.includes(choice) ? (
+        <PriceWarning className="mt-3" />
+      ) : null}
       {warnings.error && !warnings.data ? (
         <div className="mt-3">
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />

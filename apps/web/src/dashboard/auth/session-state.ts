@@ -33,20 +33,33 @@ export function useSession() {
 }
 
 export function isSignupPath(path: string) {
-  return path === "/signup" || path === "/signup/confirm";
+  const normalized = path.replace(/\/$/, "");
+  return normalized === "/signup" || normalized === "/signup/confirm";
+}
+
+function validReturnPath(path: string) {
+  return /^\/(?![/\\])/.test(path) && new URL(path, location.origin).origin === location.origin;
+}
+
+function rememberReturnPath() {
+  const path = location.pathname + location.search;
+  try {
+    if (validReturnPath(path)) localStorage.setItem(returnKey, path);
+  } catch {}
 }
 
 export function endExpiredSession() {
   if (state.kind !== "signedIn") return false;
-  try {
-    localStorage.setItem(returnKey, location.pathname + location.search);
-  } catch {}
+  rememberReturnPath();
   setState({ kind: "signedOut", notice: "ended" });
   return true;
 }
 
 export async function signOut(clearCache: () => void) {
   await session.end().catch(() => undefined);
+  try {
+    localStorage.removeItem(returnKey);
+  } catch {}
   setState({ kind: "signedOut", notice: null });
   clearCache();
 }
@@ -55,12 +68,7 @@ function takeReturnPath() {
   try {
     const path = localStorage.getItem(returnKey);
     localStorage.removeItem(returnKey);
-    if (
-      path &&
-      /^\/(?![/\\])/.test(path) &&
-      new URL(path, location.origin).origin === location.origin
-    )
-      return path;
+    if (path && validReturnPath(path)) return path;
   } catch {}
   return null;
 }
@@ -99,5 +107,6 @@ async function checkSession(replace: (path: string) => void) {
   }
   const user = await me();
   if (user && signingUp && taken === null) replace("/");
+  if (!user && taken === null && !signingUp && location.pathname !== "/") rememberReturnPath();
   setState(user ? { kind: "signedIn", user } : { kind: "signedOut", notice: null });
 }

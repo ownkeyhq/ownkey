@@ -37,10 +37,13 @@ export function ActionForm({
     <DrawerForm
       title={title}
       lead={lead}
+      busy={busy}
       onSubmit={handleSubmit}
       footer={
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button onClick={back}>Cancel</Button>
+          <Button onClick={back} disabled={busy}>
+            Cancel
+          </Button>
           <WriteButton type="submit" variant="primary" busy={busy} busyLabel={busyLabel}>
             {submit}
           </WriteButton>

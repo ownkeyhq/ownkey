@@ -17,7 +17,13 @@ import { ConnectionLabel, type Connections, type Payment } from "../customers/cu
 type License = Output<"licenses.get">;
 type Site = License["activations"][number];
 
-export function SitesTable({ sites }: { sites: readonly Site[] }) {
+export function SitesTable({
+  sites,
+  siteExemption,
+}: {
+  sites: readonly Site[];
+  siteExemption: boolean;
+}) {
   const [selected, setSelected] = useState<Site>();
   const deactivate = useOpMutation("activations.deactivate", {
     invalidates: ["activations", "licenses"],
@@ -30,7 +36,10 @@ export function SitesTable({ sites }: { sites: readonly Site[] }) {
   }
   return (
     <>
-      <ShowMore items={sites} limit={5}>
+      <ShowMore
+        items={sites.toSorted((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))}
+        limit={5}
+      >
         {(visible) => (
           <Table
             head={[
@@ -49,7 +58,7 @@ export function SitesTable({ sites }: { sites: readonly Site[] }) {
                   <Truncate title={site.site_url}>
                     {site.site_url.replace(/^https?:\/\//, "")}
                   </Truncate>
-                  {site.kind !== "production" ? (
+                  {siteExemption && site.kind !== "production" ? (
                     <span className="block text-[13px] text-muted">
                       {site.kind === "staging" ? "Staging" : "Local"}, does not count
                     </span>
