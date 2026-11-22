@@ -644,6 +644,23 @@ it.each(["USD", "EUR"])(
   },
 );
 
+it("does not store standalone receipts on sandbox connections", async () => {
+  const world = await fixture();
+  await db.update(connections).set({ mode: "sandbox" }).where(eq(connections.id, world.connection));
+  const raw = await signed({
+    alert_id: "84",
+    alert_name: "payment_succeeded",
+    order_id: oneOffOrder,
+    event_time: "2026-05-15 00:00:00",
+    currency: "USD",
+    receipt_url: "https://example.test/receipt",
+  });
+  expect((await world.post(raw)).status).toBe(200);
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, world.connection)),
+  ).toEqual([]);
+});
+
 it("requires admin access, a live open connection and a uniquely imported EDD order", async () => {
   const world = await fixture();
   const { ids, seller, connection } = world;

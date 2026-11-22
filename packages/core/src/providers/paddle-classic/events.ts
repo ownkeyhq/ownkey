@@ -123,9 +123,10 @@ const oneOffReceiptAlert = z.object({
 
 export async function savePaddleClassicOneOffReceipt(
   d1: D1Database,
-  { sellerId, id: connectionId }: ConnectionRow,
+  { sellerId, id: connectionId, mode }: ConnectionRow,
   fields: unknown,
 ) {
+  if (mode !== "live") return;
   const parsed = oneOffReceiptAlert.safeParse(fields);
   if (!parsed.success || !(await hasPaymentReceiptColumn(d1))) return;
   const event = parsed.data;
