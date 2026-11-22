@@ -505,7 +505,7 @@ describe("overview.attention", () => {
       past_due_licenses: 0,
     });
   });
-  it("counts past-due licenses by the retrying connection's brand and excludes foreign connections", async () => {
+  it("matches past-due licenses filtered by product brand and excludes foreign subscriptions", async () => {
     const alpha = {
       id: "sub_attention_birch",
       sellerId: seller.sellerId,
@@ -517,6 +517,7 @@ describe("overview.attention", () => {
     const mismatched = {
       ...alpha,
       id: "sub_attention_foreign",
+      sellerId: foreign.sellerId,
       licenseId: "lic_foxtrot",
       connectionId: "con_foreign",
       externalSubscriptionId: "attention-foreign",
@@ -524,7 +525,17 @@ describe("overview.attention", () => {
     try {
       await db.insert(subscriptions).values([alpha, mismatched]);
       expect((await get(attentionPath)).past_due_licenses).toBe(3);
-      expect((await get(`${attentionPath}?brand=brd_birch`)).past_due_licenses).toBe(2);
+      for (const [brand, ids] of [
+        ["brd_atlas", ["lic_alpha", "lic_charlie"]],
+        ["brd_birch", ["lic_golf"]],
+      ] as const) {
+        const [{ past_due_licenses }, { licenses: rows }] = await Promise.all([
+          get(`${attentionPath}?brand=${brand}`),
+          get(`/v1/licenses?status=past_due&brand=${brand}`),
+        ]);
+        expect(rows.map((row: { id: string }) => row.id).sort()).toEqual(ids);
+        expect(past_due_licenses).toBe(rows.length);
+      }
     } finally {
       await db.batch([
         db.delete(subscriptions).where(eq(subscriptions.id, alpha.id)),

@@ -363,19 +363,6 @@ async function attention(
   );
   const failed = eq(providerEvents.status, "failed");
 
-  // SQLite resolves the references in licenseStateAt through this CTE before the main table.
-  const scopedConnections = db.$with("connections").as(
-    db
-      .select({
-        id: sql`${connections.id}`,
-        provider: sql`${connections.provider}`,
-        state: sql`${connections.state}`,
-        closesAt: sql`${connections.closesAt}`,
-      })
-      .from(sql`main.${sql.identifier("connections")}`)
-      .where(and(connectionSeller, connectionBrand)),
-  );
-
   const [[events], [matches], closing, withoutCheckout, withoutSecret, [pastDue]] = await db.batch([
     db
       .select({
@@ -437,14 +424,19 @@ async function attention(
       .orderBy(asc(connections.id))
       .limit(100),
     db
-      .with(scopedConnections)
       .select({ count: count() })
       .from(licenses)
       .innerJoin(
         products,
         and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)),
       )
-      .where(and(eq(licenses.sellerId, sellerId), eq(licenseStateAt(now), "past_due"))),
+      .where(
+        and(
+          eq(licenses.sellerId, sellerId),
+          eq(licenseStateAt(now), "past_due"),
+          brand === undefined ? undefined : eq(products.brandId, brand),
+        ),
+      ),
   ]);
 
   return {

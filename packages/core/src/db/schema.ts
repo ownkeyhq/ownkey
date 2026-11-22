@@ -366,6 +366,7 @@ export const refunds = sqliteTable(
   (t) => [
     uniqueIndex("refunds_connection_external_unique").on(t.connectionId, t.externalRefundId),
     index("refunds_payment_idx").on(t.paymentId),
+    index("refunds_seller_refunded_idx").on(t.sellerId, t.refundedAt),
   ],
 );
 
@@ -495,6 +496,7 @@ export const activations = sqliteTable(
         sql`${t.kind} = 'machine' AND ${t.deactivatedAt} IS NULL AND ${t.fingerprintHash} IS NOT NULL`,
       ),
     uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
+    index("activations_seller_kind_idx").on(t.sellerId, t.kind, t.deactivatedAt),
   ],
 );
 
