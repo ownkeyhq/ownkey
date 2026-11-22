@@ -1,0 +1,117 @@
+import type { Output } from "../../api.ts";
+
+type Release = Output<"releases.list">["releases"][number];
+export type UploadRelease = Pick<Release, "id" | "version" | "channel">;
+type Asset = Pick<Release["assets"][number], "id" | "filename" | "plan_ids">;
+
+type FileStatus =
+  | { state: "waiting" | "uploading" | "uploaded" | "canceled" }
+  | { state: "failed"; error: string };
+
+export type QueuedFile = {
+  id: string;
+  file: File;
+  name: string;
+  planIds: string[] | null;
+  replacement: string;
+  status: FileStatus;
+};
+
+export type UploadQueue = {
+  phase: "idle" | "creating" | "uploading" | "moving" | "done" | "stopped";
+  release?: UploadRelease;
+  files: QueuedFile[];
+};
+
+export type FileErrors = {
+  name?: string | undefined;
+  size?: string | undefined;
+  plans?: string | undefined;
+  replacement?: string | undefined;
+};
+
+export function validAssetName(name: string) {
+  return name.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.includes("..");
+}
+
+export function replacementTargets(files: QueuedFile[], assets: Asset[]) {
+  return new Map([
+    ...assets
+      .filter(({ plan_ids }) => plan_ids === null)
+      .map(({ id, filename }) => [id, filename] as const),
+    ...files.filter(({ planIds }) => planIds === null).map(({ id, name }) => [id, name] as const),
+  ]);
+}
+
+export function clearMissingReplacements(files: QueuedFile[], assets: Asset[]) {
+  const targets = replacementTargets(files, assets);
+  return files.map((file) =>
+    file.replacement && !targets.has(file.replacement) ? { ...file, replacement: "" } : file,
+  );
+}
+
+export function setUploadStatus(queue: UploadQueue, id: string, status: FileStatus): UploadQueue {
+  return {
+    ...queue,
+    phase: status.state === "failed" || status.state === "canceled" ? "stopped" : "uploading",
+    files: queue.files.map((file) => (file.id === id ? { ...file, status } : file)),
+  };
+}
+
+export function validateUploadFiles(files: QueuedFile[], assets: Asset[], planIds: Set<string>) {
+  const names = new Set(assets.map(({ filename }) => filename));
+  const duplicates = new Set<string>();
+  for (const { name } of files) {
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  const targets = replacementTargets(files, assets);
+  return new Map<string, FileErrors>(
+    files.flatMap(({ id, file, name, replacement, planIds: picked, status }) => {
+      if (status.state === "uploaded") return [];
+      const target = targets.get(replacement);
+      const errors = {
+        name: !validAssetName(name)
+          ? "Use letters, digits, dots, dashes and underscores."
+          : duplicates.has(name)
+            ? "Another file has this name."
+            : undefined,
+        size:
+          file.size === 0
+            ? "This file is empty."
+            : file.size > 100_000_000
+              ? "This file is over 100 MB."
+              : undefined,
+        plans: picked ? planError(picked, planIds) : undefined,
+        replacement:
+          replacement && (picked === null || target === undefined)
+            ? "Choose a file available to every plan."
+            : undefined,
+      };
+      return Object.values(errors).some(Boolean) ? [[id, errors] as const] : [];
+    }),
+  );
+}
+
+function planError(picked: string[], planIds: Set<string>) {
+  if (picked.length === 0) return "Pick at least one plan.";
+  if (picked.length > 50) return "Pick up to 50 plans.";
+  if (picked.some((id) => !planIds.has(id)))
+    return "Some selected plans no longer grant this product.";
+}
+
+export function nextUploadStep(queue: UploadQueue, channel?: UploadRelease["channel"]) {
+  if (!queue.release) {
+    const initialChannel = queue.files.length > 0 ? "beta" : (channel ?? "stable");
+    return { step: "create", channel: initialChannel } as const;
+  }
+
+  const pending = queue.files.filter(({ status }) => status.state !== "uploaded");
+  const file = pending.find(({ planIds }) => planIds === null) ?? pending[0];
+  if (file) return { step: "upload", file, release: queue.release } as const;
+
+  if (channel === "stable" && queue.release.channel === "beta") {
+    return { step: "move", release: queue.release } as const;
+  }
+  return { step: "done", release: queue.release } as const;
+}

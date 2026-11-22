@@ -1,23 +1,42 @@
-import { type FormEvent, useContext, useState } from "react";
+import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
-import { ApiError } from "../../../shared/errors.ts";
-import type { DashboardInput } from "../../api.ts";
+import { ApiError, errorText } from "../../../shared/errors.ts";
+import { type Output, op, upload } from "../../api.ts";
 import {
   Button,
   Choice,
   DrawerForm,
   Field,
   Input,
+  Mono,
   RoleContext,
-  useBusyAction,
+  Truncate,
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
-import { useOpMutation } from "../../query.ts";
+import { handleError, queryClient, useOp, useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
+import { LoadFailure } from "../customers/load-failure.tsx";
+import { formatBytes } from "./format-bytes.ts";
+import {
+  clearMissingReplacements,
+  type FileErrors,
+  nextUploadStep,
+  type QueuedFile,
+  replacementTargets,
+  setUploadStatus,
+  type UploadQueue,
+  type UploadRelease,
+  validAssetName,
+  validateUploadFiles,
+} from "./upload-queue.ts";
+
+type Release = Output<"releases.list">["releases"][number];
+type Plan = Pick<Output<"plans.list">["plans"][number], "id" | "name">;
 
 const maxVersionLength = 64;
 const invalidVersion = "Enter a version such as 2.1.0.";
+const fileLead = "Files are stored once and never overwritten.";
 
 function nextPatch(version: string | undefined) {
   if (!version) return "1.0.0";
@@ -26,70 +45,269 @@ function nextPatch(version: string | undefined) {
   return `${major}.${minor}.${Number(patch) + 1}`;
 }
 
+function refreshReleases() {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey: [key] }) => typeof key === "string" && key.startsWith("releases."),
+  });
+}
+
+function confirmLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+async function sendFile(
+  product: string,
+  release: UploadRelease,
+  file: QueuedFile,
+  replaces: string | undefined,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+) {
+  try {
+    window.addEventListener("beforeunload", confirmLeaving);
+    try {
+      await upload(
+        "releases.addAsset",
+        {
+          release: release.id,
+          filename: file.name,
+          ...(file.planIds ? { plan_ids: file.planIds } : {}),
+          ...(replaces ? { replaces } : {}),
+        },
+        file.file,
+        { signal, onProgress },
+      );
+    } finally {
+      window.removeEventListener("beforeunload", confirmLeaving);
+    }
+  } catch (error) {
+    const retried = file.status.state === "failed" || file.status.state === "canceled";
+    if (!retried || !(error instanceof ApiError) || error.status !== 409) throw error;
+    signal.throwIfAborted();
+    const { releases } = await op("releases.list", { product });
+    signal.throwIfAborted();
+    const asset = releases
+      .find(({ id }) => id === release.id)
+      ?.assets.find(({ filename }) => filename === file.name);
+    if (asset) {
+      const hash = await crypto.subtle.digest("SHA-256", await file.file.arrayBuffer());
+      signal.throwIfAborted();
+      const sha256 = Array.from(new Uint8Array(hash), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      if (sha256 === asset.sha256) return;
+    }
+    throw new ApiError(
+      409,
+      error.code,
+      "This release already has a different file with this name.",
+    );
+  }
+}
+
 export function ReleaseForm({
   product,
   stableVersion,
-  onCreated,
+  existing,
+  onSaved,
 }: {
   product: string;
-  stableVersion: string | undefined;
-  onCreated: (id: string) => void;
+  stableVersion?: string | undefined;
+  existing?: Release;
+  onSaved: (id: string) => void;
 }) {
   const { back } = useDrawerView();
   const { canWrite } = useContext(RoleContext);
-  const create = useOpMutation("releases.create", { invalidates: ["releases"] });
-  const { busy, error, run, setError } = useBusyAction();
+  const create = useOpMutation("releases.create", { invalidates: [] });
+  const move = useOpMutation("releases.setChannel", { invalidates: [] });
+  const plansQuery = useOp("plans.list", {});
+  const plans = plansQuery.data?.plans.filter(({ grants }) => grants.includes(product)) ?? [];
+  const assets = existing?.assets ?? [];
+
   const [version, setVersion] = useState("");
-  const [channel, setChannel] =
-    useState<NonNullable<DashboardInput<"releases.create">["channel"]>>("stable");
+  const [channel, setChannel] = useState<UploadRelease["channel"]>("stable");
   const [notes, setNotes] = useState("");
   const [versionError, setVersionError] = useState<string>();
+  const [error, setError] = useState<string | null>(null);
+  const [queue, setQueue] = useState<UploadQueue>(
+    existing ? { phase: "idle", files: [], release: existing } : { phase: "idle", files: [] },
+  );
+  const [loaded, setLoaded] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const fileId = useRef(0);
+  const active = useRef<AbortController | null>(null);
+  const needsRefresh = useRef(false);
+
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      window.removeEventListener("beforeunload", confirmLeaving);
+      if (needsRefresh.current) void refreshReleases();
+    },
+    [],
+  );
+
+  const { files, release, phase } = queue;
+  const isUploading = phase === "uploading";
+  const busy = phase === "creating" || isUploading || phase === "moving";
+  const targets = replacementTargets(files, assets);
+  const fileErrors = validateUploadFiles(files, assets, new Set(plans.map(({ id }) => id)));
+  const needsPlans = files.some(({ status }) => status.state !== "uploaded") && !plansQuery.data;
+  const desiredChannel = existing ? undefined : channel;
+  const next = nextUploadStep(queue, desiredChannel);
+
+  function editFiles(edit: (files: QueuedFile[]) => QueuedFile[]) {
+    setQueue((current) => ({
+      ...current,
+      files: clearMissingReplacements(edit(current.files), assets),
+    }));
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !canWrite) return;
+    if (active.current || busy || !canWrite || needsPlans || (existing && files.length === 0)) {
+      return;
+    }
 
     const submittedVersion = version.trim();
     setError(null);
-    if (submittedVersion.length > maxVersionLength || !isVersion(submittedVersion)) {
+    if (!release && (submittedVersion.length > maxVersionLength || !isVersion(submittedVersion))) {
       setVersionError(invalidVersion);
       return;
     }
+    if (fileErrors.size > 0) return;
     setVersionError(undefined);
-    const result = await run(async () => {
-      try {
-        return await create.mutateAsync({
-          product,
-          version: submittedVersion,
-          channel,
-          notes: notes.trim() || null,
-        });
-      } catch (failure) {
-        if (!(failure instanceof ApiError)) throw failure;
-        if (failure.status === 409) {
-          setVersionError(`This product already has version ${submittedVersion}.`);
-        } else if (
-          failure.status === 400 &&
-          failure.code === "invalid_input" &&
-          failure.message.startsWith("version")
-        ) {
-          setVersionError(invalidVersion);
-        } else {
-          throw failure;
+
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    let current = queue;
+    function update(next: UploadQueue) {
+      current = next;
+      setQueue(next);
+    }
+
+    try {
+      while (!signal.aborted) {
+        const step = nextUploadStep(current, desiredChannel);
+        switch (step.step) {
+          case "create": {
+            update({ ...current, phase: "creating" });
+            const created = await create.mutateAsync({
+              product,
+              version: submittedVersion,
+              channel: step.channel,
+              notes: notes.trim() || null,
+            });
+            needsRefresh.current = true;
+            update({ ...current, release: created });
+            break;
+          }
+          case "upload": {
+            const { file } = step;
+            setLoaded(0);
+            update(setUploadStatus(current, file.id, { state: "uploading" }));
+            needsRefresh.current = true;
+            try {
+              await sendFile(
+                product,
+                step.release,
+                file,
+                targets.get(file.replacement),
+                signal,
+                setLoaded,
+              );
+              update(setUploadStatus(current, file.id, { state: "uploaded" }));
+            } catch (failure) {
+              handleError(failure);
+              const canceled =
+                signal.aborted ||
+                (failure instanceof DOMException && failure.name === "AbortError");
+              const message =
+                failure instanceof ApiError && failure.code === "network"
+                  ? "The upload stopped. Check your connection and try again."
+                  : errorText(failure);
+              update(
+                setUploadStatus(
+                  current,
+                  file.id,
+                  canceled ? { state: "canceled" } : { state: "failed", error: message },
+                ),
+              );
+              return;
+            }
+            break;
+          }
+          case "move": {
+            update({ ...current, phase: "moving" });
+            const moved = await move.mutateAsync({ release: step.release.id, channel: "stable" });
+            needsRefresh.current = true;
+            update({ ...current, release: moved });
+            break;
+          }
+          case "done":
+            await refreshReleases();
+            needsRefresh.current = false;
+            if (signal.aborted) return;
+            update({ ...current, phase: "done" });
+            onSaved(step.release.id);
+            back();
+            return;
         }
-        return null;
       }
-    });
-    if (result.ok && result.value) {
-      onCreated(result.value.id);
-      back();
+      update({ ...current, phase: "stopped" });
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (current.phase === "moving") {
+        setError("The files are uploaded, but the release is still on beta. Try again.");
+      } else if (failure instanceof ApiError && failure.status === 409) {
+        setVersionError(`This product already has version ${submittedVersion}.`);
+      } else if (
+        failure instanceof ApiError &&
+        failure.status === 400 &&
+        failure.code === "invalid_input" &&
+        failure.message.startsWith("version")
+      ) {
+        setVersionError(invalidVersion);
+      } else {
+        setError(errorText(failure));
+      }
+      update({ ...current, phase: "stopped" });
+    } finally {
+      active.current = null;
     }
   }
 
+  const stopped = phase === "stopped" && release !== undefined;
+  const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
+  const uploadedCount = files.filter(({ status }) => status.state === "uploaded").length;
+  const action = stopped
+    ? next.step === "move"
+      ? "Move to stable"
+      : "Retry upload"
+    : existing
+      ? "Upload files"
+      : "Publish release";
+  const busyLabel = isUploading
+    ? `Uploading ${Math.min(uploadedCount + 1, files.length)} of ${files.length}…`
+    : phase === "moving"
+      ? "Moving…"
+      : "Publishing…";
+
   return (
     <DrawerForm
-      title="Create release"
-      lead="Add its files after it is created."
+      title={existing ? `Add files to ${existing.version}` : "Publish release"}
+      lead={
+        <span className="wrap-anywhere">
+          {existing
+            ? fileLead +
+              (existing.channel === "stable"
+                ? " Sites are offered each file as soon as it is uploaded."
+                : "")
+            : `${stableVersion ? `Stable is on ${stableVersion}.` : "No stable release yet."} ${fileLead}`}
+        </span>
+      }
       busy={busy}
       onSubmit={submit}
       footer={
@@ -99,59 +317,328 @@ export function ReleaseForm({
               {error}
             </p>
           ) : null}
+          {stopped && desiredChannel === "stable" && next.step === "upload" ? (
+            <p className="basis-full text-[13px] text-muted wrap-anywhere">
+              {release.version} is saved on beta until every file is uploaded.
+            </p>
+          ) : null}
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button onClick={back} disabled={busy}>
-              Cancel
-            </Button>
-            <WriteButton type="submit" variant="primary" busy={busy} busyLabel="Creating…">
-              Create release
+            {canCancelUpload ? (
+              <Button onClick={() => active.current?.abort()}>Cancel upload</Button>
+            ) : (
+              <Button onClick={back} disabled={busy}>
+                Cancel
+              </Button>
+            )}
+            <WriteButton
+              type="submit"
+              variant="primary"
+              busy={busy}
+              busyLabel={busyLabel}
+              disabled={needsPlans || Boolean(existing && files.length === 0)}
+            >
+              {action}
             </WriteButton>
           </div>
         </>
       }
     >
-      <Field label="Version" help="Such as 2.1.0 or 2.1.0-beta.1." error={versionError}>
-        {(attrs) => (
-          <Input
-            {...attrs}
-            name="version"
-            className="font-mono"
-            value={version}
-            placeholder={nextPatch(stableVersion)}
-            maxLength={maxVersionLength}
-            required
-            readOnly={busy}
-            onChange={(event) => {
-              setVersion(event.target.value);
-              setVersionError(undefined);
+      {existing ? null : (
+        <>
+          <Field label="Version" help="Such as 2.1.0 or 2.1.0-beta.1." error={versionError}>
+            {(attrs) => (
+              <Input
+                {...attrs}
+                name="version"
+                className="font-mono"
+                value={release?.version ?? version}
+                placeholder={nextPatch(stableVersion)}
+                maxLength={maxVersionLength}
+                required
+                readOnly={busy || release !== undefined}
+                onChange={(event) => {
+                  setVersion(event.target.value);
+                  setVersionError(undefined);
+                  setError(null);
+                }}
+              />
+            )}
+          </Field>
+          <Choice
+            legend="Channel"
+            value={channel}
+            onChange={(value) => {
+              setChannel(value);
               setError(null);
             }}
+            options={[
+              { value: "stable", label: "Stable", hint: "Offered as an update", disabled: busy },
+              { value: "beta", label: "Beta", hint: "Not offered as an update", disabled: busy },
+            ]}
           />
-        )}
-      </Field>
-      <Choice
-        legend="Channel"
-        value={channel}
-        onChange={setChannel}
-        options={[
-          { value: "stable", label: "Stable", hint: "Offered as an update", disabled: busy },
-          { value: "beta", label: "Beta", hint: "Not offered as an update", disabled: busy },
-        ]}
-      />
-      <Field label="Notes">
-        {(attrs) => (
-          <textarea
-            {...attrs}
-            name="notes"
-            rows={4}
-            maxLength={20_000}
-            className={nativeSelectClass}
-            value={notes}
-            readOnly={busy}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        )}
-      </Field>
+          <Field label="Notes">
+            {(attrs) => (
+              <textarea
+                {...attrs}
+                name="notes"
+                rows={4}
+                maxLength={20_000}
+                className={nativeSelectClass}
+                value={notes}
+                readOnly={busy || release !== undefined}
+                onChange={(event) => setNotes(event.target.value)}
+              />
+            )}
+          </Field>
+        </>
+      )}
+      <div className="grid min-w-0 gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <Field label="Files" help="Optional. Up to 100 MB each.">
+            {(attrs) => (
+              <input
+                {...attrs}
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                disabled={busy}
+                onChange={(event) => {
+                  const picked: QueuedFile[] = Array.from(event.target.files ?? [], (file) => ({
+                    id: String(++fileId.current),
+                    file,
+                    name: file.name,
+                    planIds: null,
+                    replacement: "",
+                    status: { state: "waiting" },
+                  }));
+                  event.target.value = "";
+                  editFiles((current) => [...current, ...picked]);
+                }}
+              />
+            )}
+          </Field>
+          <WriteButton
+            size="sm"
+            disabled={busy}
+            data-autofocus={existing ? "" : undefined}
+            onClick={() => picker.current?.click()}
+          >
+            Add files
+          </WriteButton>
+        </div>
+        {needsPlans ? (
+          plansQuery.error ? (
+            <LoadFailure error={plansQuery.error} retry={() => void plansQuery.refetch()} />
+          ) : (
+            <p className="text-muted" role="status">
+              Loading plans…
+            </p>
+          )
+        ) : null}
+        {files.length > 0 ? (
+          <ul className="grid min-w-0 divide-y divide-border rounded-[12px] border border-border">
+            {files.map((file) => (
+              <FileRow
+                key={file.id}
+                file={file}
+                plans={plans}
+                targets={targets}
+                errors={fileErrors.get(file.id)}
+                busy={busy}
+                showStatus={phase !== "idle"}
+                loaded={loaded}
+                change={(patch) =>
+                  editFiles((current) =>
+                    current.map((entry) => (entry.id === file.id ? { ...entry, ...patch } : entry)),
+                  )
+                }
+                remove={() => editFiles((current) => current.filter(({ id }) => id !== file.id))}
+              />
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </DrawerForm>
   );
+}
+
+function FileRow({
+  file,
+  plans,
+  targets,
+  errors,
+  busy,
+  showStatus,
+  loaded,
+  change,
+  remove,
+}: {
+  file: QueuedFile;
+  plans: Plan[];
+  targets: Map<string, string>;
+  errors?: FileErrors | undefined;
+  busy: boolean;
+  showStatus: boolean;
+  loaded: number;
+  change: (patch: Partial<Pick<QueuedFile, "name" | "planIds" | "replacement">>) => void;
+  remove: () => void;
+}) {
+  const { name, planIds, status } = file;
+  const editable = !busy && status.state !== "uploaded";
+
+  return (
+    <li className="grid min-w-0 gap-3 p-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0">
+          {validAssetName(file.file.name) ? (
+            <Mono>
+              <Truncate>{name}</Truncate>
+            </Mono>
+          ) : (
+            <Field label="File name" error={errors?.name}>
+              {(attrs) => (
+                <Input
+                  {...attrs}
+                  className="font-mono"
+                  value={name}
+                  readOnly={!editable}
+                  onChange={(event) => change({ name: event.target.value })}
+                />
+              )}
+            </Field>
+          )}
+        </div>
+        <span className="shrink-0 text-[13px] text-muted tabular-nums">
+          {formatBytes(file.file.size)}
+        </span>
+        {status.state !== "uploaded" && status.state !== "uploading" ? (
+          <Button
+            className="ml-auto shrink-0"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={remove}
+          >
+            Remove
+          </Button>
+        ) : null}
+      </div>
+      {errors?.name && validAssetName(file.file.name) ? (
+        <p className="ok-error" role="alert">
+          {errors.name}
+        </p>
+      ) : null}
+      {errors?.size ? (
+        <p className="ok-error" role="alert">
+          {errors.size}
+        </p>
+      ) : null}
+      {showStatus ? <FileStatus file={file} loaded={loaded} /> : null}
+      {plans.length > 0 || planIds ? (
+        <Field label="Who can download" error={errors?.plans}>
+          {(attrs) => (
+            <select
+              {...attrs}
+              className={nativeSelectClass}
+              disabled={!editable}
+              value={planIds ? "some" : "every"}
+              onChange={(event) =>
+                change({
+                  planIds: event.target.value === "some" ? [] : null,
+                  replacement: "",
+                })
+              }
+            >
+              <option value="every">Every plan</option>
+              <option value="some">Some plans</option>
+            </select>
+          )}
+        </Field>
+      ) : null}
+      {planIds ? (
+        <>
+          <fieldset aria-label="Some plans" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2">
+            {plans.map(({ id, name }) => (
+              <label className="flex min-w-0 max-w-full items-center gap-2 font-normal" key={id}>
+                <input
+                  type="checkbox"
+                  className="shrink-0"
+                  disabled={!editable}
+                  checked={planIds.includes(id)}
+                  onChange={(event) =>
+                    change({
+                      planIds: event.target.checked
+                        ? [...planIds, id]
+                        : planIds.filter((pick) => pick !== id),
+                    })
+                  }
+                />
+                <Truncate>{name}</Truncate>
+              </label>
+            ))}
+          </fieldset>
+          <Field
+            label="Replaces"
+            help="Those plans get this file as their update instead."
+            error={errors?.replacement}
+          >
+            {(attrs) => (
+              <select
+                {...attrs}
+                className={`${nativeSelectClass} min-w-0`}
+                disabled={!editable}
+                value={file.replacement}
+                onChange={(event) => change({ replacement: event.target.value })}
+              >
+                <option value="">Nothing, an extra file</option>
+                {Array.from(targets, ([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </>
+      ) : null}
+    </li>
+  );
+}
+
+function FileStatus({ file, loaded }: { file: QueuedFile; loaded: number }) {
+  const { status } = file;
+  switch (status.state) {
+    case "uploading": {
+      const total = file.file.size;
+      const percent = Math.min(100, Math.round((loaded / total) * 100));
+      return (
+        <div className="grid gap-1.5">
+          <div
+            role="progressbar"
+            aria-label={`Upload progress of ${file.name}`}
+            aria-valuenow={percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-1 rounded-full bg-border"
+          >
+            <div className="h-1 rounded-full bg-fg" style={{ width: `${percent}%` }} />
+          </div>
+          <p className="text-[13px] text-muted tabular-nums">
+            {formatBytes(loaded)} of {formatBytes(total)}
+          </p>
+        </div>
+      );
+    }
+    case "failed":
+      return (
+        <p className="ok-error wrap-anywhere" role="alert">
+          {status.error}
+        </p>
+      );
+    default: {
+      const labels = { waiting: "Waiting", uploaded: "Uploaded", canceled: "Canceled" };
+      return <p className="text-[13px] text-muted">{labels[status.state]}</p>;
+    }
+  }
 }
