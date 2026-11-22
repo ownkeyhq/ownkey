@@ -5,8 +5,13 @@ import { newId } from "../ids";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { Refusal, type Upload } from "../ops/registry";
-
-import { abandonStorage, commitStorage, reserveStorage } from "./quota";
+import {
+  abandonStorage,
+  commitStorage,
+  discardUnusedReservations,
+  type Reservation,
+  reserveStorage,
+} from "./quota";
 
 async function digestOf(stream: ReadableStream<Uint8Array>): Promise<string> {
   const digest = new crypto.DigestStream("SHA-256");
@@ -24,6 +29,7 @@ async function putOnce(
   key: string,
   upload: Upload,
   contentType: string,
+  adopt: boolean,
 ): Promise<string> {
   const digest = new crypto.DigestStream("SHA-256");
   const writer = digest.getWriter();
@@ -53,17 +59,29 @@ async function putOnce(
     if (size !== upload.length) throw lengthMismatch();
     throw error;
   }
-  if (!put) {
-    // R2 can leave the stream unread when the conditional write is refused.
-    await body.cancel().catch(() => {});
-    await writer.abort().catch(() => {});
-    throw new Refusal("conflict", "This upload has expired", 409);
+  if (put) return toHex(await digest.digest);
+  if (adopt) {
+    await body.pipeTo(new WritableStream()).catch(() => {});
+    if (size !== upload.length) {
+      await writer.abort().catch(() => {});
+      throw lengthMismatch();
+    }
+    const sha256 = toHex(await digest.digest);
+    if ((await storedSha256(files, key)) !== sha256) throw storedConflict();
+    return sha256;
   }
-  return toHex(await digest.digest);
+  // R2 can leave the stream unread when the conditional write is refused.
+  await body.cancel().catch(() => {});
+  await writer.abort().catch(() => {});
+  throw new Refusal("conflict", "This upload has expired", 409);
 }
 
 function lengthMismatch() {
   return new Refusal("invalid_input", "The body does not match its Content-Length", 400);
+}
+
+function storedConflict() {
+  return new Refusal("conflict", "Other bytes are stored for this file", 409);
 }
 
 async function legacyDigest(upload: Upload, legacy: R2ObjectBody): Promise<string> {
@@ -74,7 +92,7 @@ async function legacyDigest(upload: Upload, legacy: R2ObjectBody): Promise<strin
     }),
     digestOf(legacy.body),
   ]);
-  if (sha256 !== stored) throw new Refusal("conflict", "Other bytes are stored for this file", 409);
+  if (sha256 !== stored) throw storedConflict();
   return sha256;
 }
 
@@ -90,42 +108,99 @@ export interface NewAsset {
   upload: Upload;
 }
 
-export async function storeAsset(ctx: OpContext, asset: NewAsset): Promise<string> {
+function reservationFor(
+  sellerId: string,
+  productId: string,
+  filename: string,
+  size: number,
+): Reservation {
+  const id = newId("ast");
+  return { id, productId, r2Key: `${sellerId}/assets/${id}/${filename}`, size };
+}
+
+export type PreparedReservation = Reservation & {
+  mode: Awaited<ReturnType<typeof reserveStorage>>;
+};
+
+export async function withReservedAssets<T>(
+  ctx: OpContext,
+  productId: string,
+  files: { filename: string; size: number }[],
+  store: (takeReservation: (filename: string) => PreparedReservation | undefined) => Promise<T>,
+) {
+  const pending = new Map(
+    files.map(({ filename, size }) => [
+      filename,
+      reservationFor(ctx.auth.sellerId, productId, filename, size),
+    ]),
+  );
+  const mode = await reserveStorage(ctx, [...pending.values()]);
+  try {
+    return await store((filename) => {
+      const reservation = pending.get(filename);
+      pending.delete(filename);
+      return reservation && { ...reservation, mode };
+    });
+  } finally {
+    if (mode === "reserved") {
+      await discardUnusedReservations(
+        ctx,
+        [...pending.values()].map(({ id }) => id),
+      ).catch(() => log("error", "storage_reservation_cleanup_failed"));
+    }
+  }
+}
+
+export async function storeAsset(
+  ctx: OpContext,
+  asset: NewAsset,
+  prepared?: PreparedReservation,
+): Promise<string> {
   const { release, filename, upload } = asset;
   const sellerId = ctx.auth.sellerId;
-  const id = newId("ast");
-  const r2Key = `${sellerId}/assets/${id}/${filename}`;
-  const conflict = () => new Refusal("conflict", `This release already has ${filename}`, 409);
-  let reserved = false;
+  const attempt = prepared ?? reservationFor(sellerId, release.productId, filename, upload.length);
+  let mode = prepared?.mode;
   try {
     const [existing] = await ctx.db
       .select({ id: releaseAssets.id })
       .from(releaseAssets)
       .where(and(eq(releaseAssets.releaseId, release.id), eq(releaseAssets.filename, filename)));
-    if (existing) throw conflict();
+    if (existing) throw new Refusal("conflict", `This release already has ${filename}`, 409);
 
-    await reserveStorage(ctx, { id, productId: release.productId, r2Key, size: upload.length });
-    reserved = true;
+    mode ??= await reserveStorage(ctx, [attempt]);
     const legacyKey = `${sellerId}/${release.productId}/${release.version}/${filename}`;
     const legacy = await ctx.files.get(legacyKey);
+    const key = legacy || mode === "legacy" ? legacyKey : attempt.r2Key;
     const sha256 = legacy
       ? await legacyDigest(upload, legacy)
-      : await putOnce(ctx.files, r2Key, upload, contentTypeOf(filename));
-    const committed = await commitStorage(ctx, id, {
+      : await putOnce(ctx.files, key, upload, contentTypeOf(filename), mode === "legacy");
+    const fields = {
       releaseId: release.id,
       filename,
-      legacyKey: legacy ? legacyKey : null,
       sha256,
       planIds: asset.planIds,
       replaces: asset.replaces,
-    });
+    };
+    const committed =
+      mode === "reserved"
+        ? await commitStorage(ctx, attempt.id, { ...fields, legacyKey: legacy ? legacyKey : null })
+        : (
+            await ctx.db
+              .insert(releaseAssets)
+              .values({ ...fields, id: attempt.id, sellerId, r2Key: key, size: upload.length })
+              .onConflictDoNothing()
+              .returning({ id: releaseAssets.id })
+          ).length === 1;
+
     if (!committed)
       throw new Refusal("conflict", "This upload expired or the file already exists", 409);
-    return id;
+    return attempt.id;
   } catch (error) {
     await upload.stream.cancel().catch(() => {});
-    if (reserved) {
-      await abandonStorage(ctx, id).catch(() => log("error", "storage_reservation_cleanup_failed"));
+    if (mode === "reserved") {
+      await abandonStorage(ctx, attempt.id).catch(() =>
+        log("error", "storage_reservation_cleanup_failed"),
+      );
     }
     throw error;
   }

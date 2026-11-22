@@ -7,15 +7,17 @@ const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
 const clock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
-function usageQuery(sellerId: string) {
-  return sql`WITH tier AS (
-    SELECT CASE
+function sellerTier(sellerId: string) {
+  return sql`SELECT CASE
       WHEN plan IN ('start', 'grow', 'pro', 'scale') THEN plan
       WHEN plan IS NULL AND trial_ends_at IS NULL THEN 'operator_managed'
       WHEN plan IS NULL AND trial_ends_at > ${clock} THEN 'trial'
       ELSE 'inactive'
-    END AS tier FROM sellers WHERE id = ${sellerId}
-  ), quota AS (
+    END AS tier FROM sellers WHERE id = ${sellerId}`;
+}
+
+function usageQuery(sellerId: string) {
+  return sql`WITH tier AS (${sellerTier(sellerId)}), quota AS (
     SELECT tier,
       CASE tier
         WHEN 'operator_managed' THEN NULL
@@ -58,7 +60,20 @@ function available(quota: Quota) {
     : Math.max(0, quota.storage_limit_bytes - quota.committed_bytes - quota.reserved_bytes);
 }
 
+async function storageReady(d1: D1Database) {
+  return (
+    (await d1
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage_reservations'")
+      .first()) !== null
+  );
+}
+
+function storageUnavailable() {
+  return new Refusal("storage_unavailable", "Release storage is temporarily unavailable", 503);
+}
+
 export async function storageUsage(ctx: OpContext) {
+  if (!(await storageReady(ctx.d1))) throw storageUnavailable();
   const sellerId = ctx.auth.sellerId;
   const [quota, products] = await ctx.d1.batch<Quota | ProductUsage>([
     statement(ctx.d1, sql`${usageQuery(sellerId)} SELECT * FROM quota`),
@@ -87,25 +102,34 @@ export async function storageUsage(ctx: OpContext) {
   };
 }
 
-interface Reservation {
+export interface Reservation {
   id: string;
   productId: string;
   r2Key: string;
   size: number;
 }
 
-export async function reserveStorage(ctx: OpContext, reservation: Reservation) {
-  const { id, productId, r2Key, size } = reservation;
-  const expiresAt = new Date(+ctx.now() + reservationMs).toISOString();
+export async function reserveStorage(ctx: OpContext, reservations: readonly Reservation[]) {
+  if (reservations.length === 0) return "reserved";
   const sellerId = ctx.auth.sellerId;
+  if (!(await storageReady(ctx.d1))) {
+    const seller = await statement(ctx.d1, sellerTier(sellerId)).first<Pick<Quota, "tier">>();
+    if (seller?.tier === "operator_managed") return "legacy";
+    throw storageUnavailable();
+  }
+  const expiresAt = new Date(+ctx.now() + reservationMs).toISOString();
+  const size = reservations.reduce((sum, reservation) => sum + reservation.size, 0);
+  const largest = reservations.reduce((max, reservation) => Math.max(max, reservation.size), 0);
   const [insert, snapshot] = await ctx.d1.batch<Quota>([
     statement(
       ctx.d1,
       sql`
       ${usageQuery(sellerId)}
       INSERT INTO storage_reservations (id, seller_id, product_id, r2_key, size, expires_at)
-      SELECT ${id}, ${sellerId}, ${productId}, ${r2Key}, ${size}, ${expiresAt} FROM quota
-      WHERE ${size} <= coalesce(file_limit_bytes, ${size})
+      SELECT json_extract(file.value, '$.id'), ${sellerId}, json_extract(file.value, '$.productId'),
+        json_extract(file.value, '$.r2Key'), json_extract(file.value, '$.size'), ${expiresAt}
+      FROM quota CROSS JOIN json_each(${JSON.stringify(reservations)}) AS file
+      WHERE tier <> 'inactive' AND ${largest} <= coalesce(file_limit_bytes, ${largest})
         AND committed_bytes + reserved_bytes + ${size}
           <= coalesce(storage_limit_bytes, committed_bytes + reserved_bytes + ${size})
     `,
@@ -113,7 +137,7 @@ export async function reserveStorage(ctx: OpContext, reservation: Reservation) {
     statement(ctx.d1, sql`${usageQuery(sellerId)} SELECT * FROM quota`),
   ]);
   if (!insert || !snapshot) throw new Error("Storage reservation batch is incomplete");
-  if (insert.meta.changes === 1) return;
+  if (insert.meta.changes === reservations.length) return "reserved";
   const quota = snapshot.results[0];
   if (!quota) throw new Refusal("not_found", "Seller not found", 404);
   if (quota.tier === "inactive") {
@@ -123,7 +147,7 @@ export async function reserveStorage(ctx: OpContext, reservation: Reservation) {
       403,
     );
   }
-  if (quota.file_limit_bytes !== null && size > quota.file_limit_bytes) {
+  if (quota.file_limit_bytes !== null && largest > quota.file_limit_bytes) {
     throw new Refusal(
       "storage_file_limit",
       `File exceeds the ${quota.file_limit_bytes}-byte plan limit`,
@@ -195,7 +219,19 @@ export async function abandonStorage(ctx: OpContext, id: string) {
   if (row) await fenceStorage(ctx.d1, ctx.files, row);
 }
 
+export async function discardUnusedReservations(ctx: OpContext, ids: string[]) {
+  if (ids.length === 0) return;
+  await statement(
+    ctx.d1,
+    sql`
+    DELETE FROM storage_reservations WHERE seller_id = ${ctx.auth.sellerId}
+      AND id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+  `,
+  ).run();
+}
+
 export async function sweepStorageReservations(d1: D1Database, files: R2Bucket) {
+  if (!(await storageReady(d1))) return;
   const { results } = await statement(
     d1,
     sql`

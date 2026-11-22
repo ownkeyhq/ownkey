@@ -18,7 +18,7 @@ import { createRelease, purgeLatest } from "../../ops/releases";
 import { chunks } from "../../ops/shared";
 import { suffixed } from "../../releases/choose";
 import { compareVersions, isVersion } from "../../releases/semver";
-import { storeAsset } from "../../releases/store";
+import { type PreparedReservation, storeAsset, withReservedAssets } from "../../releases/store";
 import {
   fetchFiles,
   fetchProducts,
@@ -486,6 +486,7 @@ async function storeCluster(
   s: Session,
   release: typeof releases.$inferSelect,
   cluster: Cluster,
+  takeReservation: (filename: string) => PreparedReservation | undefined,
 ): Promise<string> {
   const existing = await s.ctx.db
     .select()
@@ -505,13 +506,17 @@ async function storeCluster(
     return same.id;
   }
   try {
-    return await storeAsset(s.ctx, {
-      release,
-      filename: cluster.filename,
-      upload: streamOf(cluster.bytes),
-      planIds: cluster.planIds,
-      replaces: cluster.replaces,
-    });
+    return await storeAsset(
+      s.ctx,
+      {
+        release,
+        filename: cluster.filename,
+        upload: streamOf(cluster.bytes),
+        planIds: cluster.planIds,
+        replaces: cluster.replaces,
+      },
+      takeReservation(cluster.filename),
+    );
   } catch (error) {
     if (!(error instanceof Refusal) || error.code !== "conflict") throw error;
     const [winner] = await s.ctx.db
@@ -600,19 +605,24 @@ async function importGroup(
   );
   if (drafts.length > 0) bump(counts, "files_skipped_draft", drafts.length);
   const clusters = clusterGroup(kept, planNames, known);
-  const refs: { fileId: string; assetId: string; note: string }[] = [];
-  for (const cluster of clusters) {
-    const before = await s.ctx.db
-      .select({ id: releaseAssets.id })
-      .from(releaseAssets)
-      .where(eq(releaseAssets.releaseId, release.id));
-    const assetId = await storeCluster(s, release, cluster);
-    if (!before.some((a) => a.id === assetId)) bump(counts, "assets_created");
-    for (const [i, file] of cluster.files.entries()) {
-      refs.push({ fileId: file.id, assetId, note: i === 0 ? "asset" : "same bytes" });
+  const newFiles = clusters
+    .filter((cluster) => !known.some((asset) => asset.sha256 === cluster.sha256))
+    .map((cluster) => ({ filename: cluster.filename, size: cluster.bytes.length }));
+  await withReservedAssets(s.ctx, release.productId, newFiles, async (takeReservation) => {
+    const refs: { fileId: string; assetId: string; note: string }[] = [];
+    for (const cluster of clusters) {
+      const before = await s.ctx.db
+        .select({ id: releaseAssets.id })
+        .from(releaseAssets)
+        .where(eq(releaseAssets.releaseId, release.id));
+      const assetId = await storeCluster(s, release, cluster, takeReservation);
+      if (!before.some((asset) => asset.id === assetId)) bump(counts, "assets_created");
+      for (const [i, file] of cluster.files.entries()) {
+        refs.push({ fileId: file.id, assetId, note: i === 0 ? "asset" : "same bytes" });
+      }
     }
-  }
-  await recordRefs(s, refs);
+    await recordRefs(s, refs);
+  });
   await purgeLatest(s.ctx, release.productId);
   bump(counts, "files_imported", kept.length);
   return limited;

@@ -173,7 +173,7 @@ it("keeps publication and expiry cleanup exclusive through retried storage steps
       env.DB.prepare("DELETE FROM storage_reservations WHERE id = ?").bind(id),
     ]);
     await env.FILES.delete(r2Key);
-    await reserveStorage(ctx, reservation);
+    await reserveStorage(ctx, [reservation]);
     let expired = false;
     let swept = false;
     let stored: string | null = null;
@@ -221,5 +221,41 @@ it("keeps publication and expiry cleanup exclusive through retried storage steps
       fingerprint: () => JSON.stringify([expired, swept, stored, committed, reserved]),
     };
   }, 5);
-  expect(verdict).toMatchObject({ ok: true });
+  if (!verdict.ok) throw new Error(JSON.stringify(verdict));
+});
+
+it("keeps operator writes available and refuses unmetered hosted writes before the migration", async () => {
+  const hosted = await fixture();
+  const operator = await fixture();
+  await env.DB.prepare("UPDATE sellers SET trial_ends_at = NULL WHERE id = ?")
+    .bind(operator.seller.sellerId)
+    .run();
+  const migration = env.TEST_MIGRATIONS.find(({ name }) => name.startsWith("0023_"));
+  if (!migration) throw new Error("Storage migration is missing");
+  await env.DB.batch([
+    env.DB.prepare("DROP TABLE storage_reservations"),
+    env.DB.prepare("DROP INDEX release_assets_seller_idx"),
+  ]);
+  try {
+    const content = new Uint8Array([1]);
+    expect(
+      await upload(operator.seller.admin, operator.releaseId, "old.zip", content),
+    ).toMatchObject({ status: 200, body: { size: 1 } });
+    expect(
+      await upload(hosted.seller.admin, hosted.releaseId, "hosted.zip", content),
+    ).toMatchObject({ status: 503, body: { error: { code: "storage_unavailable" } } });
+    expect(await api(hosted.seller.read, "GET", "/v1/storage/usage")).toMatchObject({
+      status: 503,
+      body: { error: { code: "storage_unavailable" } },
+    });
+    await expect(sweepStorageReservations(env.DB, env.FILES)).resolves.toBeUndefined();
+  } finally {
+    await env.DB.batch(migration.queries.map((query) => env.DB.prepare(query)));
+  }
+  const usage = await api(operator.seller.read, "GET", "/v1/storage/usage");
+  expect(usage.body).toMatchObject({
+    committed_bytes: 1,
+    reserved_bytes: 0,
+    tier: "operator_managed",
+  });
 });
