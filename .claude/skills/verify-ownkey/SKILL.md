@@ -91,6 +91,9 @@ To supply synthetic JSON for an op, add a step such as
 The step serves responses in order and repeats the last one for later matching requests in the
 same feature, including after reload. Add it before the action that sends the request.
 
+Run `check licenses-list-mobile` to check that the seeded license list and its table stay within
+the viewport. This feature uses a 320px viewport and runs in `check --all`.
+
 For EDD, a files step can use `{ "fixture": "edd-envelope" }` as its file spec. It builds a synthetic
 envelope for the seeded Studio product and plan. An op response can use `{ "passthrough": true }`
 to reach the Worker or `{ "hold": true }` to leave the request unresolved through navigation.

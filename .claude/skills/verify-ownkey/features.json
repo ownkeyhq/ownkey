@@ -1480,6 +1480,22 @@
       "seller": "full"
     },
     {
+      "id": "licenses-list-mobile",
+      "title": "Fit the licenses list within a 320px viewport",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses$",
+      "proof": "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
+      "fitViewport": { "width": 320, "selector": ".ok-table" },
+      "code": [
+        ".claude/skills/verify-ownkey/features.json",
+        ".claude/skills/verify-ownkey/verify.mjs",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "licenses-stat-valid",
       "title": "Filter licenses using Valid",
       "path": "/licenses",
