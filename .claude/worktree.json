@@ -7,12 +7,5 @@
       "portRange": [3701, 3799]
     }
   ],
-  "checks": [
-    "pnpm lint",
-    "pnpm typecheck",
-    "pnpm test",
-    "bash scripts/test-deploy.sh",
-    "bash scripts/check-npm-packages.sh",
-    "pnpm --filter @ownkey/core db:generate && pnpm --filter @ownkey/worker types && pnpm openapi && test -z \"$(git status --porcelain)\""
-  ]
+  "checks": ["pnpm ci:local"]
 }

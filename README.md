@@ -19,6 +19,10 @@ pnpm install
 pnpm check            # lint, typecheck, tests (Vitest in the Workers runtime)
 ```
 
+Run `pnpm ci:local` from a committed worktree before opening or updating a pull request. It also
+checks the deployment scripts, npm packages, and generated files. GitHub Actions runs the same
+checks on pushes to `main` before production deployment.
+
 After a change to `packages/core/src/db/schema.ts`, generate the next migration and commit it:
 
 ```sh

@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "ci:local": "bash scripts/ci-local.sh",
     "deploy:staging": "scripts/deploy.sh staging",
     "openapi": "tsx scripts/openapi-dump.ts && pnpm --filter @ownkey/sdk types",
     "ownkey": "node packages/cli/bin/ownkey.mjs",
