@@ -369,6 +369,34 @@ export const refunds = sqliteTable(
   ],
 );
 
+export const historicalPaddleAdjustments = sqliteTable(
+  "historical_paddle_adjustments",
+  {
+    ...owned("ref"),
+    paymentId: text("payment_id")
+      .notNull()
+      .references(() => payments.id),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalRefundId: text("external_refund_id").notNull(),
+    externalOrderId: text("external_order_id").notNull(),
+    kind: text("kind", { enum: ["refund", "chargeback"] }).notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    taxAmount: integer("tax_amount"),
+    refundedAt: text("refunded_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("historical_paddle_adjustments_external_unique").on(
+      t.connectionId,
+      t.kind,
+      t.externalRefundId,
+    ),
+    index("historical_paddle_adjustments_payment_idx").on(t.paymentId),
+  ],
+);
+
 export const subscriptions = sqliteTable(
   "subscriptions",
   {

@@ -5,6 +5,7 @@ import {
   connections,
   customers,
   externalRefs,
+  historicalPaddleAdjustments,
   licensePeriods,
   licenses,
   payments,
@@ -267,6 +268,143 @@ function oneOffBinding({ ids, connection, seller }: Awaited<ReturnType<typeof fi
     api(seller.admin, "POST", path, { ...input, ...overrides });
   return { path, input, bind };
 }
+
+it("lists an archived full purchase refund without changing access during import or a later renewal", async () => {
+  const world = await fixture({ secondBrand: true, importPurchase: true });
+  const { seller, connection, ids } = world;
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const [licenseBefore, periodsBefore, activationsBefore, subscriptionsBefore] = await Promise.all([
+    db.select().from(licenses).where(eq(licenses.id, ids.license)),
+    db.select().from(licensePeriods).where(eq(licensePeriods.licenseId, ids.license)),
+    db.select().from(activations).where(eq(activations.licenseId, ids.license)),
+    db.select().from(subscriptions).where(eq(subscriptions.licenseId, ids.license)),
+  ]);
+  const path = `/v1/connections/${connection}/paddle-classic/historical-adjustments`;
+  const input = {
+    payment: ids.payment,
+    edd_order_id: "20",
+    order_id: ids.order,
+    adjustment_id: "701",
+    kind: "refund",
+    amount: 1700,
+    tax_amount: 340,
+    currency: "USD",
+    refunded_at: "2024-06-03T00:00:00Z",
+  };
+  const [created, retry] = await Promise.all([
+    api(seller.admin, "POST", path, input),
+    api(seller.admin, "POST", path, input),
+  ]);
+  expect(created.status).toBe(200);
+  expect(retry.body).toEqual(created.body);
+  expect((await api(seller.admin, "POST", path, { ...input, amount: 400 })).status).toBe(409);
+  expect((await api(seller.admin, "POST", path, { ...input, adjustment_id: "702" })).status).toBe(
+    409,
+  );
+  expect((await api(seller.read, "POST", path, input)).status).toBe(403);
+
+  const ownRefund = {
+    id: created.body.adjustment,
+    connection_id: connection,
+    external_refund_id: "701",
+    kind: "refund",
+    amount: 1700,
+    refunded_at: "2024-06-03T00:00:00.000Z",
+  };
+  const [payment, listed, customer, ledger] = await Promise.all([
+    api(seller.read, "GET", `/v1/payments/${ids.payment}`),
+    api(seller.read, "GET", `/v1/payments/${ids.payment}/refunds`),
+    api(seller.read, "GET", `/v1/customers/${ids.customer}/payments`),
+    api(seller.read, "GET", "/v1/payments"),
+  ]);
+  expect(payment.body.refunds).toMatchObject([ownRefund]);
+  expect(listed.body.refunds).toEqual(payment.body.refunds);
+  expect(customer.body.payments[0].refunds).toEqual(payment.body.refunds);
+  expect(ledger.body.payments[0].refunds).toEqual(payment.body.refunds);
+  expect(await db.select().from(refunds).where(eq(refunds.paymentId, ids.payment))).toHaveLength(0);
+  expect(
+    await db
+      .select()
+      .from(historicalPaddleAdjustments)
+      .where(eq(historicalPaddleAdjustments.paymentId, ids.payment)),
+  ).toMatchObject([{ taxAmount: 340 }]);
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toEqual(
+    licenseBefore,
+  );
+  expect(
+    await db.select().from(licensePeriods).where(eq(licensePeriods.licenseId, ids.license)),
+  ).toEqual(periodsBefore);
+  expect(await db.select().from(activations).where(eq(activations.licenseId, ids.license))).toEqual(
+    activationsBefore,
+  );
+  expect(
+    await db.select().from(subscriptions).where(eq(subscriptions.licenseId, ids.license)),
+  ).toEqual(subscriptionsBefore);
+
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  await world.deliver({
+    alert_id: "704",
+    alert_name: "payment_refunded",
+    order_id: ids.order,
+    event_time: "2024-06-03 00:00:00",
+    currency: "USD",
+    refund_type: "full",
+    gross_refund: "20.40",
+    tax_refund: "3.40",
+  });
+  expect(await world.event("704")).toMatchObject({ status: "failed" });
+  expect(await db.select().from(refunds).where(eq(refunds.paymentId, ids.payment))).toHaveLength(0);
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toEqual(
+    licenseBefore,
+  );
+
+  await world.deliver(world.fields("703"));
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
+    { disabledAt: null, paidUntil: "2027-06-01T00:00:00.000Z" },
+  ]);
+  expect(await db.select().from(activations).where(eq(activations.licenseId, ids.license))).toEqual(
+    activationsBefore,
+  );
+});
+
+it("rejects historical adjustment evidence belonging to another order, time, currency or seller", async () => {
+  const { seller, connection, ids } = await fixture();
+  const another = await seedSeller("Another seller");
+  const path = `/v1/connections/${connection}/paddle-classic/historical-adjustments`;
+  const input = {
+    payment: ids.payment,
+    edd_order_id: "20",
+    order_id: ids.order,
+    adjustment_id: "801",
+    kind: "chargeback",
+    amount: 1700,
+    currency: "USD",
+    refunded_at: "2024-06-03T00:00:00Z",
+  };
+  for (const wrong of [
+    { edd_order_id: "21" },
+    { currency: "EUR" },
+    { refunded_at: "2024-05-01T00:00:00Z" },
+    { refunded_at: "2025-07-01T00:00:00Z" },
+    { amount: 1701 },
+  ]) {
+    expect((await api(seller.admin, "POST", path, { ...input, ...wrong })).status).toBe(409);
+  }
+  expect((await api(another.admin, "POST", path, input)).status).toBe(404);
+  expect(
+    await db
+      .select()
+      .from(historicalPaddleAdjustments)
+      .where(eq(historicalPaddleAdjustments.paymentId, ids.payment)),
+  ).toHaveLength(0);
+  expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  expect(
+    (await api(seller.read, "GET", `/v1/payments/${ids.payment}/refunds`)).body.refunds,
+  ).toMatchObject([{ kind: "chargeback", amount: 1700 }]);
+  expect(await db.select().from(licenses).where(eq(licenses.id, ids.license))).toMatchObject([
+    { disabledAt: null, paidUntil: expiry },
+  ]);
+});
 
 it("settles signed standalone adjustments against two exact EDD payments on one license", async () => {
   const world = await fixture({ secondBrand: true, importPurchase: true });

@@ -13,6 +13,7 @@ import {
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError } from "../lemonsqueezy/events";
+import { hasHistoricalPaddleAdjustments } from "./history";
 import {
   confirmedRenewalRef,
   hasOneOffOrder,
@@ -176,6 +177,18 @@ async function applyAdjustment(
   if (result.results.length !== 1 || !payment.licenseId || payment.currency !== event.currency) {
     throw new PermanentError("Paddle Classic adjustment has ambiguous payment evidence");
   }
+  const archivedOrder = (await hasHistoricalPaddleAdjustments(d1))
+    ? sql`EXISTS (SELECT 1 FROM historical_paddle_adjustments h JOIN payments p ON p.id = h.payment_id
+        WHERE h.seller_id = ${sellerId} AND h.connection_id = ${connectionId}
+          AND h.payment_id = ${payment.id} AND h.external_order_id = ${event.order_id}
+          AND ${time} <= p.imported_at)`
+    : sql`0`;
+  const archived = await statement(d1, sql`SELECT ${archivedOrder} AS matched`).first<number>(
+    "matched",
+  );
+  if (archived) {
+    throw new PermanentError("Paddle Classic adjustment needs historical reconciliation");
+  }
   const amount =
     chargeback || event.refund_type === "full"
       ? payment.amount
@@ -192,7 +205,7 @@ async function applyAdjustment(
         amount, currency, refunded_at, created_at, updated_at)
       SELECT ${newId("ref")}, ${sellerId}, ${payment.id}, ${connectionId}, ${event.alert_id},
         ${chargeback ? "chargeback" : "refund"}, min(${amount}, ${remaining}), ${payment.currency},
-        ${time}, ${now}, ${now} WHERE ${chargeback || amount > 0}
+        ${time}, ${now}, ${now} WHERE ${chargeback || amount > 0} AND NOT (${archivedOrder})
       ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
     ),
     ...settle(d1, sql`${payment.licenseId}`, now),

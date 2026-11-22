@@ -150,6 +150,10 @@ A payment that already exists by `(connection_id, external_payment_id)` never ad
 
 An EDD cutover can set a verified inclusive payment coverage timestamp on the imported period. Paddle Classic and the shared ledger use that timestamp as the payment cutoff, with the period's original `created_at` as the fallback for imports without explicit coverage.
 
+A seller admin can record a verified Paddle Classic refund or confirmed chargeback against an existing live EDD payment with `connections.importPaddleClassicAdjustment`. The provider adjustment and order IDs come from independent provider evidence. The recorded pre-tax amount uses the payment currency and falls on or after the payment date and on or before its import date. Exact retries return the existing adjustment. Conflicting evidence, live refunds on the same payment, and amounts above the remaining historical balance are rejected.
+
+Historical adjustments appear in payment and refund reads. They are stored outside the live refund ledger and do not enter license settlement. A signed adjustment at or before the payment import date on the same archived order requires historical reconciliation before it can be applied. Missing original payments, unverified pre-tax amounts, and unresolved disputes remain outside the archive.
+
 ### Locked renewal price
 
 * Every license carries `locked_renewal_amount` and `locked_renewal_currency` for the recurring base price before provider-managed discounts and tax. For a new purchase it is the plan's `renewal_amount` at the time of purchase. For an import it is the Lemon Squeezy subscription's current item price or the verified Paddle Classic recurring base price when available.
