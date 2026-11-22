@@ -1,6 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { licenseIssued, loginLink, purchaseReady } from "../packages/core/src/emails/templates.ts";
+import {
+  licenseExpired,
+  licenseIssued,
+  loginLink,
+  purchaseReady,
+  renewReminder,
+} from "../packages/core/src/emails/templates.ts";
 
 const output = process.argv[2];
 if (!output) throw new Error("Usage: pnpm exec tsx scripts/preview-emails.ts <output-directory>");
@@ -47,6 +53,17 @@ for (const { slug, brandName, productName, primary } of brands) {
         ? null
         : "In WordPress, open Plugins → Add New → Upload Plugin. Choose the ZIP and press Install Now.",
   };
+  const renewal = {
+    ...identity,
+    productName,
+    planName: "Personal",
+    keySuffix: "ABCD",
+    licenseUrl: `${accountUrl}?license=lic_demo`,
+    paidUntil: "2027-04-04T12:00:00Z",
+    interval: "year" as const,
+    intervalCount: 1,
+    price: { amount: 3900, currency: "USD" },
+  };
   const samples = {
     "purchase-ready": purchaseReady({
       ...license,
@@ -55,6 +72,14 @@ for (const { slug, brandName, productName, primary } of brands) {
       timedDownload: true,
     }),
     "license-issued": licenseIssued(license),
+    "renew-reminder": renewReminder({
+      ...renewal,
+      closing: { provider: "Lemon Squeezy", date: "2027-03-31" },
+      canceled: false,
+      sites: 2,
+      limit: 3,
+    }),
+    "license-expired": licenseExpired(renewal),
     "buyer-login": loginLink({
       ...identity,
       link: `${accountUrl}#ownkey_code=demo`,

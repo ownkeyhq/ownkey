@@ -397,6 +397,10 @@ function SignInForm({
     };
     if (purchaseReturn !== undefined) input.return_url = purchaseReturn;
     else if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
+    else if (!page.embedded && new URLSearchParams(location.search).has("license")) {
+      const target = location.href;
+      if (target.length <= 1000) input.return_url = target;
+    }
     api.requestSignIn(input, page.browserSession ? page.parentOrigin : null).then(
       () => {
         sending.current = false;

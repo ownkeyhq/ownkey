@@ -18,4 +18,4 @@ Onboard the shared domain and each approved first-party domain in the Cloudflare
 
 ## Renewal reminders
 
-When OWNKEY-155 adds `renew_reminder`, enqueue an `emails` row with the license's seller and brand IDs and a dedupe key for the period. Add its content to `render` and send it through `deliverEmail` so the reminder inherits the same sender selection, reply address, and queue retry behavior.
+The 03:00 UTC cron queues a `renew_reminder` 30 calendar days before the end of a renewable license and `license_expired` on the following UTC day. Each template gets one outbox row per license period. The stale-email sweep republishes rows if the initial queue publication fails. Delivery checks the current period, billing eligibility and recipient before it sends.

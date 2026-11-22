@@ -18,7 +18,7 @@ deploy_args=(--env "$env" --var "COMMIT_SHA:$sha")
 if [ "$env" = production ] && [ "${GITHUB_ACTIONS:-}" = true ] &&
   [ "${GITHUB_REF:-}" = refs/heads/main ] && [[ ${D1_BACKUP_API_TOKEN:-} =~ [^[:space:]] ]]; then
   backup_enabled=true
-  deploy_args+=(--var D1_BACKUP_MODE:production-approved --triggers '*/10 * * * *' '5 3 * * *')
+  deploy_args+=(--var D1_BACKUP_MODE:production-approved --triggers '*/10 * * * *' '0 3 * * *' '5 3 * * *')
 else
   backup_enabled=false
 fi

@@ -74,6 +74,12 @@ export async function signInTarget(
       const hosted =
         url.origin === ctx.apiOrigin &&
         (url.pathname === `/account/${brand.slug}` || url.pathname === `/account/${brand.id}`);
+      const license = url.searchParams.get("license");
+      if (hosted && license !== null && /^lic_[a-z0-9]{1,40}$/.test(license)) {
+        const target = new URL(await hostedAccountUrl(ctx, brand));
+        target.searchParams.set("license", license);
+        return target.href;
+      }
       if (!hosted && brand.embedOrigins.includes(url.origin)) {
         url.hash = "";
         return url.toString();
