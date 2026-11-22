@@ -58,6 +58,7 @@ describe("wrangler config", () => {
       block.d1_databases?.find(({ binding }) => binding === "DB")?.database_id,
     );
     expect(block.triggers).toEqual({ crons: ["*/10 * * * *"] });
+    expect(block.version_metadata).toEqual({ binding: "D1_BACKUP_VERSION" });
     expect(block.r2_buckets).toContainEqual({
       binding: "D1_BACKUPS",
       bucket_name: `ownkey-backups-${env}`,

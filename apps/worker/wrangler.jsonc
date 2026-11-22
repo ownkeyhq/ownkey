@@ -154,6 +154,7 @@
           }
         }
       ],
+      "version_metadata": { "binding": "D1_BACKUP_VERSION" },
       "workflows": [
         {
           "binding": "D1_BACKUP_WORKFLOW",
@@ -307,6 +308,7 @@
           }
         }
       ],
+      "version_metadata": { "binding": "D1_BACKUP_VERSION" },
       "workflows": [
         {
           "binding": "D1_BACKUP_WORKFLOW",

@@ -8,7 +8,8 @@ D1 credentials encryption key separately through the existing secret store.
 
 The hosted synthetic drill measured an interruption of at most 3.05 seconds and verified that
 the exported SQL restored. Cloudflare can block D1 queries during an export. The Workflow stops
-requesting export results after 30 seconds. Cloudflare controls when D1 resumes serving queries.
+requesting export results after 30 seconds. It can retry copying a finished export to R2 using
+the same signed URL. Cloudflare controls when D1 resumes serving queries.
 
 ## Check the first scheduled copy
 
@@ -18,7 +19,8 @@ the corresponding Workflow instance completed. Let the scheduled invocation crea
 ## Respond to a failure
 
 The regular reconciliation cron sends the grouped `Ownkey production alert` when scheduling
-fails or the backup Workflow errors or terminates. Check the instance for the affected UTC date
+fails, the backup Workflow errors or terminates, or a run is missing after the schedule has
+had time to propagate. Check the instance for the affected UTC date
 and confirm whether the expected R2 object exists. Check the D1 binding, export token permissions,
 and bucket binding for that deployment. Treat an ambiguous initial request as potentially
 accepted by Cloudflare. Leave the next export to the daily schedule.

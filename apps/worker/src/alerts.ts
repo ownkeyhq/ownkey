@@ -9,7 +9,10 @@ type DeadLetter = "provider_dlq" | "email_dlq";
 type ObservedSignal = DeadLetter | "d1_backup_failed";
 type Alert = ObservedSignal | "provider_events_failed" | "worker_errors";
 
-type AlertEnv = Pick<Env, "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES"> & {
+type AlertEnv = Pick<
+  Env,
+  "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES" | "D1_BACKUP_VERSION"
+> & {
   ALERTS_EMAIL_TO?: string;
   ALERTS_PROVIDER_DLQ?: Pick<Queue, "metrics">;
   ALERTS_EMAIL_DLQ?: Pick<Queue, "metrics">;
@@ -19,6 +22,8 @@ type AlertEnv = Pick<Env, "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES
 };
 
 const minute = 60_000;
+// Cloudflare Cron Trigger changes can take up to 15 minutes to propagate.
+const cronGrace = 15 * minute;
 const cooldown = 60 * minute;
 const lookback = 24 * cooldown;
 const prefix = "ops/alerts/";
@@ -160,7 +165,8 @@ async function backupFailed(
   const scheduled = new Date(tick);
   scheduled.setUTCHours(3, 5, 0, 0);
   if (scheduled.getTime() >= tick) scheduled.setUTCDate(scheduled.getUTCDate() - 1);
-  if (scheduled.getTime() < since) return null;
+  const scheduledTime = scheduled.getTime();
+  if (scheduledTime < since) return null;
 
   try {
     const instance = await env.D1_BACKUP_WORKFLOW.get(
@@ -169,8 +175,9 @@ async function backupFailed(
     const { status } = await instance.status();
     return status === "errored" || status === "terminated" ? text : null;
   } catch (error) {
-    if (error instanceof Error && error.message.includes("instance.not_found")) return null;
-    throw error;
+    if (!(error instanceof Error) || !error.message.includes("instance.not_found")) throw error;
+    const uploaded = Date.parse(env.D1_BACKUP_VERSION.timestamp);
+    return uploaded + cronGrace <= scheduledTime && scheduledTime + cronGrace <= tick ? text : null;
   }
 }
 

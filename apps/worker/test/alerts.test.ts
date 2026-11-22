@@ -211,6 +211,35 @@ describe("operational alert job", () => {
     },
   );
 
+  it("alerts on a missed backup after the deployed schedule has had time to run", async () => {
+    const planned = new Date("2026-11-20T03:05:00Z").getTime();
+    const send = sender();
+    const testEnv = {
+      ...bindings(send),
+      D1_BACKUP_MODE: "synthetic",
+      D1_BACKUP_VERSION: { id: "synthetic", tag: "", timestamp: "2026-11-20T02:30:00Z" },
+    };
+    vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockRejectedValue(new Error("instance.not_found"));
+
+    await run(testEnv, planned + 5 * minute);
+    await run(
+      {
+        ...testEnv,
+        D1_BACKUP_VERSION: { id: "new-release", tag: "", timestamp: "2026-11-20T03:00:00Z" },
+      },
+      planned + 25 * minute,
+    );
+    expect(send).not.toHaveBeenCalled();
+    await run(testEnv, planned + 25 * minute);
+    await run(testEnv, planned + 90 * minute);
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      to,
+      from,
+      subject: "Ownkey staging alert",
+      text: "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.",
+    });
+  });
+
   it("alerts on an email DLQ arrival after acknowledgement empties the queue", async () => {
     const send = sender();
     const testEnv = bindings(send);

@@ -143,7 +143,7 @@ describe("daily D1 backup", () => {
     expect(await (await env.D1_BACKUPS.get(key))?.text()).toBe(sql);
     expect(bodies).toEqual([
       { output_format: "polling" },
-      ...Array.from({ length: 4 }, () => ({
+      ...Array.from({ length: 3 }, () => ({
         output_format: "polling",
         current_bookmark: bookmark,
       })),
@@ -175,22 +175,35 @@ describe("daily D1 backup", () => {
     expect(JSON.stringify(logs.mock.calls)).not.toContain(signedUrl);
   });
 
-  it("fails after exhausting poll retries without persisting an empty backup", async () => {
+  it("fails after exhausting poll retries without persisting a backup", async () => {
     let starts = 0;
     let polls = 0;
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (url === signedUrl) return new Response("", { headers: { "content-length": "0" } });
+      if (url === signedUrl) throw new Error("Unexpected download");
       const body = JSON.parse(String(init.body));
       if (body.current_bookmark === undefined) {
         starts++;
         return exportReply("active");
       }
       polls++;
-      return exportReply("complete");
+      return exportReply("active");
     });
 
-    await expect(run()).rejects.toThrow("D1 backup failed during poll-or-store");
+    await expect(run()).rejects.toThrow("D1 backup failed during poll");
     expect({ starts, polls }).toEqual({ starts: 1, polls: 15 });
+    expect(await env.D1_BACKUPS.get(key)).toBeNull();
+  });
+
+  it("rejects an empty dump without writing a backup or requesting a new export", async () => {
+    const network = vi.fn(async (url: string) =>
+      url === signedUrl
+        ? new Response("", { headers: { "content-length": "0" } })
+        : exportReply("complete"),
+    );
+    vi.stubGlobal("fetch", network);
+
+    await expect(run()).rejects.toThrow("D1 backup failed during store");
+    expect(network.mock.calls.filter(([url]) => url !== signedUrl)).toHaveLength(1);
     expect(await env.D1_BACKUPS.get(key)).toBeNull();
   });
 
@@ -202,9 +215,32 @@ describe("daily D1 backup", () => {
       return exportReply("active");
     });
     vi.stubGlobal("fetch", requests);
-    await expect(run()).rejects.toThrow("D1 backup failed during poll-or-store");
+    await expect(run()).rejects.toThrow("D1 backup failed during poll");
     expect(requests).toHaveBeenCalledTimes(1);
     expect(await env.D1_BACKUPS.get(key)).toBeNull();
+  });
+
+  it("retries a failed transfer after the export deadline without polling D1 again", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    let downloads = 0;
+    const network = vi.fn(async (url: string) => {
+      if (url !== signedUrl) return exportReply("complete");
+      if (downloads++ === 0) {
+        clock.mockReturnValue(start + 31_000);
+        return new Response(null, { status: 503 });
+      }
+      return dump();
+    });
+    vi.stubGlobal("fetch", network);
+
+    await run();
+    expect(network.mock.calls.map(([url]) => url)).toEqual([
+      expect.stringContaining("/export"),
+      signedUrl,
+      signedUrl,
+    ]);
+    expect(await (await env.D1_BACKUPS.get(key))?.text()).toBe(sql);
   });
 
   it("preserves an object committed by another writer between the lookup and upload", async () => {
@@ -237,8 +273,11 @@ it("keeps a single export and converges after every bounded sequence of retryabl
           requests = [];
           stored = null;
           writes = 0;
-          const pending = [...sequence];
-          let current: Fault | undefined;
+          const polling = sequence.filter((fault) => fault === "active" || fault === "poll fails");
+          const transfers = sequence.filter(
+            (fault) => fault === "download fails" || fault === "R2 commit response lost",
+          );
+          let transfer: Fault | undefined;
           const bucket = {
             async head() {
               return stored === null ? null : { key };
@@ -246,19 +285,21 @@ it("keeps a single export and converges after every bounded sequence of retryabl
             async put(_key: string, body: ReadableStream) {
               writes++;
               stored = await new Response(body).text();
-              if (current === "R2 commit response lost") throw new Error("Synthetic lost response");
+              if (transfer === "R2 commit response lost")
+                throw new Error("Synthetic lost response");
             },
           } as unknown as R2Bucket;
           vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
             if (url === signedUrl) {
-              return current === "download fails" ? new Response(null, { status: 502 }) : dump();
+              transfer = transfers.shift();
+              return transfer === "download fails" ? new Response(null, { status: 502 }) : dump();
             }
             const currentBookmark = JSON.parse(String(init.body)).current_bookmark;
             requests.push(currentBookmark);
             if (requests.length === 1) return exportReply("active");
-            current = pending.shift();
-            if (current === "poll fails") throw new Error("Synthetic timeout");
-            return exportReply(current === "active" ? "active" : "complete");
+            const poll = polling.shift();
+            if (poll === "poll fails") throw new Error("Synthetic timeout");
+            return exportReply(poll === "active" ? "active" : "complete");
           });
 
           await run({ D1_BACKUPS: bucket });

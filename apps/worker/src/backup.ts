@@ -89,7 +89,7 @@ async function requestExport(endpoint: string, token: string, deadline: number, 
   if (status === "complete" && result) {
     const url = URL.parse(result.signed_url);
     if (url?.protocol === "https:" && !url.username && !url.password) {
-      return { status, url: url.href, bookmark: at_bookmark } as const;
+      return { status, url: url.href } as const;
     }
   } else if (status !== "complete" && at_bookmark) {
     return { status: "active", bookmark: at_bookmark } as const;
@@ -153,34 +153,48 @@ export async function runD1Backup(
     const key = `d1/${input.data.day}.sql`;
 
     stage = "start";
-    const pending = await step.do(
+    const initial = await step.do(
       "start D1 export",
-      { retries: { limit: 0, delay: "1 second" }, timeout: "6 minutes", sensitive: "output" },
+      { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds", sensitive: "output" },
       async () => {
         if (await hasBackup(bucket, key)) return null;
         const pollUntil = Date.now() + pollWindowMs;
         const result = await requestExport(endpoint, token, pollUntil);
-        if (result.status === "active") return { bookmark: result.bookmark, pollUntil };
-        try {
-          await storeBackup(bucket, key, result.url);
-          return null;
-        } catch (error) {
-          if (result.bookmark) return { bookmark: result.bookmark, pollUntil };
-          throw error;
-        }
+        return result.status === "active" ? { ...result, pollUntil } : result;
       },
     );
-    if (pending === null) return;
+    if (initial === null) return;
 
-    stage = "poll-or-store";
+    stage = "poll";
+    const url =
+      initial.status === "complete"
+        ? initial.url
+        : await step.do(
+            "poll D1 export",
+            {
+              retries: { limit: 14, delay: "2 seconds" },
+              timeout: "30 seconds",
+              sensitive: "output",
+            },
+            async () => {
+              const result = await requestExport(
+                endpoint,
+                token,
+                initial.pollUntil,
+                initial.bookmark,
+              );
+              if (result.status === "active") throw new Error("D1 export is still active");
+              return result.url;
+            },
+          );
+
+    stage = "store";
     await step.do(
-      "poll and store D1 export",
-      { retries: { limit: 14, delay: "2 seconds" }, timeout: "6 minutes" },
+      "store D1 export",
+      { retries: { limit: 4, delay: "2 seconds" }, timeout: "6 minutes" },
       async () => {
         if (await hasBackup(bucket, key)) return;
-        const result = await requestExport(endpoint, token, pending.pollUntil, pending.bookmark);
-        if (result.status === "active") throw new Error("D1 export is still active");
-        await storeBackup(bucket, key, result.url);
+        await storeBackup(bucket, key, url);
       },
     );
   } catch {
