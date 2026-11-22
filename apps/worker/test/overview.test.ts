@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createScheduledController, env } from "cloudflare:test";
 import {
   activations,
   brands,
@@ -14,9 +14,10 @@ import {
   subscriptions,
   usageDaily,
 } from "@ownkey/core/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { api, callTool, type Seller, seedSeller } from "./helpers";
 
 const now = "2026-12-01T12:00:00.000Z";
@@ -449,6 +450,63 @@ describe("overview.summary", () => {
     });
     expect((await get("/v1/overview?period=12m")).valid_licenses.at_period_start).toBeNull();
     expect((await get(`${summaryPath}&brand=brd_atlas`)).valid_licenses.at_period_start).toBeNull();
+  });
+
+  it("reads daily Cron snapshots for valid licenses after concurrent retries and a new date", async () => {
+    const first = "2026-12-01";
+    const next = "2026-12-02";
+    const snapshots = () =>
+      db
+        .select({
+          id: usageDaily.id,
+          sellerId: usageDaily.sellerId,
+          date: usageDaily.date,
+          count: usageDaily.validLicenses,
+        })
+        .from(usageDaily)
+        .where(inArray(usageDaily.date, [first, next]))
+        .orderBy(usageDaily.date, usageDaily.sellerId);
+    const tick = (date: string) =>
+      worker.scheduled(
+        createScheduledController({
+          cron: "0 3 * * *",
+          scheduledTime: Date.parse(`${date}T03:00:00Z`),
+        }),
+        env,
+      );
+    try {
+      await db
+        .update(licenses)
+        .set({ paidUntil: `${first}T03:00:00Z` })
+        .where(eq(licenses.id, "lic_foreign"));
+      await tick(first);
+      const initial = await snapshots();
+      expect(initial.map(({ sellerId, date, count }) => ({ sellerId, date, count }))).toEqual([
+        { sellerId: seller.sellerId, date: first, count: 5 },
+        { sellerId: foreign.sellerId, date: first, count: 0 },
+      ]);
+
+      await db.update(licenses).set({ disabledAt: now }).where(eq(licenses.id, "lic_beta"));
+      await Promise.all([tick(first), tick(first), tick(next)]);
+      expect(await snapshots()).toEqual([
+        ...initial.map((row) => ({ ...row, count: row.sellerId === seller.sellerId ? 4 : 0 })),
+        expect.objectContaining({ sellerId: seller.sellerId, date: next, count: 3 }),
+        expect.objectContaining({ sellerId: foreign.sellerId, date: next, count: 0 }),
+      ]);
+
+      vi.setSystemTime("2026-12-07T12:00:00.000Z");
+      expect((await get(summaryPath)).valid_licenses).toMatchObject({
+        count: 3,
+        at_period_start: 4,
+      });
+      expect((await get(summaryPath, foreign)).valid_licenses.at_period_start).toBe(0);
+    } finally {
+      await db.batch([
+        db.delete(usageDaily).where(inArray(usageDaily.date, [first, next])),
+        db.update(licenses).set({ paidUntil: null }).where(eq(licenses.id, "lic_foreign")),
+        db.update(licenses).set({ disabledAt: null }).where(eq(licenses.id, "lic_beta")),
+      ]);
+    }
   });
 
   it("excludes deactivated and staging activations from production sites", async () => {
