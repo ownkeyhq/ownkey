@@ -1,4 +1,4 @@
-import { type FormEvent, useContext, useId, useState } from "react";
+import { type FormEvent, lazy, Suspense, useContext, useId, useState } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import type { DashboardInput, Output } from "../../api.ts";
 import {
@@ -14,8 +14,9 @@ import {
 import { useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 
-import { InstructionEditor } from "./instruction-editor.tsx";
 import { instructionTemplates } from "./instruction-templates.ts";
+
+const InstructionEditor = lazy(() => import("./instruction-editor.tsx"));
 
 type Brand = Output<"brands.list">["brands"][number];
 type Product = Output<"products.get">;
@@ -273,22 +274,30 @@ export function ProductForm(props: ProductFormProps) {
             </Button>
           </div>
         )}
-        <InstructionEditor
-          label="Install"
-          help="Leave empty to skip the step."
-          error={fieldErrors.install_instructions}
-          value={draft.install_instructions}
-          onChange={(value) => change("install_instructions", value)}
-          readOnly={busy || !canWrite}
-        />
-        <InstructionEditor
-          label="Activate"
-          help="Leave empty when the product needs no key. The key still shows in the account."
-          error={fieldErrors.activate_instructions}
-          value={draft.activate_instructions}
-          onChange={(value) => change("activate_instructions", value)}
-          readOnly={busy || !canWrite}
-        />
+        <Suspense
+          fallback={
+            <p className="text-[13px] text-muted" role="status">
+              Loading instructions…
+            </p>
+          }
+        >
+          <InstructionEditor
+            label="Install"
+            help="Leave empty to skip the step."
+            error={fieldErrors.install_instructions}
+            value={draft.install_instructions}
+            onChange={(value) => change("install_instructions", value)}
+            readOnly={busy || !canWrite}
+          />
+          <InstructionEditor
+            label="Activate"
+            help="Leave empty when the product needs no key. The key still shows in the account."
+            error={fieldErrors.activate_instructions}
+            value={draft.activate_instructions}
+            onChange={(value) => change("activate_instructions", value)}
+            readOnly={busy || !canWrite}
+          />
+        </Suspense>
       </fieldset>
     </div>
   );

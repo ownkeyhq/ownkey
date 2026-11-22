@@ -12,8 +12,26 @@ function instructionUrl(value: string) {
   return url?.protocol === "https:" || url?.protocol === "mailto:" ? url.href : null;
 }
 
+const InstructionStarterKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map((extension) =>
+      extension.name === "link"
+        ? extension.extend({
+            renderMarkdown(node, helpers) {
+              const href = String(node.attrs?.href ?? "");
+              const destination = /[()\s]/.test(href)
+                ? `<${href.replaceAll("<", "%3C").replaceAll(">", "%3E")}>`
+                : href;
+              return `[${helpers.renderChildren(node)}](${destination})`;
+            },
+          })
+        : extension,
+    );
+  },
+});
+
 const extensions = [
-  StarterKit.configure({
+  InstructionStarterKit.configure({
     blockquote: false,
     code: false,
     codeBlock: false,
@@ -178,7 +196,7 @@ function Formatting({ editor, label }: { editor: Editor; label: string }) {
   );
 }
 
-export function InstructionEditor({
+export default function InstructionEditor({
   label,
   help,
   error,
@@ -224,6 +242,7 @@ function EditorField({
     extensions,
     content: initialContent,
     editable: !readOnly,
+    immediatelyRender: false,
     onUpdate: ({ editor }) => {
       applied.current = editor.isEmpty ? "" : editor.getMarkdown();
       onChange(applied.current);

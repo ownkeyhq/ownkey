@@ -43,7 +43,11 @@ async function captureEmail(config, subject, send) {
 }
 
 async function checkSteps(view) {
-  await view.locator("ul li strong", { hasText: "Unpack the archive." }).waitFor();
+  await view
+    .locator('ul li a[href="https://example.test/setup)"] strong', {
+      hasText: "Unpack the archive.",
+    })
+    .waitFor();
   await view.getByText("Paste the key.", { exact: true }).waitFor();
 }
 
