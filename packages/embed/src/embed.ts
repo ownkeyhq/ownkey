@@ -11,6 +11,10 @@ const browserSession =
   location.protocol === "https:" &&
   navigator.locks !== undefined &&
   typeof BroadcastChannel !== "undefined";
+const sessionPath =
+  script instanceof HTMLScriptElement && script.dataset.browserSessionPath === "/ownkey/session/"
+    ? "/ownkey/session/"
+    : browserSessionPath;
 const sessionChannel = "ownkey:buyer-session";
 
 function takeCurrentFragment() {
@@ -31,7 +35,7 @@ async function browserRequest(request: BrowserRequest) {
       sessionChannel,
       { signal: controller.signal },
       async () => {
-        const response = await fetch(browserSessionPath, {
+        const response = await fetch(sessionPath, {
           method: "POST",
           mode: "same-origin",
           credentials: "same-origin",

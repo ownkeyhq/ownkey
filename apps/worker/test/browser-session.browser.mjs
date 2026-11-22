@@ -152,7 +152,8 @@ async function fixture() {
   let failedOperation = null;
 
   async function storefront(request, response, url) {
-    if (url.pathname === route) {
+    const sessionRoute = url.origin === staging ? `${route}/` : route;
+    if (url.pathname === sessionRoute) {
       response.setHeader("Cache-Control", "no-store");
       if (
         request.method !== "POST" ||
@@ -209,10 +210,12 @@ async function fixture() {
       return;
     }
     const optIn = url.pathname === "/legacy/" ? "" : ' data-browser-session="1"';
+    const sessionPath =
+      url.origin === staging ? ` data-browser-session-path="${sessionRoute}"` : "";
     response
       .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       .end(
-        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}></script>`,
+        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}${sessionPath}></script>`,
       );
   }
 
@@ -423,8 +426,17 @@ async function verify(engine, world) {
 
     for (const site of [world.other, world.staging]) {
       const isolated = await context.newPage();
+      const canonicalStatus =
+        site === world.staging
+          ? isolated.waitForResponse(
+              (response) =>
+                response.url() === `${site}${route}/` &&
+                response.request().postDataJSON()?.operation === "browserSession.status",
+            )
+          : null;
       await isolated.goto(`${site}/account/`);
       await signedOut(isolated);
+      if (canonicalStatus !== null) assert.equal((await canonicalStatus).status(), 401);
       await isolated.close();
     }
     const cross = await context.newPage();
