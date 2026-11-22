@@ -211,18 +211,54 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
 });
 
 describe("a purchase, in any order of its events", () => {
+  it("acknowledges an initial invoice with a receipt before its order or subscription", async () => {
+    await deliver("subscription_payment_success", "subscription-invoices", "4999", {
+      ...invoice({ reason: "initial" }),
+      urls: { invoice_url: "https://example.test/initial-invoice" },
+    });
+    expect(
+      await env.DB.prepare("SELECT status FROM provider_events WHERE connection_id = ?")
+        .bind(world.connection)
+        .first("status"),
+    ).toBe("processed");
+    expect((await state()).payments).toEqual([]);
+  });
+
+  it("copies an initial invoice receipt without treating the link as refund evidence", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    const receipt = "https://example.test/initial-invoice";
+    await deliver("subscription_payment_refunded", "subscription-invoices", "4999", {
+      ...invoice({ reason: "initial", status: "chargeback" }),
+      urls: { invoice_url: receipt },
+    });
+    const after = await state();
+    expect(after.payments).toMatchObject([{ external_payment_id: "100", receipt_url: receipt }]);
+    expect(after.refunds).toEqual([]);
+    expect((await license()).disabled_at).toBeNull();
+  });
+
   it("records payment evidence from the order and a renewal invoice", async () => {
-    await deliver("order_created", "orders", "100", { ...order("100"), tax_inclusive: true });
+    const receipt = "https://app.lemonsqueezy.com/my-orders/fixture";
+    const invoiceReceipt = `${receipt}/subscription-invoice/fixture`;
+    await deliver("order_created", "orders", "100", {
+      ...order("100"),
+      tax_inclusive: true,
+      urls: { receipt },
+    });
     await deliver("subscription_payment_success", "subscription-invoices", "5001", {
       ...invoice({ tax: 0, total: 4900 }),
       tax_inclusive: false,
+      urls: { invoice_url: invoiceReceipt },
     });
     await deliver("subscription_payment_success", "subscription-invoices", "5002", {
       ...invoice(),
       tax_inclusive: "false",
+      urls: { invoice_url: "http://example.test/receipt" },
     });
     const { results } = await env.DB.prepare(
-      `SELECT external_payment_id, amount, currency, tax_amount, fee_amount, net_amount, tax_behavior
+      `SELECT external_payment_id, amount, currency, tax_amount, fee_amount, net_amount, tax_behavior, receipt_url
        FROM payments WHERE connection_id = ? ORDER BY external_payment_id`,
     )
       .bind(world.connection)
@@ -236,6 +272,7 @@ describe("a purchase, in any order of its events", () => {
         fee_amount: null,
         net_amount: null,
         tax_behavior: "inclusive",
+        receipt_url: receipt,
       },
       {
         external_payment_id: "invoice:5001",
@@ -245,6 +282,7 @@ describe("a purchase, in any order of its events", () => {
         fee_amount: null,
         net_amount: null,
         tax_behavior: "exclusive",
+        receipt_url: invoiceReceipt,
       },
       {
         external_payment_id: "invoice:5002",
@@ -254,6 +292,7 @@ describe("a purchase, in any order of its events", () => {
         fee_amount: null,
         net_amount: null,
         tax_behavior: null,
+        receipt_url: null,
       },
     ]);
   });

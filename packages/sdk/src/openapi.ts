@@ -1339,6 +1339,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/payments/{payment}/receipt-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a receipt link for a payment belonging to the signed-in customer. */
+        post: operations["account.receiptLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account/activations/{activation}/deactivate": {
         parameters: {
             query?: never;
@@ -6732,6 +6749,9 @@ export interface operations {
                                 currency: string;
                                 provider: string;
                                 refunded_amount: number;
+                                receipt: ("stored" | "on_request") | null;
+                                /** Format: uri */
+                                receipt_url?: string;
                             }[];
                             renewal_price: {
                                 amount: number;
@@ -6767,6 +6787,49 @@ export interface operations {
                                 source: "included" | "bundle";
                             }[] | null;
                         }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "account.receiptLink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
                     };
                 };
             };

@@ -585,6 +585,22 @@ it("settles signed standalone adjustments against two exact EDD payments on one 
   ).toEqual([]);
   expect(await periodRows()).toEqual(periodsBefore);
   expect(await paymentRows()).toEqual(paymentsBefore);
+  const receipt = {
+    ...refund,
+    alert_id: "84",
+    alert_name: "payment_succeeded",
+    receipt_url: "https://example.test/standalone-receipt",
+  };
+  for (const alert of [receipt, { ...receipt, receipt_url: "https://example.test/duplicate" }]) {
+    expect((await world.post(await signed(alert))).status).toBe(200);
+  }
+  expect(await world.event("84")).toBeNull();
+  expect((await paymentRows()).map(({ id, receiptUrl }) => ({ id, receiptUrl }))).toEqual(
+    paymentsBefore.map(({ id }) => ({
+      id,
+      receiptUrl: id === ids.payment ? receipt.receipt_url : null,
+    })),
+  );
   expect(
     await env.DB.prepare("SELECT disabled_reason, paid_until FROM licenses WHERE id = ?")
       .bind(ids.license)
@@ -969,7 +985,9 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
     duplicate: true,
   });
   expect(await world.event("20")).toMatchObject({ status: "processed" });
-  expect((await world.event("20"))?.body).not.toContain("receipt_url");
+  expect(JSON.parse((await world.event("20"))?.body ?? "{}")).toMatchObject({
+    receipt_url: "https://example.test/private-receipt",
+  });
   expect(
     await env.DB.prepare(
       "SELECT key, paid_until, activation_limit, locked_renewal_amount FROM licenses WHERE id = ?",
@@ -990,12 +1008,62 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
   expect(
     (
       await env.DB.prepare(
-        "SELECT external_payment_id, amount, tax_amount FROM payments WHERE connection_id = ?",
+        "SELECT external_payment_id, amount, tax_amount, receipt_url FROM payments WHERE connection_id = ?",
       )
         .bind(world.connection)
         .all()
     ).results,
-  ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
+  ).toEqual([
+    {
+      external_payment_id: "302",
+      amount: 5400,
+      tax_amount: 1080,
+      receipt_url: "https://example.test/private-receipt",
+    },
+  ]);
+
+  const payment = await db
+    .select({
+      id: payments.id,
+      customer: payments.customerId,
+    })
+    .from(payments)
+    .where(eq(payments.connectionId, world.connection))
+    .get();
+  if (!payment?.customer) throw new Error("Expected a buyer's renewal");
+  await db.update(payments).set({ receiptUrl: null }).where(eq(payments.id, payment.id));
+  const session = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/customers/${payment.customer}/sessions`,
+  );
+  const oldReceipt = "https://example.test/paddle/receipt";
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    expect(input).toBe("https://vendors.paddle.com/api/2.0/subscription/payments");
+    expect(init?.method).toBe("POST");
+    expect(init?.body instanceof URLSearchParams && init.body.get("subscription_id")).toBe(
+      world.ids.subscription,
+    );
+    return Response.json({
+      success: true,
+      response: [
+        {
+          id: 303,
+          subscription_id: world.ids.subscription,
+          is_paid: 1,
+          receipt_url: "https://example.test/other",
+        },
+        { id: 302, subscription_id: world.ids.subscription, is_paid: 1, receipt_url: oldReceipt },
+      ],
+    });
+  });
+  const receipt = await api(
+    session.body.token,
+    "POST",
+    `/v1/account/payments/${payment.id}/receipt-link`,
+  );
+  expect(receipt).toMatchObject({ status: 200, body: { url: oldReceipt } });
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it("binds a paused profile without a price, keeps the EDD hold and settles a signed resumption once", async () => {
@@ -1550,6 +1618,21 @@ it("binds and renews a second brand's EDD license through the same Classic conne
         .all()
     ).results,
   ).toEqual([{ license_id: world.ids.license, external_payment_id: "303" }]);
+  const session = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/customers/${world.ids.customer}/sessions`,
+  );
+  const account = await api(session.body.token, "GET", `/v1/account?brand=${world.brand.id}`);
+  expect(account.body.licenses[0].payments).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        provider: "paddle_classic",
+        receipt: "stored",
+        receipt_url: renewal.receipt_url,
+      }),
+    ]),
+  );
   expect(
     await env.DB.prepare("SELECT key, paid_until FROM licenses WHERE id = ?")
       .bind(world.ids.license)

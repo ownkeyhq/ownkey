@@ -148,6 +148,13 @@
       "when": 1795365320130,
       "tag": "0020_loud_the_liberteens",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1795370302681,
+      "tag": "0021_hot_mad_thinker",
+      "breakpoints": true
     }
   ]
 }

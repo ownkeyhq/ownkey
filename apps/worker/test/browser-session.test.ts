@@ -254,6 +254,48 @@ it("enforces a strict, cookie-only, non-cacheable gateway on the API host", asyn
   expect(mail).toEqual([]);
 });
 
+it("returns receipts only for the buyer and brand bound to the storefront session", async () => {
+  const url = "https://example.test/signed-receipt";
+  const catalogs = [world.first, world.second, world.first];
+  const sellerId = world.seller.sellerId;
+  const payments = catalogs.map(() => newId("pay"));
+  const connections = catalogs.map(() => newId("con"));
+  for (const [i, catalog] of catalogs.entries()) {
+    await env.DB.prepare(
+      `INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials)
+       VALUES (?, ?, ?, 'lemonsqueezy', 'sandbox', 'fixture')`,
+    )
+      .bind(connections[i], sellerId, catalog.brand.id)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO payments (id, seller_id, license_id, customer_id, connection_id,
+        external_payment_id, kind, amount, currency, paid_at, receipt_url)
+       SELECT ?, seller_id, id, customer_id, ?, ?, 'new', 1000, 'USD', ?, ?
+       FROM licenses WHERE id = ?`,
+    )
+      .bind(
+        payments[i],
+        connections[i],
+        String(i),
+        new Date(start).toISOString(),
+        url,
+        world.licenses[i],
+      )
+      .run();
+  }
+
+  const { cookie } = await cookieOf(
+    await operation("browserSession.exchange", { code: await code() }),
+  );
+  const own = await operation("account.receiptLink", { payment: payments[0] }, cookie);
+  expect(own.status).toBe(200);
+  expect(own.headers.get("cache-control")).toBe("no-store");
+  expect(await own.json()).toEqual({ url });
+  for (const payment of payments.slice(1)) {
+    expect((await operation("account.receiptLink", { payment }, cookie)).status).toBe(404);
+  }
+});
+
 it("consumes a 15-minute storefront code once and binds it to storefront, brand and environment", async () => {
   const token = await code();
   expect((await api(null, "POST", "/v1/account/sessions", { code: token })).status).toBe(401);
