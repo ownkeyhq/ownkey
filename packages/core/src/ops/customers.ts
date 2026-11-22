@@ -113,8 +113,9 @@ export const customerOps = [
     http: { method: "GET", path: "/v1/customers/search" },
     handler: async (ctx, { q }) => {
       const lower = q.toLowerCase();
-      const title = lower.replace(/(^|[\s-])\p{L}/gu, (letter) => letter.toUpperCase());
-      const nameForms = new Set([q, lower, q.toUpperCase(), title]);
+      const titleAfterFirst = lower.replace(/[\s-]\p{L}/gu, (wordStart) => wordStart.toUpperCase());
+      const title = titleAfterFirst.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
+      const nameForms = new Set([q, lower, q.toUpperCase(), title, titleAfterFirst]);
       const normalizedKey = normalizeKey(q);
       const matchingLicense = alias(licenses, "matching_license");
       const email = containsText(customers.email, lower);
@@ -147,13 +148,7 @@ export const customerOps = [
         .from(customers)
         .leftJoin(
           matchingLicense,
-          normalizedKey.length < 3
-            ? sql`0`
-            : and(
-                sql`NOT ${email}`,
-                sql`NOT COALESCE(${name}, 0)`,
-                eq(matchingLicense.id, keyMatch),
-              ),
+          normalizedKey.length < 3 ? sql`0` : eq(matchingLicense.id, keyMatch),
         )
         .where(
           and(

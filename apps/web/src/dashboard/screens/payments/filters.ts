@@ -9,7 +9,9 @@ export const paymentPeriods = [
     label: "Last 12 months",
     from: (time: number) => {
       const start = new Date(time);
-      start.setUTCMonth(start.getUTCMonth() - 12);
+      const month = start.getUTCMonth();
+      start.setUTCFullYear(start.getUTCFullYear() - 1);
+      if (start.getUTCMonth() !== month) start.setUTCDate(0);
       return start.toISOString();
     },
   },

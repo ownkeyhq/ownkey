@@ -241,6 +241,58 @@ describe("licenses.list and renewal eligibility", () => {
     }
   });
 
+  it("keeps past-due license views in sync with renewal eligibility across subscription cutoffs", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+       VALUES ('sub_cutoff_matrix', ?, ?, ?, 'cutoff-matrix', 'past_due')`,
+    )
+      .bind(world.seller.sellerId, license.id, world.connection)
+      .run();
+
+    const day = 86_400_000;
+    const cases = ["lemonsqueezy", "polar"].flatMap((provider) =>
+      ["closed", "active"].flatMap((state) =>
+        [null, "2026-11-30T00:00:00.000Z", "2026-12-02T00:00:00.000Z"].flatMap((closesAt) =>
+          ["paypal", "card"].flatMap((paymentMethod) => {
+            const cutoff = Date.parse(closesAt ?? now);
+            return [
+              null,
+              new Date(cutoff - day).toISOString(),
+              new Date(cutoff + day).toISOString(),
+            ].map((periodEnd) => ({ provider, state, closesAt, paymentMethod, periodEnd }));
+          }),
+        ),
+      ),
+    );
+
+    for (const scenario of cases) {
+      const { provider, state, closesAt, paymentMethod, periodEnd } = scenario;
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE connections SET provider = ?, state = ?, closes_at = ? WHERE id = ?",
+        ).bind(provider, state, closesAt, world.connection),
+        env.DB.prepare(
+          "UPDATE subscriptions SET payment_method = ?, current_period_end = ? WHERE id = 'sub_cutoff_matrix'",
+        ).bind(paymentMethod, periodEnd),
+      ]);
+      const [detail, list] = await Promise.all([
+        api(world.seller.read, "GET", `/v1/licenses/${license.id}`),
+        api(world.seller.read, "GET", "/v1/licenses?status=past_due"),
+      ]);
+      const context = JSON.stringify(scenario);
+      expect(detail.status, context).toBe(200);
+      expect(list.status, context).toBe(200);
+      const retrying = detail.body.renewal.reason === "past_due";
+      expect(detail.body.state === "past_due", context).toBe(retrying);
+      expect(
+        list.body.licenses.map((row: Json) => row.id),
+        context,
+      ).toEqual(retrying ? [license.id] : []);
+    }
+  });
+
   it.each([
     ["lic_valid", { renewable: true, reason: null }],
     ["lic_lifetime", { renewable: false, reason: "lifetime" }],
@@ -526,6 +578,8 @@ describe("customers.search", () => {
       ["cus_search_key", "key@example.test", null, "2026-01-01T00:00:00.000Z"],
       ["cus_search_elodie", "elodie@example.test", "Élodie Durand", "2026-01-01T00:00:00.000Z"],
       ["cus_search_maria", "maria@example.test", "Мария Иванова", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_zoe", "zoe@example.test", "Zoë Ézé", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_overlap", "demo-key@example.test", null, "2026-01-01T00:00:00.000Z"],
       ["cus_search_long", longEmail, null, "2026-01-01T00:00:00.000Z"],
       [
         "cus_search_literals",
@@ -560,8 +614,9 @@ describe("customers.search", () => {
         ["lic_search_name", "KEY-MARINA-777", "cus_search_name", "2026-01-01T00:00:00.000Z"],
         ["lic_search_a", "KEY-BETA-001", "cus_search_key", "2026-01-01T00:00:00.000Z"],
         ["lic_search_b", "KEY-BETA-002", "cus_search_key", "2026-01-02T00:00:00.000Z"],
-        ["lic_search_exact", "DEMO-KEY", "cus_search_key", "2026-01-01T00:00:00.000Z"],
-        ["lic_search_newer", "DEMO-KEY-PLUS", "cus_search_key", "2026-01-02T00:00:00.000Z"],
+        ["lic_search_exact", "KEY-EXACT", "cus_search_key", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_newer", "KEY-EXACT-PLUS", "cus_search_key", "2026-01-02T00:00:00.000Z"],
+        ["lic_search_overlap", "DEMO-KEY", "cus_search_overlap", "2026-01-01T00:00:00.000Z"],
       ].map(([id, key, customerId, createdAt]) =>
         env.DB.prepare(
           `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source, created_at)
@@ -585,24 +640,39 @@ describe("customers.search", () => {
 
   it.each([
     ["partial email", "  HA@EXAM  ", ["cus_search_email", "email", null, null]],
-    ["partial name over key", "mARin", ["cus_search_name", "name", null, null]],
+    [
+      "partial name over key",
+      "mARin",
+      ["cus_search_name", "name", "lic_search_name", "KEY-MARINA-777"],
+    ],
     ["lowercase accented name", "élodie", ["cus_search_elodie", "name", null, null]],
     ["title-case accented name", "Élodie", ["cus_search_elodie", "name", null, null]],
     ["uppercase accented name", "ÉLODIE", ["cus_search_elodie", "name", null, null]],
     ["lowercase Cyrillic name", "мария", ["cus_search_maria", "name", null, null]],
     ["title-case Cyrillic name", "Мария", ["cus_search_maria", "name", null, null]],
     ["two lowercase Cyrillic words", "мария иванова", ["cus_search_maria", "name", null, null]],
+    ["fragment across Cyrillic words", "ария иванова", ["cus_search_maria", "name", null, null]],
+    ["fragment across accented words", "ë éz", ["cus_search_zoe", "name", null, null]],
     ["full 254-character email", longEmail, ["cus_search_long", "email", null, null]],
     ["normalized key", "b e t a", ["cus_search_key", "key", "lic_search_b", "KEY-BETA-002"]],
     [
       "exact key over newer fragment",
+      "key-exact",
+      ["cus_search_key", "key", "lic_search_exact", "KEY-EXACT"],
+    ],
+    [
+      "whole key also in email",
       "demo-key",
-      ["cus_search_key", "key", "lic_search_exact", "DEMO-KEY"],
+      ["cus_search_overlap", "email", "lic_search_overlap", "DEMO-KEY"],
     ],
     ["literal percent", "ral%off", ["cus_search_literals", "email", null, null]],
     ["literal underscore", "er_on", ["cus_search_literals", "name", null, null]],
     ["literal backslash", "ck\\sl", ["cus_search_literals", "name", null, null]],
-    ["email over name and key", "alpha", ["cus_search_email", "email", null, null]],
+    [
+      "email over name and key",
+      "alpha",
+      ["cus_search_email", "email", "lic_search_email", "KEY-ALPHA-777"],
+    ],
   ])("matches %s", async (_case, query, expected) => {
     const result = await search(query);
     expect(result.status).toBe(200);

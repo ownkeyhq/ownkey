@@ -35,7 +35,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const products = useOp("products.list", brand ? { brand } : {}, { enabled: filterReady });
   const results: Result[] = [];
   const licenses: Result[] = [];
-  for (const { customer, license_id, license_key } of lookup.results ?? []) {
+  for (const { customer, matched, license_id, license_key } of lookup.results ?? []) {
     if (license_id && license_key) {
       licenses.push({
         group: "Licenses",
@@ -44,7 +44,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
         detail: customer.email,
         open: () => void navigate({ to: "/licenses", search: { id: license_id } }),
       });
-    } else {
+    }
+    if (matched === "email" || matched === "name") {
       results.push({
         group: "Customers",
         id: customer.id,

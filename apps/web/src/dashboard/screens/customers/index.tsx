@@ -11,7 +11,7 @@ import { LoadFailure } from "./load-failure.tsx";
 
 type SearchMatch = Output<"customers.search">["results"][number];
 type CustomerRow = Pick<SearchMatch, "customer"> &
-  Partial<Pick<SearchMatch, "license_id" | "license_key">>;
+  Partial<Pick<SearchMatch, "matched" | "license_id" | "license_key">>;
 type SearchInput = {
   source: string;
   value: string;
@@ -61,30 +61,33 @@ export function Customers() {
   }
   const query = input.value.trim();
   const lookup = useCustomerSearch(query);
-  const match = lookup.results?.length === 1 ? lookup.results[0] : undefined;
-  const wholeLicense =
-    !lookup.error && match?.license_key && normalizedKey(match.license_key) === normalizedKey(query)
-      ? match.license_id
-      : null;
+  const keyQuery = normalizedKey(query);
+  const exactMatches = lookup.results?.filter(
+    ({ license_key }) => license_key !== null && normalizedKey(license_key) === keyQuery,
+  );
+  const wholeLicense = exactMatches?.length === 1 ? exactMatches[0]?.license_id : null;
   const urlQuery =
     !input.fromLegacy &&
     lookup.results?.length &&
-    lookup.results.every(({ matched }) => matched === "email" || matched === "name")
+    lookup.results.every(
+      ({ license_id, matched }) =>
+        license_id === null && (matched === "email" || matched === "name"),
+    )
       ? query
       : undefined;
 
   useEffect(() => {
-    if (lookup.searching) return;
+    if (lookup.searching || lookup.error) return;
     if (wholeLicense) {
       void navigate({
         to: "/licenses",
         search: { id: wholeLicense },
-        replace: true,
+        replace: input.fromLegacy,
       });
     } else if (legacy !== undefined || urlQuery !== q) {
       setInput((previous) => ({ ...previous, nextSource: urlQuery ?? "" }));
       void navigate({
-        search: (previous) => ({ brand: previous.brand, q: urlQuery }),
+        search: (previous) => ({ ...previous, q: urlQuery }),
         state: (previous) => {
           const next = { ...previous };
           delete next.legacyCustomerKey;
@@ -93,7 +96,16 @@ export function Customers() {
         replace: true,
       });
     }
-  }, [legacy, lookup.searching, navigate, q, urlQuery, wholeLicense]);
+  }, [
+    input.fromLegacy,
+    legacy,
+    lookup.error,
+    lookup.searching,
+    navigate,
+    q,
+    urlQuery,
+    wholeLicense,
+  ]);
 
   function changeInput(value: string) {
     setInput((previous) => ({ ...previous, value, fromLegacy: false }));
@@ -212,18 +224,19 @@ function CustomerTable({ rows }: { rows: CustomerRow[] }) {
       rows={rows.map(
         ({
           customer: { id, name, email, created_at },
+          matched,
           license_id: licenseId,
           license_key: key,
         }) => ({
           key: id,
           onOpen: () =>
-            licenseId
+            matched === "key" && licenseId
               ? void navigate({ to: "/licenses", search: { id: licenseId } })
               : void navigate({ search: (previous) => ({ ...previous, id, tab: undefined }) }),
           cells: [
             <>
               <Truncate>{name || email}</Truncate>
-              {key ? (
+              {matched === "key" && key ? (
                 <span className="text-[13px] font-normal text-muted">
                   Key <Mono>{formatMaskedKey(key)}</Mono>
                 </span>
