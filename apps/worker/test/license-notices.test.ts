@@ -137,7 +137,7 @@ async function deliver(body: MailMessage, attempts = 1) {
   await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, createExecutionContext());
 }
 
-it("selects the two UTC days and skips licenses the buyer cannot renew", async () => {
+it("selects the UTC windows and skips licenses the buyer cannot renew", async () => {
   const world = await seedPolarWorld();
   const queue = publish();
   await env.DB.prepare("UPDATE connections SET closes_at = ? WHERE id = ?")
@@ -191,9 +191,9 @@ it("selects the two UTC days and skips licenses the buyer cannot renew", async (
   }
   for (const until of [
     null,
-    "2030-11-30T23:59:59Z",
+    "2030-11-28T23:59:59Z",
     "2030-12-02T00:00:00Z",
-    "2030-12-31T23:59:59Z",
+    "2030-12-28T23:59:59Z",
     "2031-01-02T00:00:00Z",
   ]) {
     await seedLicense(world, { until });
@@ -209,6 +209,47 @@ it("selects the two UTC days and skips licenses the buyer cannot renew", async (
   );
   expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch))).toHaveLength(notices.length);
 });
+
+it.each([
+  { days: 1, templates: ["license_expired", "renew_reminder"] },
+  { days: 2, templates: ["license_expired", "renew_reminder"] },
+  { days: 3, templates: ["renew_reminder"] },
+  { days: 4, templates: [] },
+] as const)(
+  "catches up missed notices within the UTC windows (delay: $days days)",
+  async ({ days, templates }) => {
+    const world = await seedPolarWorld();
+    const queue = publish();
+    const reminder = await seedLicense(world);
+    const expired = await seedLicense(world, { until: expiredOn });
+    const keys = {
+      license_expired: `license_expired:${expired.license}:${expiredOn}`,
+      renew_reminder: `renew_reminder:${reminder.license}:${paidUntil}`,
+    };
+    const late = runAt + days * day;
+
+    vi.setSystemTime(late);
+    await tick(late);
+    const queued = await rows(world);
+    expect(queued.map(({ dedupe_key }) => dedupe_key)).toEqual(
+      templates.map((template) => keys[template]),
+    );
+    const ids = queued.map(({ id }) => id).sort();
+    const publishedIds = () =>
+      queue.mock.calls
+        .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
+        .flatMap((body) => ("emailId" in body && ids.includes(body.emailId) ? [body.emailId] : []))
+        .sort();
+    expect(publishedIds()).toEqual(ids);
+
+    queue.mockClear();
+    await tick(late);
+    vi.setSystemTime(late + day);
+    await tick(late + day);
+    expect(await rows(world)).toEqual(queued);
+    expect(publishedIds()).toEqual([]);
+  },
+);
 
 it("delivers both notices through the shared outbox with a price, masked key and license link", async () => {
   const world = await seedPolarWorld();

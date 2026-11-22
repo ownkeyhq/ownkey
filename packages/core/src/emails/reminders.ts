@@ -147,16 +147,16 @@ export async function queueDueLicenseNotices(
      ON CONFLICT (seller_id, dedupe_key) DO NOTHING RETURNING id`,
   );
   const windows = [
-    ["renew_reminder", scheduledTime + 30 * dayMs],
-    ["license_expired", scheduledTime - dayMs],
+    ["renew_reminder", 27, 31],
+    ["license_expired", -3, 0],
   ] as const;
   const ids: string[] = [];
-  for (const [template, due] of windows) {
+  for (const [template, startDay, endDayExclusive] of windows) {
     const periods = await renewablePeriods(
       ctx,
       now,
-      gte(licenses.paidUntil, dayOf(due)),
-      lt(licenses.paidUntil, dayOf(due + dayMs)),
+      gte(licenses.paidUntil, dayOf(scheduledTime + startDay * dayMs)),
+      lt(licenses.paidUntil, dayOf(scheduledTime + endDayExclusive * dayMs)),
     );
     for (let start = 0; start < periods.length; start += batchSize) {
       const batch = periods.slice(start, start + batchSize);
