@@ -34,6 +34,7 @@ async function list(suffix) {
 
 try {
   if (mode === "accept" || mode === "resumed") {
+    if (!SERIES_COMMIT) throw new Error("Set SERIES_COMMIT to the expected merge commit");
     const sample = await Promise.all(
       ["api", "app"].map(async (host) => {
         const response = await fetch(`https://${host}.ownkey.dev/health`, {
@@ -48,7 +49,7 @@ try {
         (sample) =>
           sample?.release_file_write_gate === 1 &&
           sample.env === "production" &&
-          (!SERIES_COMMIT || sample.commit === SERIES_COMMIT),
+          sample.commit === SERIES_COMMIT,
       )
     ) {
       throw new Error("Production release file write gate is missing or the commit differs");
@@ -58,8 +59,8 @@ try {
       if (!pause.empty || !fence.empty) throw new Error("Production R2 controls are not inactive");
       log("info", "release_file_gate_ready");
     } else {
-      if (!SERIES_COMMIT || !pause.empty || !fence.present) {
-        throw new Error("Expected quota commit, removed pause and installed quota fence");
+      if (!pause.empty || !fence.present) {
+        throw new Error("Expected removed pause and installed quota fence");
       }
       log("info", "release_file_quota_resumed");
     }
