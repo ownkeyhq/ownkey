@@ -22,6 +22,7 @@ import {
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { checkOperationalAlerts, observeDeadLetters } from "./alerts";
 import { backgroundContext } from "./background";
 import { mailOf, signupEnabled } from "./context";
 
@@ -242,6 +243,13 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
   };
   const consume = consumers[batch.queue];
   if (consume === undefined) throw new Error(`no consumer for queue ${batch.queue}`);
+  const deadLetter =
+    consume === consumeDeadEvents
+      ? "provider_dlq"
+      : consume === consumeDeadEmails
+        ? "email_dlq"
+        : null;
+  if (deadLetter && batch.messages.length > 0) ctx.waitUntil(observeDeadLetters(env, deadLetter));
   await consume(batch, env, ctx);
 }
 
@@ -282,14 +290,16 @@ async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
 }
 
 export async function scheduled(
-  _controller: ScheduledController,
+  controller: ScheduledController,
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
-  const results = await Promise.allSettled([
+  const [alerts, ...results] = await Promise.allSettled([
+    checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);
+  if (alerts.status === "rejected") log("error", "operational_alert_job_failed");
   for (const result of results) {
     if (result.status === "rejected") throw result.reason;
   }
