@@ -19,6 +19,14 @@ const prefixes: Record<SessionKind, string> = {
 
 const tokenShape = /^ok[csue]_[0-9a-hjkmnp-tv-z]{32}$/;
 
+export function isSignInCode(code: string): boolean {
+  return code.startsWith(prefixes.signin_code) && tokenShape.test(code);
+}
+
+export function sessionDigest(token: string, audience?: readonly string[]): Promise<string> {
+  return sha256Hex(audience === undefined ? token : JSON.stringify([token, ...audience]));
+}
+
 export function newToken(prefix: string): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   let body = "";
@@ -31,11 +39,16 @@ export interface Issued {
   expiresAt: string;
 }
 
-export async function prepareSession(kind: SessionKind, ttlMs: number, now: Date) {
+export async function prepareSession(
+  kind: SessionKind,
+  ttlMs: number,
+  now: Date,
+  audience?: readonly string[],
+) {
   const token = newToken(prefixes[kind]);
   return {
     token,
-    hash: await sha256Hex(token),
+    hash: await sessionDigest(token, audience),
     expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
   };
 }
@@ -47,8 +60,9 @@ export async function issueSession(
   subjectId: string,
   ttlMs: number,
   now: Date,
+  audience?: readonly string[],
 ): Promise<Issued> {
-  const { token, hash, expiresAt } = await prepareSession(kind, ttlMs, now);
+  const { token, hash, expiresAt } = await prepareSession(kind, ttlMs, now, audience);
   await d1
     .prepare(
       "INSERT INTO sessions (id, seller_id, kind, subject_id, hash, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -73,7 +87,7 @@ export async function claimSignInCode(
   subjectPrefix: "cus_" | "usr_",
   now: Date,
 ): Promise<{ sellerId: string; subjectId: string } | null> {
-  if (!code.startsWith(prefixes.signin_code) || !tokenShape.test(code)) return null;
+  if (!isSignInCode(code)) return null;
   const at = now.toISOString();
   const row = await d1
     .prepare(

@@ -17,6 +17,7 @@ import { sellers } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
+import { mountBrowserSession } from "./browser-session";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
 import { mountRest } from "./rest";
 
@@ -131,6 +132,7 @@ const dashboard = async (c: Context<AppEnv>) => {
 };
 
 export function mountWeb(app: Hono<AppEnv>): void {
+  mountBrowserSession(app);
   app.get("/embed.js", async (c) => {
     if (!onApi(c)) return notFound(c);
     const asset = await c.env.ASSETS.fetch(new URL("/embed.js", c.req.url));

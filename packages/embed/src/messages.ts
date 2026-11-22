@@ -1,3 +1,7 @@
+import { type BrowserRequest, readBrowserRequest } from "./browser-session.ts";
+
+export { type BrowserOperation, browserSessionPath } from "./browser-session.ts";
+
 export interface MessageLike {
   origin: string;
   source: unknown;
@@ -7,11 +11,13 @@ export interface MessageLike {
 export type FrameMessage =
   | { type: "resize"; height: number }
   | { type: "close" }
-  | { type: "purchase-ready" };
+  | { type: "purchase-ready" }
+  | { type: "browser-request"; request: BrowserRequest };
 export type ParentMessage =
   | { type: "code"; code: string }
   | { type: "session"; token: string }
-  | { type: "purchase"; scope: string };
+  | { type: "purchase"; scope: string }
+  | { type: "browser-session-changed" };
 
 const codeParam = "ownkey_code";
 const purchaseParam = "ownkey_purchase";
@@ -62,12 +68,14 @@ export function frameSrc(
   parentOrigin: string,
   returnUrl: string,
   purchase = false,
+  browserSession = false,
 ): string {
   const url = new URL(`/account/${encodeURIComponent(brand)}`, ownkeyOrigin);
   url.searchParams.set("embed", "1");
   url.searchParams.set("parent", parentOrigin);
   url.searchParams.set("return", returnUrl);
   if (purchase) url.searchParams.set("purchase", "1");
+  if (browserSession) url.searchParams.set("browser_session", "1");
   return url.href;
 }
 
@@ -91,6 +99,10 @@ export function readFrameMessage(
   }
   if (data.type === "ownkey:close") return { type: "close" };
   if (data.type === "ownkey:purchase-ready") return { type: "purchase-ready" };
+  if (data.type === "ownkey:browser-request") {
+    const request = readBrowserRequest(data);
+    return request === null ? null : { type: "browser-request", request };
+  }
   return null;
 }
 
@@ -115,6 +127,7 @@ export function readParentMessage(
   if (data.type === "ownkey:session" && typeof data.token === "string" && data.token !== "") {
     return { type: "session", token: data.token };
   }
+  if (data.type === "ownkey:browser-session-changed") return { type: "browser-session-changed" };
   if (
     data.type === "ownkey:purchase" &&
     typeof data.scope === "string" &&

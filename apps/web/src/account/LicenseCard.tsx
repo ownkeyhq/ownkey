@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { formatDate } from "../shared/format.ts";
-import { api, type License } from "./api.ts";
+import { type AccountAccess, api, type License } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
 
@@ -18,13 +18,13 @@ type Blocked = { url: string; label: string } | null;
 
 export function LicenseCard({
   license,
-  token,
+  access,
   page,
   onChanged,
   onError,
 }: {
   license: License;
-  token: string;
+  access: AccountAccess;
   page: Page;
   onChanged: () => void;
   onError: (error: unknown) => string;
@@ -121,7 +121,7 @@ export function LicenseCard({
                   disabled={busy !== null}
                   onClick={() =>
                     run(`site:${site.id}`, async () => {
-                      await api.deactivateSite(token, site.id);
+                      await api.deactivateSite(access, site.id);
                       onChanged();
                     })
                   }
@@ -141,7 +141,7 @@ export function LicenseCard({
           disabled={busy !== null}
           onDownload={(product) =>
             run(`download:${product}`, async () => {
-              const { url } = await api.downloadLink(token, license.id, product);
+              const { url } = await api.downloadLink(access, license.id, product);
               location.assign(url);
             })
           }
@@ -157,7 +157,7 @@ export function LicenseCard({
               disabled={busy !== null}
               onClick={() =>
                 run("renew", async () => {
-                  const { url } = await api.renew(token, license.id);
+                  const { url } = await api.renew(access, license.id);
                   if (page.embedded) openTab(url, "Open the checkout");
                   else location.assign(url);
                 })
@@ -173,7 +173,7 @@ export function LicenseCard({
               disabled={busy !== null}
               onClick={() =>
                 run("download", async () => {
-                  const { url } = await api.downloadLink(token, license.id);
+                  const { url } = await api.downloadLink(access, license.id);
                   location.assign(url);
                 })
               }
@@ -190,7 +190,7 @@ export function LicenseCard({
               disabled={busy !== null}
               onClick={() =>
                 run("manage", async () => {
-                  const { url } = await api.manage(token, license.id, page.returnUrl);
+                  const { url } = await api.manage(access, license.id, page.returnUrl);
                   openTab(
                     url,
                     updatePayment ? "Open the payment method page" : "Open the subscription page",

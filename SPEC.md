@@ -423,16 +423,89 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 ## 13. Customer account and embedding
 
-One UI, shown four ways:
+The customer account supports these integrations.
 
 | Way | Setup | Sign-in |
 |---|---|---|
 | inline | `<script src="https://api.ownkey.dev/embed.js" data-brand="lazy-blocks">` and `<ownkey-account></ownkey-account>` on a page of the brand's site, for example `lazyblocks.com/account` | built-in email sign-in link that returns to the same page with a single-use code in the URL fragment; the script hands it to the iframe, which exchanges it for a session token kept in memory |
+| first-party inline | the store's same-origin session route and `data-browser-session="1"` on the inline script on both account and purchase pages | single-use code and an HttpOnly storefront cookie with a 30-day idle deadline |
 | overlay | `Ownkey.open({ brand, token })` | embed token from the seller's server |
 | hosted | `https://api.ownkey.dev/account/{brand}` | email sign-in link |
 | headless | customer API with a token | embed token |
 
 Inside: purchased products with plan and `paid_until`, the key with a copy button, sites with a Deactivate button, a download of the latest version, Renew for keys that meet the conditions in section 5, Upgrade, and a link to manage the subscription at the provider. The iframe reports its height and close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). The look comes from `brands`.
+
+### First-party buyer sessions
+
+Enable the proxy before adding `data-browser-session="1"` to the storefront's `embed.js` script.
+Use the same brand ID, Ownkey API environment and canonical HTTPS origin on `/account/` and
+`/purchase/`. Register the exact storefront origin in the brand's `embed_origins`. Use a
+separate hostname, API environment and brand configuration for staging. Serve the opted-in
+pages as top-level documents with `connect-src 'self'` for the same-origin request, plus the
+existing permissions for the Ownkey script and frame. Bypass page caching when rolling out the
+opt-in markup. The script needs Web Locks and BroadcastChannel for first-party mode and uses
+the ordinary inline flow where these APIs are unavailable.
+
+The store serves only `POST /ownkey/session` without query parameters. Require
+`Content-Type: application/json`, at most 4096 bytes, and an `Origin` equal to the store's
+configured HTTPS origin. If the browser sends `Sec-Fetch-Site`, require `same-origin`.
+Forward the JSON unchanged to the store's fixed Ownkey
+`POST https://api.ownkey.dev/app/account/{brand}/browser-session` endpoint. Pin the API origin and
+brand in server configuration. Forward the validated `Origin`, JSON content type and only
+`__Host-ownkey-buyer` from `Cookie`, if present. Never accept an upstream URL or authorization
+header from the client. Disable redirects, CORS, and caching at the store, CDN and upstream
+fetch. Relay the upstream status, JSON, and any `Set-Cookie` header unchanged. Set
+`Cache-Control: no-store` on every proxy response, including errors. Exclude request and
+response bodies and cookies from proxy, CDN and application logs.
+
+Send `{"operation":"browserSession.status","input":{}}` to check and renew the session. The
+gateway accepts exactly `operation` and `input` in the JSON object, and rejects extra fields in
+each operation's input. It supplies the brand from the route. Allowed operations and inputs:
+
+| Operation | Input |
+|---|---|
+| `account.requestSignIn` | `{email, return_url}`, a same-origin return URL |
+| `browserSession.exchange` | `{code}`, the code from the email fragment |
+| `browserSession.status`, `browserSession.logout`, `account.get` | `{}` |
+| `purchase.recover` | `{scope}`, the purchase reference or existing signed purchase proof |
+| `account.deactivateSite` | `{activation}` |
+| `account.downloadLink` | `{license, product?}` |
+| `account.renew` | `{license}` |
+| `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
+
+Sign-in requests reply with `{"sent":true}`. Exchange, status and logout reply
+`{"ok":true}`. Account and purchase operations keep their existing reply bodies. Errors use
+`{"error":{"code":"…","message":"…"}}`. A missing, expired, revoked or wrong-audience
+credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
+for 15 minutes, works once, and is bound to the brand, exact storefront origin and Ownkey
+environment. Existing inline email codes can still exchange through the in-memory flow.
+Public checkout status, purchase proofs and seller-supplied overlay tokens retain their
+existing paths.
+
+The gateway sets `__Host-ownkey-buyer=<opaque>; Path=/; HttpOnly; Secure; SameSite=Strict;
+Max-Age=2592000` on exchange and authenticated activity. The browser stores it on the storefront
+host. Ownkey stores its digest bound to the issuing brand, storefront origin and API
+environment. The credential appears only in cookie headers, and the bearer API rejects it.
+Logout revokes it before returning the same cookie with an empty value and `Max-Age=0`. It is
+safe to retry logout. Storefront tabs serialize cookie requests and refresh their view after
+session changes. Every authenticated request checks the deadline in Ownkey.
+
+Run the Worker and browser checks from the repository root:
+
+```sh
+pnpm --filter @ownkey/web build
+pnpm --filter @ownkey/worker exec vitest run test/browser-session.test.ts test/account.test.ts test/purchase-delivery.test.ts
+pnpm exec tsx apps/worker/test/browser-session.browser.mjs chromium webkit
+```
+
+The browser test uses the Playwright installation at
+`~/.cache/ownkey-verify/node_modules/playwright-core` or the directory in
+`OWNKEY_PLAYWRIGHT`. Install its Chromium and WebKit browsers before running it. It uses a
+local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
+the store route without a cookie and expect HTTP 401 `invalid_session`, `Cache-Control: no-store`
+and no `Set-Cookie`. Verify both pages after reload and browser restart, use a test buyer on
+staging before production, confirm a second tab loses access after sign-out, and follow a
+valid purchase email link through All purchases.
 
 ## 14. Seller dashboard
 

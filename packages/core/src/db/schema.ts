@@ -600,7 +600,9 @@ export const sessions = sqliteTable(
   "sessions",
   {
     ...owned("ses"),
-    kind: text("kind", { enum: ["user", "customer", "embed", "signin_code"] }).notNull(),
+    kind: text("kind", {
+      enum: ["user", "customer", "embed", "signin_code", "browser_customer"],
+    }).notNull(),
     subjectId: text("subject_id").notNull(),
     hash: text("hash").notNull(),
     expiresAt: text("expires_at").notNull(),

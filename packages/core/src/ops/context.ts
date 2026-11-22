@@ -1,5 +1,6 @@
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { KeyMode } from "../auth/api-keys";
+import type { BrowserAudience } from "../auth/browser-sessions";
 import type { MailMessage } from "../emails/service";
 import type { Scope } from "./registry";
 
@@ -10,6 +11,7 @@ export interface Auth {
   scope: Scope | "proxy";
   apiKeyId: string;
   customerId?: string;
+  customerBrandId?: string;
 }
 
 export interface OpContext {
@@ -34,4 +36,5 @@ export interface OpContext {
   emailFrom: string | null;
   brandEmailFrom: (sellerId: string, brandId: string) => string | null;
   appOrigin: string;
+  browserAudience?: BrowserAudience;
 }
