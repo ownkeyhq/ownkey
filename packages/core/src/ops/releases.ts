@@ -12,6 +12,7 @@ import {
   visibleTo,
 } from "../releases/choose";
 import {
+  cancelDirectUpload,
   confirmDirectUpload,
   noPendingDirectUploads,
   prepareDirectUpload,
@@ -557,6 +558,20 @@ export const releaseOps = [
       if (!asset) throw new Error("Asset missing after confirmation");
       await purgeLatest(ctx, release.productId);
       return toAsset(asset);
+    },
+  }),
+  defineOp({
+    name: "releases.cancelUpload",
+    summary:
+      "Cancel a prepared transfer by its request ID and reclaim its reservation. A confirmed file stays registered.",
+    scope: "admin",
+    input: z.object({ release: id("release"), request_id: z.uuid() }),
+    output: z.object({ ok: z.literal(true) }),
+    http: { method: "POST", path: "/v1/releases/{release}/cancel-upload" },
+    handler: async (ctx, { release, request_id }) => {
+      await findRelease(ctx, release);
+      await cancelDirectUpload(ctx, release, request_id);
+      return { ok: true as const };
     },
   }),
   defineOp({

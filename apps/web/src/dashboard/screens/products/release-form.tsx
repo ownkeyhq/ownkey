@@ -103,10 +103,10 @@ async function sendFile(
     ...(replaces ? { replaces } : {}),
   };
   const direct = file.file.size > 100_000_000;
+  const key = JSON.stringify([file.id, input]);
+  const requestId = direct ? (requests.get(key) ?? crypto.randomUUID()) : null;
   try {
-    if (direct) {
-      const key = JSON.stringify([file.id, input]);
-      const requestId = requests.get(key) ?? crypto.randomUUID();
+    if (requestId) {
       requests.set(key, requestId);
       const { asset_id, transfer } = await op("releases.prepareUpload", {
         ...input,
@@ -121,6 +121,11 @@ async function sendFile(
       await upload("releases.addAsset", input, file.file, { signal, onProgress });
     }
   } catch (error) {
+    if (requestId && signal.aborted) {
+      await op("releases.cancelUpload", { release: release.id, request_id: requestId }).catch(
+        handleError,
+      );
+    }
     if (
       !signal.aborted &&
       error instanceof ApiError &&

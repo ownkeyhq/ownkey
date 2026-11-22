@@ -1,11 +1,16 @@
 const api = "https://api.ownkey.dev";
-const names = ["prepareUpload", "confirmUpload", "publish"];
+const names = ["prepareUpload", "confirmUpload", "cancelUpload", "publish"];
 
 async function verify() {
   const response = await fetch(`${api}/openapi.json`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) return false;
   const spec = await response.json();
-  for (const [index, path] of ["prepare-upload", "confirm-upload", "publish"].entries()) {
+  for (const [index, path] of [
+    "prepare-upload",
+    "confirm-upload",
+    "cancel-upload",
+    "publish",
+  ].entries()) {
     const operation = spec.paths?.[`/v1/releases/{release}/${path}`]?.post;
     if (operation?.operationId !== `releases.${names[index]}`) return false;
     if (!operation.requestBody?.content?.["application/json"]) return false;

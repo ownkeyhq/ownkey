@@ -48,6 +48,11 @@ it("reserves one object for a repeated request and publishes only after all expe
   const { asset_id: asset, transfer } = one.body;
   expect(two.body.asset_id).toBe(asset);
   const signed = new URL(transfer.url);
+  expect(signed.searchParams.get("X-Amz-Expires")).toBe("1800");
+  const expiry = await env.DB.prepare("SELECT expires_at FROM storage_reservations WHERE id = ?")
+    .bind(asset)
+    .first<string>("expires_at");
+  expect(Date.parse(expiry ?? "") - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
   expect(signed.searchParams.get("X-Amz-SignedHeaders")).toBe(
     "content-length;content-type;host;if-none-match",
   );
@@ -91,8 +96,10 @@ it("rejects other owners, wrong length, wrong SHA-256 and conflicting registrati
 
   await env.FILES.put(objectKey(bad.transfer.url), "too short");
   expect((await confirm(bad.asset_id)).body.error.code).toBe("invalid_upload");
-  await env.FILES.put(objectKey(bad.transfer.url), "changed file");
-  expect((await confirm(bad.asset_id)).body.error.message).toContain("SHA-256");
+  expect((await env.FILES.head(objectKey(bad.transfer.url)))?.size).toBe(0);
+  const wrongDigest = await prepare({ filename: "wrong-digest.zip" });
+  await env.FILES.put(objectKey(wrongDigest.body.transfer.url), "changed file");
+  expect((await confirm(wrongDigest.body.asset_id)).body.error.message).toContain("SHA-256");
   expect((await latest()).body.release).toBeNull();
 
   await env.FILES.put(objectKey(one.transfer.url), contents);
@@ -157,4 +164,30 @@ it("issues only five concurrent 5 GB grants on the Start plan", async () => {
   expect(statuses).toEqual([200, 200, 200, 200, 200, 409]);
   const usage = await api(seller.read, "GET", "/v1/storage/usage");
   expect(usage.body.reserved_bytes).toBe(25_000_000_000);
+});
+
+it("cancels an owned grant during pause without changing a confirmed file", async () => {
+  const { prepare, confirm, seller, path } = await setup();
+  const request_id = crypto.randomUUID();
+  const stored = await prepare({ request_id, filename: "stored.zip" });
+  const storedKey = objectKey(stored.body.transfer.url);
+  await env.FILES.put(storedKey, contents);
+  expect((await confirm(stored.body.asset_id)).status).toBe(200);
+
+  const abandonedId = crypto.randomUUID();
+  const abandoned = await prepare({ request_id: abandonedId });
+  const abandonedKey = objectKey(abandoned.body.transfer.url);
+  await env.FILES.put(abandonedKey, contents);
+  await env.FILES.put("_ops/release-file-writes/paused", "");
+  const cancel = (request_id: string) =>
+    api(seller.admin, "POST", `${path}/cancel-upload`, { request_id });
+  expect((await cancel(abandonedId)).status).toBe(200);
+  expect((await cancel(abandonedId)).status).toBe(200);
+  expect((await cancel(request_id)).status).toBe(200);
+  expect((await env.FILES.head(storedKey))?.size).toBe(contents.length);
+  expect((await env.FILES.head(abandonedKey))?.size).toBe(0);
+  expect(
+    await env.FILES.put(abandonedKey, contents, { onlyIf: { etagDoesNotMatch: "*" } }),
+  ).toBeNull();
+  expect((await api(seller.read, "GET", "/v1/storage/usage")).body.reserved_bytes).toBe(0);
 });

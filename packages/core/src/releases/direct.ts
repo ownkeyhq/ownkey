@@ -6,8 +6,16 @@ import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { directWriterKey } from "./pause";
 import { signUpload } from "./presign";
-import { commitStorage, reserveStorage, storageClock, withQuotaFileWrite } from "./quota";
+import {
+  abandonStorage,
+  commitStorage,
+  reserveStorage,
+  storageClock,
+  withQuotaFileWrite,
+} from "./quota";
 import { contentTypeOf, digestOf } from "./store";
+
+const grantSeconds = 30 * 60;
 
 interface DirectFile {
   releaseId: string;
@@ -88,7 +96,12 @@ export async function prepareDirectUpload(
         await reserveStorage(ctx, [{ id, productId, r2Key: key, size }], metadata);
       } catch (error) {
         row = await reservation(ctx, id);
-        if (row ? row.r2_key !== key : error instanceof Refusal) {
+        // A failed D1 response can hide a late commit. Fence before removing an ambiguous writer.
+        const removable = row
+          ? row.r2_key !== key
+          : error instanceof Refusal ||
+            (await ctx.files.put(key, "", { onlyIf: { etagDoesNotMatch: "*" } })) !== null;
+        if (removable) {
           await ctx.files
             .delete(writer)
             .catch(() => log("warn", "release_file_writer_cleanup_failed"));
@@ -105,7 +118,11 @@ export async function prepareDirectUpload(
       throw conflict();
     }
     const now = ctx.now();
-    const expires = Math.floor(Date.parse(row.expires_at) / 1000) - Math.floor(+now / 1000);
+    const nowSeconds = Math.floor(+now / 1000);
+    const expires = Math.min(
+      grantSeconds,
+      Math.floor(Date.parse(row.expires_at) / 1000) - nowSeconds,
+    );
     if (!row.active || expires <= 0 || row.size !== size || row.direct_upload !== metadata)
       throw conflict();
     const signed = await signUpload(
@@ -116,7 +133,10 @@ export async function prepareDirectUpload(
       size,
       contentTypeOf(file.filename),
     );
-    return { asset_id: id, transfer: { ...signed, expires_at: row.expires_at } };
+    return {
+      asset_id: id,
+      transfer: { ...signed, expires_at: new Date((nowSeconds + expires) * 1000).toISOString() },
+    };
   });
 }
 
@@ -138,11 +158,14 @@ export async function confirmDirectUpload(
       throw new Refusal("upload_incomplete", "Upload the file before confirming it", 409);
     if (object.size !== row.size) {
       await object.body.cancel();
+      await abandonStorage(ctx, id, row.r2_key);
       throw new Refusal("invalid_upload", "The uploaded file has the wrong size", 422);
     }
     const sha256 = await digestOf(object.body);
-    if (file.sha256 !== sha256)
+    if (file.sha256 !== sha256) {
+      await abandonStorage(ctx, id, row.r2_key);
       throw new Refusal("invalid_upload", "The uploaded file has the wrong SHA-256", 422);
+    }
     const writer = directWriterKey(row.r2_key);
     if (writer) await ctx.files.delete(writer);
     if (
@@ -155,4 +178,12 @@ export async function confirmDirectUpload(
     )
       throw conflict();
   });
+}
+
+export async function cancelDirectUpload(ctx: OpContext, releaseId: string, requestId: string) {
+  if (!(await directUploadsReady(ctx))) return;
+  const id = await assetId(ctx, requestId);
+  const row = await reservation(ctx, id);
+  if (!row || (JSON.parse(row.direct_upload) as DirectFile).releaseId !== releaseId) return;
+  await abandonStorage(ctx, id, row.r2_key);
 }

@@ -6,6 +6,7 @@ import { directWriterKey, withReleaseFileWrite } from "./pause";
 
 const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
+const directReservationMs = 24 * 60 * 60 * 1000;
 export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 function sellerTier(sellerId: string) {
@@ -126,7 +127,8 @@ export async function reserveStorage(
     if (seller?.tier === "operator_managed") return "legacy";
     throw storageUnavailable();
   }
-  const expiresAt = new Date(+ctx.now() + reservationMs).toISOString();
+  const lifetime = directUpload === undefined ? reservationMs : directReservationMs;
+  const expiresAt = new Date(+ctx.now() + lifetime).toISOString();
   const size = reservations.reduce((sum, reservation) => sum + reservation.size, 0);
   const largest = reservations.reduce((max, reservation) => Math.max(max, reservation.size), 0);
   const [insert, snapshot] = await ctx.d1.batch<Quota>([
@@ -232,12 +234,14 @@ async function fenceStorage(d1: D1Database, files: R2Bucket, reservation: Reclai
   ).run();
 }
 
-export async function abandonStorage(ctx: OpContext, id: string) {
+export async function abandonStorage(ctx: OpContext, id: string, key?: string) {
   const row = await statement(
     ctx.d1,
     sql`
     UPDATE storage_reservations SET reclaiming = 1, expires_at = ${storageClock}
-    WHERE id = ${id} AND seller_id = ${ctx.auth.sellerId} RETURNING id, r2_key
+    WHERE id = ${id} AND seller_id = ${ctx.auth.sellerId}
+      ${key === undefined ? sql`` : sql`AND r2_key = ${key}`}
+    RETURNING id, r2_key
   `,
   ).first<Reclaimable>();
   if (row) await fenceStorage(ctx.d1, ctx.files, row);

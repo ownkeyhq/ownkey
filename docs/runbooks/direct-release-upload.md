@@ -16,8 +16,11 @@ expected files have been confirmed. Upload the shared file before any file that 
 
 The dashboard and `ownkey releases push` use direct transfer above 100 MB. The hosted plan
 sets the file and storage limits. The dashboard can cancel a transfer and retry it with the
-same file and settings. If a grant has expired, wait for reservation cleanup and retry with the
-same file. A rejected checksum leaves the file unpublished and its reservation held until cleanup.
+same file and settings. A grant accepts new PUTs for 30 minutes. The reservation lasts for
+24 hours so a PUT that has started can finish on a slow connection. Prepare again with the same
+UUID to refresh the grant while the reservation is active. Use `releases.cancelUpload` with the
+UUID to abandon an upload. A size or checksum mismatch fences the rejected object before
+reclaiming its reservation.
 
 ## Enable staging
 
@@ -65,7 +68,7 @@ node scripts/check-direct-upload-contract.mjs
 Direct transfers hold a registration under the active writer prefix until the object has been
 verified or the reservation has been fenced. A pause blocks prepares and confirmations.
 An already issued grant can finish until expiry. Keep the pause in place while pending grants
-drain through the scheduled reservation sweep. The sweep replaces abandoned bytes with an empty
+drain through seller cancellation or the scheduled reservation sweep. The sweep replaces abandoned bytes with an empty
 object before releasing quota. Preserve that object so that a late conditional PUT cannot
 recreate the upload. Use the existing [cutover runbook](release-file-cutover.md) for the active
 writer check.
