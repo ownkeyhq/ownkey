@@ -1,4 +1,6 @@
 import { accentColors, contrastRatio } from "../color";
+import { instructionText } from "../instruction-text";
+import { escapeHtml, renderInstructions } from "../markdown";
 
 export interface Rendered {
   subject: string;
@@ -41,15 +43,6 @@ const darkInk = "#f4f4f5";
 const wrap = "word-wrap:break-word;overflow-wrap:anywhere";
 const table = 'cellpadding="0" cellspacing="0" border="0"';
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 function link(url: string, label: string): string {
   return `<a class="muted" href="${escapeHtml(url)}" style="color:${muted};${wrap}">${escapeHtml(label)}</a>`;
 }
@@ -66,16 +59,31 @@ function keyBlock(key: string): EmailBlock {
   };
 }
 
-function nextSteps(...instructions: (string | null)[]): EmailBlock {
-  const steps = instructions.flatMap((instruction) => {
-    const step = instruction?.trim();
-    return step ? [step] : [];
-  });
+function nextSteps(download: string, input: LicenseEmail): EmailBlock {
+  const steps = [
+    { text: download, html: escapeHtml(download) },
+    ...(
+      [
+        ["Install", input.installInstructions],
+        ["Activate", input.activateInstructions],
+      ] as const
+    ).flatMap(([label, markdown]) => {
+      const html = renderInstructions(markdown, "email");
+      return html === null
+        ? []
+        : [
+            {
+              text: `${label}\n${instructionText(markdown?.trim() ?? "")}`,
+              html: `<p style="margin:0 0 4px;font-weight:500">${label}</p>${html}`,
+            },
+          ];
+    }),
+  ];
   return {
-    text: ["Next steps", ...steps.map((step, index) => `${index + 1}. ${step}`)].join("\n"),
+    text: ["Next steps", ...steps.map(({ text }, index) => `${index + 1}. ${text}`)].join("\n"),
     html: `<p style="margin:0 0 10px;font-weight:500">Next steps</p>
 <ol style="margin:0;padding-left:20px;line-height:1.7">${steps
-      .map((step) => `<li>${escapeHtml(step).replace(/\r\n?|\n/g, "<br>")}</li>`)
+      .map(({ html }) => `<li style="margin:0 0 6px">${html}</li>`)
       .join("")}</ol>`,
   };
 }
@@ -171,6 +179,7 @@ interface LicenseEmail extends EmailBrand {
   productName: string;
   key: string;
   installInstructions: string | null;
+  activateInstructions: string | null;
 }
 
 export function licenseIssued(input: LicenseEmail): Rendered {
@@ -185,8 +194,7 @@ export function licenseIssued(input: LicenseEmail): Rendered {
       keyBlock(input.key),
       nextSteps(
         "Sign in with the email address you used at checkout. Then download your files from the account page.",
-        input.installInstructions,
-        "If your product asks for a license key after installation, enter the key above.",
+        input,
       ),
     ],
     reason: `you bought ${input.productName}`,
@@ -216,7 +224,7 @@ export function purchaseReady(
           : timedDownload
             ? "Download the file with the button above."
             : "Open the purchase page with the button above.",
-        input.installInstructions,
+        input,
       ),
       {
         text: `${downloadNote} ${accountLabel} with this email.`,

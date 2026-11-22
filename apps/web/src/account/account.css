@@ -257,7 +257,24 @@
   margin-inline-end: -8px;
 }
 .step-text {
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.step-text :is(ol, ul) {
+  padding-inline-start: 1.4em;
+}
+.step-text ul {
+  list-style-type: disc;
+}
+.step-text ol {
+  list-style-type: decimal;
+}
+.step-text :is(p, ol, ul) + :is(p, ol, ul),
+.step-text + :is(.keybox, p) {
+  margin-top: 8px;
+}
+.step-text a {
+  color: var(--fg);
+  text-decoration: underline;
 }
 .step-number {
   display: grid;

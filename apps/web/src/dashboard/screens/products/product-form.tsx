@@ -1,4 +1,12 @@
-import { type FormEvent, useContext, useId, useState } from "react";
+import {
+  type FormEvent,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import type { DashboardInput, Output } from "../../api.ts";
 import {
@@ -14,11 +22,20 @@ import {
 import { useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 
+import { instructionTemplates } from "./instruction-templates.ts";
+
+type InstructionEditorLoad =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; Editor: typeof import("./instruction-editor.tsx").default };
+
 type Brand = Output<"brands.list">["brands"][number];
 type Product = Output<"products.get">;
-const maxLengths = { name: 120, slug: 64, key_prefix: 8, install_instructions: 2000 };
-type ProductField = keyof typeof maxLengths;
-export type EditableProductField = Exclude<ProductField, "slug">;
+const maxLengths = { name: 120, slug: 64, key_prefix: 8 };
+const instructionFields = ["install_instructions", "activate_instructions"] as const;
+type InstructionField = (typeof instructionFields)[number];
+type ProductField = keyof typeof maxLengths | InstructionField;
+export type EditableProductField = "name" | "key_prefix" | "instructions";
 type FieldErrors = Partial<Record<ProductField, string>>;
 type ProductFormProps = { onClose: () => void } & (
   | { product: Product; focus: EditableProductField }
@@ -44,9 +61,46 @@ export function ProductForm(props: ProductFormProps) {
     slug: "",
     key_prefix: product?.key_prefix ?? "",
     install_instructions: product?.install_instructions ?? "",
+    activate_instructions: product?.activate_instructions ?? "",
   });
   const [slugEdited, setSlugEdited] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [editorLoad, setEditorLoad] = useState<InstructionEditorLoad>({ kind: "loading" });
+  useEffect(() => {
+    let active = true;
+    void import("./instruction-editor.tsx").then(
+      ({ default: Editor }) => {
+        if (active) setEditorLoad({ kind: "ready", Editor });
+      },
+      () => {
+        if (active) setEditorLoad({ kind: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const InstructionEditor = editorLoad.kind === "ready" ? editorLoad.Editor : null;
+  const instructionsSection = useRef<HTMLFieldSetElement>(null);
+  const templateInput = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (InstructionEditor && document.activeElement === instructionsSection.current) {
+      templateInput.current?.focus();
+    }
+  }, [InstructionEditor]);
+  const [template, setTemplate] = useState<{
+    name: string;
+    previous: Pick<typeof draft, InstructionField>;
+  } | null>(null);
+
+  function fillInstructions(instructions: Pick<typeof draft, InstructionField>) {
+    setDraft((previous) => ({ ...previous, ...instructions }));
+    setFieldErrors(
+      ({ install_instructions: _install, activate_instructions: _activate, ...rest }) => rest,
+    );
+    setError(null);
+  }
 
   function change(field: ProductField, value: string) {
     const suggestSlug = creating && !slugEdited && field === "name";
@@ -83,6 +137,7 @@ export function ProductForm(props: ProductFormProps) {
       name: draft.name.trim(),
       key_prefix: draft.key_prefix.trim() || null,
       install_instructions: draft.install_instructions.trim() || null,
+      activate_instructions: draft.activate_instructions.trim() || null,
     } satisfies Omit<DashboardInput<"products.create">, "brand" | "slug">;
     const changes: Omit<DashboardInput<"products.update">, "product"> = {};
     if (product) {
@@ -90,8 +145,8 @@ export function ProductForm(props: ProductFormProps) {
       if (input.key_prefix !== (product.key_prefix?.trim() || null)) {
         changes.key_prefix = input.key_prefix;
       }
-      if (input.install_instructions !== (product.install_instructions?.trim() || null)) {
-        changes.install_instructions = input.install_instructions;
+      for (const field of instructionFields) {
+        if (input[field] !== (product[field]?.trim() || null)) changes[field] = input[field];
       }
     }
 
@@ -105,6 +160,9 @@ export function ProductForm(props: ProductFormProps) {
     }
     if (submitted.key_prefix && !keyPrefixPattern.test(submitted.key_prefix)) {
       errors.key_prefix = "Use 2 to 8 capital letters or digits, starting with a letter.";
+    }
+    for (const field of instructionFields) {
+      if ((submitted[field]?.length ?? 0) > 2000) errors[field] = "Use 2,000 characters or fewer.";
     }
     setFieldErrors(errors);
     setError(null);
@@ -134,7 +192,7 @@ export function ProductForm(props: ProductFormProps) {
     else onClose();
   }
 
-  function field(name: Exclude<ProductField, "install_instructions">, label: string, help: string) {
+  function field(name: keyof typeof maxLengths, label: string, help: string) {
     return (
       <Field label={label} help={help} error={fieldErrors[name]}>
         {(attrs) => (
@@ -197,24 +255,94 @@ export function ProductForm(props: ProductFormProps) {
         "Key prefix",
         "New license keys start with it. Leave empty to start them with OK.",
       )}
-      <Field
-        label="Installation instructions"
-        help="Buyers see this after they buy. Leave empty to show: Unzip the download and follow the product's installation instructions."
+      <fieldset
+        className="grid min-w-0 gap-4 border-t border-border pt-4"
+        ref={instructionsSection}
+        tabIndex={-1}
+        data-autofocus={editing?.focus === "instructions" || undefined}
       >
-        {(attrs) => (
-          <textarea
-            {...attrs}
-            name="install_instructions"
-            rows={4}
-            maxLength={maxLengths.install_instructions}
-            className={nativeSelectClass}
-            data-autofocus={editing?.focus === "install_instructions" || undefined}
-            value={draft.install_instructions}
-            readOnly={busy}
-            onChange={(event) => change("install_instructions", event.target.value)}
-          />
+        <legend className="pr-2 font-medium">Buyer instructions</legend>
+        <Field label="Template">
+          {(attrs) => (
+            <select
+              {...attrs}
+              className={nativeSelectClass}
+              value={template?.name ?? ""}
+              disabled={busy || !canWrite || !InstructionEditor}
+              ref={templateInput}
+              onChange={(event) => {
+                const starter = instructionTemplates.find(
+                  (item) => item.name === event.target.value,
+                );
+                if (!starter) return;
+                setTemplate({
+                  name: starter.name,
+                  previous: {
+                    install_instructions: draft.install_instructions,
+                    activate_instructions: draft.activate_instructions,
+                  },
+                });
+                fillInstructions({
+                  install_instructions: starter.install,
+                  activate_instructions: starter.activate,
+                });
+              }}
+            >
+              <option value="" disabled>
+                Choose what you sell…
+              </option>
+              {instructionTemplates.map(({ name }) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {template && (
+          <div className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
+            <span role="status">Filled from {template.name}.</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy || !canWrite}
+              onClick={() => {
+                fillInstructions(template.previous);
+                setTemplate(null);
+              }}
+            >
+              Undo
+            </Button>
+          </div>
         )}
-      </Field>
+        {InstructionEditor ? (
+          <>
+            <InstructionEditor
+              label="Install"
+              help="Leave empty to skip the step."
+              error={fieldErrors.install_instructions}
+              value={draft.install_instructions}
+              onChange={(value) => change("install_instructions", value)}
+              readOnly={busy || !canWrite}
+            />
+            <InstructionEditor
+              label="Activate"
+              help="Leave empty when the product needs no key. The key still shows in the account."
+              error={fieldErrors.activate_instructions}
+              value={draft.activate_instructions}
+              onChange={(value) => change("activate_instructions", value)}
+              readOnly={busy || !canWrite}
+            />
+          </>
+        ) : editorLoad.kind === "failed" ? (
+          <p className="ok-error" role="alert">
+            The instruction editor did not load. Reload the page to edit instructions.
+          </p>
+        ) : (
+          <p className="text-[13px] text-muted" role="status">
+            Loading instructions…
+          </p>
+        )}
+      </fieldset>
     </div>
   );
 

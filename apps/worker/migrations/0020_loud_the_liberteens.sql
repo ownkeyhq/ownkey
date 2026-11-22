@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `activate_instructions` text;

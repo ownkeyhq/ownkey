@@ -11,7 +11,7 @@ export type AccountAccess =
   | { kind: "browser"; parentOrigin: string; sessionId: string }
   | { kind: "bearer"; token: string };
 
-type PurchaseProduct = { name: string; install_instructions: string | null };
+type PurchaseProduct = Omit<License["product"], "id">;
 export type PurchaseLink = {
   product: PurchaseProduct;
   reference: string;

@@ -109,7 +109,12 @@ export function Activations({
             )}
           </li>
         ))}
-        {rows.length === 0 && <li className="list-row small muted">No {noun}s yet.</li>}
+        {rows.length === 0 && (
+          <li className="list-row small muted">
+            No {noun}s yet.
+            {license.product.activate_html && ` A ${noun} appears here after you activate the key.`}
+          </li>
+        )}
         {rows.length > 10 && (
           <li className="list-row">
             <button

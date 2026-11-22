@@ -124,7 +124,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a product's name, key prefix or installation instructions. */
+        /** Change a product's name, key prefix, or buyer instructions. */
         patch: operations["products.update"];
         trace?: never;
     };
@@ -1960,6 +1960,7 @@ export interface operations {
                             name: string;
                             key_prefix: string | null;
                             install_instructions: string | null;
+                            activate_instructions: string | null;
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -1998,6 +1999,7 @@ export interface operations {
                     name: string;
                     key_prefix?: string | null;
                     install_instructions?: string | null;
+                    activate_instructions?: string | null;
                 };
             };
         };
@@ -2015,6 +2017,7 @@ export interface operations {
                         name: string;
                         key_prefix: string | null;
                         install_instructions: string | null;
+                        activate_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2060,6 +2063,7 @@ export interface operations {
                         name: string;
                         key_prefix: string | null;
                         install_instructions: string | null;
+                        activate_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2096,6 +2100,7 @@ export interface operations {
                     name?: string;
                     key_prefix?: string | null;
                     install_instructions?: string | null;
+                    activate_instructions?: string | null;
                 };
             };
         };
@@ -2113,6 +2118,7 @@ export interface operations {
                         name: string;
                         key_prefix: string | null;
                         install_instructions: string | null;
+                        activate_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -6684,6 +6690,9 @@ export interface operations {
                                 id: string;
                                 name: string;
                                 install_instructions: string | null;
+                                activate_instructions: string | null;
+                                install_html: string | null;
+                                activate_html: string | null;
                             };
                             plan: {
                                 id: string;

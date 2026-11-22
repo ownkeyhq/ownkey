@@ -26,7 +26,14 @@ const zip = Uint8Array.from(
   (byte) => byte.charCodeAt(0),
 );
 const buyer = "buyer@example.test";
-const instructions = "Unpack the ZIP.\nActivate the plugin.";
+const instructions = "- Unpack the **ZIP**.\n- Restart the plugin.";
+const activation = "Paste the *key*.";
+const instructionOutput = {
+  install_instructions: instructions,
+  activate_instructions: activation,
+  install_html: "<ul><li>Unpack the <strong>ZIP</strong>.</li><li>Restart the plugin.</li></ul>",
+  activate_html: "<p>Paste the <em>key</em>.</p>",
+};
 let world: PolarWorld;
 let queued: MailMessage[];
 let send: ReturnType<typeof captureMail>;
@@ -70,6 +77,7 @@ beforeEach(async () => {
         name: "Ghost Kit Pro",
         key_prefix: "GK",
         install_instructions: instructions,
+        activate_instructions: activation,
       })
     ).status,
   ).toBe(200);
@@ -325,7 +333,8 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
       "",
       "Next steps",
       "1. Download the file with the button above.",
-      `2. ${instructions}`,
+      `2. Install\n${instructions}`,
+      `3. Activate\n${activation}`,
       "",
       `The download link works for one hour. After that, sign in to your account at ${accountLabel} with this email.`,
       "",
@@ -343,7 +352,8 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
   expect(message.html).toContain('bgcolor="#2e1645"');
   expect(message.html?.replaceAll("<wbr>", "")).toContain(license.key);
   expect(message.html).toContain(">Download Ghost Kit Pro</a>");
-  expect(message.html).toContain("<li>Unpack the ZIP.<br>Activate the plugin.</li>");
+  expect(message.html).toContain("<li>Unpack the <strong>ZIP</strong>.</li>");
+  expect(message.html).toContain("Paste the <em>key</em>.</p>");
   expect(link.origin + link.pathname + link.search).toBe(destination);
   expect([...params.keys()]).toEqual(["ownkey_purchase"]);
   expect(link.href).not.toContain(license.key);
@@ -358,7 +368,7 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
     status: 200,
     body: {
       purchase: {
-        product: { name: "Ghost Kit Pro", install_instructions: instructions },
+        product: { name: "Ghost Kit Pro", ...instructionOutput },
         reference,
         state: "ready",
         download_url: downloadUrl,
@@ -442,6 +452,12 @@ it("recovers the exact expired purchase through normal sign-in and excludes othe
   expect((await exchange(code)).status).toBe(401);
   const token = signedIn.body.token;
   const ordinary = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+  expect(ordinary.body.licenses).toContainEqual(
+    expect.objectContaining({
+      id: purchase.license.id,
+      product: expect.objectContaining(instructionOutput),
+    }),
+  );
   expect(ordinary.body.licenses.map((row: { id: string }) => row.id)).toEqual(
     expect.arrayContaining([purchase.license.id, otherLicense.license.id]),
   );
@@ -454,7 +470,7 @@ it("recovers the exact expired purchase through normal sign-in and excludes othe
           id: purchase.license.id,
           key: purchase.license.key,
           downloadable: true,
-          product: { name: "Ghost Kit Pro", install_instructions: instructions },
+          product: { name: "Ghost Kit Pro", ...instructionOutput },
         },
       },
     });

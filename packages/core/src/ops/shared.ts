@@ -75,37 +75,59 @@ export const productColumns = {
   updatedAt: products.updatedAt,
 };
 
-export function isMissingInstallInstructionsColumn(error: unknown) {
-  const messages = [
-    "table products has no column named install_instructions",
-    "no such column: products.install_instructions",
-    "no such column: install_instructions",
-  ];
+const instructionColumns = {
+  installInstructions: products.installInstructions,
+  activateInstructions: products.activateInstructions,
+};
+type InstructionColumn = keyof typeof instructionColumns;
+
+export function missingInstructionColumn(error: unknown): InstructionColumn | undefined {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     const message = cause.message
       .replace(/^D1_ERROR: /, "")
       .replace(/(?: at offset \d+)?(?:: SQLITE_ERROR)?$/, "");
-    if (messages.includes(message)) return true;
+    for (const field of ["installInstructions", "activateInstructions"] as const) {
+      const { name } = instructionColumns[field];
+      if (
+        message === `table products has no column named ${name}` ||
+        message === `no such column: products.${name}` ||
+        message === `no such column: ${name}`
+      ) {
+        return field;
+      }
+    }
   }
-  return false;
 }
 
 export async function withProductInstructions<T>(
-  query: (column: SQL<string | null>) => PromiseLike<T>,
+  query: (columns: Record<InstructionColumn, SQL<string | null>>) => PromiseLike<T>,
 ): Promise<T> {
-  try {
-    // SQLite can treat an unqualified missing quoted column as a string literal.
-    return await query(sql`${products}.${sql.identifier(products.installInstructions.name)}`);
-  } catch (error) {
-    if (!isMissingInstallInstructionsColumn(error)) throw error;
-    return query(sql<null>`null`);
+  // SQLite can treat an unqualified missing quoted column as a string literal.
+  const columns = {
+    installInstructions: sql<
+      string | null
+    >`${products}.${sql.identifier(products.installInstructions.name)}`,
+    activateInstructions: sql<
+      string | null
+    >`${products}.${sql.identifier(products.activateInstructions.name)}`,
+  };
+  const missing = new Set<InstructionColumn>();
+  for (;;) {
+    try {
+      return await query(columns);
+    } catch (error) {
+      const field = missingInstructionColumn(error);
+      if (!field || missing.has(field)) throw error;
+      missing.add(field);
+      columns[field] = sql`null`;
+    }
   }
 }
 
 export async function findProduct(ctx: OpContext, productRef: string) {
-  const [row] = await withProductInstructions((installInstructions) =>
+  const [row] = await withProductInstructions((instructions) =>
     ctx.db
-      .select({ ...productColumns, installInstructions })
+      .select({ ...productColumns, ...instructions })
       .from(products)
       .where(
         and(

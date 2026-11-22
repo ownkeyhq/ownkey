@@ -1,3 +1,4 @@
+import { instructionText } from "@ownkey/core/instruction-text";
 import type { ReactNode } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
@@ -97,12 +98,25 @@ function Overview({ product }: { product: Output<"products.get"> }) {
             ),
           ),
           row(
-            "Installation instructions",
-            "install_instructions",
-            product.install_instructions ? (
-              <span className="whitespace-pre-line">{product.install_instructions}</span>
+            "Buyer instructions",
+            "instructions",
+            product.install_instructions?.trim() || product.activate_instructions?.trim() ? (
+              <div className="grid gap-2">
+                {product.install_instructions?.trim() && (
+                  <p className="whitespace-pre-line">
+                    <span className="font-medium">Install</span>{" "}
+                    {instructionText(product.install_instructions)}
+                  </p>
+                )}
+                {product.activate_instructions?.trim() && (
+                  <p className="whitespace-pre-line">
+                    <span className="font-medium">Activate</span>{" "}
+                    {instructionText(product.activate_instructions)}
+                  </p>
+                )}
+              </div>
             ) : (
-              <span className="text-muted">Not set. Buyers see the default text.</span>
+              <span className="text-muted">Not set</span>
             ),
           ),
           { label: "Brand", value: brand?.name ?? (brands.data ? "Unknown brand" : "Loading…") },

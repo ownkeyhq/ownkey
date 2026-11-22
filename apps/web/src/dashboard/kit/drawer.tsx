@@ -99,7 +99,14 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, bu
           ref={panel}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
-            if (dismissalBlocked || event.repeat) event.preventDefault();
+            if (
+              dismissalBlocked ||
+              event.repeat ||
+              (event.target instanceof HTMLElement &&
+                event.target.closest("[data-drawer-handles-escape]"))
+            ) {
+              event.preventDefault();
+            }
           }}
           onInteractOutside={(event) => {
             if (dismissalBlocked) event.preventDefault();

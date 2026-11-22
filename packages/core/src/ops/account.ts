@@ -39,6 +39,7 @@ import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
 import { log } from "../log";
 import { customerPortalUrl } from "../providers/polar/adapter";
+import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import { lemonSqueezyFor, polarFor } from "./connections";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
@@ -91,7 +92,7 @@ const accountLicenseOut = z.object({
   product: z.object({
     id: z.string(),
     name: z.string(),
-    install_instructions: z.string().nullable(),
+    ...buyerInstructionsOut,
   }),
   plan: z.object({
     id: z.string(),
@@ -363,7 +364,7 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
-      const rows = await withProductInstructions((installInstructions) =>
+      const rows = await withProductInstructions((instructions) =>
         ctx.db
           .select({
             license: licenses,
@@ -375,7 +376,7 @@ export const accountOps = [
             product: {
               id: products.id,
               name: products.name,
-              install_instructions: installInstructions,
+              ...instructions,
             },
           })
           .from(licenses)
@@ -448,7 +449,11 @@ export const accountOps = [
         out.push({
           id: license.id,
           key: license.key,
-          product,
+          product: {
+            id: product.id,
+            name: product.name,
+            ...buyerInstructions(product),
+          },
           plan: {
             id: plan.id,
             name: plan.name,

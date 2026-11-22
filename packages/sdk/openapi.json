@@ -1653,6 +1653,12 @@
                               "null"
                             ]
                           },
+                          "activate_instructions": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -1667,6 +1673,7 @@
                           "name",
                           "key_prefix",
                           "install_instructions",
+                          "activate_instructions",
                           "created_at",
                           "updated_at"
                         ],
@@ -1767,6 +1774,17 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "activate_instructions": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1810,6 +1828,12 @@
                         "null"
                       ]
                     },
+                    "activate_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -1824,6 +1848,7 @@
                     "name",
                     "key_prefix",
                     "install_instructions",
+                    "activate_instructions",
                     "created_at",
                     "updated_at"
                   ],
@@ -1918,6 +1943,12 @@
                         "null"
                       ]
                     },
+                    "activate_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -1932,6 +1963,7 @@
                     "name",
                     "key_prefix",
                     "install_instructions",
+                    "activate_instructions",
                     "created_at",
                     "updated_at"
                   ],
@@ -1974,7 +2006,7 @@
       },
       "patch": {
         "operationId": "products.update",
-        "summary": "Change a product's name, key prefix or installation instructions.",
+        "summary": "Change a product's name, key prefix, or buyer instructions.",
         "tags": [
           "products"
         ],
@@ -2025,6 +2057,17 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "activate_instructions": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": []
@@ -2064,6 +2107,12 @@
                         "null"
                       ]
                     },
+                    "activate_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2078,6 +2127,7 @@
                     "name",
                     "key_prefix",
                     "install_instructions",
+                    "activate_instructions",
                     "created_at",
                     "updated_at"
                   ],
@@ -16198,12 +16248,33 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "activate_instructions": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "install_html": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "activate_html": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "id",
                               "name",
-                              "install_instructions"
+                              "install_instructions",
+                              "activate_instructions",
+                              "install_html",
+                              "activate_html"
                             ],
                             "additionalProperties": false
                           },

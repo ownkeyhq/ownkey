@@ -3,15 +3,13 @@ import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
 import { type AccountAccess, api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
+import { InstructionText } from "./InstructionText.tsx";
 
 type Load =
   | { kind: "loading" }
   | { kind: "failed" }
   | { kind: "link"; purchase: PurchaseLink | null }
   | { kind: "license"; purchase: PurchaseLicense | null };
-
-const genericInstructions =
-  "Unzip the download and follow the product's installation instructions.";
 
 export function PurchaseView({
   brand,
@@ -152,8 +150,9 @@ export function PurchaseView({
     );
   }
 
+  const { install_html: install, activate_html: activate } = product;
   const showInstall =
-    available && (bundle === null || bundle.some((file) => file.source === "included"));
+    install && available && (bundle === null || bundle.some((file) => file.source === "included"));
   return (
     <section className="account-view">
       <div className="section-stack">
@@ -229,9 +228,7 @@ export function PurchaseView({
             </span>
             <div>
               <h3>Install</h3>
-              <p className="muted step-text">
-                {product.install_instructions || genericInstructions}
-              </p>
+              <InstructionText html={install} />
             </div>
           </li>
         )}
@@ -240,7 +237,8 @@ export function PurchaseView({
             {showInstall ? 3 : 2}
           </span>
           <div>
-            <h3>License key</h3>
+            <h3>{activate ? "Activate" : "License key"}</h3>
+            {activate && <InstructionText html={activate} />}
             {load.kind === "license" ? (
               <div className="keybox">
                 <span className="mono">{load.purchase.key}</span>

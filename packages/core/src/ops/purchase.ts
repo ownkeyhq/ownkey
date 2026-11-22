@@ -5,12 +5,13 @@ import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../a
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
 import { checkouts, connections } from "../db/schema";
 import { checkDownload } from "../downloads/access";
+import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
 import { createRegistry, defineOp, Refusal } from "./registry";
 import { ref } from "./shared";
 
 const purchaseInput = z.object({ brand: ref("brand"), scope: z.string().max(600) });
-const product = z.object({ name: z.string(), install_instructions: z.string().nullable() });
+const product = z.object({ name: z.string(), ...buyerInstructionsOut });
 const linkState = z.enum(["ready", "expired", "unavailable"]);
 const checkoutStatus = z.object({ state: z.enum(["processing", "paid", "unavailable"]) });
 
@@ -119,7 +120,7 @@ export const purchaseRegistry = createRegistry([
             : "unavailable";
       return {
         purchase: {
-          product: { name: row.name, install_instructions: row.installInstructions },
+          product: { name: row.name, ...buyerInstructions(row) },
           reference: scope.reference,
           state,
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
@@ -165,7 +166,7 @@ export const purchaseRegistry = createRegistry([
           : bundle.length > 0;
       return {
         purchase: {
-          product: { name: row.name, install_instructions: row.installInstructions },
+          product: { name: row.name, ...buyerInstructions(row) },
           id: row.license.id,
           key: row.license.key,
           downloadable,

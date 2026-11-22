@@ -150,6 +150,7 @@ export const products = sqliteTable(
     name: text("name").notNull(),
     keyPrefix: text("key_prefix"),
     installInstructions: text("install_instructions"),
+    activateInstructions: text("activate_instructions"),
   },
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );

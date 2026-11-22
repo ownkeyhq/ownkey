@@ -7,7 +7,7 @@ import {
   definedOnly,
   findBrand,
   findProduct,
-  isMissingInstallInstructionsColumn,
+  missingInstructionColumn,
   nowIso,
   productColumns,
   ref,
@@ -20,13 +20,21 @@ import {
 const keyPrefix = z
   .string()
   .regex(/^[A-Z][A-Z0-9]{1,7}$/, "2 to 8 upper-case letters or digits, starting with a letter");
-const installInstructionsInput = z.string().trim().max(2000).nullable().optional();
+const instructionsInput = z.string().trim().max(2000).nullable().optional();
 
 function rethrowProductWriteError(error: unknown): never {
-  if (isMissingInstallInstructionsColumn(error)) {
+  const missing = missingInstructionColumn(error);
+  if (missing === "installInstructions") {
     throw new Refusal(
       "install_instructions_unavailable",
       "Installation instructions are temporarily unavailable",
+      503,
+    );
+  }
+  if (missing === "activateInstructions") {
+    throw new Refusal(
+      "activate_instructions_unavailable",
+      "Activation instructions are temporarily unavailable",
       503,
     );
   }
@@ -40,6 +48,7 @@ const productOut = z.object({
   name: z.string(),
   key_prefix: z.string().nullable(),
   install_instructions: z.string().nullable(),
+  activate_instructions: z.string().nullable(),
   ...timestamps,
 });
 
@@ -51,6 +60,7 @@ function toProduct(row: Awaited<ReturnType<typeof findProduct>>): z.input<typeof
     name: row.name,
     key_prefix: row.keyPrefix,
     install_instructions: row.installInstructions,
+    activate_instructions: row.activateInstructions,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -66,9 +76,9 @@ export const productOps = [
     http: { method: "GET", path: "/v1/products" },
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
-      const rows = await withProductInstructions((installInstructions) =>
+      const rows = await withProductInstructions((instructions) =>
         ctx.db
-          .select({ ...productColumns, installInstructions })
+          .select({ ...productColumns, ...instructions })
           .from(products)
           .where(
             and(
@@ -99,21 +109,25 @@ export const productOps = [
       slug,
       name: z.string().min(1).max(120),
       key_prefix: keyPrefix.nullable().optional(),
-      install_instructions: installInstructionsInput,
+      install_instructions: instructionsInput,
+      activate_instructions: instructionsInput,
     }),
     output: productOut,
     http: { method: "POST", path: "/v1/products" },
     handler: async (ctx, input) => {
       const brand = await findBrand(ctx, input.brand);
       const id = newId("prd");
-      const instructions = input.install_instructions;
+      const install = input.install_instructions;
+      const activate = input.activate_instructions || null;
       await unique(
         ctx.db.run(sql`
           INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
-            ${instructions == null ? sql`` : sql`, install_instructions`})
+            ${install == null ? sql`` : sql`, install_instructions`}
+            ${activate === null ? sql`` : sql`, activate_instructions`})
           VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
             ${input.key_prefix ?? null}
-            ${instructions == null ? sql`` : sql`, ${instructions}`})
+            ${install == null ? sql`` : sql`, ${install}`}
+            ${activate === null ? sql`` : sql`, ${activate}`})
         `),
         `A product with slug "${input.slug}" already exists`,
       ).catch(rethrowProductWriteError);
@@ -122,13 +136,14 @@ export const productOps = [
   }),
   defineOp({
     name: "products.update",
-    summary: "Change a product's name, key prefix or installation instructions.",
+    summary: "Change a product's name, key prefix, or buyer instructions.",
     scope: "admin",
     input: z.object({
       product: ref("product"),
       name: z.string().min(1).max(120).optional(),
       key_prefix: keyPrefix.nullable().optional(),
-      install_instructions: installInstructionsInput,
+      install_instructions: instructionsInput,
+      activate_instructions: instructionsInput,
     }),
     output: productOut,
     http: { method: "PATCH", path: "/v1/products/{product}" },
@@ -138,20 +153,23 @@ export const productOps = [
         name: input.name,
         keyPrefix: input.key_prefix,
         installInstructions: input.install_instructions,
+        activateInstructions:
+          input.activate_instructions === undefined
+            ? undefined
+            : input.activate_instructions || null,
       });
-      if (Object.keys(set).length > 0) {
-        const updatedAt = nowIso(ctx);
-        const update = (changes: typeof set) =>
-          ctx.db
-            .update(products)
-            .set({ ...changes, updatedAt })
-            .where(eq(products.id, row.id));
+      const updatedAt = nowIso(ctx);
+      while (Object.keys(set).length > 0) {
         try {
-          await update(set);
+          await ctx.db
+            .update(products)
+            .set({ ...set, updatedAt })
+            .where(eq(products.id, row.id));
+          break;
         } catch (error) {
-          if (set.installInstructions !== null) rethrowProductWriteError(error);
-          if (!isMissingInstallInstructionsColumn(error)) throw error;
-          await update({ name: set.name, keyPrefix: set.keyPrefix });
+          const field = missingInstructionColumn(error);
+          if (!field || set[field] !== null) rethrowProductWriteError(error);
+          delete set[field];
         }
       }
       return toProduct(await findProduct(ctx, row.id));

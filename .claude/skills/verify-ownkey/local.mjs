@@ -89,7 +89,7 @@ function wranglerEnv(config) {
   };
 }
 
-function wrangler(config, args) {
+export function wrangler(config, args) {
   return command(process.execPath, [wranglerBin, ...args, "--env", "staging"], {
     cwd: worker,
     env: wranglerEnv(config),

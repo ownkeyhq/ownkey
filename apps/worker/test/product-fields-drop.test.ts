@@ -93,3 +93,42 @@ it("P-F1: product operations and purchase and account reads survive the legacy c
     body: { purchase: { product: { name: product.name, install_instructions } } },
   });
 });
+
+it("keeps the existing install field readable and writable before the activation migration", async () => {
+  const { seller, brand } = await seedPolarWorld();
+  await env.DB.prepare("ALTER TABLE products DROP COLUMN activate_instructions").run();
+  const created = await api(seller.admin, "POST", "/v1/products", {
+    brand: brand.id,
+    slug: "before-activation-migration",
+    name: "Fixture",
+    install_instructions: "Unpack the ZIP.",
+    activate_instructions: " ",
+  });
+  expect(created).toMatchObject({
+    status: 200,
+    body: { install_instructions: "Unpack the ZIP.", activate_instructions: null },
+  });
+  const product = `/v1/products/${created.body.id}`;
+  expect(
+    await api(seller.admin, "PATCH", product, {
+      install_instructions: "Open the ZIP.",
+      activate_instructions: null,
+    }),
+  ).toMatchObject({
+    status: 200,
+    body: { install_instructions: "Open the ZIP.", activate_instructions: null },
+  });
+  expect(
+    await api(seller.admin, "PATCH", product, {
+      install_instructions: "This write must be atomic.",
+      activate_instructions: "Paste the key.",
+    }),
+  ).toMatchObject({
+    status: 503,
+    body: { error: { code: "activate_instructions_unavailable" } },
+  });
+  expect(await api(seller.read, "GET", product)).toMatchObject({
+    status: 200,
+    body: { install_instructions: "Open the ZIP.", activate_instructions: null },
+  });
+});

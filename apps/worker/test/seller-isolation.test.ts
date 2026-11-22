@@ -371,8 +371,14 @@ describe("seller isolation", () => {
         b.product.id,
         "--install-instructions",
         "Install Seller B",
+        "--activate-instructions",
+        "Activate **Seller B**",
       ),
-    ).toMatchObject({ id: b.product.id, install_instructions: "Install Seller B" });
+    ).toMatchObject({
+      id: b.product.id,
+      install_instructions: "Install Seller B",
+      activate_instructions: "Activate **Seller B**",
+    });
     expect(
       await b.dashboard("licenses.setLimit", {
         license: b.license,
@@ -388,9 +394,9 @@ describe("seller isolation", () => {
       env.DB.prepare("SELECT id, price_amount FROM plans WHERE seller_id = ?").bind(
         b.seller.sellerId,
       ),
-      env.DB.prepare("SELECT id, install_instructions FROM products WHERE seller_id = ?").bind(
-        b.seller.sellerId,
-      ),
+      env.DB.prepare(
+        "SELECT id, install_instructions, activate_instructions FROM products WHERE seller_id = ?",
+      ).bind(b.seller.sellerId),
       env.DB.prepare("SELECT id, activation_limit FROM licenses WHERE seller_id = ?").bind(
         b.seller.sellerId,
       ),
@@ -398,7 +404,13 @@ describe("seller isolation", () => {
     expect(saved.map(({ results }) => results)).toEqual([
       [{ id: b.brand.id, from_name: "Seller B" }],
       [{ id: b.plan.id, price_amount: 5900 }],
-      [{ id: b.product.id, install_instructions: "Install Seller B" }],
+      [
+        {
+          id: b.product.id,
+          install_instructions: "Install Seller B",
+          activate_instructions: "Activate **Seller B**",
+        },
+      ],
       [{ id: b.license, activation_limit: 3 }],
     ]);
   });
@@ -479,6 +491,9 @@ describe("public WordPress and customer account", () => {
               id: tenant.product.id,
               name: tenant.product.name,
               install_instructions: tenant === b ? "Install Seller B" : null,
+              activate_instructions: tenant === b ? "Activate **Seller B**" : null,
+              install_html: tenant === b ? "<p>Install Seller B</p>" : null,
+              activate_html: tenant === b ? "<p>Activate <strong>Seller B</strong></p>" : null,
             },
             latest_version: tenant.version,
             sites: expect.arrayContaining([

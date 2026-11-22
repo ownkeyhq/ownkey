@@ -105,7 +105,7 @@ describe("products and plans", () => {
     });
   });
 
-  it("trims and clears installation instructions and ignores legacy product fields", async () => {
+  it("trims and clears buyer instructions and ignores legacy product fields", async () => {
     const path = "/v1/products";
     const created = await api(seller.admin, "POST", path, {
       brand: "ghost-kit",
@@ -114,10 +114,14 @@ describe("products and plans", () => {
       kind: "plugin",
       wp_slug: "legacy-fixture",
       install_instructions: "  Unpack the ZIP.\nRestart the app.  ",
+      activate_instructions: "  Paste the **key**.  ",
     });
     expect(created).toMatchObject({
       status: 200,
-      body: { install_instructions: "Unpack the ZIP.\nRestart the app." },
+      body: {
+        install_instructions: "Unpack the ZIP.\nRestart the app.",
+        activate_instructions: "Paste the **key**.",
+      },
     });
     expect(created.body).not.toHaveProperty("kind");
     expect(created.body).not.toHaveProperty("wp_slug");
@@ -127,19 +131,38 @@ describe("products and plans", () => {
 
     const atLimit = "a".repeat(2000);
     expect(
-      await api(seller.admin, "PATCH", product, { install_instructions: ` ${atLimit} ` }),
-    ).toMatchObject({ status: 200, body: { install_instructions: atLimit } });
+      await api(seller.admin, "PATCH", product, {
+        install_instructions: ` ${atLimit} `,
+        activate_instructions: ` ${atLimit} `,
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: { install_instructions: atLimit, activate_instructions: atLimit },
+    });
     expect(
       await api(seller.admin, "PATCH", product, { install_instructions: `${atLimit}a` }),
     ).toMatchObject({ status: 400 });
+    expect(
+      await api(seller.admin, "PATCH", product, { activate_instructions: `${atLimit}a` }),
+    ).toMatchObject({ status: 400 });
     const list = await api(seller.read, "GET", path);
     expect(list.body.products).toContainEqual(
-      expect.objectContaining({ id: created.body.id, install_instructions: atLimit }),
+      expect.objectContaining({
+        id: created.body.id,
+        install_instructions: atLimit,
+        activate_instructions: atLimit,
+      }),
     );
 
-    expect(await api(seller.admin, "PATCH", product, { install_instructions: null })).toMatchObject(
-      { status: 200, body: { install_instructions: null } },
-    );
+    expect(
+      await api(seller.admin, "PATCH", product, {
+        install_instructions: null,
+        activate_instructions: " ",
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: { install_instructions: null, activate_instructions: null },
+    });
   });
 
   it("refuses a price without a currency and a second product on a single plan", async () => {
