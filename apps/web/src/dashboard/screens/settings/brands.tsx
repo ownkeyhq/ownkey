@@ -195,7 +195,11 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
       <Section title="Email">
         <Rows
           items={[
-            row("Sender name", "from_name", brand.from_name),
+            row(
+              "Sender name",
+              "from_name",
+              brand.from_name ?? <span className="text-muted">{brand.name} (brand name)</span>,
+            ),
             row("Reply-to address", "from_email", brand.from_email),
           ]}
         />
