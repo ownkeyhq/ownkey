@@ -55,7 +55,8 @@ has its own ports and data. The background Worker log is in the verification tem
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
-  Other licenses represent past-due, expired, disabled, and lifetime cases. A renewable
+  Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
+  has an active Polar subscription that will charge. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Activity includes two processed, two failed, and one pending provider event, and two open
   match items and one resolved item. The open items can be linked from a stored Polar migration

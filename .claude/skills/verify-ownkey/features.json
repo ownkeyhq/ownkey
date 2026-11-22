@@ -429,9 +429,9 @@
     {
       "id": "license-renewal-active",
       "title": "Explain why the active license cannot have a renewal link",
-      "path": "/licenses?id=lic_verify01",
+      "path": "/licenses?id=lic_verifymany12",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses\\?id=lic_verifymany12$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"

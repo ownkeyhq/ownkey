@@ -345,6 +345,7 @@ function fixtures() {
   for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [
     ["sub_verifyactive", license, lemon, "active", 9900, "USD", day(330)],
     ["sub_verifypastdue", "lic_verify03", paddle, "past_due", 1500, "EUR", day(-2)],
+    ["sub_verifycharging", "lic_verifymany12", polar, "active", 1900, "USD", day(42)],
   ]) {
     owned("subscriptions", id, {
       license_id,
