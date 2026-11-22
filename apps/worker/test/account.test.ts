@@ -366,6 +366,18 @@ describe("the customer account", () => {
         payments: [{ ...payment, kind: "new", provider: "polar", refunded_amount: 123 }],
       });
       expect(res.body.licenses[0].payments).toHaveLength(1);
+      await env.DB.prepare(
+        "ALTER TABLE historical_paddle_adjustments RENAME TO account_test_archive",
+      ).run();
+      try {
+        const beforeArchive = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+        expect(beforeArchive.status).toBe(200);
+        expect(beforeArchive.body).toEqual(res.body);
+      } finally {
+        await env.DB.prepare(
+          "ALTER TABLE account_test_archive RENAME TO historical_paddle_adjustments",
+        ).run();
+      }
     } finally {
       await env.DB.prepare("DELETE FROM refunds WHERE id = 'ref_buyer_partial'").run();
     }

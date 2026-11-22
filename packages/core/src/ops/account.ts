@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableName, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { publicBrand, signInTarget } from "../account/brand";
 import {
@@ -195,7 +195,19 @@ function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveS
 
 const machineActivation = eq(activations.kind, "machine");
 
-function customerPayments(ctx: OpContext, owner: string, licenseIds: string[]) {
+function customerPayments(
+  ctx: OpContext,
+  owner: string,
+  licenseIds: string[],
+  historyAvailable: boolean,
+) {
+  const archived = historyAvailable
+    ? sql`coalesce((SELECT sum(${historicalPaddleAdjustments.amount})
+        FROM ${historicalPaddleAdjustments}
+        WHERE ${historicalPaddleAdjustments.paymentId} = ${payments.id}
+          AND ${historicalPaddleAdjustments.sellerId} = ${payments.sellerId}
+          AND ${historicalPaddleAdjustments.currency} = ${payments.currency}), 0)`
+    : sql`0`;
   return ctx.db
     .select({
       licenseId: payments.licenseId,
@@ -211,11 +223,7 @@ function customerPayments(ctx: OpContext, owner: string, licenseIds: string[]) {
           WHERE ${refunds.paymentId} = ${payments.id}
             AND ${refunds.sellerId} = ${payments.sellerId}
             AND ${refunds.currency} = ${payments.currency}), 0)
-        + coalesce((SELECT sum(${historicalPaddleAdjustments.amount})
-          FROM ${historicalPaddleAdjustments}
-          WHERE ${historicalPaddleAdjustments.paymentId} = ${payments.id}
-            AND ${historicalPaddleAdjustments.sellerId} = ${payments.sellerId}
-            AND ${historicalPaddleAdjustments.currency} = ${payments.currency}), 0)
+        + ${archived}
       )`.mapWith(Number),
     })
     .from(payments)
@@ -360,6 +368,10 @@ export const accountOps = [
           .select({
             license: licenses,
             plan: plans,
+            historyAvailable: sql<boolean>`exists (
+              SELECT 1 FROM sqlite_master
+              WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
+            )`.mapWith(Boolean),
             product: {
               id: products.id,
               name: products.name,
@@ -379,7 +391,8 @@ export const accountOps = [
           .orderBy(asc(licenses.createdAt), asc(licenses.id)),
       );
       const buyer = { email: customer.email, name: customer.name };
-      if (rows.length === 0) return { customer: buyer, licenses: [] };
+      const [first] = rows;
+      if (!first) return { customer: buyer, licenses: [] };
 
       const ids = rows.map(({ license }) => license.id);
       const active = and(
@@ -411,7 +424,7 @@ export const accountOps = [
           .from(activations)
           .where(and(active, machineActivation))
           .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
-        customerPayments(ctx, customer.id, ids),
+        customerPayments(ctx, customer.id, ids, first.historyAvailable),
       ]);
       const now = ctx.now();
       const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
