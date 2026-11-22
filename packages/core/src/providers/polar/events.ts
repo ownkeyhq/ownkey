@@ -129,6 +129,7 @@ interface PlanRef {
   renewalAmount: number | null;
   currency: string | null;
   interval: "month" | "year" | null;
+  intervalCount: number;
   supportInterval: "month" | "year" | null;
   supportIntervalCount: number | null;
 }
@@ -144,6 +145,7 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
       renewalAmount: plans.renewalAmount,
       currency: plans.currency,
       interval: plans.interval,
+      intervalCount: plans.intervalCount,
       supportInterval: plans.supportInterval,
       supportIntervalCount: plans.supportIntervalCount,
     })
@@ -578,6 +580,37 @@ async function orderPaid(
     order,
     moneyColumns ? await checkoutTaxBehavior(ctx, connection, order) : null,
   );
+  const sub = order.subscription;
+  if (cycle && sub && sub.id === order.subscription_id && sub.product_id === order.product_id) {
+    out.push(
+      ...(await planChangeRecords(
+        s,
+        {
+          subscriptionId: sub.id,
+          at: snapshotTime(sub),
+          acceptAtSameTime: firstPlanUpdateAt(s, sub),
+        },
+        `Polar product ${sub.product_id}`,
+        async (currentPlanId) => {
+          const next = await planOfPolarProduct(
+            ctx,
+            connection.id,
+            sub.product_id,
+            currentPlanId,
+          ).catch((error: unknown) => {
+            if (!(error instanceof UnmappedPlanError)) throw error;
+            return null;
+          });
+          if (!next || next.interval === null || next.id === currentPlanId) return undefined;
+          const current = await planRef(ctx, eq(plans.id, currentPlanId));
+          return current &&
+            (next.interval !== current.interval || next.intervalCount !== current.intervalCount)
+            ? next
+            : undefined;
+        },
+      )),
+    );
+  }
   out.push(
     insertPayment(
       s.d1,

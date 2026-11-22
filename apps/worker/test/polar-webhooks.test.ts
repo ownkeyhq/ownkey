@@ -976,6 +976,111 @@ describe("a new purchase on Polar", () => {
 });
 
 describe("renewals on Polar", () => {
+  it.each([
+    ["month", "year", "2028-02-29T10:00:00.000Z", "2029-02-28T10:00:00.000Z"],
+    ["year", "month", "2029-01-31T10:00:00.000Z", "2029-02-28T10:00:00.000Z"],
+  ] as const)(
+    "aligns the next charge after a %s-to-%s renewal arrives before the plan update",
+    async (from, to, oldEnd, due) => {
+      const id = ids();
+      const monthlyProduct = `prod-cycle-month-${id.sub}`;
+      const annualProduct = "prod-personal-1";
+      const monthly = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Monthly cycle",
+        activation_limit: 5,
+        interval: "month",
+        price_amount: 1000,
+        renewal_amount: 900,
+        currency: "USD",
+      });
+      expect(monthly.status, monthly.text).toBe(200);
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${monthly.body.id}/provider-prices`, {
+          connection_id: world.connection,
+          kind: "new",
+          amount: 1000,
+          currency: "USD",
+          interval: "month",
+          interval_count: 1,
+          external_product_id: monthlyProduct,
+          external_price_id: `price-${monthlyProduct}`,
+        }),
+      ).toMatchObject({ status: 200 });
+      const purchasedAt = "2028-01-31T10:00:00Z";
+      const oldProduct = from === "month" ? monthlyProduct : annualProduct;
+      const sub = {
+        ...subscription(id.sub, {
+          product: oldProduct,
+          modifiedAt: purchasedAt,
+          periodEnd: oldEnd,
+        }),
+        recurring_interval: from,
+      };
+      await deliverPolar(
+        world.connection,
+        event(
+          "order.paid",
+          order(id.order, {
+            subscription: sub,
+            product: oldProduct,
+            email: id.email,
+            customerId: id.order,
+            createdAt: purchasedAt,
+          }),
+        ),
+      );
+      const before = await licenseOfOrder(world.seller.sellerId, id.order);
+      expect(before.paid_until).toBe(oldEnd);
+      const product = to === "month" ? monthlyProduct : annualProduct;
+      const paidAt = "2028-02-01T10:00:00Z";
+      const changed = {
+        ...sub,
+        product_id: product,
+        recurring_interval: to,
+        modified_at: paidAt,
+        current_period_end: addInterval(paidAt, to, 1),
+      };
+      providers.subs.set(sub.id, changed);
+      providers.calls.length = 0;
+      const paid = event(
+        "order.paid",
+        order(`${id.order}_changed`, {
+          subscription: changed,
+          product,
+          reason: "subscription_cycle",
+          email: id.email,
+          customerId: id.order,
+          createdAt: paidAt,
+        }),
+      );
+      await deliverPolar(world.connection, paid);
+      await deliverPolar(world.connection, event("subscription.updated", changed));
+      await deliverPolar(world.connection, paid);
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        key: before.key,
+        paid_until: due,
+        plan_id: to === "month" ? monthly.body.id : world.plan.id,
+      });
+      expect(
+        await rows(
+          "SELECT interval, starts_at, ends_at FROM license_periods WHERE license_id = ? ORDER BY starts_at",
+          before.id,
+        ),
+      ).toEqual([
+        { interval: from, starts_at: "2028-01-31T10:00:00.000Z", ends_at: oldEnd },
+        { interval: to, starts_at: oldEnd, ends_at: due },
+      ]);
+      expect(providers.calls.filter(({ method }) => method === "PATCH")).toEqual([
+        {
+          method: "PATCH",
+          path: `sandbox-api.polar.sh/v1/subscriptions/${sub.id}`,
+          body: { current_billing_period_end: due },
+        },
+      ]);
+    },
+  );
+
   it("rule-07: a cycle payment adds one interval to the later of paid_at and paid_until, once", async () => {
     const p = await purchase();
     const cycle = order(`${p.order}_c1`, {
