@@ -3,9 +3,11 @@ import { providerEvents } from "@ownkey/core/db/schema";
 import { and, count, eq, gte, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
+import { type BackupEnv, backupEnabled, backupId } from "./backup";
 
 type DeadLetter = "provider_dlq" | "email_dlq";
-type Alert = DeadLetter | "provider_events_failed" | "worker_errors";
+type ObservedSignal = DeadLetter | "d1_backup_failed";
+type Alert = ObservedSignal | "provider_events_failed" | "worker_errors";
 
 type AlertEnv = Pick<Env, "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES"> & {
   ALERTS_EMAIL_TO?: string;
@@ -133,12 +135,42 @@ async function failedEvents(db: D1Database, since: number, tick: number): Promis
     : null;
 }
 
-export async function observeDeadLetters(env: AlertEnv, source: DeadLetter): Promise<void> {
+export async function observeOperationalSignal(
+  env: AlertEnv,
+  source: ObservedSignal,
+): Promise<void> {
   if (!alertConfiguration(env)) return;
   try {
     await env.FILES.put(`${prefix}observed/${source}`, "");
   } catch {
     log("error", "operational_alert_observation_failed", { source });
+  }
+}
+
+async function backupFailed(
+  env: AlertEnv & BackupEnv,
+  since: number,
+  tick: number,
+): Promise<string | null> {
+  const text = "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.";
+  const observation = await env.FILES.head(`${prefix}observed/d1_backup_failed`);
+  const seen = observation?.uploaded.getTime();
+  if (seen !== undefined && seen >= since && seen < tick) return text;
+
+  const scheduled = new Date(tick);
+  scheduled.setUTCHours(3, 5, 0, 0);
+  if (scheduled.getTime() >= tick) scheduled.setUTCDate(scheduled.getUTCDate() - 1);
+  if (scheduled.getTime() < since) return null;
+
+  try {
+    const instance = await env.D1_BACKUP_WORKFLOW.get(
+      backupId(scheduled.toISOString().slice(0, 10)),
+    );
+    const { status } = await instance.status();
+    return status === "errored" || status === "terminated" ? text : null;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("instance.not_found")) return null;
+    throw error;
   }
 }
 
@@ -218,7 +250,11 @@ async function alert(
   }
 }
 
-export async function checkOperationalAlerts(env: AlertEnv, tick: number, now = Date.now()) {
+export async function checkOperationalAlerts(
+  env: AlertEnv & BackupEnv,
+  tick: number,
+  now = Date.now(),
+) {
   const config = alertConfiguration(env);
   if (!config) return;
   await Promise.all([
@@ -232,5 +268,12 @@ export async function checkOperationalAlerts(env: AlertEnv, tick: number, now = 
       deadLetters(env, "email_dlq", config.emailDlq, since, tick),
     ),
     alert(env, config, "worker_errors", tick, now, () => workerErrors(config, tick)),
+    ...(backupEnabled(env)
+      ? [
+          alert(env, config, "d1_backup_failed", tick, now, (since) =>
+            backupFailed(env, since, tick),
+          ),
+        ]
+      : []),
   ]);
 }
