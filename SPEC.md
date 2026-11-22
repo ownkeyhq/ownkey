@@ -541,6 +541,9 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 
 * Cron: re-enqueue `pending` provider events (every 10 minutes), Lemon Squeezy reconciliation (daily, until 2027-03-31), D1 export to R2 (daily), usage count (daily), renewal reminders (daily), deletion of event bodies older than 90 days.
 * Logs: Workers invocation logs are turned off, because they record request URLs and a URL can carry a download token. The Worker writes its own structured logs with keys, tokens and secrets removed. Processing errors go to `provider_events.error`.
+* Operator alerts (OWNKEY-193): the ten-minute Cron checks failed provider events, provider and email dead-letter queues, and aggregate Worker runtime errors. It alerts on at least five runtime errors and an error rate of at least 5% in the 30-minute window ending five minutes before the Cron tick. DLQ consumers record arrivals so the Cron can detect a queue that has already drained.
+* All alert checks and DLQ observations stay off until the environment has both queue bindings, the Worker name, a valid sender and operator inbox, the owning Cloudflare account ID and a dedicated read-only Account Analytics token. Set the inbox, account ID and token as Worker secrets separately in each environment. Invocation logs and Logpush stay off.
+* Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. The Cron retries failed sends and looks back at most 24 hours for failed provider events and DLQ arrivals. These internal alerts use the Cron and R2 for delivery state. Section 12 covers seller and customer email.
 * Secrets: `wrangler secret`; the key that encrypts connection credentials lives apart from D1.
 * Full export of a seller's data to JSON and CSV with a documented schema.
 
