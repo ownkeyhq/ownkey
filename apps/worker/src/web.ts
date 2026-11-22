@@ -12,6 +12,8 @@ import {
   signupRegistry,
   userAuth,
 } from "@ownkey/core";
+import { sellers } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
@@ -114,6 +116,19 @@ const publicAuth = { sellerId: "", scope: "public", apiKeyId: "" } as const;
 
 const apiKeySessionFreshnessMs = 15 * 60 * 1000;
 
+const dashboard = async (c: Context<AppEnv>) => {
+  const enabled = signupEnabled(c.env);
+  const path = c.req.path.replace(/\/$/, "");
+  const signup = path === "/signup" || path === "/signup/confirm";
+  if (signup && !enabled) return notFound(c);
+  return page(
+    c,
+    "/dashboard.html",
+    { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
+    "'none'",
+  );
+};
+
 export function mountWeb(app: Hono<AppEnv>): void {
   app.get("/embed.js", async (c) => {
     if (!onApi(c)) return notFound(c);
@@ -164,20 +179,6 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
   mountRest(app, purchaseRegistry, "public");
   mountRest(app, purchaseRegistry, "customer");
-
-  const dashboard = async (c: Context<AppEnv>) => {
-    const enabled = signupEnabled(c.env);
-    if (!onApp(c) || (c.req.path !== "/" && !enabled)) return notFound(c);
-    return page(
-      c,
-      "/dashboard.html",
-      { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
-      "'none'",
-    );
-  };
-  app.get("/", dashboard);
-  app.get("/signup", dashboard);
-  app.get("/signup/confirm", dashboard);
 
   for (const op of signupRegistry.values()) {
     app.post(op.http.path, async (c) => {
@@ -287,13 +288,23 @@ export function mountWeb(app: Hono<AppEnv>): void {
 
   app.get("/app/me", async (c) => {
     if (!onApp(c)) return notFound(c);
-    const user = await userAuth(
-      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-      sessionCookie(c),
-    );
+    const db = drizzle(c.env.DB);
+    const user = await userAuth({ d1: c.env.DB, db, now: () => new Date() }, sessionCookie(c));
     if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
+    const sellerId = user.auth.sellerId;
+    const seller = await db
+      .select({ name: sellers.name })
+      .from(sellers)
+      .where(eq(sellers.id, sellerId))
+      .get();
+    if (!seller) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
     c.header("Cache-Control", "no-store");
-    return c.json({ email: user.email, role: user.role, seller_id: user.auth.sellerId });
+    return c.json({
+      email: user.email,
+      role: user.role,
+      seller_id: sellerId,
+      seller_name: seller.name,
+    });
   });
 
   app.post("/app/ops/:name", async (c) => {
@@ -330,5 +341,21 @@ export function mountWeb(app: Hono<AppEnv>): void {
       if (error instanceof Refusal) return refusal(c, error);
       throw error;
     }
+  });
+}
+
+export function mountDashboardPages(app: Hono<AppEnv>): void {
+  app.get("*", (c, next) => {
+    const path = c.req.path;
+    if (
+      !onApp(c) ||
+      path.startsWith("/app/") ||
+      path.startsWith("/assets/") ||
+      path.startsWith("/embed-test/") ||
+      /[^/]+\.[^/.]+\/?$/.test(path)
+    ) {
+      return next();
+    }
+    return dashboard(c);
   });
 }

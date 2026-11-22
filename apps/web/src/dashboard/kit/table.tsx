@@ -1,0 +1,132 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, type Key, type ReactNode, useState } from "react";
+import { cn } from "../lib/utils.ts";
+import { Button } from "./button.tsx";
+
+export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
+export type TableRow = {
+  key: Key;
+  cells: readonly ReactNode[];
+} & (
+  | { onOpen?: never; disclosure?: never }
+  | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+);
+
+export function Table({
+  head,
+  rows,
+  chevron = false,
+  openColumn = head[0]?.key,
+}: {
+  head: readonly TableColumn[];
+  rows: readonly TableRow[];
+  chevron?: boolean;
+  openColumn?: Key;
+}) {
+  return (
+    <div className="max-w-full overflow-x-auto">
+      <table className="ok-table w-full border-separate border-spacing-0">
+        <thead>
+          <tr>
+            {head.map(({ key, label, className }) => (
+              <th
+                key={key}
+                scope="col"
+                className={cn(
+                  "border-b border-border pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
+                  className,
+                )}
+              >
+                {label}
+              </th>
+            ))}
+            {chevron ? (
+              <th scope="col" className="border-b border-border">
+                <span className="sr-only">Open</span>
+              </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ key, cells, onOpen, disclosure }) => {
+            const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
+            return (
+              <Fragment key={key}>
+                <tr className="relative">
+                  {head.map(({ key, className, wide }, index) => (
+                    <td
+                      key={key}
+                      className={cn(
+                        "border-b border-border py-(--row-pad) pr-4 align-middle last:pr-0",
+                        wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
+                        className,
+                      )}
+                    >
+                      {key === openColumn && onOpen ? (
+                        <button
+                          type="button"
+                          onClick={onOpen}
+                          aria-expanded={disclosure?.expanded}
+                          className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
+                        >
+                          {cells[index]}
+                        </button>
+                      ) : (
+                        cells[index]
+                      )}
+                    </td>
+                  ))}
+                  {chevron ? (
+                    <td
+                      className="ok-row-chevron w-[1%] border-b border-border pl-2 text-muted"
+                      aria-hidden="true"
+                    >
+                      {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
+                    </td>
+                  ) : null}
+                </tr>
+                {disclosure?.expanded ? (
+                  <tr>
+                    <td
+                      colSpan={head.length + Number(chevron)}
+                      className="border-b border-border py-4"
+                    >
+                      {disclosure.content}
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ShowMore<T>({
+  items,
+  limit,
+  children,
+}: {
+  items: readonly T[];
+  limit: number;
+  children: (visible: readonly T[]) => ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      {children(expanded ? items : items.slice(0, limit))}
+      {!expanded && items.length > limit ? (
+        <div className="mt-4 flex items-center justify-between gap-4 text-[13px]">
+          <span className="text-muted">
+            Showing {limit.toLocaleString("en")} of {items.length.toLocaleString("en")}
+          </span>
+          <Button size="sm" onClick={() => setExpanded(true)}>
+            Show all {items.length.toLocaleString("en")}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}

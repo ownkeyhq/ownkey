@@ -4,7 +4,7 @@ import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
-import { mountWeb } from "./web";
+import { mountDashboardPages, mountWeb } from "./web";
 import { lemonSqueezyWebhook, paddleClassicWebhook, polarWebhook } from "./webhooks";
 import { wordpress } from "./wp";
 
@@ -50,6 +50,8 @@ mountRest(app, registry, "secret");
 
 app.use("/mcp", requireSecretKey);
 app.all("/mcp", (c) => handleMcp(c.req.raw, registry, opContext(c, c.get("auth"))));
+
+mountDashboardPages(app);
 
 app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
 

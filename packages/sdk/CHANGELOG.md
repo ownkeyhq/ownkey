@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Read one provider event with `providerEvents.get`.
+
 ## 0.1.0
 
 - Use a typed client for the Ownkey API and import the OpenAPI document from `@ownkey/sdk/openapi.json`.
