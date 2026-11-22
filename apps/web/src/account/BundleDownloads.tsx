@@ -14,8 +14,8 @@ export function BundleDownloads({
   onDownload: (product: string) => void;
 }) {
   const groups = [
-    { title: "Included products", files: downloads.filter((file) => file.included) },
-    { title: "Bundle files", files: downloads.filter((file) => !file.included) },
+    { title: "Included products", files: downloads.filter((file) => file.source === "included") },
+    { title: "Bundle files", files: downloads.filter((file) => file.source === "bundle") },
   ].filter((group) => group.files.length > 0);
   return (
     <div className="download-groups">
@@ -26,13 +26,14 @@ export function BundleDownloads({
           </div>
           <ul className="download-list" aria-label={group.title}>
             {group.files.map((file) => {
-              const label = file.included ? file.name : file.filename;
+              const included = file.source === "included";
+              const label = included ? file.name : file.filename;
               return (
                 <li key={file.product_id} className="spread download-item">
                   <div>
                     <p className="wrap">{label}</p>
                     <p className="muted small wrap">
-                      {file.included ? file.filename : `Version ${file.version}`}
+                      {included ? file.filename : `Version ${file.version}`}
                     </p>
                   </div>
                   <button

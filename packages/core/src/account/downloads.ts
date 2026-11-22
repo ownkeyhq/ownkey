@@ -1,11 +1,12 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type licenses, planGrants, plans, products } from "../db/schema";
+import { externalRefs, type licenses, planGrants, plans, products } from "../db/schema";
 import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
 import { mayDownload } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { latestFor, latestIn, stableCatalog } from "../ops/releases";
+import { lemonSqueezyFileRef } from "../providers/lemonsqueezy/import";
 
 type License = typeof licenses.$inferSelect;
 type Plan = Pick<typeof plans.$inferSelect, "kind" | "downloads">;
@@ -16,7 +17,7 @@ export const bundleDownloadOut = z.object({
   name: z.string(),
   version: z.string(),
   filename: z.string(),
-  included: z.boolean(),
+  source: z.enum(["included", "bundle"]),
 });
 
 type BundleDownload = { assetId: string; file: z.infer<typeof bundleDownloadOut> };
@@ -66,7 +67,7 @@ export async function bundleDownloadsFor(
       id: products.id,
       name: products.name,
       planId: planGrants.planId,
-      included: sql<boolean>`${products.id} != ${plans.productId}`.mapWith(Boolean),
+      own: sql<boolean>`${products.id} = ${plans.productId}`.mapWith(Boolean),
     })
     .from(planGrants)
     .innerJoin(plans, eq(plans.id, planGrants.planId))
@@ -81,13 +82,45 @@ export async function bundleDownloadsFor(
     )
     .orderBy(sql`${products.id} = ${plans.productId}`, asc(products.name), asc(products.id));
   const catalog = await stableCatalog(ctx.db, sellerId, [...new Set(granted.map(({ id }) => id))]);
+  const ownIds = new Set(granted.filter(({ own }) => own).map(({ id }) => id));
+  const ownAssets = [...ownIds].flatMap((id) =>
+    (catalog.get(id) ?? []).flatMap(({ assets }) => assets.map((asset) => asset.id)),
+  );
+  const imported = new Set(
+    ownAssets.length === 0
+      ? []
+      : (
+          await ctx.db
+            .select({ id: externalRefs.targetId })
+            .from(externalRefs)
+            .where(
+              and(
+                eq(externalRefs.sellerId, sellerId),
+                eq(externalRefs.kind, lemonSqueezyFileRef),
+                inArray(
+                  externalRefs.targetId,
+                  sql`(SELECT value FROM json_each(${JSON.stringify(ownAssets)}))`,
+                ),
+              ),
+            )
+        ).map(({ id }) => id),
+  );
+  for (const id of ownIds) {
+    catalog.set(
+      id,
+      (catalog.get(id) ?? []).map((release) => ({
+        ...release,
+        assets: release.assets.filter((asset) => !imported.has(asset.id)),
+      })),
+    );
+  }
   const candidatesByPlan = new Map<
     string,
     { product: (typeof granted)[number]; assetId: string }[]
   >();
   for (const product of granted) {
     const { asset } = latestIn(catalog.get(product.id) ?? [], product.planId);
-    if (!asset || (product.included && !asset.filename.toLowerCase().endsWith(".zip"))) continue;
+    if (!asset || (!product.own && !asset.filename.toLowerCase().endsWith(".zip"))) continue;
     const candidates = candidatesByPlan.get(product.planId) ?? [];
     candidates.push({ product, assetId: asset.id });
     candidatesByPlan.set(product.planId, candidates);
@@ -130,7 +163,7 @@ export async function bundleDownloadsFor(
           name: product.name,
           version: asset.version,
           filename: asset.filename,
-          included: product.included,
+          source: product.own ? ("bundle" as const) : ("included" as const),
         },
       });
     }

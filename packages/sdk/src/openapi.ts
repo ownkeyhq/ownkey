@@ -6084,7 +6084,8 @@ export interface operations {
                                 name: string;
                                 version: string;
                                 filename: string;
-                                included: boolean;
+                                /** @enum {string} */
+                                source: "included" | "bundle";
                             }[] | null;
                         }[];
                     };

@@ -14635,8 +14635,12 @@
                                     "filename": {
                                       "type": "string"
                                     },
-                                    "included": {
-                                      "type": "boolean"
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "included",
+                                        "bundle"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -14644,7 +14648,7 @@
                                     "name",
                                     "version",
                                     "filename",
-                                    "included"
+                                    "source"
                                   ],
                                   "additionalProperties": false
                                 }

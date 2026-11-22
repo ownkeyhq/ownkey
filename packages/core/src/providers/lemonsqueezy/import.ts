@@ -40,7 +40,7 @@ export const parts = [
   "licenses",
 ] as const;
 export type Part = (typeof parts)[number];
-const fileRef = "lemonsqueezy.file";
+export const lemonSqueezyFileRef = "lemonsqueezy.file";
 const downloadHost = "https://app.lemonsqueezy.com/";
 const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
 const downloadHosts = /^([a-z0-9-]+\.)*(lemonsqueezy\.com|amazonaws\.com)$/;
@@ -276,7 +276,12 @@ async function listFiles(s: Session) {
   const seen = await s.ctx.db
     .select({ externalId: externalRefs.externalId })
     .from(externalRefs)
-    .where(and(eq(externalRefs.connectionId, s.connection.id), eq(externalRefs.kind, fileRef)));
+    .where(
+      and(
+        eq(externalRefs.connectionId, s.connection.id),
+        eq(externalRefs.kind, lemonSqueezyFileRef),
+      ),
+    );
   const done = new Set(seen.map((r) => r.externalId));
   return { files, skipped, bundled, done };
 }
@@ -540,7 +545,7 @@ async function recordRefs(
     id: newId("xrf"),
     sellerId: s.ctx.auth.sellerId,
     connectionId: s.connection.id,
-    kind: fileRef,
+    kind: lemonSqueezyFileRef,
     externalId: r.fileId,
     targetId: r.assetId,
     note: r.note,
@@ -658,12 +663,7 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
   const { files, bundled, done } = await listFiles(s);
-  const archives = bundled.filter((f) => !done.has(f.id));
-  await recordRefs(
-    s,
-    archives.map((f) => ({ fileId: f.id, assetId: null, note: "bundle variant" })),
-  );
-  if (archives.length > 0) bump(counts, "files_skipped_bundle", archives.length);
+  if (bundled.length > 0) bump(counts, "files_skipped_bundle", bundled.length);
   const pending = files.filter((f) => !done.has(f.id));
   const planRows = await s.ctx.db
     .select({ id: plans.id, name: plans.name })

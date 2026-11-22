@@ -182,7 +182,7 @@ export function PurchaseView({
               : "The ZIP is currently unavailable."}
         </p>
       )}
-      {available && (
+      {available && (bundle === null || bundle.some((file) => file.source === "included")) && (
         <div>
           <h2>Install</h2>
           <p className="muted">{install[product.kind]} If asked, enter your license key.</p>

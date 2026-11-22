@@ -318,8 +318,15 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(done.runs[0].counts).toMatchObject({ files_skipped_bundle: 3, files_imported: 5 });
     expect(await releasesOf("ghost-themes-bundle")).toEqual([]);
     expect(fake.downloads).not.toContain("300020");
+    fake.downloads = [];
     const again = await runUntilDone(priorityVision, ["files"]);
-    expect(again.runs[0].counts.files_skipped_bundle).toBeUndefined();
+    expect(again.runs[0].counts.files_skipped_bundle).toBe(3);
+    expect(fake.downloads).toEqual([]);
+    expect(
+      (await api(seller.admin, "PATCH", `/v1/plans/${plan.id}`, { kind: "single" })).status,
+    ).toBe(200);
+    await runUntilDone(priorityVision, ["files"]);
+    expect((await releasesOf("ghost-themes-bundle")).map((r) => r.version)).toEqual(["1.0.0"]);
   });
 
   it("imports a draft-only version as a yanked release and keeps its file", async () => {
