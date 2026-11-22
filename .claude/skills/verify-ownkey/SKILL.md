@@ -71,5 +71,10 @@ saved sessions. The read checks exercise dashboard POST operations as the full o
 Update `features.json` in the same change that adds, moves, or removes a reachable dashboard
 surface. Use selectors that prove the resulting view or action and include the data layer in
 each feature's `code` globs. Run `check license-period-exact-submit` explicitly to verify the
-exact-date write. It extends a synthetic license and is excluded from `check --all`. If `list --affected` prints `unmapped`, run `check --all`.
+exact-date write. It extends a synthetic license and is excluded from `check --all`. A step can
+also pick synthetic files (`{ "files": "<file input>", "value": [{ "name": "a.zip", "size": 1048576, "fill": 1 }] }`),
+lift a `--block` route (`{ "unblock": true }`), or save an intermediate screenshot beside the
+feature's (`{ "shot": "<suffix>" }`). The release upload walk writes too: after `seed`, run
+`check release-publish-files-fail --block '**/app/uploads/*agency*'`, then
+`check release-add-files-retry`; version 9.9.2 can be published once per local database. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.

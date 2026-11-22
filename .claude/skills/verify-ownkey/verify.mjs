@@ -161,10 +161,19 @@ async function prepareBrowser(config) {
   if (status === "reused") await build();
 }
 
-async function applySteps(page, steps) {
+async function applySteps(page, steps, file) {
   for (const step of steps) {
     if (step.maxWidth && (page.viewportSize()?.width ?? Infinity) > step.maxWidth) continue;
     if (step.click) await page.locator(step.click).click();
+    else if (step.files) {
+      const files = step.value.map(({ name, size, fill = 0 }) => ({
+        name,
+        mimeType: "application/zip",
+        buffer: Buffer.alloc(size, fill),
+      }));
+      await page.locator(step.files).setInputFiles(files);
+    } else if (step.unblock) await page.context().unrouteAll();
+    else if (step.shot) await screenshot(page, file.replace(/\.png$/, `-${step.shot}.png`));
     else if (step.key) await page.keyboard.press(step.key);
     else if (step.reload) await page.reload();
     else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
@@ -186,7 +195,7 @@ async function checkFeature(browser, config, options, feature, file) {
     });
     const { page } = opened;
     await openPath(page, config, feature.path);
-    await applySteps(page, feature.steps ?? []);
+    await applySteps(page, feature.steps ?? [], file);
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
     );

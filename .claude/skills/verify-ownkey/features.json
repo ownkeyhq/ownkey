@@ -1594,6 +1594,203 @@
       "seller": "full"
     },
     {
+      "id": "release-publish-invalid-files",
+      "title": "Keep invalid files from publishing, with the reason beside each file",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        },
+        {
+          "fill": "role=dialog >> input[name=version]",
+          "value": "9.9.3"
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "My Plugin 3.0.zip",
+              "size": 64
+            },
+            {
+              "name": "empty.zip",
+              "size": 0
+            },
+            {
+              "name": "same.zip",
+              "size": 64
+            },
+            {
+              "name": "same.zip",
+              "size": 64
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Use letters, digits, dots, dashes and underscores.\"",
+        "role=dialog >> text=\"This file is empty.\"",
+        "role=dialog >> text=\"Another file has this name.\" >> nth=1",
+        "role=dialog >> role=heading[name=\"Publish release\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "apps/web/src/dashboard/api.ts",
+        "apps/worker/src/web.ts",
+        "apps/worker/src/upload.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
+      "id": "release-publish-files-fail",
+      "title": "Publish a stable release with a shared and a plan-only file; the second upload fails and the release stays on beta",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "writes": true,
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        },
+        {
+          "fill": "role=dialog >> input[name=version]",
+          "value": "9.9.2"
+        },
+        {
+          "fill": "role=dialog >> textarea[name=notes]",
+          "value": "Verify upload release"
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "bundle-9.9.2.zip",
+              "size": 1048576,
+              "fill": 1
+            },
+            {
+              "name": "bundle-9.9.2-agency.zip",
+              "size": 1048576,
+              "fill": 2
+            }
+          ]
+        },
+        {
+          "select": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> select >> nth=0",
+          "value": "some"
+        },
+        {
+          "click": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> input[type=checkbox] >> nth=0"
+        },
+        {
+          "select": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> select >> nth=1",
+          "value": {
+            "label": "bundle-9.9.2.zip"
+          }
+        },
+        {
+          "shot": "filled"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Publish release\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"The upload stopped. Check your connection and try again.\""
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"9.9.2 is saved on beta until every file is uploaded.\"",
+        "role=dialog >> role=button[name=\"Retry upload\"s]",
+        "role=dialog >> li:has-text(\"bundle-9.9.2.zip\") >> text=\"Uploaded\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "apps/web/src/dashboard/api.ts",
+        "apps/worker/src/web.ts",
+        "apps/worker/src/upload.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
+      "id": "release-add-files-retry",
+      "title": "Add the missing plan-only file to the beta release, then move it to stable",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "writes": true,
+      "steps": [
+        {
+          "click": "role=dialog >> button:has-text(\"9.9.2\") >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Add files\"s]"
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "bundle-9.9.2-agency.zip",
+              "size": 1048576,
+              "fill": 2
+            }
+          ]
+        },
+        {
+          "select": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> select >> nth=0",
+          "value": "some"
+        },
+        {
+          "click": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> input[type=checkbox] >> nth=0"
+        },
+        {
+          "select": "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> select >> nth=1",
+          "value": {
+            "label": "bundle-9.9.2.zip"
+          }
+        },
+        {
+          "shot": "add"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Upload files\"s]"
+        },
+        {
+          "wait": "role=dialog >> button[aria-expanded=true]:has-text(\"9.9.2\")"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Move to stable\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Move to beta\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> text=\"Only Publisher Annual\"",
+        "role=dialog >> text=\"Replaces\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "apps/web/src/dashboard/api.ts",
+        "apps/worker/src/web.ts",
+        "apps/worker/src/upload.ts",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
       "id": "release-create",
       "title": "Publish a beta release without files",
       "path": "/products?id=prd_verifybundle&tab=releases",
