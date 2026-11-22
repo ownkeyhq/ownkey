@@ -10117,6 +10117,328 @@
         }
       }
     },
+    "/v1/licenses": {
+      "get": {
+        "operationId": "licenses.list",
+        "summary": "List the seller's licenses and count their states for the selected product and brand.",
+        "tags": [
+          "licenses"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "valid",
+                "expiring",
+                "past_due",
+                "expired",
+                "disabled"
+              ]
+            }
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id"
+            }
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "brand id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "license id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "licenses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "product_id": {
+                            "type": "string"
+                          },
+                          "plan_id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": "string"
+                          },
+                          "paid_until": {
+                            "description": "null = lifetime",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "support_until": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "disabled_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "disabled_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "chargeback",
+                                  "refund",
+                                  "manual"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "activation_limit": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null = unlimited"
+                          },
+                          "free_sites": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null = the plan's free_sites"
+                          },
+                          "site_exemption": {
+                            "type": "boolean"
+                          },
+                          "locked_renewal_amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "locked_renewal_currency": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "external_license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "valid",
+                              "expiring",
+                              "past_due",
+                              "expired",
+                              "disabled"
+                            ]
+                          },
+                          "customer_email": {
+                            "type": "string"
+                          },
+                          "customer_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "product_name": {
+                            "type": "string"
+                          },
+                          "plan_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "product_id",
+                          "plan_id",
+                          "customer_id",
+                          "paid_until",
+                          "support_until",
+                          "disabled_at",
+                          "disabled_reason",
+                          "activation_limit",
+                          "free_sites",
+                          "site_exemption",
+                          "locked_renewal_amount",
+                          "locked_renewal_currency",
+                          "source",
+                          "external_license_id",
+                          "created_at",
+                          "updated_at",
+                          "state",
+                          "customer_email",
+                          "customer_name",
+                          "product_name",
+                          "plan_name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "valid": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "expiring": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "past_due": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "disabled": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "valid",
+                        "expiring",
+                        "past_due",
+                        "disabled"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "licenses",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/licenses/find": {
       "get": {
         "operationId": "licenses.find",
@@ -10690,6 +11012,37 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "renewal": {
+                      "type": "object",
+                      "properties": {
+                        "renewable": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "disabled",
+                                "lifetime",
+                                "subscription_active",
+                                "subscription_paused",
+                                "past_due",
+                                "edd_billing_unverified"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "renewable",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -10713,7 +11066,8 @@
                     "updated_at",
                     "periods",
                     "activations",
-                    "subscriptions"
+                    "subscriptions",
+                    "renewal"
                   ],
                   "additionalProperties": false
                 }
@@ -11374,6 +11728,37 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "renewal": {
+                      "type": "object",
+                      "properties": {
+                        "renewable": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "disabled",
+                                "lifetime",
+                                "subscription_active",
+                                "subscription_paused",
+                                "past_due",
+                                "edd_billing_unverified"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "renewable",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -11397,7 +11782,8 @@
                     "updated_at",
                     "periods",
                     "activations",
-                    "subscriptions"
+                    "subscriptions",
+                    "renewal"
                   ],
                   "additionalProperties": false
                 }
@@ -12813,6 +13199,149 @@
         }
       }
     },
+    "/v1/customers/search": {
+      "get": {
+        "operationId": "customers.search",
+        "summary": "Find up to 20 customers by part of an email address, name, or license key.",
+        "tags": [
+          "customers"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "customer": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "country": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "updated_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "email",
+                              "name",
+                              "country",
+                              "created_at",
+                              "updated_at"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "matched": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "name",
+                              "key"
+                            ]
+                          },
+                          "license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "license_key": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "customer",
+                          "matched",
+                          "license_id",
+                          "license_key"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/customers/{customer}": {
       "get": {
         "operationId": "customers.get",
@@ -12908,6 +13437,604 @@
                     "updated_at",
                     "edd_created_on",
                     "accounts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments": {
+      "get": {
+        "operationId": "payments.list",
+        "summary": "List the seller's payments, newest first, with money amounts and refunds.",
+        "tags": [
+          "payments"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "brand id"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lemonsqueezy",
+                "polar",
+                "paddle_classic",
+                "edd"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Include payments on or after this time.",
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Include payments before this time.",
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "payment id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "license_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_payment_id": {
+                            "type": "string"
+                          },
+                          "external_subscription_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "external_order_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "new",
+                              "renewal",
+                              "upgrade"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "before tax, in minor units"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "paid_at": {
+                            "type": "string"
+                          },
+                          "imported_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "refunds": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "payment_id": {
+                                  "type": "string"
+                                },
+                                "connection_id": {
+                                  "type": "string"
+                                },
+                                "external_refund_id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "refund",
+                                    "chargeback"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "refunded_at": {
+                                  "type": "string"
+                                },
+                                "created_at": {
+                                  "type": "string"
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "payment_id",
+                                "connection_id",
+                                "external_refund_id",
+                                "kind",
+                                "amount",
+                                "currency",
+                                "refunded_at",
+                                "created_at",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "tax_amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fee_amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "net_amount": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "customer_email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "customer_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "customer_id",
+                          "license_id",
+                          "connection_id",
+                          "external_payment_id",
+                          "external_subscription_id",
+                          "external_order_id",
+                          "kind",
+                          "amount",
+                          "currency",
+                          "paid_at",
+                          "imported_at",
+                          "refunds",
+                          "created_at",
+                          "updated_at",
+                          "tax_amount",
+                          "fee_amount",
+                          "net_amount",
+                          "provider",
+                          "customer_email",
+                          "customer_name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/{payment}": {
+      "get": {
+        "operationId": "payments.get",
+        "summary": "Get one payment with its money amounts and refunds.",
+        "tags": [
+          "payments"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "payment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "payment id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "connection_id": {
+                      "type": "string"
+                    },
+                    "external_payment_id": {
+                      "type": "string"
+                    },
+                    "external_subscription_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "external_order_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "renewal",
+                        "upgrade"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "before tax, in minor units"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "paid_at": {
+                      "type": "string"
+                    },
+                    "imported_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "refunds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "payment_id": {
+                            "type": "string"
+                          },
+                          "connection_id": {
+                            "type": "string"
+                          },
+                          "external_refund_id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "refund",
+                              "chargeback"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "refunded_at": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "payment_id",
+                          "connection_id",
+                          "external_refund_id",
+                          "kind",
+                          "amount",
+                          "currency",
+                          "refunded_at",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "tax_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fee_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "net_amount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "customer_email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "customer_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customer_id",
+                    "license_id",
+                    "connection_id",
+                    "external_payment_id",
+                    "external_subscription_id",
+                    "external_order_id",
+                    "kind",
+                    "amount",
+                    "currency",
+                    "paid_at",
+                    "imported_at",
+                    "refunds",
+                    "created_at",
+                    "updated_at",
+                    "tax_amount",
+                    "fee_amount",
+                    "net_amount",
+                    "provider",
+                    "customer_email",
+                    "customer_name"
                   ],
                   "additionalProperties": false
                 }

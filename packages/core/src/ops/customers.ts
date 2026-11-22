@@ -1,6 +1,8 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
-import { customerAccounts, customers, externalRefs } from "../db/schema";
+import { customerAccounts, customers, externalRefs, licenses } from "../db/schema";
+import { normalizeKey } from "../licenses/access";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
@@ -16,6 +18,11 @@ const customerOut = z.object({
 });
 
 type CustomerRow = typeof customers.$inferSelect;
+const customerMatch = z.enum(["email", "name", "key"]);
+
+function containsPattern(value: string) {
+  return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+}
 
 function toCustomer(row: CustomerRow): z.input<typeof customerOut> {
   return {
@@ -86,6 +93,76 @@ export const customerOps = [
         .limit(1);
       if (!row) throw new Refusal("not_found", "No customer with this email", 404);
       return toCustomer(row);
+    },
+  }),
+  defineOp({
+    name: "customers.search",
+    summary: "Find up to 20 customers by part of an email address, name, or license key.",
+    scope: "read",
+    input: z.object({ q: z.string().trim().min(3).max(200) }),
+    output: z.object({
+      results: z.array(
+        z.object({
+          customer: customerOut,
+          matched: customerMatch,
+          license_id: z.string().nullable(),
+          license_key: z.string().nullable(),
+        }),
+      ),
+    }),
+    http: { method: "GET", path: "/v1/customers/search" },
+    handler: async (ctx, { q }) => {
+      const pattern = containsPattern(q.toLowerCase());
+      const normalizedKey = normalizeKey(q);
+      const matchingLicense = alias(licenses, "matching_license");
+      const email = sql`lower(${customers.email}) LIKE ${pattern} ESCAPE '\\'`;
+      const name = sql`lower(${customers.name}) LIKE ${pattern} ESCAPE '\\'`;
+      const keyMatch = ctx.db
+        .select({ id: licenses.id })
+        .from(licenses)
+        .where(
+          and(
+            eq(licenses.customerId, customers.id),
+            eq(licenses.sellerId, customers.sellerId),
+            sql`${licenses.keyNormalized} LIKE ${containsPattern(normalizedKey)} ESCAPE '\\'`,
+          ),
+        )
+        .orderBy(desc(licenses.createdAt), desc(licenses.id))
+        .limit(1);
+      const rows = await ctx.db
+        .select({
+          customer: customers,
+          matched: sql<
+            z.output<typeof customerMatch>
+          >`CASE WHEN ${email} THEN 'email' WHEN ${name} THEN 'name' ELSE 'key' END`,
+          license_id: matchingLicense.id,
+          license_key: matchingLicense.key,
+        })
+        .from(customers)
+        .leftJoin(
+          matchingLicense,
+          normalizedKey.length < 3
+            ? sql`0`
+            : and(
+                sql`NOT ${email}`,
+                sql`NOT COALESCE(${name}, 0)`,
+                eq(matchingLicense.id, keyMatch),
+              ),
+        )
+        .where(
+          and(
+            eq(customers.sellerId, ctx.auth.sellerId),
+            or(email, name, isNotNull(matchingLicense.id)),
+          ),
+        )
+        .orderBy(desc(customers.createdAt), desc(customers.id))
+        .limit(20);
+      return {
+        results: rows.map(({ customer, ...match }) => ({
+          customer: toCustomer(customer),
+          ...match,
+        })),
+      };
     },
   }),
   defineOp({

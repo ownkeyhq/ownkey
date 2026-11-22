@@ -55,6 +55,10 @@ async function seedTenant(label: "a" | "b") {
       `INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, type, status, received_at)
        VALUES (?, ?, ?, 'fixture-order', 'order_created', 'processed', '2026-01-01T00:00:00.000Z')`,
     ).bind(event, seller.sellerId, connection.body.id),
+    env.DB.prepare(
+      `INSERT INTO payments (id, seller_id, customer_id, license_id, connection_id, external_payment_id, kind, amount, currency, paid_at)
+       VALUES (?, ?, ?, ?, ?, 'fixture-order', 'new', 4900, 'USD', '2026-01-01T00:00:00.000Z')`,
+    ).bind(`pay_isolation${label}`, seller.sellerId, customer, license, connection.body.id),
   ]);
   const apiKeys = await env.DB.prepare("SELECT id FROM api_keys WHERE seller_id = ? ORDER BY id")
     .bind(seller.sellerId)
@@ -257,6 +261,49 @@ describe("seller isolation", () => {
       }
     },
   );
+
+  it("licenses.list excludes another seller's rows and counts", async () => {
+    const result = await api(a.seller.read, "GET", "/v1/licenses");
+    expect(result.status).toBe(200);
+    expect(result.body.licenses.map((row: Json) => row.id)).toEqual(["lic_isolationa"]);
+    expect(result.body.counts).toEqual({ valid: 1, expiring: 0, past_due: 0, disabled: 0 });
+    const cursor = await api(a.seller.read, "GET", "/v1/licenses?before=lic_isolationb");
+    expect(cursor.status).toBe(200);
+    expect(cursor.body.licenses).toEqual([]);
+  });
+
+  it("payments.list excludes another seller's rows", async () => {
+    const result = await api(a.seller.read, "GET", "/v1/payments");
+    expect(result.status).toBe(200);
+    expect(result.body.payments.map((row: Json) => row.id)).toEqual(["pay_isolationa"]);
+    const cursor = await api(a.seller.read, "GET", "/v1/payments?before=pay_isolationb");
+    expect(cursor.status).toBe(200);
+    expect(cursor.body.payments).toEqual([]);
+  });
+
+  it("payments.get refuses another seller's payment", async () => {
+    const result = await api(a.seller.read, "GET", "/v1/payments/pay_isolationb");
+    expect(result.status).toBe(404);
+    expect(result.body).toEqual({
+      error: { code: "not_found", message: 'No payment "pay_isolationb"' },
+    });
+  });
+
+  it("customers.search excludes another seller's customers and keys", async () => {
+    const search = (q: string) =>
+      api(a.seller.read, "GET", `/v1/customers/search?q=${encodeURIComponent(q)}`);
+    const email = await search("buyer");
+    expect(email.status).toBe(200);
+    expect(email.body.results.map((row: Json) => row.customer.id)).toEqual(["cus_isolationa"]);
+    const ownKey = await search(a.key);
+    expect(ownKey.status).toBe(200);
+    expect(ownKey.body.results).toMatchObject([
+      { customer: { id: "cus_isolationa" }, matched: "key", license_id: "lic_isolationa" },
+    ]);
+    const foreignKey = await search(b.key);
+    expect(foreignKey.status).toBe(200);
+    expect(foreignKey.body.results).toEqual([]);
+  });
 
   it("reads one provider event through REST with a read key and through the dashboard", async () => {
     const event = {

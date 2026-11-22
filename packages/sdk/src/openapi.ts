@@ -812,6 +812,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/licenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the seller's licenses and count their states for the selected product and brand. */
+        get: operations["licenses.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/licenses/find": {
         parameters: {
             query?: never;
@@ -1016,6 +1033,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/customers/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find up to 20 customers by part of an email address, name, or license key. */
+        get: operations["customers.search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/customers/{customer}": {
         parameters: {
             query?: never;
@@ -1025,6 +1059,40 @@ export interface paths {
         };
         /** Get one customer with their accounts at payment providers. */
         get: operations["customers.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the seller's payments, newest first, with money amounts and refunds. */
+        get: operations["payments.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{payment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one payment with its money amounts and refunds. */
+        get: operations["payments.get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4630,6 +4698,82 @@ export interface operations {
             };
         };
     };
+    "licenses.list": {
+        parameters: {
+            query?: {
+                status?: "valid" | "expiring" | "past_due" | "expired" | "disabled";
+                product?: string;
+                brand?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        licenses: {
+                            id: string;
+                            key: string;
+                            product_id: string;
+                            plan_id: string;
+                            customer_id: string;
+                            /** @description null = lifetime */
+                            paid_until: string | null;
+                            support_until: string | null;
+                            disabled_at: string | null;
+                            disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                            /** @description null = unlimited */
+                            activation_limit: number | null;
+                            /** @description null = the plan's free_sites */
+                            free_sites: number | null;
+                            site_exemption: boolean;
+                            locked_renewal_amount: number | null;
+                            locked_renewal_currency: string | null;
+                            source: string;
+                            external_license_id: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            /** @enum {string} */
+                            state: "valid" | "expiring" | "past_due" | "expired" | "disabled";
+                            customer_email: string;
+                            customer_name: string | null;
+                            product_name: string;
+                            plan_name: string;
+                        }[];
+                        counts: {
+                            valid: number;
+                            expiring: number;
+                            past_due: number;
+                            disabled: number;
+                        };
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "licenses.find": {
         parameters: {
             query: {
@@ -4770,6 +4914,10 @@ export interface operations {
                             created_at: string;
                             updated_at: string;
                         }[];
+                        renewal: {
+                            renewable: boolean;
+                            reason: ("disabled" | "lifetime" | "subscription_active" | "subscription_paused" | "past_due" | "edd_billing_unverified") | null;
+                        };
                     };
                 };
             };
@@ -4944,6 +5092,10 @@ export interface operations {
                             created_at: string;
                             updated_at: string;
                         }[];
+                        renewal: {
+                            renewable: boolean;
+                            reason: ("disabled" | "lifetime" | "subscription_active" | "subscription_paused" | "past_due" | "edd_billing_unverified") | null;
+                        };
                     };
                 };
             };
@@ -5411,6 +5563,57 @@ export interface operations {
             };
         };
     };
+    "customers.search": {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            customer: {
+                                id: string;
+                                email: string;
+                                name: string | null;
+                                country: string | null;
+                                created_at: string;
+                                updated_at: string;
+                            };
+                            /** @enum {string} */
+                            matched: "email" | "name" | "key";
+                            license_id: string | null;
+                            license_key: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "customers.get": {
         parameters: {
             query?: never;
@@ -5441,6 +5644,157 @@ export interface operations {
                             connection_id: string;
                             external_customer_id: string;
                         }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "payments.list": {
+        parameters: {
+            query?: {
+                brand?: string;
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
+                from?: string;
+                to?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        payments: {
+                            id: string;
+                            customer_id: string | null;
+                            license_id: string | null;
+                            connection_id: string;
+                            external_payment_id: string;
+                            external_subscription_id: string | null;
+                            external_order_id: string | null;
+                            /** @enum {string} */
+                            kind: "new" | "renewal" | "upgrade";
+                            /** @description before tax, in minor units */
+                            amount: number;
+                            currency: string;
+                            paid_at: string;
+                            imported_at: string | null;
+                            refunds: {
+                                id: string;
+                                payment_id: string;
+                                connection_id: string;
+                                external_refund_id: string;
+                                /** @enum {string} */
+                                kind: "refund" | "chargeback";
+                                amount: number;
+                                currency: string;
+                                refunded_at: string;
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                            created_at: string;
+                            updated_at: string;
+                            tax_amount: number | null;
+                            fee_amount: number | null;
+                            net_amount: number | null;
+                            provider: string;
+                            customer_email: string | null;
+                            customer_name: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "payments.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        customer_id: string | null;
+                        license_id: string | null;
+                        connection_id: string;
+                        external_payment_id: string;
+                        external_subscription_id: string | null;
+                        external_order_id: string | null;
+                        /** @enum {string} */
+                        kind: "new" | "renewal" | "upgrade";
+                        /** @description before tax, in minor units */
+                        amount: number;
+                        currency: string;
+                        paid_at: string;
+                        imported_at: string | null;
+                        refunds: {
+                            id: string;
+                            payment_id: string;
+                            connection_id: string;
+                            external_refund_id: string;
+                            /** @enum {string} */
+                            kind: "refund" | "chargeback";
+                            amount: number;
+                            currency: string;
+                            refunded_at: string;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
+                        created_at: string;
+                        updated_at: string;
+                        tax_amount: number | null;
+                        fee_amount: number | null;
+                        net_amount: number | null;
+                        provider: string;
+                        customer_email: string | null;
+                        customer_name: string | null;
                     };
                 };
             };

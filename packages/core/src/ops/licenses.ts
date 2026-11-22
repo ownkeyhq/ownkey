@@ -1,6 +1,15 @@
-import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { activations, licensePeriods, licenses, subscriptions } from "../db/schema";
+import { type Renewability, renewability } from "../billing/checkouts";
+import {
+  activations,
+  customers,
+  licensePeriods,
+  licenses,
+  plans,
+  products,
+  subscriptions,
+} from "../db/schema";
 import { newId } from "../ids";
 import { normalizeKey } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
@@ -76,6 +85,38 @@ const licenseDetailOut = licenseOut.extend({
   periods: z.array(periodOut),
   activations: z.array(activationOut),
   subscriptions: z.array(subscriptionOut),
+  renewal: z.object({
+    renewable: z.boolean(),
+    reason: z
+      .enum([
+        "disabled",
+        "lifetime",
+        "subscription_active",
+        "subscription_paused",
+        "past_due",
+        "edd_billing_unverified",
+      ] satisfies Exclude<Renewability["reason"], null>[])
+      .nullable(),
+  }),
+});
+
+const licenseState = z.enum(["valid", "expiring", "past_due", "expired", "disabled"]);
+const licenseListOut = z.object({
+  licenses: z.array(
+    licenseOut.extend({
+      state: licenseState,
+      customer_email: z.string(),
+      customer_name: z.string().nullable(),
+      product_name: z.string(),
+      plan_name: z.string(),
+    }),
+  ),
+  counts: z.object({
+    valid: z.int(),
+    expiring: z.int(),
+    past_due: z.int(),
+    disabled: z.int(),
+  }),
 });
 
 type LicenseRow = typeof licenses.$inferSelect;
@@ -150,7 +191,7 @@ async function licenseDetail(
   licenseId: string,
 ): Promise<z.input<typeof licenseDetailOut>> {
   const row = await findLicense(ctx, licenseId);
-  const [periodRows, activationRows, subscriptionRows] = await Promise.all([
+  const [periodRows, activationRows, subscriptionRows, renewal] = await Promise.all([
     ctx.db
       .select({
         id: licensePeriods.id,
@@ -176,6 +217,7 @@ async function licenseDetail(
         and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, row.id)),
       )
       .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id)),
+    renewability(ctx, row.id),
   ]);
   return {
     ...toLicense(row),
@@ -191,6 +233,7 @@ async function licenseDetail(
       updated_at: p.updatedAt,
     })),
     activations: activationRows,
+    renewal,
     subscriptions: subscriptionRows.map((s) => ({
       id: s.id,
       connection_id: s.connectionId,
@@ -225,6 +268,106 @@ async function updateLicense(
 const licenseInput = z.object({ license: id("license") });
 
 export const licenseOps = [
+  defineOp({
+    name: "licenses.list",
+    summary:
+      "List the seller's licenses and count their states for the selected product and brand.",
+    scope: "read",
+    input: z.object({
+      status: licenseState.optional(),
+      product: id("product").optional(),
+      brand: id("brand").optional(),
+      before: id("license").optional(),
+      limit: z.int().min(1).max(200).default(50),
+    }),
+    output: licenseListOut,
+    http: { method: "GET", path: "/v1/licenses" },
+    handler: async (ctx, input) => {
+      const {
+        db,
+        auth: { sellerId },
+      } = ctx;
+      const now = nowIso(ctx);
+      const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
+      const state = sql<z.output<typeof licenseState>>`CASE
+        WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
+        WHEN EXISTS (
+          SELECT 1 FROM ${subscriptions}
+          WHERE ${subscriptions.licenseId} = ${licenses.id}
+            AND ${subscriptions.sellerId} = ${licenses.sellerId}
+            AND ${subscriptions.status} = 'past_due'
+        ) THEN 'past_due'
+        WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
+        WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
+        ELSE 'valid'
+      END`;
+      const validatesNow = sql`${licenses.disabledAt} IS NULL AND
+        (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
+      const catalog = and(
+        eq(licenses.sellerId, sellerId),
+        input.product === undefined ? undefined : eq(licenses.productId, input.product),
+        input.brand === undefined ? undefined : eq(products.brandId, input.brand),
+      );
+      const status =
+        input.status === "valid"
+          ? validatesNow
+          : input.status === undefined
+            ? undefined
+            : eq(state, input.status);
+      const [[counts], rows] = await db.batch([
+        db
+          .select({
+            valid: sql<number>`count(*) FILTER (WHERE ${validatesNow})`,
+            expiring: sql<number>`count(*) FILTER (WHERE ${state} = 'expiring')`,
+            past_due: sql<number>`count(*) FILTER (WHERE ${state} = 'past_due')`,
+            disabled: sql<number>`count(*) FILTER (WHERE ${state} = 'disabled')`,
+          })
+          .from(licenses)
+          .innerJoin(
+            products,
+            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+          )
+          .where(catalog),
+        db
+          .select({
+            license: licenses,
+            state,
+            customer_email: sql<string>`${customers.email}`.as("customer_email"),
+            customer_name: sql<string | null>`${customers.name}`.as("customer_name"),
+            product_name: sql<string>`${products.name}`.as("product_name"),
+            plan_name: sql<string>`${plans.name}`.as("plan_name"),
+          })
+          .from(licenses)
+          .innerJoin(
+            products,
+            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+          )
+          .innerJoin(
+            plans,
+            and(eq(plans.id, licenses.planId), eq(plans.sellerId, licenses.sellerId)),
+          )
+          .innerJoin(
+            customers,
+            and(eq(customers.id, licenses.customerId), eq(customers.sellerId, licenses.sellerId)),
+          )
+          .where(
+            and(
+              catalog,
+              status,
+              input.before === undefined
+                ? undefined
+                : sql`(${licenses.createdAt}, ${licenses.id}) < (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`,
+            ),
+          )
+          .orderBy(desc(licenses.createdAt), desc(licenses.id))
+          .limit(input.limit),
+      ]);
+      return {
+        licenses: rows.map(({ license, ...details }) => ({ ...toLicense(license), ...details })),
+        counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
+      };
+    },
+  }),
   defineOp({
     name: "licenses.find",
     summary: "Find a license by its key. Spaces and letter case in the key do not matter.",
