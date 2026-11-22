@@ -1,11 +1,19 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type licenses, planGrants, plans, products } from "../db/schema";
+import {
+  connections,
+  externalRefs,
+  type licenses,
+  planGrants,
+  plans,
+  products,
+} from "../db/schema";
 import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
 import { mayDownload } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { latestFor, latestIn, stableCatalog } from "../ops/releases";
+import { lemonSqueezyFileRef } from "../providers/lemonsqueezy/import";
 
 type License = typeof licenses.$inferSelect;
 type Plan = Pick<typeof plans.$inferSelect, "kind" | "downloads">;
@@ -16,6 +24,7 @@ export const bundleDownloadOut = z.object({
   name: z.string(),
   version: z.string(),
   filename: z.string(),
+  source: z.enum(["included", "bundle"]),
 });
 
 type BundleDownload = { assetId: string; file: z.infer<typeof bundleDownloadOut> };
@@ -61,7 +70,12 @@ export async function bundleDownloadsFor(
   if (eligible.length === 0) return result;
   const planIds = [...new Set(eligible.map(({ license }) => license.planId))];
   const granted = await ctx.db
-    .select({ id: products.id, name: products.name, planId: planGrants.planId })
+    .select({
+      id: products.id,
+      name: products.name,
+      planId: planGrants.planId,
+      own: sql<boolean>`${products.id} = ${plans.productId}`.mapWith(Boolean),
+    })
     .from(planGrants)
     .innerJoin(plans, eq(plans.id, planGrants.planId))
     .innerJoin(products, eq(products.id, planGrants.productId))
@@ -70,19 +84,57 @@ export async function bundleDownloadsFor(
         inArray(planGrants.planId, sql`(SELECT value FROM json_each(${JSON.stringify(planIds)}))`),
         eq(planGrants.sellerId, sellerId),
         eq(products.sellerId, sellerId),
-        ne(products.id, plans.productId),
         productId === undefined ? undefined : eq(products.id, productId),
       ),
     )
-    .orderBy(asc(products.name), asc(products.id));
+    .orderBy(sql`${products.id} = ${plans.productId}`, asc(products.name), asc(products.id));
   const catalog = await stableCatalog(ctx.db, sellerId, [...new Set(granted.map(({ id }) => id))]);
+  const ownIds = new Set(granted.filter(({ own }) => own).map(({ id }) => id));
+  const ownAssets = [...ownIds].flatMap((id) =>
+    (catalog.get(id) ?? []).flatMap(({ assets }) => assets.map((asset) => asset.id)),
+  );
+  const imported = new Set(
+    ownAssets.length === 0
+      ? []
+      : (
+          await ctx.db
+            .select({ id: externalRefs.targetId })
+            .from(externalRefs)
+            .where(
+              and(
+                inArray(
+                  externalRefs.connectionId,
+                  ctx.db
+                    .select({ id: connections.id })
+                    .from(connections)
+                    .where(eq(connections.sellerId, sellerId)),
+                ),
+                eq(externalRefs.kind, lemonSqueezyFileRef),
+                inArray(
+                  externalRefs.targetId,
+                  sql`(SELECT value FROM json_each(${JSON.stringify(ownAssets)}))`,
+                ),
+              ),
+            )
+        ).map(({ id }) => id),
+  );
+  const ownCatalog = new Map(
+    [...ownIds].map((id) => [
+      id,
+      (catalog.get(id) ?? []).map((release) => ({
+        ...release,
+        assets: release.assets.filter((asset) => !imported.has(asset.id)),
+      })),
+    ]),
+  );
   const candidatesByPlan = new Map<
     string,
     { product: (typeof granted)[number]; assetId: string }[]
   >();
   for (const product of granted) {
-    const { asset } = latestIn(catalog.get(product.id) ?? [], product.planId);
-    if (!asset?.filename.toLowerCase().endsWith(".zip")) continue;
+    const releases = (product.own ? ownCatalog : catalog).get(product.id) ?? [];
+    const { asset } = latestIn(releases, product.planId);
+    if (!asset || (!product.own && !asset.filename.toLowerCase().endsWith(".zip"))) continue;
     const candidates = candidatesByPlan.get(product.planId) ?? [];
     candidates.push({ product, assetId: asset.id });
     candidatesByPlan.set(product.planId, candidates);
@@ -125,6 +177,7 @@ export async function bundleDownloadsFor(
           name: product.name,
           version: asset.version,
           filename: asset.filename,
+          source: product.own ? ("bundle" as const) : ("included" as const),
         },
       });
     }

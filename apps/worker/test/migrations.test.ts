@@ -70,7 +70,7 @@ describe("migrations", () => {
       "INSERT INTO sellers (id, name) VALUES ('sel_1', 'nK')",
       "INSERT INTO customers (id, seller_id, email) VALUES ('cus_1', 'sel_1', 'a@example.com')",
       "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_1', 'sel_1', 'lazy-blocks', 'Lazy Blocks')",
-      "INSERT INTO products (id, seller_id, brand_id, slug, name, kind) VALUES ('prd_1', 'sel_1', 'brd_1', 'lazy-blocks-pro', 'Lazy Blocks Pro', 'plugin')",
+      "INSERT INTO products (id, seller_id, brand_id, slug, name) VALUES ('prd_1', 'sel_1', 'brd_1', 'lazy-blocks-pro', 'Lazy Blocks Pro')",
       "INSERT INTO plans (id, seller_id, product_id, name) VALUES ('pln_1', 'sel_1', 'prd_1', 'Personal')",
       "INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source) VALUES ('lic_1', 'sel_1', 'k', 'K', 'prd_1', 'pln_1', 'cus_1', 'manual')",
     ];

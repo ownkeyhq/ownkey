@@ -94,6 +94,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+.download-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .site-list,
 .download-list {
   margin: 0;

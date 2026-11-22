@@ -111,27 +111,28 @@ function fixtures() {
     `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
   );
 
-  const installInstructions = {
-    app: "Unzip the download.\nCopy the publisher folder to your server and run ./install.",
-    plugin:
-      "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
-  };
   const blocks = "prd_verifyblocks";
   const themes = "prd_verifythemes";
-  for (const [id, brand_id, slug, name, kind, key_prefix] of [
-    [product, mainBrand, "publisher-bundle", "Publisher Bundle", "app", "VERIFY"],
-    [blocks, mainBrand, "layout-blocks", "Layout Blocks", "plugin", "BLOCKS"],
-    [themes, plainBrand, "studio-themes", "Studio Themes", "theme", "THEMES"],
+  for (const [id, brand_id, slug, name, key_prefix, install_instructions] of [
+    [
+      product,
+      mainBrand,
+      "publisher-bundle",
+      "Publisher Bundle",
+      "VERIFY",
+      "Unzip the download.\nCopy the publisher folder to your server and run ./install.",
+    ],
+    [
+      blocks,
+      mainBrand,
+      "layout-blocks",
+      "Layout Blocks",
+      "BLOCKS",
+      "In WordPress, go to Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate the plugin.",
+    ],
+    [themes, plainBrand, "studio-themes", "Studio Themes", "THEMES", null],
   ]) {
-    owned("products", id, {
-      brand_id,
-      slug,
-      name,
-      kind,
-      key_prefix,
-      wp_slug: kind === "app" ? null : slug,
-      install_instructions: installInstructions[kind] ?? null,
-    });
+    owned("products", id, { brand_id, slug, name, key_prefix, install_instructions });
   }
   const bundlePlan = "pln_verifybundle";
   const blocksPlan = "pln_verifyblocks";

@@ -15728,13 +15728,21 @@
                                     },
                                     "filename": {
                                       "type": "string"
+                                    },
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "included",
+                                        "bundle"
+                                      ]
                                     }
                                   },
                                   "required": [
                                     "product_id",
                                     "name",
                                     "version",
-                                    "filename"
+                                    "filename",
+                                    "source"
                                   ],
                                   "additionalProperties": false
                                 }

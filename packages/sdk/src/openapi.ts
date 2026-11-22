@@ -6430,6 +6430,8 @@ export interface operations {
                                 name: string;
                                 version: string;
                                 filename: string;
+                                /** @enum {string} */
+                                source: "included" | "bundle";
                             }[] | null;
                         }[];
                     };

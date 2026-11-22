@@ -525,6 +525,26 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
     ).status,
   ).toBe(200);
   const aggregate = await publishZip();
+  const pdf = Uint8Array.from(new TextEncoder().encode("%PDF-1.4 bundle guide"));
+  const guide = await publishZip(world.product.id, "bundle-guide.pdf", "1.3.0", pdf);
+  const markImported = async (assetId: string) => {
+    const connection = await env.DB.prepare("SELECT id FROM connections WHERE seller_id = ?")
+      .bind(world.seller.sellerId)
+      .first<{ id: string }>();
+    await env.DB.prepare(
+      "INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at) VALUES (?, ?, ?, 'lemonsqueezy.file', ?, ?, ?, ?)",
+    )
+      .bind(
+        `xrf_${assetId}`,
+        world.seller.sellerId,
+        connection?.id,
+        `file-${assetId}`,
+        assetId,
+        new Date().toISOString(),
+        new Date().toISOString(),
+      )
+      .run();
+  };
   const included = [];
   for (let index = 1; index <= 9; index += 1) {
     const name = `Fixture Theme ${index}`;
@@ -547,7 +567,11 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
       asset = restricted.body;
     }
     const filename = asset.filename;
-    included.push({ file: { product_id, name, version: "2.0.0", filename }, asset, body });
+    included.push({
+      file: { product_id, name, version: "2.0.0", filename, source: "included" },
+      asset,
+      body,
+    });
   }
   const unavailable = await theme("missing-file", "Missing file");
   const missing = await publishZip(unavailable, "missing-file.zip");
@@ -603,7 +627,16 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   expect(lookup.headers.get("cache-control")).toBe("no-store");
   expect(lookup.text).not.toContain(license.key);
   expect(lookup.text).not.toContain(otherPurchase.license.id);
-  expect(files).toHaveLength(9);
+  expect(files).toHaveLength(10);
+  const own = {
+    product_id: world.product.id,
+    name: "Ghost Kit Pro",
+    version: "1.3.0",
+    filename: "bundle-guide.pdf",
+    source: "bundle",
+  };
+  expect(files[9]).toMatchObject(own);
+  expect(new Uint8Array(await (await SELF.fetch(files[9].url)).arrayBuffer())).toEqual(pdf);
   for (const [index, { file, asset, body }] of included.entries()) {
     const item = files[index];
     expect(item).toMatchObject(file);
@@ -625,6 +658,15 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   }
 
   expect((await setGrants([])).status).toBe(200);
+  expect((await inspect(scope)).body.purchase).toMatchObject({
+    state: "ready",
+    bundle_downloads: [{ ...own, url: files[9].url }],
+  });
+  await markImported(guide.id);
+  expect((await inspect(scope)).body.purchase.bundle_downloads).toMatchObject([
+    { ...own, version: "1.2.3", filename: aggregate.filename },
+  ]);
+  await markImported(aggregate.id);
   expect((await inspect(scope)).body.purchase).toMatchObject({
     state: "unavailable",
     bundle_downloads: [],
@@ -711,6 +753,13 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
   for (const product of [world.product.id, ungranted, unavailable, yanked, tenant.product.id]) {
     expect((await accountDownload(token, license.id, product)).status).toBe(404);
   }
+  await env.DB.prepare("DELETE FROM external_refs WHERE target_id = ?").bind(guide.id).run();
+  const bundleFile = await accountDownload(token, license.id, world.product.id);
+  expect(bundleFile).toMatchObject({
+    status: 200,
+    body: { filename: "bundle-guide.pdf", version: "1.3.0" },
+  });
+  expect(new Uint8Array(await (await SELF.fetch(bundleFile.body.url)).arrayBuffer())).toEqual(pdf);
   const issued = await accountDownload(token, license.id, products[8]!);
   expect(issued).toMatchObject({
     status: 200,
@@ -726,14 +775,22 @@ it("lists two full bundles within a fixed D1 budget and bounds R2 requests in fl
   expect((await api(admin, "PATCH", `/v1/plans/${world.plan.id}`, { kind: "bundle" })).status).toBe(
     200,
   );
+  const imported = await publishZip(world.product.id, "pro.zip", "3.0.0");
   const second = await api(admin, "POST", "/v1/plans", {
-    product: world.product.id,
+    product: await theme("second-bundle", "Second bundle"),
     name: "Second bundle",
     kind: "bundle",
     interval: null,
     activation_limit: null,
   });
   expect(second.status).toBe(200);
+  expect(
+    (
+      await api(admin, "PUT", `/v1/plans/${second.body.id}/grants`, {
+        products: [world.product.id],
+      })
+    ).status,
+  ).toBe(200);
   const firstLicense = (await buy()).license;
   const secondLicense = (await buy()).license;
   const seller = world.seller.sellerId;
@@ -749,8 +806,13 @@ it("lists two full bundles within a fixed D1 budget and bounds R2 requests in fl
   await env.DB.batch([
     env.DB.prepare("UPDATE licenses SET plan_id = ? WHERE id = ?").bind(plans[1], secondLicense.id),
     env.DB.prepare(
-      `INSERT INTO products (id, seller_id, brand_id, slug, name, kind)
-       SELECT 'prd_' || (value ->> '$.suffix'), ?, ?, value ->> '$.suffix', value ->> '$.suffix', 'theme'
+      `INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id)
+       SELECT 'xrf_imported', ?, id, 'lemonsqueezy.file', 'file-imported', ? FROM connections
+       WHERE seller_id = ? LIMIT 1`,
+    ).bind(seller, imported.id, seller),
+    env.DB.prepare(
+      `INSERT INTO products (id, seller_id, brand_id, slug, name)
+       SELECT 'prd_' || (value ->> '$.suffix'), ?, ?, value ->> '$.suffix', value ->> '$.suffix'
        FROM json_each(?)`,
     ).bind(seller, world.brand.id, seed),
     env.DB.prepare(
@@ -850,12 +912,12 @@ it("lists two full bundles within a fixed D1 budget and bounds R2 requests in fl
   const data = (await response.json()) as {
     licenses: { id: string; bundle_downloads: { filename: string }[] }[];
   };
-  for (const [index, id] of [firstLicense.id, secondLicense.id].entries()) {
-    expect(
-      data.licenses.find((entry) => entry.id === id)?.bundle_downloads.map((file) => file.filename),
-    ).toEqual(entries.slice(index * 200, (index + 1) * 200).map(({ suffix }) => `${suffix}.zip`));
-  }
-  expect(d1Calls, `D1 calls: ${d1Calls}, peak R2 HEADs: ${peakHeads}`).toBe(13);
+  const filenames = (id: string) =>
+    data.licenses.find((entry) => entry.id === id)?.bundle_downloads.map((file) => file.filename);
+  const budget = entries.map(({ suffix }) => `${suffix}.zip`);
+  expect(filenames(firstLicense.id)).toEqual(budget.slice(0, 200));
+  expect(filenames(secondLicense.id)).toEqual(["pro.zip", ...budget.slice(200)]);
+  expect(d1Calls, `D1 calls: ${d1Calls}, peak R2 HEADs: ${peakHeads}`).toBe(14);
   expect(peakHeads).toBeLessThanOrEqual(6);
 });
 

@@ -137,6 +137,7 @@ export function LicenseCard({
       {license.bundle_downloads && license.bundle_downloads.length > 0 && (
         <BundleDownloads
           downloads={license.bundle_downloads}
+          heading="h3"
           busy={busy?.startsWith("download:") ? busy.slice("download:".length) : null}
           disabled={busy !== null}
           onDownload={(product) =>

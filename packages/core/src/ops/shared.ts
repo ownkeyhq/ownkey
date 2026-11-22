@@ -75,15 +75,12 @@ export const productColumns = {
   updatedAt: products.updatedAt,
 };
 
-export function isMissingProductColumn(error: unknown, column: "kind" | "install_instructions") {
-  const messages =
-    column === "kind"
-      ? ["table products has no column named kind"]
-      : [
-          "table products has no column named install_instructions",
-          "no such column: products.install_instructions",
-          "no such column: install_instructions",
-        ];
+export function isMissingInstallInstructionsColumn(error: unknown) {
+  const messages = [
+    "table products has no column named install_instructions",
+    "no such column: products.install_instructions",
+    "no such column: install_instructions",
+  ];
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     const message = cause.message
       .replace(/^D1_ERROR: /, "")
@@ -100,7 +97,7 @@ export async function withProductInstructions<T>(
     // SQLite can treat an unqualified missing quoted column as a string literal.
     return await query(sql`${products}.${sql.identifier(products.installInstructions.name)}`);
   } catch (error) {
-    if (!isMissingProductColumn(error, "install_instructions")) throw error;
+    if (!isMissingInstallInstructionsColumn(error)) throw error;
     return query(sql<null>`null`);
   }
 }
