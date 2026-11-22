@@ -716,22 +716,6 @@ const subscriptionEvents = new Set([
   "subscription.revoked",
 ]);
 
-function observedProduct(s: Scope, sub: PolarSubscription) {
-  const body = sql`CASE WHEN json_valid(body) THEN body END`;
-  return statement(
-    s.d1,
-    sql`SELECT json_extract(${body}, '$.data.product_id') AS product
-      FROM provider_events
-      WHERE connection_id = ${s.connectionId} AND processed_at IS NOT NULL
-        AND type IN ('subscription.created', 'subscription.migrated', 'subscription.updated')
-        AND json_extract(${body}, '$.data.id') = ${sub.id}
-        AND product IS NOT NULL
-      ORDER BY julianday(coalesce(json_extract(${body}, '$.data.modified_at'), json_extract(${body}, '$.data.created_at'))) DESC,
-        processed_at DESC
-      LIMIT 1`,
-  ).first<string>("product");
-}
-
 function firstPlanUpdateAt(s: Scope, sub: PolarSubscription) {
   const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
   return sql`NOT EXISTS (
@@ -789,7 +773,6 @@ export async function applyPolarEvent(
           at: snapshotTime(sub),
           fallbackLicense: license,
           acceptAtSameTime: firstPlanUpdateAt(s, sub),
-          isUnchanged: async () => (await observedProduct(s, sub)) === sub.product_id,
         },
         `Polar product ${sub.product_id}`,
         (planId) => planOfPolarProduct(ctx, connection.id, sub.product_id, planId),

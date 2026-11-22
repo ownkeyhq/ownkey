@@ -2255,7 +2255,7 @@ describe("provider plan changes", () => {
     ).toEqual([{ status: "past_due" }]);
   });
 
-  it("applies billing status updates for a migrated Polar subscription on its known product", async () => {
+  it("keeps billing status current for a migrated subscription with an unmapped product", async () => {
     const { licenseId } = await importedLicense(3900);
     const previousId = await lsSubscription(licenseId, "active", false);
     const sub = subscription(ids().sub, { product: "unmapped-migrated-product" });
@@ -2398,6 +2398,22 @@ describe("provider plan changes", () => {
 
   it("fails an unmapped Polar product change", async () => {
     const { order: orderId, sub, license: before } = await purchase();
+    await deliverPolar(
+      world.connection,
+      event("subscription.canceled", {
+        ...sub,
+        status: "canceled",
+        modified_at: "2026-12-01T00:00:00Z",
+      }),
+    );
+    await deliverPolar(
+      world.connection,
+      event("subscription.updated", {
+        ...sub,
+        product_id: "prod-unmapped-audit",
+        modified_at: "2026-11-30T00:00:00Z",
+      }),
+    );
     const change = event("subscription.updated", {
       ...sub,
       product_id: "prod-unmapped-audit",

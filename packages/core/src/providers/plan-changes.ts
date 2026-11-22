@@ -25,18 +25,11 @@ interface Snapshot {
   at: string;
   fallbackLicense?: SQL;
   acceptAtSameTime?: SQL;
-  isUnchanged?: () => Promise<boolean>;
 }
 
 export async function planChangeRecords(
   s: Scope,
-  {
-    subscriptionId,
-    at,
-    fallbackLicense = sql`NULL`,
-    acceptAtSameTime = sql`0`,
-    isUnchanged,
-  }: Snapshot,
+  { subscriptionId, at, fallbackLicense = sql`NULL`, acceptAtSameTime = sql`0` }: Snapshot,
   target: string,
   findPlan: (currentPlanId: string) => Promise<Plan | null>,
 ): Promise<Statement[]> {
@@ -52,10 +45,7 @@ export async function planChangeRecords(
   ).first<{ plan_id: string }>();
   if (!current) return [];
   const plan = await findPlan(current.plan_id);
-  if (plan === null) {
-    if (isUnchanged && (await isUnchanged())) return [];
-    throw new UnmappedPlanError(`${target} has no plan in Ownkey`);
-  }
+  if (plan === null) throw new UnmappedPlanError(`${target} has no plan in Ownkey`);
   return [
     statement(
       s.d1,
