@@ -27,6 +27,7 @@ const cronGrace = 15 * minute;
 const cooldown = 60 * minute;
 const lookback = 24 * cooldown;
 const prefix = "ops/alerts/";
+const expectedBackupKey = `${prefix}expected/d1_backup_failed`;
 const settings = z.object({
   to: z.email(),
   from: z.email(),
@@ -156,14 +157,14 @@ async function backupFailed(
   env: AlertEnv & BackupEnv,
   since: number,
   tick: number,
+  today: Date,
 ): Promise<string | null> {
   const text = "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.";
   const observation = await env.FILES.head(`${prefix}observed/d1_backup_failed`);
   const seen = observation?.uploaded.getTime();
   if (seen !== undefined && seen >= since && seen < tick) return text;
 
-  const scheduled = new Date(tick);
-  scheduled.setUTCHours(3, 5, 0, 0);
+  const scheduled = new Date(today);
   if (scheduled.getTime() >= tick) scheduled.setUTCDate(scheduled.getUTCDate() - 1);
   const scheduledTime = scheduled.getTime();
   if (scheduledTime < since) return null;
@@ -176,8 +177,24 @@ async function backupFailed(
     return status === "errored" || status === "terminated" ? text : null;
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes("instance.not_found")) throw error;
+    if (scheduledTime + cronGrace > tick) return null;
     const uploaded = Date.parse(env.D1_BACKUP_VERSION.timestamp);
-    return uploaded + cronGrace <= scheduledTime && scheduledTime + cronGrace <= tick ? text : null;
+    if (uploaded + cronGrace <= scheduledTime) return text;
+    const expected = await env.FILES.get(expectedBackupKey);
+    return (await expected?.text()) === scheduled.toISOString() ? text : null;
+  }
+}
+
+async function rememberExpectedBackup(env: AlertEnv, tick: number, today: Date): Promise<void> {
+  const scheduled = today.getTime();
+  const uploaded = Date.parse(env.D1_BACKUP_VERSION.timestamp);
+  if (!(tick >= scheduled - cronGrace && tick < scheduled && uploaded + cronGrace <= scheduled)) {
+    return;
+  }
+  try {
+    await env.FILES.put(expectedBackupKey, today.toISOString());
+  } catch {
+    log("error", "operational_alert_observation_failed", { source: "d1_backup_failed" });
   }
 }
 
@@ -264,6 +281,8 @@ export async function checkOperationalAlerts(
 ) {
   const config = alertConfiguration(env);
   if (!config) return;
+  const backupToday = new Date(tick);
+  backupToday.setUTCHours(3, 5, 0, 0);
   await Promise.all([
     alert(env, config, "provider_events_failed", tick, now, (since) =>
       failedEvents(env.DB, since, tick),
@@ -277,8 +296,9 @@ export async function checkOperationalAlerts(
     alert(env, config, "worker_errors", tick, now, () => workerErrors(config, tick)),
     ...(backupEnabled(env)
       ? [
+          rememberExpectedBackup(env, tick, backupToday),
           alert(env, config, "d1_backup_failed", tick, now, (since) =>
-            backupFailed(env, since, tick),
+            backupFailed(env, since, tick, backupToday),
           ),
         ]
       : []),
