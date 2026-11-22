@@ -219,19 +219,583 @@
     {
       "id": "customer-drawer",
       "title": "A customer drawer survives reload",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers",
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify01$",
       "steps": [
         {
-          "wait": "role=dialog[name=/^Customer\\.?$/]"
+          "click": "role=button[name=/Buyer 01.*buyer@example\\.test/]"
+        },
+        {
+          "wait": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\""
         },
         {
           "reload": true
         }
       ],
-      "proof": "role=dialog[name=/^Customer\\.?$/]",
-      "code": ["apps/web/src/dashboard/screens/customers/**"]
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customers-list",
+      "title": "See the newest customers",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers$",
+      "steps": [],
+      "proof": [
+        "role=columnheader[name=\"Since\"i]",
+        "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 01.*buyer@example\\.test/]"
+      ],
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+    },
+    {
+      "id": "customers-load-more",
+      "title": "Load the next page of customers",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers$",
+      "steps": [
+        {
+          "hidden": "role=button[name=/Buyer 51.*buyer-51@example\\.test/]"
+        },
+        {
+          "click": "role=button[name=\"Load more\"s]"
+        },
+        {
+          "hidden": "role=button[name=\"Load more\"s]"
+        }
+      ],
+      "proof": "role=button[name=/Buyer 51.*buyer-51@example\\.test/]",
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+    },
+    {
+      "id": "customers-empty",
+      "title": "An empty seller can go to Connections",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers$",
+      "steps": [],
+      "proof": ["text=\"No customers yet\"", "main >> role=link[name=\"Connections\"s]"],
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "empty",
+      "role": "owner"
+    },
+    {
+      "id": "customers-search-email",
+      "title": "Search by exact email",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=buyer%40example\\.test&id=cus_verify01$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "buyer@example.test"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customers-search-focus",
+      "title": "Return focus to the search field after closing the result",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=buyer%40example\\.test$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "buyer@example.test"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        },
+        {
+          "wait": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\""
+        },
+        {
+          "key": "Escape"
+        }
+      ],
+      "proof": "input[type=search][placeholder=\"Search by email or license key\"]:focus",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customers-search-key",
+      "title": "Search by exact key",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=VERIFY-DEMO-01&id=cus_verify01$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "VERIFY-DEMO-01"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customers-search-key-with-at",
+      "title": "Find an imported key containing @ after an email miss",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=K%401&id=cus_verify01$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "K@1"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article >> text=\"K@1\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customers-search-miss",
+      "title": "An exact search can miss",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=missing%40example\\.test$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "missing@example.test"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": [
+        "text=\"No customer with that email or key\"",
+        "role=button[name=\"Clear search\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customer-drawer-profile",
+      "title": "See customer profile",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01&tab=profile$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Profile\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"First recorded purchase\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/payments.ts"
+      ]
+    },
+    {
+      "id": "customer-drawer-licenses",
+      "title": "See customer licenses",
+      "path": "/customers?id=cus_verify01&tab=profile",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01&tab=licenses$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Licenses\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customer-drawer-payments",
+      "title": "See customer payments",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01&tab=payments$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Payments\"s]"
+        },
+        {
+          "hidden": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"K@1\""
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Buyer 01\\.?$/] >> role=columnheader[name=\"Pre-tax amount\"s]",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> :text-is(\"USD 122.80\"):visible",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"USD 2.00\"",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"••••\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/licenses.ts"
+      ]
+    },
+    {
+      "id": "customer-drawer-emails",
+      "title": "See customer emails",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01&tab=emails$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Emails\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/checkouts.ts"
+      ]
+    },
+    {
+      "id": "customer-no-licenses",
+      "title": "Default to Profile for a customer without licenses",
+      "path": "/customers?id=cus_verify04",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify04$",
+      "steps": [],
+      "proof": [
+        "role=dialog[name=/^Buyer 04\\.?$/] >> button[aria-current=true]:text-is(\"Profile\")",
+        "role=dialog[name=/^Buyer 04\\.?$/] >> text=\"no-licenses@example.test\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ]
+    },
+    {
+      "id": "customer-long-email",
+      "title": "Show the full 254-character email in Profile",
+      "path": "/customers?id=cus_verify02&tab=profile",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify02&tab=profile$",
+      "steps": [],
+      "proof": "role=dialog[name=/^Buyer 02\\.?$/] >> text=/^a{64}@b{63}\\.c{63}\\.d{56}\\.test$/",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/payments.ts"
+      ]
+    },
+    {
+      "id": "add-period",
+      "title": "Open Add period",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Add period\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=\"Add period\"s] >> role=spinbutton[name=\"Count\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "set-site-limit",
+      "title": "Open Set site limit",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Set site limit\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=\"Set site limit\"s] >> role=spinbutton[name=\"Production sites\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "set-renewal-price",
+      "title": "Open Set locked renewal price",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Set locked renewal price\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=\"Set locked renewal price\"s] >> role=textbox[name=\"Amount\"s]",
+        "text=/Ownkey recorded a tax-inclusive default for this Polar account/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "disable-license",
+      "title": "Open Disable license",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Disable license\"s]"
+        }
+      ],
+      "proof": "role=alertdialog[name=\"Disable this license?\"s] >> text=\"Sites stop getting updates and new activations are refused.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "deactivate-site",
+      "title": "Open the site deactivation confirmation",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "tr:has-text(\"site-01.example.test\") >> role=button[name=\"Deactivate\"s]"
+        }
+      ],
+      "proof": "role=alertdialog[name=\"Deactivate this site?\"s] >> text=\"site-01.example.test\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "send-sign-in-link",
+      "title": "Open the sign-in link form",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Customer actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Send sign-in link\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=\"Send a sign-in link\"s] >> role=combobox[name=\"Brand\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "customer-support-license-actions",
+      "title": "Support can see disabled license actions",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "wait": "tr:has-text(\"site-01.example.test\") >> button:disabled"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+        }
+      ],
+      "proof": [
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Add period\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Set site limit\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Set locked renewal price\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Disable license\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Resend license email\")",
+        "role=menu >> text=\"View only. Ask an owner or admin to make changes.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "customer-support-send-sign-in-link",
+      "title": "Support can see the disabled sign-in link action",
+      "path": "/customers?id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Customer actions\"s]"
+        }
+      ],
+      "proof": [
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Send sign-in link\")",
+        "role=menu >> text=\"View only. Ask an owner or admin to make changes.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "customer-support-enable-license",
+      "title": "Support can see the disabled Enable action",
+      "path": "/customers?id=cus_verify07&tab=licenses",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify07&tab=licenses$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        }
+      ],
+      "proof": [
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Enable license\")",
+        "role=menu >> text=\"View only. Ask an owner or admin to make changes.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/account.ts"
+      ],
+      "role": "support"
     },
     {
       "id": "palette",
@@ -278,7 +842,7 @@
           "value": "Enter"
         }
       ],
-      "proof": "role=dialog[name=/^Customer\\.?$/]",
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"VERIFY-DEMO-01\"",
       "code": ["apps/web/src/dashboard/shell/palette.tsx", "packages/core/src/ops/customers.ts"]
     },
     {
@@ -289,16 +853,16 @@
       "url": "^/customers\\?q=buyer$",
       "steps": [
         {
-          "wait": "role=dialog[name=/^Customer\\.?$/]"
+          "wait": "role=dialog[name=/^Buyer 01\\.?$/]"
         },
         {
           "key": "Escape"
         },
         {
-          "hidden": "role=dialog[name=/^Customer\\.?$/]"
+          "hidden": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "role=heading[name=/^Customers\\.?$/]",
+      "proof": "text=\"No customer with that email or key\"",
       "code": ["apps/web/src/dashboard/kit/drawer.tsx"]
     },
     {

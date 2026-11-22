@@ -218,7 +218,7 @@ function fixtures() {
   }
 
   const longEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
-  for (let i = 1; i <= 40; i += 1) {
+  for (let i = 1; i <= 52; i += 1) {
     const suffix = String(i).padStart(2, "0");
     const email =
       [
@@ -244,7 +244,7 @@ function fixtures() {
 
   const states = [
     [license, customer, key, day(330), null, bundlePlan],
-    ["lic_verify02", customer, "VERIFY-DEMO-02", day(10), null, blocksPlan],
+    ["lic_verify02", customer, "K@1", day(10), null, blocksPlan],
     ["lic_verify03", "cus_verify03", "VERIFY-DEMO-03", day(-2), null, blocksPlan],
     ["lic_verify04", "cus_verify06", "VERIFY-DEMO-04", day(-40), null, bundlePlan],
     ["lic_verify05", "cus_verify07", "VERIFY-DEMO-05", day(60), day(-5), bundlePlan],
@@ -262,18 +262,26 @@ function fixtures() {
   }
   for (const [id, customer_id, licenseKey, paid_until, disabled_at, plan_id] of states) {
     const isBundle = plan_id === bundlePlan;
-    owned("licenses", id, {
-      customer_id,
-      product_id: isBundle ? product : blocks,
-      plan_id,
-      key: licenseKey,
-      key_normalized: licenseKey,
-      paid_until,
-      disabled_at,
-      disabled_reason: disabled_at ? "manual" : null,
-      activation_limit: isBundle ? 50 : plan_id === lifetimePlan ? null : 3,
-      source: isBundle ? "polar" : "paddle_classic",
-    });
+    owned(
+      "licenses",
+      id,
+      {
+        customer_id,
+        product_id: isBundle ? product : blocks,
+        plan_id,
+        key: licenseKey,
+        key_normalized: licenseKey,
+        paid_until,
+        disabled_at,
+        enabled_at: null,
+        disabled_reason: disabled_at ? "manual" : null,
+        activation_limit: isBundle ? 50 : plan_id === lifetimePlan ? null : 3,
+        locked_renewal_amount: null,
+        locked_renewal_currency: null,
+        source: isBundle ? "polar" : "paddle_classic",
+      },
+      id === license ? day(-35) : undefined,
+    );
   }
 
   for (let i = 1; i <= 50; i += 1) {
@@ -287,6 +295,7 @@ function fixtures() {
       kind: "production",
       first_seen_at: day(-30),
       last_seen_at: day(-1),
+      deactivated_at: null,
     });
   }
   for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [

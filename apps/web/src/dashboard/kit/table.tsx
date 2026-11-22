@@ -64,7 +64,7 @@ export function Table({
                     <button
                       type="button"
                       onClick={onOpen}
-                      className="ok-row-link block min-w-0 cursor-pointer text-left font-medium"
+                      className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
                     >
                       {cells[index]}
                     </button>

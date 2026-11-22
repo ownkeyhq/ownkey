@@ -168,12 +168,7 @@ const customersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/customers",
   validateSearch: customerSearch,
-  component: () => (
-    <>
-      <Customers />
-      <RouteDrawer title="Customer" />
-    </>
-  ),
+  component: Customers,
 });
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,

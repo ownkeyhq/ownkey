@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ApiError, errorText } from "../../shared/errors.ts";
 
 export function useBusyAction() {
   const pending = useRef(false);
@@ -14,7 +15,11 @@ export function useBusyAction() {
       const value = await action();
       return { ok: true, value };
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(
+        failure instanceof Error && !(failure instanceof ApiError) && failure.message
+          ? failure.message
+          : errorText(failure),
+      );
       return { ok: false };
     } finally {
       pending.current = false;
