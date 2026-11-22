@@ -1270,7 +1270,7 @@
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Emails\"s]"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\"",
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
