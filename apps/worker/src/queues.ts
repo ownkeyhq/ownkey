@@ -32,7 +32,7 @@ type EventMessage = { eventId: string };
 
 const pendingAfterMs = 10 * 60 * 1000;
 const bodyKeptMs = 90 * 24 * 60 * 60 * 1000;
-const licenseNoticeCron = "0 3 * * *";
+const dailyCron = "0 3 * * *";
 
 function isEventMessage(body: unknown): body is EventMessage {
   return (
@@ -305,16 +305,45 @@ async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
   await pruneSignupLinks(env.DB, new Date(now));
 }
 
+async function recordDailyUsage(db: D1Database, scheduledTime: number): Promise<void> {
+  const now = new Date(scheduledTime).toISOString();
+  const day = now.slice(0, 10);
+  await statement(
+    db,
+    sql`INSERT INTO usage_daily (id, seller_id, date, valid_licenses)
+      SELECT COALESCE(
+        (SELECT u.id FROM usage_daily u WHERE u.seller_id = s.id AND u.date = ${day} LIMIT 1),
+        'usd_' || s.id || '_' || ${day}
+      ), s.id, ${day}, count(l.id)
+      FROM sellers s
+      LEFT JOIN licenses l ON l.seller_id = s.id
+        AND l.disabled_at IS NULL
+        AND (l.paid_until IS NULL OR julianday(l.paid_until) > julianday(${now}))
+      GROUP BY s.id
+      ON CONFLICT (id) DO UPDATE SET
+        valid_licenses = excluded.valid_licenses,
+        updated_at = excluded.updated_at`,
+  ).run();
+}
+
 export async function scheduled(
   controller: ScheduledController,
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
-  if (controller.cron === licenseNoticeCron) {
-    await sendDueLicenseNotices(
-      backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-      controller.scheduledTime,
-    );
+  if (controller.cron === dailyCron) {
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() =>
+        sendDueLicenseNotices(
+          backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+          controller.scheduledTime,
+        ),
+      ),
+      recordDailyUsage(env.DB, controller.scheduledTime),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
     return;
   }
   if (controller.cron === backupCron) {

@@ -210,6 +210,49 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
   expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch))).toHaveLength(notices.length);
 });
 
+it.each(["usage_daily", "emails"])(
+  "keeps the other daily job running when %s fails",
+  async (table) => {
+    const world = await seedPolarWorld();
+    const { sellerId } = world.seller;
+    const { license } = await seedLicense(world);
+    publish();
+    const message = "synthetic daily write failure";
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_daily_job BEFORE INSERT ON ${table}
+     BEGIN SELECT RAISE(ABORT, '${message}'); END`,
+    ).run();
+    try {
+      await expect(tick()).rejects.toThrow(message);
+      expect(await rows(world)).toEqual(
+        table === "emails"
+          ? []
+          : [expect.objectContaining({ license_id: license, template: "renew_reminder" })],
+      );
+      const usage = await env.DB.prepare(
+        "SELECT valid_licenses FROM usage_daily WHERE seller_id = ?",
+      )
+        .bind(sellerId)
+        .first("valid_licenses");
+      expect(usage).toBe(table === "usage_daily" ? null : 1);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER fail_daily_job").run();
+    }
+  },
+);
+
+it("records daily usage when the notice job cannot build its context", async () => {
+  const { sellerId } = (await seedPolarWorld()).seller;
+  const controller = createScheduledController({ cron, scheduledTime: runAt });
+  await expect(worker.scheduled(controller, { ...env, CREDENTIALS_KEY: "" })).rejects.toThrow(
+    "The server is missing a required secret",
+  );
+  const usage = await env.DB.prepare("SELECT valid_licenses FROM usage_daily WHERE seller_id = ?")
+    .bind(sellerId)
+    .first("valid_licenses");
+  expect(usage).toBe(0);
+});
+
 it.each([
   { days: 1, templates: ["license_expired", "renew_reminder"] },
   { days: 2, templates: ["license_expired", "renew_reminder"] },
