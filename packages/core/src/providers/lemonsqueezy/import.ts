@@ -14,11 +14,11 @@ import { toHex } from "../../encoding";
 import { newId } from "../../ids";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
-import { contentTypeOf, createRelease, purgeLatest } from "../../ops/releases";
+import { createRelease, purgeLatest } from "../../ops/releases";
 import { chunks } from "../../ops/shared";
 import { suffixed } from "../../releases/choose";
 import { compareVersions, isVersion } from "../../releases/semver";
-import { putOnce, storedSha256 } from "../../releases/store";
+import { storeAsset } from "../../releases/store";
 import {
   fetchFiles,
   fetchProducts,
@@ -504,37 +504,29 @@ async function storeCluster(
     }
     return same.id;
   }
-  const r2Key = `${s.ctx.auth.sellerId}/${release.productId}/${release.version}/${cluster.filename}`;
-  const stored = await putOnce(
-    s.ctx.files,
-    r2Key,
-    streamOf(cluster.bytes),
-    contentTypeOf(cluster.filename),
-  );
-  if (!stored.written && (await storedSha256(s.ctx.files, r2Key)) !== stored.sha256) {
-    throw new Error(`other bytes are stored at ${r2Key}`);
-  }
-  const assetId = newId("ast");
-  await s.ctx.db
-    .insert(releaseAssets)
-    .values({
-      id: assetId,
-      sellerId: s.ctx.auth.sellerId,
-      releaseId: release.id,
+  try {
+    return await storeAsset(s.ctx, {
+      release,
       filename: cluster.filename,
-      r2Key,
-      sha256: stored.sha256,
-      size: stored.size,
+      upload: streamOf(cluster.bytes),
       planIds: cluster.planIds,
       replaces: cluster.replaces,
-    })
-    .onConflictDoNothing();
-  const [row] = await s.ctx.db
-    .select({ id: releaseAssets.id })
-    .from(releaseAssets)
-    .where(eq(releaseAssets.r2Key, r2Key));
-  if (!row) throw new Error("asset vanished after insert");
-  return row.id;
+    });
+  } catch (error) {
+    if (!(error instanceof Refusal) || error.code !== "conflict") throw error;
+    const [winner] = await s.ctx.db
+      .select({ id: releaseAssets.id })
+      .from(releaseAssets)
+      .where(
+        and(
+          eq(releaseAssets.releaseId, release.id),
+          eq(releaseAssets.filename, cluster.filename),
+          eq(releaseAssets.sha256, cluster.sha256),
+        ),
+      );
+    if (!winner) throw error;
+    return winner.id;
+  }
 }
 
 async function recordRefs(

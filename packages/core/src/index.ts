@@ -41,7 +41,6 @@ export {
   runOp,
   type Upload,
 } from "./ops/registry";
-export { contentTypeOf } from "./ops/releases";
 export { signupRegistry } from "./ops/signup";
 export { sweepEddSnapshots } from "./providers/edd/jobs";
 export {
@@ -61,3 +60,5 @@ export { PermanentError } from "./providers/plan-changes";
 export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
 export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
+export { sweepStorageReservations } from "./releases/quota";
+export { contentTypeOf } from "./releases/store";

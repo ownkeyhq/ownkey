@@ -35,8 +35,16 @@ async function release(version: string, extra: Record<string, unknown> = {}) {
   return res.body;
 }
 
+async function storedObject(id: string) {
+  const key = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
+    .bind(id)
+    .first<string>("r2_key");
+  if (!key) throw new Error("Missing stored asset");
+  return env.FILES.get(key);
+}
+
 describe("releases and assets", () => {
-  it("stores an upload once at {seller}/{product}/{version}/{filename} with its sha256", async () => {
+  it("stores an upload once with its sha256 and a readable object", async () => {
     const rel = await release("1.0.0");
     const zip = bytes("zip one");
     const res = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", zip);
@@ -47,20 +55,16 @@ describe("releases and assets", () => {
       plan_ids: null,
     });
     expect(res.body.sha256).toBe(await sha256(zip));
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${catalog.product.id}/1.0.0/lazy-blocks-pro.zip`,
-    );
+    const object = await storedObject(res.body.id);
     expect(await object?.text()).toBe("zip one");
   });
 
   it("refuses a second upload of the same file name and keeps the first bytes", async () => {
     const rel = await release("1.0.1");
-    await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("first"));
+    const first = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("first"));
     const again = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("second"));
     expect(again.status).toBe(409);
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${catalog.product.id}/1.0.1/lazy-blocks-pro.zip`,
-    );
+    const object = await storedObject(first.body.id);
     expect(await object?.text()).toBe("first");
   });
 
@@ -82,7 +86,7 @@ describe("releases and assets", () => {
     );
     expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409]);
     const winner = results.find((r) => r.status === 200)?.body;
-    const object = await env.FILES.get(`${seller.sellerId}/${catalog.product.id}/1.0.3/race.zip`);
+    const object = await storedObject(winner.id);
     expect(await sha256(new Uint8Array(await (object as R2ObjectBody).arrayBuffer()))).toBe(
       winner.sha256,
     );

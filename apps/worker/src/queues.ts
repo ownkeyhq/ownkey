@@ -22,6 +22,7 @@ import {
   sendDueLicenseNotices,
   statement,
   sweepEddSnapshots,
+  sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
@@ -364,6 +365,7 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);
   if (alerts.status === "rejected") log("error", "operational_alert_job_failed");

@@ -237,11 +237,47 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       ["3.8.1", 1, null],
       ["3.8.0", 1, null],
     ]);
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${releases[0].product_id}/3.8.1/ghostkit-pro.zip`,
-    );
+    const key = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
+      .bind(releases[0].assets[0].id)
+      .first<string>("r2_key");
+    expect(key).toBeTruthy();
+    const object = await env.FILES.get(key as string);
     expect(await object?.text()).toBe("100001:3.8.1:ghostkit-pro.zip");
     expect(fake.downloads).toHaveLength(6);
+  });
+
+  it("reports a full seller budget before writing any imported object", async () => {
+    await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+      .bind("2999-01-01T00:00:00.000Z", seller.sellerId)
+      .run();
+    await runUntilDone(ghostKit, ["catalog"]);
+    const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body;
+    const release = await api(seller.admin, "POST", "/v1/releases", {
+      product: product.id,
+      version: "0.1.0",
+      channel: "beta",
+    });
+    expect(release.status).toBe(200);
+    await env.DB.prepare(
+      "INSERT INTO release_assets (id, seller_id, release_id, filename, r2_key, sha256, size) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        "ast_fixture_limit",
+        seller.sellerId,
+        release.body.id,
+        "old.zip",
+        "fixture/import-limit",
+        "synthetic",
+        5_000_000_000,
+      )
+      .run();
+
+    const result = await runUntilDone(ghostKit);
+    const files = result.runs.find((run: Json) => run.part === "files");
+    expect(files.report.failed).toHaveLength(6);
+    expect(files.report.failed[0].error).toMatch(/Storage quota exceeded/);
+    expect(await count("release_assets")).toBe(1);
+    expect((await env.FILES.list({ prefix: `${seller.sellerId}/` })).objects).toEqual([]);
   });
 
   it("rule-18: a rerun after done creates nothing and downloads nothing", async () => {

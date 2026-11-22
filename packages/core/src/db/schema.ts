@@ -577,6 +577,25 @@ export const releaseAssets = sqliteTable(
   (t) => [
     uniqueIndex("release_assets_release_filename_unique").on(t.releaseId, t.filename),
     uniqueIndex("release_assets_r2_key_unique").on(t.r2Key),
+    index("release_assets_seller_idx").on(t.sellerId),
+  ],
+);
+
+export const storageReservations = sqliteTable(
+  "storage_reservations",
+  {
+    ...owned("ast"),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    r2Key: text("r2_key").notNull(),
+    size: integer("size").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    reclaiming: integer("reclaiming", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [
+    index("storage_reservations_seller_idx").on(t.sellerId),
+    index("storage_reservations_expiry_idx").on(t.expiresAt),
   ],
 );
 

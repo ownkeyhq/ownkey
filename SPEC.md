@@ -88,6 +88,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `webhook_endpoints` | url, secret, events |
 | `webhook_deliveries` | endpoint_id, event, status, attempts, next_attempt_at |
 | `usage_daily` | date, valid_licenses |
+| `storage_reservations` | product, private R2 key, size, expiry, cleanup state |
 
 Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_url_normalized)` among active site activations; `(connection_id, external_event_id)`; `(connection_id, external_payment_id)`; `(connection_id, external_refund_id)`; `(license_periods.payment_id)`; `(connection_id, external_subscription_id)`; `(seller_id, email)` on customers; one `open` checkout per license.
 
@@ -289,7 +290,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
 | plans | list, create, update, set granted products, map provider price |
-| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
+| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
 | customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
@@ -406,7 +407,8 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 ## 11. Releases and downloads
 
-* Assets live in R2 at `{seller}/{product}/{version}/{filename}` and are never overwritten. The server computes sha256 on upload.
+* Published assets are immutable in private R2. Their database rows hold the storage keys. New uploads get attempt-specific keys. Legacy keys at `{seller}/{product}/{version}/{filename}` remain readable and can be adopted after SHA-256 verification. The server computes SHA-256 on upload.
+* Binary, MCP and provider-import writes reserve the exact file size before writing to R2. A committed asset replaces its reservation atomically. The ten-minute Cron reconciles expired attempts. Quota remains reserved until their bytes are cleared and any late write is fenced. Published assets and legacy keys are outside this cleanup.
 * The asset a license gets for a release: its plan's own build of the unrestricted file if there is one (an asset restricted to the plan that names the file it `replaces`; the importer marks a per-variant build this way), otherwise the unrestricted one. Any other asset restricted to the plan is an extra the plan can download, never its update.
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
 * `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. Update links and the release download-link operation include the same Unix expiry as `?expires={exp}` so installed WordPress clients can refresh a cached link. The download route uses the signed expiry. For a key checked by Ownkey, the link carries the license. Starting in M2, `plugins-api` checks the key with the existing backend, then uses the authenticated seller-scoped `releases.downloadLink` operation (`POST /v1/assets/{asset}/download-link`) to request a link with no `license_id` (OWNKEY-179). That path covers Lemon Squeezy keys until the M3 switch and EDD keys until M7.
@@ -571,6 +573,9 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 * Tiers: Start up to 500, Grow up to 2,500, Pro up to 10,000, Scale up to 40,000 valid keys. Prices are tracked in Linear GEN-41.
 * The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier.
 * Ownkey's own subscription is sold through Polar. The nK seller is internal and does not pay.
+* Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Start, Grow, Pro, and Scale allow 5 GB per file and 25, 100, 250, and 500 GB in total respectively. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
+* Committed bytes include every stored release asset, including yanked and beta assets. Reservations count until publication or cleanup. Plan grants add no bytes. Writes that would exceed either limit are refused before R2 receives the file. A downgrade preserves existing files and download eligibility.
+* `releases.storageUsage` (`GET /v1/storage/usage`) gives the authenticated seller their plan limits, committed and reserved bytes, available capacity, and committed and reserved bytes per product.
 
 ## 17. Operations
 
