@@ -109,6 +109,7 @@ export function OverviewChart({
         style: "currency",
         currency: money,
         notation: "compact",
+        minimumFractionDigits: 0,
         maximumFractionDigits: 1,
       })
     : undefined;

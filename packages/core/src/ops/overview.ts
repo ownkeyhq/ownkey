@@ -279,17 +279,23 @@ async function summarize(
     }
   }
   const revenue = [...money]
-    .sort(
-      ([currencyA, a], [currencyB, b]) =>
-        Number(b.daily.size > 0) - Number(a.daily.size > 0) ||
-        b.amount - a.amount ||
-        currencyA.localeCompare(currencyB),
-    )
     .map(([currency, totals]) => ({
       currency,
-      amount: totals.amount,
-      previous_amount: totals.previousAmount,
-      daily: dates.map((date) => ({ date, amount: totals.daily.get(date) ?? 0 })),
+      ...totals,
+      hasActivity: totals.amount !== 0 || [...totals.daily.values()].some((amount) => amount !== 0),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.hasActivity) - Number(a.hasActivity) ||
+        b.amount - a.amount ||
+        b.previousAmount - a.previousAmount ||
+        a.currency.localeCompare(b.currency),
+    )
+    .map(({ currency, amount, previousAmount, daily }) => ({
+      currency,
+      amount,
+      previous_amount: previousAmount,
+      daily: dates.map((date) => ({ date, amount: daily.get(date) ?? 0 })),
     }));
 
   const newByDay = new Map<string, number>();

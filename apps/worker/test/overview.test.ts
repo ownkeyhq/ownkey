@@ -111,6 +111,46 @@ beforeAll(async () => {
     ["previous_last", "beta", "con_polar", "GBP", 300, "new", "2026-11-24T12:00:00.000Z", null],
     ["between", "beta", "con_polar", "USD", 9000, "new", "2026-11-24T12:00:00.001Z", null],
     ["after", "beta", "con_polar", "USD", 9000, "new", "2026-12-01T12:00:00.001Z", null],
+    [
+      "before_refund",
+      "charlie",
+      "con_paddle",
+      "EUR",
+      50_000,
+      "renewal",
+      "2026-12-03T00:00:00.000Z",
+      null,
+    ],
+    [
+      "same_day_refund",
+      "charlie",
+      "con_paddle",
+      "USD",
+      1000,
+      "renewal",
+      "2026-12-09T00:00:00.000Z",
+      null,
+    ],
+    [
+      "previous_usd",
+      "charlie",
+      "con_paddle",
+      "USD",
+      900,
+      "renewal",
+      "2026-12-17T00:00:00.000Z",
+      null,
+    ],
+    [
+      "previous_eur",
+      "charlie",
+      "con_paddle",
+      "EUR",
+      100,
+      "renewal",
+      "2026-12-17T00:00:00.000Z",
+      null,
+    ],
     ["foreign", "foreign", "con_foreign", "JPY", 10_000, "new", now, null],
   ] as const;
   const refundRows = [
@@ -119,6 +159,7 @@ beforeAll(async () => {
     ["later", "before", "con_polar", "USD", 250, "2026-12-04T00:00:00.000Z"],
     ["golf", "golf", "con_edd", "EUR", 50, now],
     ["previous", "before", "con_polar", "USD", 30, "2026-11-21T00:00:00.000Z"],
+    ["same_day", "same_day_refund", "con_paddle", "USD", 1000, "2026-12-09T01:00:00.000Z"],
     ["foreign", "foreign", "con_foreign", "JPY", 800, now],
   ] as const;
   const eventRows = [
@@ -284,6 +325,35 @@ describe("overview.summary", () => {
       ["USD", -250],
       ["EUR", 0],
     ]);
+  });
+
+  it.each([
+    {
+      name: "treats a same-day full refund as no current revenue activity",
+      at: "2026-12-15T12:00:00.000Z",
+      expected: [
+        ["EUR", 0, 50_000],
+        ["USD", 0, 0],
+      ],
+    },
+    {
+      name: "orders currencies with no current activity by previous revenue",
+      at: "2026-12-29T12:00:00.000Z",
+      expected: [
+        ["USD", 0, 900],
+        ["EUR", 0, 100],
+      ],
+    },
+  ])("$name", async ({ at, expected }) => {
+    vi.setSystemTime(at);
+    const { revenue } = await get(`${summaryPath}&provider=paddle_classic`);
+    expect(
+      revenue.map((row: { currency: string; amount: number; previous_amount: number }) => [
+        row.currency,
+        row.amount,
+        row.previous_amount,
+      ]),
+    ).toEqual(expected);
   });
 
   it("subtracts each refund on its own day, even if its payment is outside the window", async () => {

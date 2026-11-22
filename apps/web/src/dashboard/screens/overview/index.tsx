@@ -5,7 +5,7 @@ import { useSession } from "../../auth/session-state.ts";
 import { Page, providerName, Section, Select, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
-import { useActivityConnections } from "../activity/connections.tsx";
+import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
@@ -31,9 +31,16 @@ export function Overview() {
     { enabled: filterReady },
   );
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
-  const items = attention.isSuccess
-    ? attentionItems(attention.data, activityConnections.data)
-    : undefined;
+  const labeledConnections =
+    activityConnections.data ??
+    (connections.data &&
+      new Map(
+        distinguishConnections(connections.data.connections).map((connection) => [
+          connection.id,
+          connection,
+        ]),
+      ));
+  const items = attention.data ? attentionItems(attention.data, labeledConnections) : undefined;
   const notice = items ? attentionNotice(items.length) : undefined;
 
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
