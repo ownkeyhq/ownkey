@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { licenseIssued, loginLink, purchaseReady } from "../src/emails/templates";
+import {
+  licenseExpired,
+  licenseIssued,
+  loginLink,
+  purchaseReady,
+  renewReminder,
+} from "../src/emails/templates";
 
 const brand = {
   brandName: "Studio & Co",
@@ -128,4 +134,36 @@ it("keeps a white brand name and action visible against the light plate", () => 
   });
   expect(html).toMatch(/<td class="brand" style="[^"]*color:#0b0b0c">Studio &amp; Co<\/td>/);
   expect(html).toContain('class="button-cell" bgcolor="#0b0b0c"');
+});
+
+const renewal = {
+  ...brand,
+  productName: "Studio <Toolkit>",
+  planName: "Personal",
+  keySuffix: "ABCD",
+  licenseUrl: `${brand.accountUrl}?license=lic_demo`,
+  paidUntil: "2027-04-04T00:00:00.000Z",
+  interval: "month" as const,
+  intervalCount: 3,
+  price: { amount: 1200, currency: "JPY" },
+};
+
+it("renders the renewal reason before the action and uses currency minor units and interval count", () => {
+  const mail = renewReminder({ ...renewal, canceled: true, sites: 0, limit: null });
+  expect(mail.text).toMatch(
+    /Your subscription was canceled\.[\s\S]+Renew for ¥1,200 every 3 months[\s\S]+Sites: 0 of unlimited/,
+  );
+  expect(mail.html).toMatch(
+    /Your subscription was canceled\.[\s\S]+href="https:\/\/studio\.example\.test\/account\/\?license=lic_demo"[^>]+>Renew for ¥1,200 every 3 months<\/a>[\s\S]+Studio &lt;Toolkit&gt;, Personal/,
+  );
+});
+
+it("uses the same license target when the expired license has no recorded price", () => {
+  const mail = licenseExpired({ ...renewal, price: null });
+  expect(mail.text).toContain(
+    `Renew\n${renewal.licenseUrl}\n\nProduct: Studio <Toolkit>, Personal`,
+  );
+  expect(mail.html).toContain("It ended on Apr 4, 2027.");
+  expect(mail.html).toContain(`href="${renewal.licenseUrl}"`);
+  expect(mail.html).toContain(">Renew</a>");
 });

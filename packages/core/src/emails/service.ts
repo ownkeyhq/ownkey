@@ -12,7 +12,20 @@ import { newId } from "../ids";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductInstructions } from "../ops/shared";
-import { licenseIssued, loginLink, purchaseReady, type Rendered } from "./templates";
+import {
+  currentNoticePeriod,
+  noticeKey,
+  productionSites,
+  queueDueLicenseNotices,
+} from "./reminders";
+import {
+  licenseExpired,
+  licenseIssued,
+  loginLink,
+  purchaseReady,
+  type Rendered,
+  renewReminder,
+} from "./templates";
 
 interface SellerMailMessage {
   emailId: string;
@@ -22,6 +35,12 @@ interface SellerMailMessage {
 export type MailMessage = SellerMailMessage | { signupId: string; sealedLink: string };
 
 const claimStaleMs = 5 * 60 * 1000;
+const providerNames: Record<string, string> = {
+  lemonsqueezy: "Lemon Squeezy",
+  paddle_classic: "Paddle Classic",
+  polar: "Polar",
+  edd: "Easy Digital Downloads",
+};
 
 function sealContext(emailId: string): string {
   return `email:${emailId}:link`;
@@ -37,9 +56,18 @@ export async function queuedEmailsOfLicense(ctx: OpContext, licenseId: string): 
     .select({ id: emails.id })
     .from(emails)
     .where(
-      and(eq(emails.licenseId, licenseId), eq(emails.status, "queued"), eq(emails.attempts, 0)),
+      and(
+        eq(emails.licenseId, licenseId),
+        eq(emails.template, "license_issued"),
+        eq(emails.status, "queued"),
+        eq(emails.attempts, 0),
+      ),
     );
   return rows.map((r) => r.id);
+}
+
+export function sendDueLicenseNotices(ctx: OpContext, scheduledTime: number): Promise<void> {
+  return queueDueLicenseNotices(ctx, scheduledTime, (ids) => enqueueEmails(ctx, ids));
 }
 
 const loginLinkWindowMs = 15 * 60 * 1000;
@@ -117,6 +145,51 @@ async function render(
     recipient: row.to,
     accountUrl: brand ? await emailAccountUrl(ctx, brand) : ctx.appOrigin,
   };
+  if (row.template === "renew_reminder" || row.template === "license_expired") {
+    const { licenseId, template } = row;
+    if (licenseId === null || !brand)
+      throw new PermanentMailError("license email without a license");
+    const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template);
+    if (
+      !period ||
+      noticeKey(template, licenseId, period.paidUntil) !== row.dedupeKey ||
+      period.brandId !== brand.id ||
+      period.customerId !== row.customerId ||
+      period.to !== row.to
+    ) {
+      throw new PermanentMailError("license email is no longer applicable");
+    }
+    const target = new URL(await hostedAccountUrl(ctx, brand));
+    target.searchParams.set("license", licenseId);
+    const amount = period.amount ?? period.plan.amount;
+    const currency = period.currency ?? period.plan.currency;
+    const input = {
+      ...identity,
+      licenseUrl: target.href,
+      productName: period.productName,
+      planName: period.plan.name,
+      keySuffix: period.keySuffix,
+      paidUntil: period.paidUntil,
+      interval: period.interval,
+      intervalCount: period.plan.intervalCount,
+      price: amount !== null && currency !== null ? { amount, currency } : null,
+    };
+    if (template === "license_expired") return licenseExpired(input);
+    return renewReminder({
+      ...input,
+      ...(period.closing?.closesAt
+        ? {
+            closing: {
+              provider: providerNames[period.closing.provider] ?? period.closing.provider,
+              date: period.closing.closesAt,
+            },
+          }
+        : {}),
+      canceled: period.canceled,
+      limit: period.limit,
+      sites: await productionSites(ctx, row.sellerId, licenseId),
+    });
+  }
   if (row.template === "license_issued") {
     const licenseId = row.licenseId;
     if (licenseId === null || !brand)
@@ -240,7 +313,7 @@ export async function requeueStaleEmails(ctx: OpContext, olderThanMs: number): P
       and(
         eq(emails.status, "queued"),
         eq(emails.attempts, 0),
-        eq(emails.template, "license_issued"),
+        inArray(emails.template, ["license_issued", "renew_reminder", "license_expired"]),
         lt(emails.createdAt, new Date(ctx.now().getTime() - olderThanMs).toISOString()),
       ),
     )

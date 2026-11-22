@@ -238,6 +238,22 @@ describe("rule-17: a sign-in link", () => {
       expect(hosted.origin).toBe(origin);
     }
   });
+
+  it("retains the hosted license target through sign-in and drops other URL fields", async () => {
+    const path = `/account/${world.brand.slug}`;
+    const target = new URL(
+      await linkFor(buyer, `${origin}${path}?license=${license.id}&next=other#old`),
+    );
+    expect(target.origin).toBe(origin);
+    expect(target.pathname).toBe(path);
+    expect(target.search).toBe(`?license=${license.id}`);
+    expect(new URLSearchParams(target.hash.slice(1)).has("ownkey_code")).toBe(true);
+    const foreign = new URL(
+      await linkFor(buyer, `https://evil.example${path}?license=${license.id}`),
+    );
+    expect(foreign.origin).toBe(origin);
+    expect(foreign.search).toBe("");
+  });
 });
 
 describe("rule-15: embed tokens and the account iframe", () => {

@@ -57,7 +57,7 @@ describe("wrangler config", () => {
     expect(block.vars?.D1_BACKUP_DATABASE_ID).toBe(
       block.d1_databases?.find(({ binding }) => binding === "DB")?.database_id,
     );
-    expect(block.triggers).toEqual({ crons: ["*/10 * * * *"] });
+    expect(block.triggers).toEqual({ crons: ["*/10 * * * *", "0 3 * * *"] });
     expect(block.version_metadata).toEqual({ binding: "D1_BACKUP_VERSION" });
     expect(block.r2_buckets).toContainEqual({
       binding: "D1_BACKUPS",

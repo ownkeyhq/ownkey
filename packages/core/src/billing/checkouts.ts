@@ -38,13 +38,13 @@ export type Renewability =
         | "edd_billing_unverified";
     };
 
-type RenewalSubscription = Pick<
+export type RenewalSubscription = Pick<
   typeof subscriptions.$inferSelect,
   "status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "paymentMethod"
 > &
   Pick<typeof connections.$inferSelect, "provider" | "closesAt" | "state">;
 
-function eligibleAtCutoff(s: RenewalSubscription): boolean {
+export function eligibleAtCutoff(s: RenewalSubscription): boolean {
   if (s.closesAt === null) return false;
   return (
     (s.provider === "lemonsqueezy" && s.paymentMethod === "paypal") ||

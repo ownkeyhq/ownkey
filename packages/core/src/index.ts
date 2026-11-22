@@ -14,6 +14,7 @@ export {
   markDeadEmails,
   PermanentMailError,
   requeueStaleEmails,
+  sendDueLicenseNotices,
 } from "./emails/service";
 export { newId } from "./ids";
 export { type LicenseForProduct, mayDownload, stateOf } from "./licenses/access";

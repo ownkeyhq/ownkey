@@ -2,7 +2,7 @@ import { and, eq, exists, isNotNull, sql } from "drizzle-orm";
 import { brands, connections, externalRefs, licenses, products } from "../db/schema";
 import type { Db } from "../ops/context";
 
-export function eddLicenseBinding(db: Db, sellerId: string) {
+export function eddLicenseBinding(db: Db, sellerId: string | typeof licenses.sellerId) {
   const binding = db
     .select({ id: externalRefs.id })
     .from(externalRefs)

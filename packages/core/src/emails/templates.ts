@@ -23,6 +23,7 @@ interface EmailLayout extends EmailBrand {
   subject: string;
   title: string;
   lead: string;
+  beforeAction?: EmailBlock;
   action: { label: string; url: string };
   body: EmailBlock[];
   facts?: { label: string; value: string }[];
@@ -92,8 +93,19 @@ function factsTable(facts: NonNullable<EmailLayout["facts"]>): EmailBlock {
 }
 
 function layout(input: EmailLayout): Rendered {
-  const { brandName, recipient, accountUrl, replyTo, subject, title, lead, action, facts, reason } =
-    input;
+  const {
+    brandName,
+    recipient,
+    accountUrl,
+    replyTo,
+    subject,
+    title,
+    lead,
+    beforeAction,
+    action,
+    facts,
+    reason,
+  } = input;
   const accent = accentColors(input.primary);
   const light =
     accent && contrastRatio(accent.accent, plate) >= 3 ? accent : { accent: ink, text: "#ffffff" };
@@ -115,6 +127,7 @@ function layout(input: EmailLayout): Rendered {
     text: [
       brandName,
       `${title}\n${lead}`,
+      ...(beforeAction ? [beforeAction.text] : []),
       `${action.label}\n${action.url}`,
       ...body.map((block) => block.text),
       footer.text,
@@ -143,6 +156,7 @@ function layout(input: EmailLayout): Rendered {
 <tr><td class="card" bgcolor="#ffffff" style="padding:40px;color:${ink};border:1px solid ${border};border-radius:12px;font:400 14px/1.5 ${font}">
 <h1 style="margin:0 0 8px;font-size:26px;font-weight:400;line-height:1.2;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 <p class="muted" style="margin:0 0 32px;font-size:16px;color:${muted}">${escapeHtml(lead)}</p>
+${beforeAction ? `<div style="margin:0 0 24px">${beforeAction.html}</div>` : ""}
 <table class="button" role="presentation" ${table} style="margin:0 0 32px;max-width:100%"><tr><td class="button-cell" bgcolor="${light.accent}" style="border-radius:999px">
 <a class="button-link" href="${escapeHtml(action.url)}" style="display:inline-block;padding:13px 24px;max-width:100%;box-sizing:border-box;border-radius:999px;font:500 15px/18px ${font};color:${light.text};text-decoration:none;${wrap}">${escapeHtml(action.label)}</a>
 </td></tr></table>
@@ -239,5 +253,90 @@ export function loginLink(
     reason: signup
       ? "someone requested an Ownkey trial with this address"
       : "someone asked to sign in with this address",
+  });
+}
+
+interface RenewalEmail extends EmailBrand {
+  licenseUrl: string;
+  productName: string;
+  planName: string;
+  keySuffix: string;
+  paidUntil: string;
+  interval: "month" | "year";
+  intervalCount: number;
+  price: { amount: number; currency: string } | null;
+}
+
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+
+function renewalAction({ price, interval, intervalCount, licenseUrl }: RenewalEmail) {
+  if (price === null) return { label: "Renew", url: licenseUrl };
+  const formatter = new Intl.NumberFormat("en", { style: "currency", currency: price.currency });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  const amount = formatter.format(price.amount / 10 ** digits);
+  const priceLabel =
+    intervalCount === 1 ? `${amount}/${interval}` : `${amount} every ${intervalCount} ${interval}s`;
+  return { label: `Renew for ${priceLabel}`, url: licenseUrl };
+}
+
+function renewalFacts({ productName, planName, keySuffix }: RenewalEmail) {
+  return [
+    { label: "Product", value: `${productName}, ${planName}` },
+    { label: "Key", value: `•••• ${keySuffix}` },
+  ];
+}
+
+export function renewReminder(
+  input: RenewalEmail & {
+    closing?: { provider: string; date: string };
+    canceled: boolean;
+    sites: number;
+    limit: number | null;
+  },
+): Rendered {
+  const { productName, closing, canceled, sites, limit } = input;
+  const end = dateFormat.format(new Date(input.paidUntil));
+  const period = input.intervalCount === 1 ? input.interval : "period";
+  const reason = closing
+    ? `Our previous payment provider, ${closing.provider}, closes on ${dateFormat.format(new Date(closing.date))}, so your subscription there will not charge again. Renew once through our new checkout.`
+    : canceled
+      ? "Your subscription was canceled. Renew to keep getting updates."
+      : "Your license has no active subscription. Renew to keep getting updates.";
+  return layout({
+    ...input,
+    subject: `${productName} stops getting updates on ${end}`,
+    title: `Renew ${productName} before ${end}.`,
+    lead: "Your subscription will not renew by itself this time.",
+    beforeAction: paragraph(
+      `${reason} You keep the same key and every site stays active. Renewing early loses nothing: the new ${period} starts on ${end}.`,
+    ),
+    action: renewalAction(input),
+    body: [],
+    facts: [
+      ...renewalFacts(input),
+      { label: "Updates until", value: end },
+      { label: "Sites", value: `${sites} of ${limit ?? "unlimited"}` },
+    ],
+    reason: `your ${productName} license ends soon`,
+  });
+}
+
+export function licenseExpired(input: RenewalEmail): Rendered {
+  const { productName } = input;
+  const end = dateFormat.format(new Date(input.paidUntil));
+  const period = input.intervalCount === 1 ? input.interval : "period";
+  const subject = `Your ${productName} license expired`;
+  return layout({
+    ...input,
+    subject,
+    title: `${subject}.`,
+    lead: `It ended on ${end}.`,
+    beforeAction: paragraph(
+      `Renew to keep using ${productName} with updates and support. The same key renews, so you change nothing on your sites, and the new ${period} starts on the day you pay.`,
+    ),
+    action: renewalAction(input),
+    body: [],
+    facts: [...renewalFacts(input), { label: "Expired", value: end }],
+    reason: `your ${productName} license expired`,
   });
 }

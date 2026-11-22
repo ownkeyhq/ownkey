@@ -68,10 +68,10 @@ case "${0##*/} $*" in
     echo deploy >> "$TRACE"
     expected="exec wrangler deploy --env $DEPLOY_ENV --var COMMIT_SHA:$GITHUB_SHA"
     if [ "${EXPECT_BACKUP:-}" = true ]; then
-      expected+=" --var D1_BACKUP_MODE:production-approved --triggers */10 * * * * 5 3 * * *"
+      expected+=" --var D1_BACKUP_MODE:production-approved --triggers */10 * * * * 0 3 * * * 5 3 * * *"
       [ "$8" = '--var' ] && [ "${10}" = '--triggers' ]
-      [ "${11}" = '*/10 * * * *' ] && [ "${12}" = '5 3 * * *' ]
-      secrets_file=${14}
+      [ "${11}" = '*/10 * * * *' ] && [ "${12}" = '0 3 * * *' ] && [ "${13}" = '5 3 * * *' ]
+      secrets_file=${15}
     else
       secrets_file=${9:-}
     fi

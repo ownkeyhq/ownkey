@@ -380,7 +380,8 @@ function SignInForm({
       email: email.trim(),
     };
     if (purchaseReturn !== undefined) input.return_url = purchaseReturn;
-    else if (page.embedded && page.returnUrl !== null) input.return_url = page.returnUrl;
+    else if ((page.embedded || page.licenseId !== null) && page.returnUrl !== null)
+      input.return_url = page.returnUrl;
     api.requestSignIn(input, page.browserSession ? page.parentOrigin : null).then(
       () => {
         sending.current = false;
@@ -524,6 +525,11 @@ function SignedIn({
   );
 
   useEffect(() => refresh(false), [refresh]);
+  const licenseLoaded =
+    load.kind === "ok" && load.account.licenses.some(({ id }) => id === page.licenseId);
+  useEffect(() => {
+    if (licenseLoaded) document.getElementById(`license-${page.licenseId}`)?.scrollIntoView();
+  }, [licenseLoaded, page.licenseId]);
 
   return (
     <>

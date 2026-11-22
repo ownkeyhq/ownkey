@@ -16,6 +16,7 @@ import {
   parseWebhook,
   pruneSignupLinks,
   requeueStaleEmails,
+  sendDueLicenseNotices,
   statement,
   sweepEddSnapshots,
 } from "@ownkey/core";
@@ -31,6 +32,7 @@ type EventMessage = { eventId: string };
 
 const pendingAfterMs = 10 * 60 * 1000;
 const bodyKeptMs = 90 * 24 * 60 * 60 * 1000;
+const licenseNoticeCron = "0 3 * * *";
 
 function isEventMessage(body: unknown): body is EventMessage {
   return (
@@ -301,6 +303,13 @@ export async function scheduled(
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
+  if (controller.cron === licenseNoticeCron) {
+    await sendDueLicenseNotices(
+      backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+      controller.scheduledTime,
+    );
+    return;
+  }
   if (controller.cron === backupCron) {
     try {
       await scheduleBackup(controller, env);
