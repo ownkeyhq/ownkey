@@ -533,20 +533,23 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(first.body.wait_seconds).toBe(60);
   });
 
-  it("skips a file Lemon Squeezy keeps rate-limiting and imports the rest", async () => {
-    fake.limited.set("300001", 1000);
+  it("defers an entire version on a 429 and imports other versions", async () => {
+    fake.limited.set("300005", 1000);
     fake.retryAfter = "83826";
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
       connection: ghostKit,
     });
     expect(res.body).toMatchObject({ done: false, wait_seconds: 3600 });
-    expect(res.body.runs[1].counts).toMatchObject({ files_imported: 5, files_failed: 0 });
+    expect(res.body.runs[1].counts).toMatchObject({ files_imported: 3, files_failed: 0 });
     expect(res.body.runs[1].report.rate_limited).toMatchObject({ retry_after: "83826" });
     expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(1);
+    expect((await releasesOf("ghost-kit-pro")).map((release) => release.version)).toEqual([
+      "3.8.0",
+    ]);
     fake.limited.clear();
     const done = await runUntilDone(ghostKit);
     expect(done.runs[1].counts).toMatchObject({ files_imported: 6 });
-    expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(1);
+    expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(2);
     const releases = await releasesOf("ghost-kit-pro");
     expect(releases.map((r) => [r.version, r.assets.map((a: Json) => a.plan_ids)])).toEqual([
       ["3.8.1", [null]],

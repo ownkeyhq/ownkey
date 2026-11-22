@@ -564,15 +564,13 @@ async function importGroup(
   const version = first.version as string;
   const downloaded: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
   const seen = new Map<string, Uint8Array<ArrayBuffer>>();
-  let limited: RateLimited | null = null;
   for (const file of group) {
     let bytes: Uint8Array<ArrayBuffer>;
     try {
       bytes = await download(s, file);
     } catch (error) {
       if (!(error instanceof RateLimited)) throw error;
-      limited = limitedBy(limited, error);
-      continue;
+      return error;
     }
     const digest = await sha256(bytes);
     bump(counts, "files_downloaded");
@@ -580,7 +578,6 @@ async function importGroup(
     if (!seen.has(digest)) seen.set(digest, bytes);
     downloaded.push({ file, sha256: digest, bytes: seen.get(digest) as Uint8Array<ArrayBuffer> });
   }
-  if (downloaded.length === 0) return limited;
   const [before] = await s.ctx.db
     .select({ yankedAt: releases.yankedAt })
     .from(releases)
@@ -625,7 +622,7 @@ async function importGroup(
   });
   await purgeLatest(s.ctx, release.productId);
   bump(counts, "files_imported", kept.length);
-  return limited;
+  return null;
 }
 
 async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, report: Report) {
