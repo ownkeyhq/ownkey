@@ -17,14 +17,14 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
   const missing = query.error instanceof ApiError && query.error.status === 404;
   const customer = payment?.customer_name || payment?.customer_email;
   const amount = payment && formatMoney(payment.amount, payment.currency, "code");
-  const title = amount
-    ? customer
-      ? `${amount} from ${customer}`
-      : `${amount} payment`
-    : "Payment";
+  const title = customer ? `Payment from ${customer}` : "Payment";
 
   return (
-    <Drawer title={missing ? "Payment not found" : title} onClose={onClose}>
+    <Drawer
+      title={missing ? "Payment not found" : title}
+      rest={amount ? `${amount} before tax` : undefined}
+      onClose={onClose}
+    >
       {missing ? (
         <div className="ok-text-links grid gap-4 justify-items-start text-muted">
           <p>It may have been removed, or the link is from another account.</p>
@@ -45,7 +45,7 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
           </p>
           <Facts
             items={[
-              ["Amount", amount],
+              ["Pre-tax amount", amount],
               ...paymentBreakdown.map(
                 ({ key, label }) =>
                   [

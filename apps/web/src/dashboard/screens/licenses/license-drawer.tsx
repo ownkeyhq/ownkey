@@ -6,7 +6,6 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
 import { activeSiteCount, LicenseBlock } from "./license-block.tsx";
 import { useLicenseRecords } from "./license-records.ts";
-import { licenseState } from "./status.tsx";
 
 export function LicenseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const record = useOp("licenses.get", { license: id }, { retry: false });
@@ -66,7 +65,7 @@ export function LicenseDrawer({ id, onClose }: { id: string; onClose: () => void
         <LicenseBlock
           license={license}
           activeSites={activeSites}
-          state={licenseState(license)}
+          state={license.state}
           connections={connectionNames}
           payments={byPayment}
         />

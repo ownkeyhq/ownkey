@@ -51,9 +51,7 @@ export function Payments() {
       op("payments.list", {
         ...(brand && { brand }),
         ...(provider && { provider }),
-        ...(preset
-          ? { from: shiftDays(Date.now(), -preset.days) }
-          : from && { from: `${from}T00:00:00.000Z` }),
+        ...(preset ? { from: preset.from(Date.now()) } : from && { from: `${from}T00:00:00.000Z` }),
         ...(to && { to: shiftDays(Date.parse(to), 1) }),
         limit: pageSize + 1,
         ...(pageParam === undefined ? {} : { before: pageParam }),
@@ -188,9 +186,7 @@ export function Payments() {
         <PaymentDrawer
           key={id}
           id={id}
-          onClose={() =>
-            void navigate({ search: (previous) => ({ ...previous, id: undefined }), replace: true })
-          }
+          onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
         />
       ) : null}
     </Page>
@@ -221,7 +217,7 @@ function PaymentsTable({
         { key: "customer", label: "Customer", wide: true },
         { key: "provider", label: "Provider", className: "max-[760px]:hidden" },
         { key: "paid", label: "Paid", className: "tabular-nums max-[760px]:hidden" },
-        { key: "amount", label: "Amount", className: "text-right tabular-nums" },
+        { key: "amount", label: "Pre-tax amount", className: "text-right tabular-nums" },
         ...paymentBreakdown.map(({ key, label }) => ({
           key,
           label,

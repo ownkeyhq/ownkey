@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type Renewability, renewability } from "../billing/checkouts";
 import {
   activations,
+  connections,
   customers,
   licensePeriods,
   licenses,
@@ -81,7 +82,9 @@ const subscriptionOut = z.object({
   ...timestamps,
 });
 
+const licenseState = z.enum(["valid", "expiring", "past_due", "expired", "disabled"]);
 const licenseDetailOut = licenseOut.extend({
+  state: licenseState,
   periods: z.array(periodOut),
   activations: z.array(activationOut),
   subscriptions: z.array(subscriptionOut),
@@ -100,7 +103,6 @@ const licenseDetailOut = licenseOut.extend({
   }),
 });
 
-const licenseState = z.enum(["valid", "expiring", "past_due", "expired", "disabled"]);
 const licenseListOut = z.object({
   licenses: z.array(
     licenseOut.extend({
@@ -120,6 +122,37 @@ const licenseListOut = z.object({
 });
 
 type LicenseRow = typeof licenses.$inferSelect;
+
+function licenseStateAt(now: string) {
+  const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
+  const retrying = sql`EXISTS (
+    SELECT 1 FROM ${subscriptions}
+    JOIN ${connections} ON ${connections.id} = ${subscriptions.connectionId}
+    WHERE ${subscriptions.licenseId} = ${licenses.id}
+      AND ${subscriptions.sellerId} = ${licenses.sellerId}
+      AND ${subscriptions.status} = 'past_due'
+      AND NOT (
+        ${connections.provider} = 'lemonsqueezy'
+        AND ${connections.state} = 'closed'
+        AND ${connections.closesAt} IS NOT NULL
+        AND julianday(${connections.closesAt}) < julianday(${now})
+        AND (
+          ${subscriptions.paymentMethod} IS 'paypal'
+          OR (
+            ${subscriptions.currentPeriodEnd} IS NOT NULL
+            AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
+          )
+        )
+      )
+  )`;
+  return sql<z.output<typeof licenseState>>`CASE
+    WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
+    WHEN ${retrying} THEN 'past_due'
+    WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
+    WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
+    ELSE 'valid'
+  END`;
+}
 
 function toLicense(row: LicenseRow): z.input<typeof licenseOut> {
   return {
@@ -190,7 +223,13 @@ async function licenseDetail(
   ctx: OpContext,
   licenseId: string,
 ): Promise<z.input<typeof licenseDetailOut>> {
-  const row = await findLicense(ctx, licenseId);
+  const [found] = await ctx.db
+    .select({ row: licenses, state: licenseStateAt(nowIso(ctx)) })
+    .from(licenses)
+    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+    .limit(1);
+  if (!found) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
+  const { row, state } = found;
   const [periodRows, activationRows, subscriptionRows, renewal] = await Promise.all([
     ctx.db
       .select({
@@ -221,6 +260,7 @@ async function licenseDetail(
   ]);
   return {
     ...toLicense(row),
+    state,
     periods: periodRows.map((p) => ({
       id: p.id,
       payment_id: p.paymentId,
@@ -288,19 +328,7 @@ export const licenseOps = [
         auth: { sellerId },
       } = ctx;
       const now = nowIso(ctx);
-      const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
-      const state = sql<z.output<typeof licenseState>>`CASE
-        WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
-        WHEN EXISTS (
-          SELECT 1 FROM ${subscriptions}
-          WHERE ${subscriptions.licenseId} = ${licenses.id}
-            AND ${subscriptions.sellerId} = ${licenses.sellerId}
-            AND ${subscriptions.status} = 'past_due'
-        ) THEN 'past_due'
-        WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
-        WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
-        ELSE 'valid'
-      END`;
+      const state = licenseStateAt(now);
       const validatesNow = sql`${licenses.disabledAt} IS NULL AND
         (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
       const catalog = and(

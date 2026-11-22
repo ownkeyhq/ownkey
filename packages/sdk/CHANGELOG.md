@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Use `licenses.list`, `payments.list`, `payments.get` and `customers.search` for seller support, and read renewal eligibility in the `renewal` field of `licenses.get`.
+- Use `licenses.list`, `payments.list`, `payments.get` and `customers.search` for seller support, and read the license state and renewal eligibility in the `state` and `renewal` fields of `licenses.get`.
 - Read one provider event with `providerEvents.get`.
 
 ## 0.1.0

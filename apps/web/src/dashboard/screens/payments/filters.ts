@@ -1,10 +1,18 @@
 export const paymentProviders = ["lemonsqueezy", "polar", "paddle_classic", "edd"] as const;
 
 export const paymentPeriods = [
-  { value: "7d", label: "Last 7 days", days: 7 },
-  { value: "30d", label: "Last 30 days", days: 30 },
-  { value: "90d", label: "Last 90 days", days: 90 },
-  { value: "12m", label: "Last 12 months", days: 365 },
+  { value: "7d", label: "Last 7 days", from: (time: number) => shiftDays(time, -7) },
+  { value: "30d", label: "Last 30 days", from: (time: number) => shiftDays(time, -30) },
+  { value: "90d", label: "Last 90 days", from: (time: number) => shiftDays(time, -90) },
+  {
+    value: "12m",
+    label: "Last 12 months",
+    from: (time: number) => {
+      const start = new Date(time);
+      start.setUTCMonth(start.getUTCMonth() - 12);
+      return start.toISOString();
+    },
+  },
 ] as const;
 
 export function shiftDays(time: number, days: number) {

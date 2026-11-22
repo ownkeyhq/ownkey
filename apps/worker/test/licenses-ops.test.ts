@@ -208,6 +208,39 @@ describe("licenses.list and renewal eligibility", () => {
     });
   });
 
+  it("stops counting a PayPal retry after its Lemon Squeezy connection closes", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, payment_method)
+       VALUES ('sub_paypal_cutoff', ?, ?, ?, 'paypal-cutoff', 'past_due', 'paypal')`,
+    )
+      .bind(world.seller.sellerId, license.id, world.connection)
+      .run();
+
+    for (const [connectionState, state, pastDue] of [
+      ["active", "past_due", 1],
+      ["closed", "valid", 0],
+    ] as const) {
+      const connection = await api(
+        world.seller.admin,
+        "PUT",
+        `/v1/connections/${world.connection}/state`,
+        { state: connectionState, closes_at: "2026-11-30T00:00:00Z" },
+      );
+      expect(connection.status).toBe(200);
+
+      const list = await api(world.seller.read, "GET", "/v1/licenses");
+      expect(list.status).toBe(200);
+      expect(list.body.licenses).toMatchObject([{ id: license.id, state }]);
+      expect(list.body.counts.past_due).toBe(pastDue);
+
+      const detail = await api(world.seller.read, "GET", `/v1/licenses/${license.id}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body.state).toBe(state);
+    }
+  });
+
   it.each([
     ["lic_valid", { renewable: true, reason: null }],
     ["lic_lifetime", { renewable: false, reason: "lifetime" }],
@@ -227,6 +260,7 @@ describe("licenses.addPeriod", () => {
     const res = await admin("POST", `/v1/licenses/${license.id}/periods`, { interval: "month" });
     expect(res.status).toBe(200);
     expect(res.body.paid_until).toBe("2099-02-28T00:00:00.000Z");
+    expect(res.body.state).toBe("valid");
     expect(res.body.renewal).toEqual({ renewable: true, reason: null });
     expect(res.body.periods).toMatchObject([
       {
@@ -481,6 +515,7 @@ describe("customers, payments and the match queue", () => {
 
 describe("customers.search", () => {
   let seller: World;
+  const longEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
 
   beforeAll(async () => {
     seller = await seedWorld();
@@ -489,6 +524,9 @@ describe("customers.search", () => {
       ["cus_search_email", "alpha@example.test", "Alpha Buyer", "2026-01-01T00:00:00.000Z"],
       ["cus_search_name", "name@example.test", "Marina Buyer", "2026-01-01T00:00:00.000Z"],
       ["cus_search_key", "key@example.test", null, "2026-01-01T00:00:00.000Z"],
+      ["cus_search_elodie", "elodie@example.test", "Élodie Durand", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_maria", "maria@example.test", "Мария Иванова", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_long", longEmail, null, "2026-01-01T00:00:00.000Z"],
       [
         "cus_search_literals",
         "literal%off@example.test",
@@ -522,6 +560,8 @@ describe("customers.search", () => {
         ["lic_search_name", "KEY-MARINA-777", "cus_search_name", "2026-01-01T00:00:00.000Z"],
         ["lic_search_a", "KEY-BETA-001", "cus_search_key", "2026-01-01T00:00:00.000Z"],
         ["lic_search_b", "KEY-BETA-002", "cus_search_key", "2026-01-02T00:00:00.000Z"],
+        ["lic_search_exact", "DEMO-KEY", "cus_search_key", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_newer", "DEMO-KEY-PLUS", "cus_search_key", "2026-01-02T00:00:00.000Z"],
       ].map(([id, key, customerId, createdAt]) =>
         env.DB.prepare(
           `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source, created_at)
@@ -546,7 +586,19 @@ describe("customers.search", () => {
   it.each([
     ["partial email", "  HA@EXAM  ", ["cus_search_email", "email", null, null]],
     ["partial name over key", "mARin", ["cus_search_name", "name", null, null]],
+    ["lowercase accented name", "élodie", ["cus_search_elodie", "name", null, null]],
+    ["title-case accented name", "Élodie", ["cus_search_elodie", "name", null, null]],
+    ["uppercase accented name", "ÉLODIE", ["cus_search_elodie", "name", null, null]],
+    ["lowercase Cyrillic name", "мария", ["cus_search_maria", "name", null, null]],
+    ["title-case Cyrillic name", "Мария", ["cus_search_maria", "name", null, null]],
+    ["two lowercase Cyrillic words", "мария иванова", ["cus_search_maria", "name", null, null]],
+    ["full 254-character email", longEmail, ["cus_search_long", "email", null, null]],
     ["normalized key", "b e t a", ["cus_search_key", "key", "lic_search_b", "KEY-BETA-002"]],
+    [
+      "exact key over newer fragment",
+      "demo-key",
+      ["cus_search_key", "key", "lic_search_exact", "DEMO-KEY"],
+    ],
     ["literal percent", "ral%off", ["cus_search_literals", "email", null, null]],
     ["literal underscore", "er_on", ["cus_search_literals", "name", null, null]],
     ["literal backslash", "ck\\sl", ["cus_search_literals", "name", null, null]],
@@ -567,7 +619,7 @@ describe("customers.search", () => {
   it.each([
     ["two characters", "ab"],
     ["three spaces", "   "],
-    ["over 200 characters", "a".repeat(201)],
+    ["over 320 characters", "a".repeat(321)],
   ])("refuses %s", async (_case, query) => {
     const result = await search(query);
     expect(result.status).toBe(400);

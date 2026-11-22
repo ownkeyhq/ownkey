@@ -12,6 +12,12 @@ import { LoadFailure } from "./load-failure.tsx";
 type SearchMatch = Output<"customers.search">["results"][number];
 type CustomerRow = Pick<SearchMatch, "customer"> &
   Partial<Pick<SearchMatch, "license_id" | "license_key">>;
+type SearchInput = {
+  source: string;
+  value: string;
+  fromLegacy: boolean;
+  nextSource?: string;
+};
 const pageSize = 50;
 
 export function useCustomerSearch(query: string) {
@@ -21,7 +27,7 @@ export function useCustomerSearch(query: string) {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const canSearch = query.length >= 3 && query.length <= 200;
+  const canSearch = query.length >= 3 && query.length <= 320;
   const ready = settled === query;
   const lookup = useOp("customers.search", { q: settled }, { enabled: canSearch && ready });
   return {
@@ -41,29 +47,44 @@ export function Customers() {
   const navigate = useNavigate({ from: "/customers" });
   const legacy = useRouterState({ select: (state) => state.location.state.legacyCustomerKey });
   const source = legacy ?? q ?? "";
-  const [input, setInput] = useState({ source, value: source });
+  const [input, setInput] = useState<SearchInput>({
+    source,
+    value: source,
+    fromLegacy: legacy !== undefined,
+  });
   if (input.source !== source) {
-    setInput({ source, value: input.value.trim() === source ? input.value : source });
+    setInput(
+      input.nextSource === source
+        ? { source, value: input.value, fromLegacy: input.fromLegacy }
+        : { source, value: source, fromLegacy: legacy !== undefined },
+    );
   }
   const query = input.value.trim();
   const lookup = useCustomerSearch(query);
   const match = lookup.results?.length === 1 ? lookup.results[0] : undefined;
   const wholeLicense =
-    match?.license_key && normalizedKey(match.license_key) === normalizedKey(query)
+    !lookup.error && match?.license_key && normalizedKey(match.license_key) === normalizedKey(query)
       ? match.license_id
       : null;
+  const urlQuery =
+    !input.fromLegacy &&
+    lookup.results?.length &&
+    lookup.results.every(({ matched }) => matched === "email" || matched === "name")
+      ? query
+      : undefined;
 
   useEffect(() => {
-    if (lookup.searching || lookup.error) return;
+    if (lookup.searching) return;
     if (wholeLicense) {
       void navigate({
         to: "/licenses",
         search: { id: wholeLicense },
-        replace: legacy !== undefined || q === query,
+        replace: true,
       });
-    } else if (legacy !== undefined || query !== (q ?? "")) {
+    } else if (legacy !== undefined || urlQuery !== q) {
+      setInput((previous) => ({ ...previous, nextSource: urlQuery ?? "" }));
       void navigate({
-        search: (previous) => ({ brand: previous.brand, q: query || undefined }),
+        search: (previous) => ({ brand: previous.brand, q: urlQuery }),
         state: (previous) => {
           const next = { ...previous };
           delete next.legacyCustomerKey;
@@ -72,7 +93,11 @@ export function Customers() {
         replace: true,
       });
     }
-  }, [legacy, lookup.error, lookup.searching, navigate, q, query, wholeLicense]);
+  }, [legacy, lookup.searching, navigate, q, urlQuery, wholeLicense]);
+
+  function changeInput(value: string) {
+    setInput((previous) => ({ ...previous, value, fromLegacy: false }));
+  }
 
   return (
     <Page title="Customers">
@@ -80,7 +105,7 @@ export function Customers() {
         <SearchField
           placeholder="Search by email, name or key"
           value={input.value}
-          onChange={(value) => setInput({ source, value })}
+          onChange={changeInput}
         />
         {query.length > 0 && query.length < 3 ? (
           <p className="text-[13px] text-muted">Type at least 3 characters.</p>
@@ -100,7 +125,7 @@ export function Customers() {
         <div className="wrap-anywhere">
           <Empty
             title={`No customer matches “${query}”`}
-            action={<Button onClick={() => setInput({ source, value: "" })}>Clear search</Button>}
+            action={<Button onClick={() => changeInput("")}>Clear search</Button>}
           />
         </div>
       )}

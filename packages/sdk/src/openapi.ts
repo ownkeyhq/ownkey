@@ -4871,6 +4871,8 @@ export interface operations {
                         external_license_id: string | null;
                         created_at: string;
                         updated_at: string;
+                        /** @enum {string} */
+                        state: "valid" | "expiring" | "past_due" | "expired" | "disabled";
                         periods: {
                             id: string;
                             /** @description null = a manual or imported period */
@@ -5049,6 +5051,8 @@ export interface operations {
                         external_license_id: string | null;
                         created_at: string;
                         updated_at: string;
+                        /** @enum {string} */
+                        state: "valid" | "expiring" | "past_due" | "expired" | "disabled";
                         periods: {
                             id: string;
                             /** @description null = a manual or imported period */

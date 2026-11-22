@@ -21,13 +21,3 @@ export function LicenseStatus({ state }: { state: LicenseState }) {
   const { label, tone } = licenseStates[state];
   return state === "valid" ? null : <Status tone={tone}>{label}</Status>;
 }
-
-export function licenseState(license: Output<"licenses.get">): LicenseState {
-  if (license.disabled_at !== null) return "disabled";
-  if (license.subscriptions.some(({ status }) => status === "past_due")) return "past_due";
-  if (license.paid_until === null) return "valid";
-  const remaining = Date.parse(license.paid_until) - Date.now();
-  if (remaining <= 0) return "expired";
-  if (remaining <= 30 * 86_400_000) return "expiring";
-  return "valid";
-}

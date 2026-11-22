@@ -637,6 +637,7 @@
       ],
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
+        "role=columnheader[name=\"Pre-tax amount\"s]",
         "role=button[name=\"Buyer 01 Upgrade\"s]",
         "tr:has-text(\"Buyer 01\") >> text=\"Chargeback\""
       ],
@@ -780,15 +781,17 @@
       "url": "^/payments\\?id=pay_verifychargeback$",
       "steps": [
         {
-          "wait": "role=dialog[name=/^USD 49\\.00 from Buyer 01/]"
+          "wait": "role=dialog[name=/^Payment from Buyer 01/]"
         },
         {
           "reload": true
         }
       ],
       "proof": [
-        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
-        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\""
+        "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
+        "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\"",
+        "role=dialog[name=/^Payment from Buyer 01/] >> role=heading >> text=\"USD 49.00 before tax\"",
+        "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Pre-tax amount\") + dd:text-is(\"USD 49.00\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -817,8 +820,8 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=/^Chargeback on /",
-        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=\"−USD 49.00\""
+        "role=dialog[name=/^Payment from Buyer 01/] >> text=/^Chargeback on /",
+        "role=dialog[name=/^Payment from Buyer 01/] >> text=\"−USD 49.00\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -850,9 +853,9 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^EUR 39\\.00 payment/] >> text=/^Refund on /",
-        "role=dialog[name=/^EUR 39\\.00 payment/] >> text=\"−EUR 2.00\"",
-        "role=dialog[name=/^EUR 39\\.00 payment/] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
+        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> text=/^Refund on /",
+        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> text=\"−EUR 2.00\"",
+        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -877,7 +880,7 @@
       "url": "^/licenses\\?id=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> role=link[name=\"Open license\"s]"
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open license\"s]"
         }
       ],
       "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
@@ -904,7 +907,7 @@
       "url": "^/customers\\?id=cus_verify01&tab=payments$",
       "steps": [
         {
-          "click": "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> role=link[name=\"Open customer\"s]"
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open customer\"s]"
         }
       ],
       "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
@@ -2029,7 +2032,7 @@
       "title": "Offer to clear a search with no matches",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers\\?q=missing%40example\\.test$",
+      "url": "^/customers$",
       "steps": [
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
@@ -2089,7 +2092,7 @@
       "title": "Keep the customer list below three characters",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers\\?q=ma$",
+      "url": "^/customers$",
       "steps": [
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",

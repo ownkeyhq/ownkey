@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { customerAccounts, customers, externalRefs, licenses } from "../db/schema";
@@ -20,8 +20,8 @@ const customerOut = z.object({
 type CustomerRow = typeof customers.$inferSelect;
 const customerMatch = z.enum(["email", "name", "key"]);
 
-function containsPattern(value: string) {
-  return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+function containsText(column: SQLWrapper, value: string) {
+  return sql`instr(lower(${column}), lower(${value})) > 0`;
 }
 
 function toCustomer(row: CustomerRow): z.input<typeof customerOut> {
@@ -99,7 +99,7 @@ export const customerOps = [
     name: "customers.search",
     summary: "Find up to 20 customers by part of an email address, name, or license key.",
     scope: "read",
-    input: z.object({ q: z.string().trim().min(3).max(200) }),
+    input: z.object({ q: z.string().trim().min(3).max(320) }),
     output: z.object({
       results: z.array(
         z.object({
@@ -112,11 +112,13 @@ export const customerOps = [
     }),
     http: { method: "GET", path: "/v1/customers/search" },
     handler: async (ctx, { q }) => {
-      const pattern = containsPattern(q.toLowerCase());
+      const lower = q.toLowerCase();
+      const title = lower.replace(/(^|[\s-])\p{L}/gu, (letter) => letter.toUpperCase());
+      const nameForms = new Set([q, lower, q.toUpperCase(), title]);
       const normalizedKey = normalizeKey(q);
       const matchingLicense = alias(licenses, "matching_license");
-      const email = sql`lower(${customers.email}) LIKE ${pattern} ESCAPE '\\'`;
-      const name = sql`lower(${customers.name}) LIKE ${pattern} ESCAPE '\\'`;
+      const email = containsText(customers.email, lower);
+      const name = or(...Array.from(nameForms, (form) => containsText(customers.name, form)));
       const keyMatch = ctx.db
         .select({ id: licenses.id })
         .from(licenses)
@@ -124,10 +126,14 @@ export const customerOps = [
           and(
             eq(licenses.customerId, customers.id),
             eq(licenses.sellerId, customers.sellerId),
-            sql`${licenses.keyNormalized} LIKE ${containsPattern(normalizedKey)} ESCAPE '\\'`,
+            containsText(licenses.keyNormalized, normalizedKey),
           ),
         )
-        .orderBy(desc(licenses.createdAt), desc(licenses.id))
+        .orderBy(
+          desc(eq(licenses.keyNormalized, normalizedKey)),
+          desc(licenses.createdAt),
+          desc(licenses.id),
+        )
         .limit(1);
       const rows = await ctx.db
         .select({

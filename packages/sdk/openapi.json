@@ -10778,6 +10778,16 @@
                     "updated_at": {
                       "type": "string"
                     },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "valid",
+                        "expiring",
+                        "past_due",
+                        "expired",
+                        "disabled"
+                      ]
+                    },
                     "periods": {
                       "type": "array",
                       "items": {
@@ -11064,6 +11074,7 @@
                     "external_license_id",
                     "created_at",
                     "updated_at",
+                    "state",
                     "periods",
                     "activations",
                     "subscriptions",
@@ -11494,6 +11505,16 @@
                     "updated_at": {
                       "type": "string"
                     },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "valid",
+                        "expiring",
+                        "past_due",
+                        "expired",
+                        "disabled"
+                      ]
+                    },
                     "periods": {
                       "type": "array",
                       "items": {
@@ -11780,6 +11801,7 @@
                     "external_license_id",
                     "created_at",
                     "updated_at",
+                    "state",
                     "periods",
                     "activations",
                     "subscriptions",
@@ -13215,7 +13237,7 @@
             "schema": {
               "type": "string",
               "minLength": 3,
-              "maxLength": 200
+              "maxLength": 320
             }
           }
         ],
