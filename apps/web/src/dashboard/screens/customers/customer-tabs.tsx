@@ -114,8 +114,8 @@ export function Profile({
   );
 }
 
-const paymentKind = { new: "New purchase", renewal: "Renewal", upgrade: "Upgrade" };
-const paymentBreakdown = [
+export const paymentKind = { new: "New purchase", renewal: "Renewal", upgrade: "Upgrade" };
+export const paymentBreakdown = [
   { key: "tax_amount", label: "Tax" },
   { key: "fee_amount", label: "Fee" },
   { key: "net_amount", label: "Net" },

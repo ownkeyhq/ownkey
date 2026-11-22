@@ -4,6 +4,7 @@
     "/",
     "/customers",
     "/licenses",
+    "/payments",
     "/products",
     "/events",
     "/match-queue",
@@ -155,7 +156,8 @@
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "licenses-stat-valid",
@@ -172,7 +174,8 @@
         "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
         "role=combobox[name=\"Status\"s] >> text=\"Valid\""
       ],
-      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
+      "seller": "full"
     },
     {
       "id": "licenses-stat-expiring",
@@ -189,7 +192,8 @@
         "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> text=\"Expiring\"",
         "role=combobox[name=\"Status\"s] >> text=\"Expiring\""
       ],
-      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
+      "seller": "full"
     },
     {
       "id": "licenses-stat-past-due",
@@ -206,7 +210,8 @@
         "tr:has-text(\"Alexandria\") >> text=\"Past due\"",
         "role=combobox[name=\"Status\"s] >> text=\"Past due\""
       ],
-      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
+      "seller": "full"
     },
     {
       "id": "licenses-stat-disabled",
@@ -223,7 +228,8 @@
         "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
         "role=combobox[name=\"Status\"s] >> text=\"Disabled\""
       ],
-      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
+      "seller": "full"
     },
     {
       "id": "licenses-filters-reload",
@@ -261,7 +267,8 @@
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "licenses-brand-filter",
@@ -283,7 +290,8 @@
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/products.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "license-drawer-reload",
@@ -317,7 +325,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/imports-edd.ts",
         "packages/core/src/billing/checkouts.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "license-drawer-customer",
@@ -343,7 +352,8 @@
         "packages/core/src/ops/imports-edd.ts",
         "packages/core/src/billing/checkouts.ts",
         "apps/web/src/dashboard/screens/customers/**"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "license-renewal-link",
@@ -384,7 +394,8 @@
         "packages/core/src/ops/checkouts.ts",
         ".claude/skills/verify-ownkey/seed.mjs"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "license-renewal-lifetime",
@@ -412,7 +423,8 @@
         "packages/core/src/ops/checkouts.ts",
         ".claude/skills/verify-ownkey/seed.mjs"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "license-renewal-active",
@@ -440,7 +452,8 @@
         "packages/core/src/ops/checkouts.ts",
         ".claude/skills/verify-ownkey/seed.mjs"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "license-support-actions",
@@ -472,7 +485,8 @@
         "packages/core/src/ops/checkouts.ts",
         ".claude/skills/verify-ownkey/seed.mjs"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "license-period-exact-preview",
@@ -532,7 +546,8 @@
         "packages/core/src/billing/checkouts.ts",
         "packages/core/src/licenses/dates.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "license-period-exact-submit",
@@ -602,7 +617,330 @@
         "packages/core/src/licenses/dates.ts"
       ],
       "role": "owner",
-      "writes": true
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "payments-list",
+      "title": "Navigate to Payments and see paid orders",
+      "path": "/customers",
+      "route": "/payments",
+      "url": "^/payments$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Menu\"s]",
+          "maxWidth": 759
+        },
+        {
+          "click": "role=navigation[name=\"Main\"s] >> role=link[name=\"Payments\"s]"
+        }
+      ],
+      "proof": [
+        "role=heading[name=/^Payments\\.?$/]",
+        "role=button[name=\"Buyer 01 Upgrade\"s]",
+        "tr:has-text(\"Buyer 01\") >> text=\"Chargeback\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payments-provider-filter",
+      "title": "Filter payments to EDD",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?provider=edd$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Provider\"s]"
+        },
+        {
+          "click": "role=option[name=\"EDD\"s]"
+        },
+        {
+          "hidden": "role=button[name=\"Buyer 01 Upgrade\"s]"
+        }
+      ],
+      "proof": [
+        "role=combobox[name=\"Provider\"s] >> text=\"EDD\"",
+        "role=button[name=\"Buyer 01 Renewal\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payments-period-preset",
+      "title": "Filter payments to the last seven days",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?period=7d$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Period\"s]"
+        },
+        {
+          "click": "role=option[name=\"Last 7 days\"s]"
+        },
+        {
+          "hidden": "role=button[name=\"Buyer 01 Renewal\"s]"
+        }
+      ],
+      "proof": [
+        "role=combobox[name=\"Period\"s] >> text=\"Last 7 days\"",
+        "role=button[name=\"Buyer 01 Upgrade\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payments-custom-dates",
+      "title": "Keep custom dates after reload",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?(?=.*\\bfrom=2000-01-01\\b)(?=.*\\bto=2000-01-31\\b)[^#]+$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Period\"s]"
+        },
+        {
+          "click": "role=option[name=\"Custom dates\"s]"
+        },
+        {
+          "fill": "label:text-is(\"From\") + input",
+          "value": "2000-01-01"
+        },
+        {
+          "fill": "label:text-is(\"To\") + input",
+          "value": "2000-01-31"
+        },
+        {
+          "wait": "text=\"No payments match\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=combobox[name=\"Period\"s] >> text=\"Custom dates\"",
+        "label:text-is(\"From\") + input[value=\"2000-01-01\"]",
+        "label:text-is(\"To\") + input[value=\"2000-01-31\"]",
+        "text=\"No payments match\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "payments-invalid-dates",
+      "title": "Explain an end date before the start",
+      "path": "/payments?from=2000-02-01&to=2000-01-31",
+      "route": "/payments",
+      "url": "^/payments\\?from=2000-02-01&to=2000-01-31$",
+      "steps": [],
+      "proof": "role=alert >> text=\"The end date must be on or after the start.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "payment-drawer-reload",
+      "title": "Open a payment drawer from its URL after reload",
+      "path": "/payments?id=pay_verifychargeback",
+      "route": "/payments",
+      "url": "^/payments\\?id=pay_verifychargeback$",
+      "steps": [
+        {
+          "wait": "role=dialog[name=/^USD 49\\.00 from Buyer 01/]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
+        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payment-drawer-chargeback",
+      "title": "Open a chargeback and show the amount returned",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?id=pay_verifychargeback$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Buyer 01 Upgrade\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=/^Chargeback on /",
+        "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> text=\"−USD 49.00\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payment-drawer-partial-refund",
+      "title": "Open a partly refunded payment without a customer or reported tax",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?id=pay_verifypartial$",
+      "steps": [
+        {
+          "wait": "tr:has-text(\"No customer\") >> text=\"Partly refunded\""
+        },
+        {
+          "click": "role=button[name=\"No customer New purchase\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^EUR 39\\.00 payment/] >> text=/^Refund on /",
+        "role=dialog[name=/^EUR 39\\.00 payment/] >> text=\"−EUR 2.00\"",
+        "role=dialog[name=/^EUR 39\\.00 payment/] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payment-drawer-license",
+      "title": "Open the linked license from a payment",
+      "path": "/payments?id=pay_verifychargeback",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> role=link[name=\"Open license\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payment-drawer-customer",
+      "title": "Open the linked customer’s Payments tab",
+      "path": "/payments?id=pay_verifychargeback",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify01&tab=payments$",
+      "steps": [
+        {
+          "click": "role=dialog[name=/^USD 49\\.00 from Buyer 01/] >> role=link[name=\"Open customer\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payments-empty",
+      "title": "An empty seller can go to Connections from Payments",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments$",
+      "steps": [],
+      "proof": ["text=\"No payments yet\"", "main >> role=link[name=\"Connections\"s]"],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "empty",
+      "role": "owner"
     },
     {
       "id": "products-list",
@@ -611,8 +949,12 @@
       "route": "/products",
       "url": "^/products$",
       "steps": [
-        { "wait": "role=columnheader[name=\"Plans\"s]" },
-        { "hidden": "role=columnheader[name=\"Latest release\"s]" }
+        {
+          "wait": "role=columnheader[name=\"Plans\"s]"
+        },
+        {
+          "hidden": "role=columnheader[name=\"Latest release\"s]"
+        }
       ],
       "proof": [
         "tr:has-text(\"Publisher Bundle\") >> text=\"1\"",
@@ -624,7 +966,8 @@
         "packages/core/src/ops/plans.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "product-drawer-overview",
@@ -651,7 +994,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "product-drawer-plans",
@@ -678,7 +1022,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "product-drawer-releases",
@@ -702,7 +1047,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "product-release-assets",
@@ -730,7 +1076,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "product-no-plans",
@@ -747,7 +1094,8 @@
         "packages/core/src/ops/releases.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "products-empty",
@@ -787,7 +1135,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/provider-events.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "events-failed",
@@ -821,7 +1170,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/provider-events.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "event-drawer",
@@ -843,7 +1193,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/provider-events.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "event-replay",
@@ -870,7 +1221,8 @@
         "packages/core/src/ops/connections.ts"
       ],
       "role": "owner",
-      "writes": true
+      "writes": true,
+      "seller": "full"
     },
     {
       "id": "event-replay-support",
@@ -889,7 +1241,8 @@
         "packages/core/src/ops/provider-events.ts",
         "packages/core/src/ops/connections.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "event-pending",
@@ -898,7 +1251,9 @@
       "route": "/events",
       "url": "^/events\\?id=evt_verifypending$",
       "steps": [
-        { "wait": "role=dialog[name=/^subscription\\.updated\\.?$/] >> text=\"Pending\"" },
+        {
+          "wait": "role=dialog[name=/^subscription\\.updated\\.?$/] >> text=\"Pending\""
+        },
         {
           "hidden": "role=dialog[name=/^subscription\\.updated\\.?$/] >> role=button[name=\"Replay event\"s]"
         }
@@ -907,7 +1262,8 @@
       "code": [
         "apps/web/src/dashboard/screens/activity/events.tsx",
         "packages/core/src/ops/provider-events.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "events-empty",
@@ -945,7 +1301,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/customers.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "match-queue-resolved",
@@ -972,7 +1329,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/customers.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "match-item-drawer",
@@ -1004,7 +1362,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/customers.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "match-queue-empty",
@@ -1133,7 +1492,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "brand-drawer",
@@ -1157,7 +1517,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "brand-checkout-save",
@@ -1221,7 +1582,8 @@
         "packages/core/src/ops/connections.ts"
       ],
       "role": "owner",
-      "writes": true
+      "writes": true,
+      "seller": "full"
     },
     {
       "id": "brand-checkout-support",
@@ -1241,7 +1603,8 @@
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "connections-list",
@@ -1260,7 +1623,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "connection-drawer",
@@ -1283,7 +1647,8 @@
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "connection-test",
@@ -1305,7 +1670,8 @@
         "packages/core/src/ops/connections.ts"
       ],
       "role": "owner",
-      "writes": true
+      "writes": true,
+      "seller": "full"
     },
     {
       "id": "connection-test-support",
@@ -1322,7 +1688,8 @@
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "api-keys-list",
@@ -1341,7 +1708,8 @@
         "apps/worker/src/web.ts",
         "packages/core/src/ops/api-keys.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "api-key-drawer",
@@ -1361,7 +1729,8 @@
         "apps/worker/src/web.ts",
         "packages/core/src/ops/api-keys.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "api-key-create-form",
@@ -1460,7 +1829,8 @@
         "packages/core/src/ops/api-keys.ts"
       ],
       "role": "owner",
-      "writes": true
+      "writes": true,
+      "seller": "full"
     },
     {
       "id": "api-key-create-support",
@@ -1504,7 +1874,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customers-list",
@@ -1517,7 +1888,8 @@
         "role=columnheader[name=\"Since\"i]",
         "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 01.*buyer@example\\.test/]"
       ],
-      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "full"
     },
     {
       "id": "customers-load-more",
@@ -1537,7 +1909,8 @@
         }
       ],
       "proof": "role=button[name=/Buyer 51.*buyer-51@example\\.test/]",
-      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "full"
     },
     {
       "id": "customers-empty",
@@ -1553,54 +1926,45 @@
     },
     {
       "id": "customers-search-email",
-      "title": "Search by exact email",
+      "title": "Find a customer by an email fragment",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers\\?q=buyer%40example\\.test&id=cus_verify01$",
+      "url": "^/customers\\?q=tin%40exa$",
       "steps": [
         {
-          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "buyer@example.test"
-        },
-        {
-          "press": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "Enter"
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "tin@exa"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
-      "code": [
-        "apps/web/src/dashboard/screens/customers/**",
-        "packages/core/src/ops/customers.ts",
-        "apps/web/src/dashboard/screens/licenses/**",
-        "packages/core/src/ops/licenses.ts",
-        "packages/core/src/ops/connections.ts",
-        "packages/core/src/ops/checkouts.ts",
-        "packages/core/src/ops/account.ts"
-      ]
+      "proof": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]",
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "full"
     },
     {
       "id": "customers-search-focus",
-      "title": "Return focus to the search field after closing the result",
+      "title": "Return focus to the result after closing the customer drawer",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers\\?q=buyer%40example\\.test$",
+      "url": "^/customers\\?q=yer%40exa$",
       "steps": [
         {
-          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "buyer@example.test"
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "yer@exa"
         },
         {
-          "press": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "Enter"
+          "click": "role=button[name=/Buyer 01.*buyer@example\\.test/]"
         },
         {
-          "wait": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\""
+          "wait": "role=dialog[name=/^Buyer 01\\.?$/]"
         },
         {
           "key": "Escape"
+        },
+        {
+          "hidden": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "input[type=search][placeholder=\"Search by email or license key\"]:focus",
+      "proof": "button:focus:has-text(\"buyer@example.test\")",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -1609,25 +1973,22 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customers-search-key",
-      "title": "Search by exact key",
+      "title": "Open the license for a whole-key search",
       "path": "/customers",
-      "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=licenses$",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
       "steps": [
         {
-          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "VERIFY-DEMO-01"
-        },
-        {
-          "press": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "Enter"
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "verify- demo-01"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -1636,25 +1997,22 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customers-search-key-with-at",
-      "title": "Find an imported key containing @ after an email miss",
+      "title": "Open the license for an imported key containing @",
       "path": "/customers",
-      "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=licenses$",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify02$",
       "steps": [
         {
-          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
           "value": "K@1"
-        },
-        {
-          "press": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "Enter"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article >> text=\"K@1\"",
+      "proof": "role=dialog[name=/^Layout Blocks/] >> text=\"K@1\"",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -1663,37 +2021,105 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customers-search-miss",
-      "title": "An exact search can miss",
+      "title": "Offer to clear a search with no matches",
       "path": "/customers",
       "route": "/customers",
       "url": "^/customers\\?q=missing%40example\\.test$",
       "steps": [
         {
-          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
           "value": "missing@example.test"
-        },
-        {
-          "press": "role=searchbox[name=\"Search by email or license key\"s]",
-          "value": "Enter"
         }
       ],
       "proof": [
-        "text=\"No customer with that email or key\"",
+        "text=\"No customer matches “missing@example.test”\"",
         "role=button[name=\"Clear search\"s]"
       ],
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+    },
+    {
+      "id": "customers-search-name",
+      "title": "Find a customer by a name fragment in another case",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=ArIa$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "ArIa"
+        }
+      ],
+      "proof": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]",
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "full"
+    },
+    {
+      "id": "customers-search-key-fragment",
+      "title": "Open a license from a matching key fragment",
+      "path": "/customers",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "demo-01"
+        },
+        {
+          "click": "role=button[name=/Buyer 01.*Key •••• O-01/]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
         "apps/web/src/dashboard/screens/licenses/**",
         "packages/core/src/ops/licenses.ts",
-        "packages/core/src/ops/connections.ts",
-        "packages/core/src/ops/checkouts.ts",
-        "packages/core/src/ops/account.ts"
-      ]
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "customers-search-short",
+      "title": "Keep the customer list below three characters",
+      "path": "/customers",
+      "route": "/customers",
+      "url": "^/customers\\?q=ma$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
+          "value": "ma"
+        }
+      ],
+      "proof": [
+        "text=\"Type at least 3 characters.\"",
+        "role=button[name=/Buyer 01.*buyer@example\\.test/]"
+      ],
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
+      "seller": "full"
+    },
+    {
+      "id": "customers-search-legacy-key",
+      "title": "Open a license from an old key bookmark",
+      "path": "/#/customers?q=VERIFY-DEMO-01",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
+      "steps": [],
+      "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
+      "code": [
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-drawer-profile",
@@ -1712,7 +2138,8 @@
         "packages/core/src/ops/customers.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/payments.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-drawer-licenses",
@@ -1739,7 +2166,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-drawer-payments",
@@ -1768,7 +2196,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/payments.ts",
         "packages/core/src/ops/licenses.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-drawer-emails",
@@ -1786,7 +2215,8 @@
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
         "packages/core/src/ops/checkouts.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-no-licenses",
@@ -1807,7 +2237,8 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "customer-long-email",
@@ -1822,7 +2253,8 @@
         "packages/core/src/ops/customers.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/payments.ts"
-      ]
+      ],
+      "seller": "full"
     },
     {
       "id": "add-period",
@@ -1848,7 +2280,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "set-site-limit",
@@ -1874,7 +2307,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "set-renewal-price",
@@ -1903,7 +2337,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "disable-license",
@@ -1929,7 +2364,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "deactivate-site",
@@ -1952,7 +2388,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "send-sign-in-link",
@@ -1978,7 +2415,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "owner"
+      "role": "owner",
+      "seller": "full"
     },
     {
       "id": "customer-support-license-actions",
@@ -2011,7 +2449,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "customer-support-send-sign-in-link",
@@ -2037,7 +2476,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "customer-support-enable-license",
@@ -2063,7 +2503,8 @@
         "packages/core/src/ops/checkouts.ts",
         "packages/core/src/ops/account.ts"
       ],
-      "role": "support"
+      "role": "support",
+      "seller": "full"
     },
     {
       "id": "palette",
@@ -2084,34 +2525,73 @@
     },
     {
       "id": "palette-customer",
-      "title": "Open an exact-email match using the palette",
+      "title": "Open a customer found by a name fragment in the palette",
       "path": "/products",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verifymaria$",
       "steps": [
         {
           "wait": "role=heading[name=/^Products\\.?$/]"
         },
         {
-          "key": "Control+k"
-        },
-        {
-          "wait": "role=combobox[name=\"Find a customer, key or product\"s]"
+          "key": "ControlOrMeta+k"
         },
         {
           "fill": "role=combobox[name=\"Find a customer, key or product\"s]",
-          "value": "buyer@example.test"
+          "value": "mArI"
         },
         {
-          "wait": "role=listbox[name=\"Results\"s] >> role=option[name=/buyer@example\\.test/]"
+          "wait": "role=listbox[name=\"Results\"s] >> role=option[name=/Maria Chen.*orders\\.martin@example\\.test/]"
         },
         {
           "press": "role=combobox[name=\"Find a customer, key or product\"s]",
           "value": "Enter"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"VERIFY-DEMO-01\"",
-      "code": ["apps/web/src/dashboard/shell/palette.tsx", "packages/core/src/ops/customers.ts"]
+      "proof": "role=dialog[name=/^Maria Chen\\.?$/] >> dt:text-is(\"Email\") + dd:text-is(\"orders.martin@example.test\")",
+      "code": [
+        "apps/web/src/dashboard/shell/palette.tsx",
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "palette-license",
+      "title": "Open a license found by a key fragment in the palette",
+      "path": "/products",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
+      "steps": [
+        {
+          "wait": "role=heading[name=/^Products\\.?$/]"
+        },
+        {
+          "key": "ControlOrMeta+k"
+        },
+        {
+          "fill": "role=combobox[name=\"Find a customer, key or product\"s]",
+          "value": "demo-01"
+        },
+        {
+          "wait": "role=listbox[name=\"Results\"s] >> role=option[name=/•••• O-01.*buyer@example\\.test/]"
+        },
+        {
+          "press": "role=combobox[name=\"Find a customer, key or product\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
+      "code": [
+        "apps/web/src/dashboard/shell/palette.tsx",
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full"
     },
     {
       "id": "drawer-escape",
@@ -2130,8 +2610,13 @@
           "hidden": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "text=\"No customer with that email or key\"",
-      "code": ["apps/web/src/dashboard/kit/drawer.tsx"]
+      "proof": "role=button[name=/Buyer 01.*buyer@example\\.test/]",
+      "code": [
+        "apps/web/src/dashboard/kit/drawer.tsx",
+        "apps/web/src/dashboard/screens/customers/**",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "seller": "full"
     },
     {
       "id": "mobile-menu",

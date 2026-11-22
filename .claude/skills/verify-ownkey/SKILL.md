@@ -50,10 +50,12 @@ has its own ports and data. The background Worker log is in the verification tem
   Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
   beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
   metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
-- The 52 customers include a 254-character email, a 120-character name, and customers with no
+- The 53 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
-  emails. Other licenses represent past-due, expired, disabled, and lifetime cases. A renewable
+  emails. Maria Chen supports partial email and name searches. Payments include a chargeback
+  and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
+  Other licenses represent past-due, expired, disabled, and lifetime cases. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Activity includes one processed, two failed, and one pending provider event, and two open
   match items and one resolved item.

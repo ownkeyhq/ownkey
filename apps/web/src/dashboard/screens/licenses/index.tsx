@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { errorText } from "../../../shared/errors.ts";
-import { formatDate } from "../../../shared/format.ts";
+import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
 import { Button, Empty, Mono, Page, Select, Stats, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
@@ -195,9 +195,7 @@ function LicensesTable({
               <Truncate>{`${license.product_name} · ${license.plan_name}`}</Truncate>
             </span>
           </>,
-          <Mono key="key">
-            {license.key.length > 4 ? `•••• ${license.key.slice(-4)}` : "••••"}
-          </Mono>,
+          <Mono key="key">{formatMaskedKey(license.key)}</Mono>,
           license.paid_until === null ? "Lifetime" : formatDate(license.paid_until),
           <LicenseStatus key="status" state={license.state} />,
         ],

@@ -21,6 +21,8 @@ import { MatchQueue } from "./screens/activity/match-queue.tsx";
 import { Customers } from "./screens/customers/index.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
+import { paymentPeriods, paymentProviders } from "./screens/payments/filters.ts";
+import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
@@ -70,6 +72,35 @@ function licenseSearch(search: Search): LicenseSearch {
   const product = identifier(search.product);
   const status = parseLicenseState(search.status);
   return { ...drawerSearch(search), ...(product && { product }), ...(status && { status }) };
+}
+
+type PaymentSearch = {
+  id?: string | undefined;
+  provider?: (typeof paymentProviders)[number] | undefined;
+  period?: (typeof paymentPeriods)[number]["value"] | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+};
+
+function dateSearch(value: unknown) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+  const time = Date.parse(value);
+  if (Number.isFinite(time) && new Date(time).toISOString().startsWith(`${value}T`)) return value;
+}
+
+function paymentSearch(search: Search): PaymentSearch {
+  const provider = oneOf(search.provider, paymentProviders);
+  const from = dateSearch(search.from);
+  const to = dateSearch(search.to);
+  const period =
+    from || to ? undefined : paymentPeriods.find(({ value }) => value === search.period);
+  return {
+    ...drawerSearch(search),
+    ...(provider && { provider }),
+    ...(period && { period: period.value }),
+    ...(from && { from }),
+    ...(to && { to }),
+  };
 }
 
 type ProductSearch = {
@@ -167,6 +198,12 @@ const licensesRoute = createRoute({
   validateSearch: licenseSearch,
   component: Licenses,
 });
+const paymentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/payments",
+  validateSearch: paymentSearch,
+  component: Payments,
+});
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
@@ -257,6 +294,7 @@ export const router = createRouter({
     indexRoute,
     customersRoute,
     licensesRoute,
+    paymentsRoute,
     productsRoute,
     eventsRoute,
     matchQueueRoute,
