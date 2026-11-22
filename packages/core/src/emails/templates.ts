@@ -30,6 +30,7 @@ interface EmailLayout extends EmailBrand {
   body: EmailBlock[];
   facts?: { label: string; value: string }[];
   reason: string;
+  optOutUrl?: string;
 }
 
 const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -113,6 +114,7 @@ function layout(input: EmailLayout): Rendered {
     action,
     facts,
     reason,
+    optOutUrl,
   } = input;
   const accent = accentColors(input.primary);
   const light =
@@ -121,13 +123,15 @@ function layout(input: EmailLayout): Rendered {
     accent && contrastRatio(accent.accent, darkPlate) >= 3
       ? accent
       : { accent: darkInk, text: ink };
+  const optOutLabel = "Stop reminders for this license";
   const footer: EmailBlock = {
     text: [
       ...(replyTo ? [`Questions? Reply to this email or write to ${replyTo}.`] : []),
       `Sent by ${brandName} to ${recipient} because ${reason}.`,
       accountUrl,
+      ...(optOutUrl ? [optOutLabel, optOutUrl] : []),
     ].join("\n"),
-    html: `${replyTo ? `Questions? Reply to this email or write to ${link(`mailto:${replyTo}`, replyTo)}.<br>` : ""}Sent by ${escapeHtml(brandName)} to ${escapeHtml(recipient)} because ${escapeHtml(reason)}.<br>${link(accountUrl, accountUrl.replace(/^https:\/\//, ""))}`,
+    html: `${replyTo ? `Questions? Reply to this email or write to ${link(`mailto:${replyTo}`, replyTo)}.<br>` : ""}Sent by ${escapeHtml(brandName)} to ${escapeHtml(recipient)} because ${escapeHtml(reason)}.<br>${link(accountUrl, accountUrl.replace(/^https:\/\//, ""))}${optOutUrl ? `<br>${link(optOutUrl, optOutLabel)}` : ""}`,
   };
   const body = facts?.length ? [...input.body, factsTable(facts)] : input.body;
   return {
@@ -266,6 +270,7 @@ export function loginLink(
 
 interface RenewalEmail extends EmailBrand {
   licenseUrl: string;
+  optOutUrl: string;
   productName: string;
   planName: string;
   keySuffix: string;
@@ -298,6 +303,7 @@ export function renewReminder(
   input: RenewalEmail & {
     closing?: { provider: string; date: string };
     canceled: boolean;
+    days?: 30 | 7 | 1;
     sites: number;
     limit: number | null;
   },
@@ -312,7 +318,7 @@ export function renewReminder(
       : "Your license has no active subscription. Renew to keep getting updates.";
   return layout({
     ...input,
-    subject: `${productName} stops getting updates on ${end}`,
+    subject: input.days === 1 ? "Your license ends soon" : "Renew your license",
     title: `Renew ${productName} before ${end}.`,
     lead: "Your subscription will not renew by itself this time.",
     beforeAction: paragraph(
@@ -329,22 +335,36 @@ export function renewReminder(
   });
 }
 
-export function licenseExpired(input: RenewalEmail): Rendered {
+export function licenseExpired(input: RenewalEmail, final = false): Rendered {
   const { productName } = input;
   const end = dateFormat.format(new Date(input.paidUntil));
   const period = input.intervalCount === 1 ? input.interval : "period";
-  const subject = `Your ${productName} license expired`;
+  const subject = final ? "Renew for updates and support" : "Your license expired";
   return layout({
     ...input,
     subject,
-    title: `${subject}.`,
-    lead: `It ended on ${end}.`,
+    title: final ? `Renew ${productName}.` : `Your ${productName} license expired.`,
+    lead: `Your license ended on ${end}.`,
     beforeAction: paragraph(
-      `Renew to keep using ${productName} with updates and support. The same key renews, so you change nothing on your sites, and the new ${period} starts on the day you pay.`,
+      `Renew to get updates and support again. You keep the same key and the new ${period} starts on the day you pay.`,
     ),
     action: renewalAction(input),
     body: [],
     facts: [...renewalFacts(input), { label: "Expired", value: end }],
     reason: `your ${productName} license expired`,
+  });
+}
+
+export function subscriptionCanceled(input: RenewalEmail): Rendered {
+  const end = dateFormat.format(new Date(input.paidUntil));
+  return layout({
+    ...input,
+    subject: "Your subscription is canceled",
+    title: "Your subscription is canceled.",
+    lead: `You keep updates and support until ${end}.`,
+    action: renewalAction(input),
+    body: [],
+    facts: renewalFacts(input),
+    reason: `your ${input.productName} subscription was canceled`,
   });
 }

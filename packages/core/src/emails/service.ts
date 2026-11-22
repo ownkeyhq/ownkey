@@ -9,12 +9,18 @@ import { purchaseEmailLink } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
+import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductInstructions } from "../ops/shared";
+import { reminderOptOutUrl } from "./opt-out";
 import {
   currentNoticePeriod,
+  isLicenseNotice,
   noticeKey,
+  noticeSql,
+  noticeTemplates,
+  otherNoticeDelivery,
   productionSites,
   queueDueLicenseNotices,
 } from "./reminders";
@@ -25,6 +31,7 @@ import {
   purchaseReady,
   type Rendered,
   renewReminder,
+  subscriptionCanceled,
 } from "./templates";
 
 interface SellerMailMessage {
@@ -145,10 +152,17 @@ async function render(
     recipient: row.to,
     accountUrl: brand ? await emailAccountUrl(ctx, brand) : ctx.appOrigin,
   };
-  if (row.template === "renew_reminder" || row.template === "license_expired") {
-    const { licenseId, template } = row;
-    if (licenseId === null || !brand)
+  if (isLicenseNotice(row.template)) {
+    const { licenseId, template, customerId } = row;
+    if (licenseId === null || customerId === null || !brand)
       throw new PermanentMailError("license email without a license");
+    const [account, optOutUrl, sites] = await Promise.all([
+      hostedAccountUrl(ctx, brand),
+      reminderOptOutUrl(ctx, licenseId, customerId),
+      template.startsWith("renew_reminder") ? productionSites(ctx, row.sellerId, licenseId) : 0,
+    ]);
+    const target = new URL(account);
+    target.searchParams.set("license", licenseId);
     const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template);
     if (
       !period ||
@@ -159,13 +173,12 @@ async function render(
     ) {
       throw new PermanentMailError("license email is no longer applicable");
     }
-    const target = new URL(await hostedAccountUrl(ctx, brand));
-    target.searchParams.set("license", licenseId);
     const amount = period.amount ?? period.plan.amount;
     const currency = period.currency ?? period.plan.currency;
     const input = {
       ...identity,
       licenseUrl: target.href,
+      optOutUrl,
       productName: period.productName,
       planName: period.plan.name,
       keySuffix: period.keySuffix,
@@ -174,9 +187,13 @@ async function render(
       intervalCount: period.plan.intervalCount,
       price: amount !== null && currency !== null ? { amount, currency } : null,
     };
-    if (template === "license_expired") return licenseExpired(input);
+    if (template === "subscription_canceled") return subscriptionCanceled(input);
+    if (template === "license_expired" || template === "license_expired_30") {
+      return licenseExpired(input, template === "license_expired_30");
+    }
     return renewReminder({
       ...input,
+      days: template === "renew_reminder_1" ? 1 : template === "renew_reminder_7" ? 7 : 30,
       ...(period.closing?.closesAt
         ? {
             closing: {
@@ -187,7 +204,7 @@ async function render(
         : {}),
       canceled: period.canceled,
       limit: period.limit,
-      sites: await productionSites(ctx, row.sellerId, licenseId),
+      sites,
     });
   }
   if (row.template === "license_issued") {
@@ -245,21 +262,39 @@ export class PermanentMailError extends Error {}
 
 export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): Promise<void> {
   const now = ctx.now();
-  const claim = await ctx.d1
-    .prepare(
-      `UPDATE emails SET status = 'sending', attempts = attempts + 1, updated_at = ?
-       WHERE id = ? AND (status IN ('queued', 'failed') OR (status = 'sending' AND updated_at < ?))`,
-    )
-    .bind(now.toISOString(), message.emailId, new Date(now.getTime() - claimStaleMs).toISOString())
-    .run();
+  const claim = await statement(
+    ctx.d1,
+    sql`
+    UPDATE emails SET status = 'sending', attempts = attempts + 1, updated_at = ${now.toISOString()}
+    WHERE id = ${message.emailId}
+      AND (status IN ('queued', 'failed') OR
+        (status = 'sending' AND updated_at < ${new Date(now.getTime() - claimStaleMs).toISOString()}))
+      AND (template NOT IN (${noticeSql}) OR NOT EXISTS (
+        SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now, claimStaleMs)}
+      ))
+  `,
+  ).run();
   if (claim.meta.changes !== 1) {
+    const skipped = await statement(
+      ctx.d1,
+      sql`
+      UPDATE emails SET status = 'skipped', updated_at = ${now.toISOString()}
+      WHERE id = ${message.emailId} AND template IN (${noticeSql})
+        AND (status IN ('queued', 'failed') OR
+          (status = 'sending' AND updated_at < ${new Date(now.getTime() - claimStaleMs).toISOString()}))
+        AND EXISTS (SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now)})
+    `,
+    ).run();
+    if (skipped.meta.changes === 1) return;
     const held = await ctx.d1
       .prepare("SELECT status FROM emails WHERE id = ?")
       .bind(message.emailId)
       .first<{ status: string }>();
     // Another delivery holds a fresh claim (or died holding it): retry until it sends or the
     // claim goes stale and this one takes it over.
-    if (held?.status === "sending") throw new Error("another delivery holds this email");
+    if (held?.status === "sending" || held?.status === "queued" || held?.status === "failed") {
+      throw new Error("another delivery holds an email claim");
+    }
     return;
   }
   const [row] = await ctx.db.select().from(emails).where(eq(emails.id, message.emailId)).limit(1);
@@ -314,7 +349,7 @@ export async function requeueStaleEmails(ctx: OpContext, olderThanMs: number): P
       and(
         eq(emails.status, "queued"),
         eq(emails.attempts, 0),
-        inArray(emails.template, ["license_issued", "renew_reminder", "license_expired"]),
+        inArray(emails.template, ["license_issued", ...noticeTemplates]),
         lt(emails.createdAt, new Date(ctx.now().getTime() - olderThanMs).toISOString()),
       ),
     )

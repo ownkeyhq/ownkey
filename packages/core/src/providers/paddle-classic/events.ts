@@ -1,6 +1,7 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type ConnectionRow, plans, providerPrices } from "../../db/schema";
+import { cancellationNotice } from "../../emails/reminders";
 import { newId } from "../../ids";
 import {
   hasPaymentMoneyColumns,
@@ -311,7 +312,12 @@ export async function applyPaddleClassicAlert(
     `,
     );
   if (event.alert_name !== "subscription_payment_succeeded") {
-    if (event.alert_name !== "subscription_updated") return { statements: [snapshot()] };
+    if (event.alert_name !== "subscription_updated") {
+      const cancellation = canceled
+        ? await cancellationNotice(ctx, connectionId, event.subscription_id, time)
+        : [];
+      return { statements: [...cancellation, snapshot()] };
+    }
     const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
       return { statements: [snapshot()] };

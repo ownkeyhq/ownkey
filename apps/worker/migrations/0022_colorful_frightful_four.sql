@@ -1,0 +1,1 @@
+ALTER TABLE `licenses` ADD `reminders_opted_out_at` text;

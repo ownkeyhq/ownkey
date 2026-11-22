@@ -11,6 +11,7 @@ import {
   products,
   providerPrices,
 } from "../../db/schema";
+import { cancellationNotice } from "../../emails/reminders";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
@@ -762,8 +763,21 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
+    const cancellation =
+      statusOf(sub) === "canceled" || sub.status === "canceled"
+        ? await cancellationNotice(
+            ctx,
+            connection.id,
+            sub.id,
+            snapshotTime(sub),
+            sub.status === "canceled",
+          )
+        : [];
     if (event.type !== "subscription.updated") {
-      return { statements: subscriptionRecords(s, sub, license), followUp: null };
+      return {
+        statements: [...cancellation, ...subscriptionRecords(s, sub, license)],
+        followUp: null,
+      };
     }
     try {
       const planChange = await planChangeRecords(
@@ -778,13 +792,13 @@ export async function applyPolarEvent(
         (planId) => planOfPolarProduct(ctx, connection.id, sub.product_id, planId),
       );
       return {
-        statements: [...planChange, ...subscriptionRecords(s, sub, license)],
+        statements: [...planChange, ...cancellation, ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...cancellation, subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };
