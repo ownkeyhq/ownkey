@@ -57,8 +57,9 @@ has its own ports and data. The background Worker log is in the verification tem
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
   Other licenses represent past-due, expired, disabled, and lifetime cases. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
-- Activity includes one processed, two failed, and one pending provider event, and two open
-  match items and one resolved item.
+- Activity includes two processed, two failed, and one pending provider event, and two open
+  match items and one resolved item. The open items can be linked from a stored Polar migration
+  event or an unlinked Polar subscription. Re-running `seed` restores both to open.
 - `empty` has an owner, `new@example.test`, and no business data. Use it to check first-run screens.
 
 Fixtures upsert fixed ids in local D1. Re-running `seed` refreshes the fixture rows and keeps

@@ -13,7 +13,27 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { connections, customers, matchQueue, payments, refunds } from "../db/schema";
+import { type Renewability, subscriptionRenewability } from "../billing/checkouts";
+import {
+  connectionColumns,
+  connections,
+  customers,
+  licenses,
+  matchQueue,
+  payments,
+  providerEvents,
+  refunds,
+  subscriptions,
+} from "../db/schema";
+import { statement } from "../licenses/ledger";
+import { log } from "../log";
+import {
+  parsePolarWebhook,
+  polarSubscription,
+  subscriptionLinkRecords,
+  subscriptionRecords,
+} from "../providers/polar/events";
+import { afterPolarOrder } from "../providers/polar/follow-up";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -59,6 +79,233 @@ const matchOut = z.object({
   resolved_at: z.string().nullable(),
   ...timestamps,
 });
+
+const migrationPayload = z.object({ provider: z.string(), provider_subscription_id: z.string() });
+
+const subscriptionConflicts: Partial<Record<NonNullable<Renewability["reason"]>, string>> = {
+  subscription_active:
+    "This license already has a subscription that will charge again. Cancel it first or pick another license",
+  past_due:
+    "The provider is still retrying a payment on this license. Settle that subscription first or pick another license",
+  subscription_paused:
+    "A paused subscription on this license can still resume. Cancel it first or pick another license",
+};
+
+function toMatch(row: typeof matchQueue.$inferSelect): z.output<typeof matchOut> {
+  return {
+    id: row.id,
+    connection_id: row.connectionId,
+    external_subscription_id: row.externalSubscriptionId,
+    payload: row.payload,
+    reason: row.reason,
+    candidates: row.candidates,
+    resolved_license_id: row.resolvedLicenseId,
+    resolved_at: row.resolvedAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function normalizeProvider(provider: string): string {
+  return provider.toLowerCase().replace(/[^a-z]/g, "");
+}
+
+async function finishMatch(ctx: OpContext, row: typeof matchQueue.$inferSelect, license: string) {
+  const payment = await ctx.db
+    .select({ orderId: payments.externalPaymentId, connection: connectionColumns })
+    .from(payments)
+    .innerJoin(connections, eq(connections.id, payments.connectionId))
+    .where(
+      and(
+        eq(connections.sellerId, ctx.auth.sellerId),
+        eq(payments.sellerId, ctx.auth.sellerId),
+        eq(payments.connectionId, row.connectionId),
+        eq(payments.externalSubscriptionId, row.externalSubscriptionId),
+        eq(payments.licenseId, license),
+      ),
+    )
+    .orderBy(desc(payments.paidAt), desc(payments.id))
+    .get();
+  if (payment) {
+    await afterPolarOrder(ctx, payment.connection, {
+      orderId: payment.orderId,
+      subscriptionId: row.externalSubscriptionId,
+    });
+  }
+}
+
+async function resolveMatch(ctx: OpContext, { item, license }: { item: string; license: string }) {
+  const sellerId = ctx.auth.sellerId;
+  const matchKey = and(eq(matchQueue.sellerId, sellerId), eq(matchQueue.id, item));
+  const readItem = () => ctx.db.select().from(matchQueue).where(matchKey).get();
+  const row = await readItem();
+  if (!row) throw new Refusal("not_found", `No match item "${item}"`, 404);
+
+  const resolvedElsewhere = "This subscription is already linked to another license";
+  if (row.resolvedAt !== null) {
+    if (row.resolvedLicenseId === license) return toMatch(row);
+    throw new Refusal("conflict", resolvedElsewhere, 409);
+  }
+
+  const selectedLicense = await ctx.db
+    .select({ id: licenses.id })
+    .from(licenses)
+    .where(and(eq(licenses.sellerId, sellerId), eq(licenses.id, license)))
+    .get();
+  if (!selectedLicense) throw new Refusal("not_found", `No license "${license}"`, 404);
+
+  const { connectionId, externalSubscriptionId } = row;
+  const subscriptionKey = sql`${subscriptions.connectionId} = ${connectionId} AND ${subscriptions.externalSubscriptionId} = ${externalSubscriptionId}`;
+  const existing = await ctx.db
+    .select({ licenseId: subscriptions.licenseId })
+    .from(subscriptions)
+    .where(subscriptionKey)
+    .get();
+  const renewsElsewhere = "This subscription already renews another license";
+  if (existing?.licenseId != null && existing.licenseId !== license) {
+    throw new Refusal("conflict", renewsElsewhere, 409);
+  }
+
+  const payload = migrationPayload.safeParse(row.payload);
+  const oldSubscriptions = payload.success
+    ? await ctx.db
+        .select({ id: subscriptions.id, provider: connections.provider })
+        .from(subscriptions)
+        .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
+        .where(
+          and(
+            eq(subscriptions.sellerId, sellerId),
+            eq(subscriptions.licenseId, license),
+            eq(subscriptions.externalSubscriptionId, payload.data.provider_subscription_id),
+            sql`NOT (${subscriptionKey})`,
+          ),
+        )
+        .orderBy(asc(subscriptions.id))
+    : [];
+  const old = payload.success
+    ? oldSubscriptions.find(
+        (sub) => normalizeProvider(sub.provider) === normalizeProvider(payload.data.provider),
+      )
+    : undefined;
+
+  const otherSubscriptions = and(
+    eq(subscriptions.sellerId, sellerId),
+    eq(subscriptions.licenseId, license),
+    sql`NOT (${subscriptionKey})`,
+    sql`${subscriptions.id} IS NOT ${old?.id ?? null}`,
+  );
+  const connectionOfSubscription = eq(connections.id, subscriptions.connectionId);
+  const snapshotRow = sql<string>`json_array(${subscriptions.id}, ${subscriptions.updatedAt},
+    ${subscriptions.status}, ${subscriptions.cancelAtPeriodEnd}, ${subscriptions.currentPeriodEnd},
+    ${subscriptions.paymentMethod}, ${connections.provider}, ${connections.closesAt}, ${connections.state})`;
+  const others = await ctx.db
+    .select({
+      status: subscriptions.status,
+      cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+      currentPeriodEnd: subscriptions.currentPeriodEnd,
+      paymentMethod: sql<
+        string | null
+      >`CASE WHEN ${connections.state} = 'closed' THEN ${subscriptions.paymentMethod} END`,
+      provider: connections.provider,
+      closesAt: connections.closesAt,
+      state: connections.state,
+      snapshot: snapshotRow,
+    })
+    .from(subscriptions)
+    .innerJoin(connections, connectionOfSubscription)
+    .where(otherSubscriptions)
+    .orderBy(asc(subscriptions.id));
+  const checkedAt = ctx.now();
+  const { reason } = subscriptionRenewability(others, checkedAt);
+  const message = reason === null ? undefined : subscriptionConflicts[reason];
+  if (message) throw new Refusal("conflict", message, 409);
+
+  const currentSnapshot = ctx.db
+    .select({
+      snapshot: sql`coalesce(group_concat(${snapshotRow} ORDER BY ${subscriptions.id}), '')`,
+    })
+    .from(subscriptions)
+    .innerJoin(connections, connectionOfSubscription)
+    .where(otherSubscriptions);
+  const snapshotMatches = sql`(${currentSnapshot}) = ${others.map((sub) => sub.snapshot).join(",")}`;
+  const renewsAnotherLicense = sql`EXISTS (SELECT 1 FROM subscriptions
+    WHERE ${subscriptionKey} AND license_id <> ${license})`;
+  const now = checkedAt.toISOString();
+  const scope = { d1: ctx.d1, sellerId, connectionId, now };
+  const won = sql`EXISTS (SELECT 1 FROM match_queue WHERE ${matchKey}
+    AND resolved_license_id = ${license} AND resolved_at = ${now}) AND ${snapshotMatches}`;
+  const targetLicense = sql`${license}`;
+  let linkRecords: ReturnType<typeof subscriptionRecords>;
+  if (existing) {
+    linkRecords = subscriptionLinkRecords(scope, externalSubscriptionId, targetLicense, won);
+  } else {
+    const stored = await ctx.db
+      .select({ body: providerEvents.body })
+      .from(providerEvents)
+      .where(
+        and(
+          eq(providerEvents.sellerId, sellerId),
+          eq(providerEvents.connectionId, connectionId),
+          eq(providerEvents.type, "subscription.migrated"),
+          isNotNull(providerEvents.body),
+          sql`CASE WHEN json_valid(${providerEvents.body}) THEN json_extract(${providerEvents.body}, '$.data.id') END = ${externalSubscriptionId}`,
+        ),
+      )
+      .orderBy(desc(providerEvents.receivedAt), desc(providerEvents.id))
+      .get();
+    const event = stored?.body ? parsePolarWebhook(stored.body) : null;
+    const sub = polarSubscription.safeParse(event?.data);
+    if (event?.type !== "subscription.migrated" || !sub.success) {
+      throw new Refusal(
+        "conflict",
+        "Ownkey has no copy of this subscription yet. It can be linked after the provider sends its next update for it",
+        409,
+      );
+    }
+    linkRecords = subscriptionRecords(scope, sub.data, targetLicense, won);
+  }
+
+  const [updated] = await ctx.d1.batch([
+    statement(
+      ctx.d1,
+      sql`UPDATE match_queue SET resolved_license_id = ${license}, resolved_at = ${now}, updated_at = ${now}
+        WHERE ${matchKey} AND resolved_at IS NULL AND NOT ${renewsAnotherLicense} AND ${snapshotMatches}`,
+    ),
+    ...linkRecords,
+    ...(old
+      ? [
+          statement(
+            ctx.d1,
+            sql`UPDATE subscriptions SET migrated_from_id = ${old.id}, updated_at = ${now}
+          WHERE ${subscriptionKey} AND migrated_from_id IS NULL AND ${won}`,
+          ),
+        ]
+      : []),
+  ]);
+
+  const resolved = await readItem();
+  if (resolved?.resolvedAt === null) {
+    const { moved } = await ctx.db.get<{ moved: number }>(
+      sql`SELECT ${renewsAnotherLicense} AS moved`,
+    );
+    throw new Refusal(
+      "conflict",
+      moved ? renewsElsewhere : "This license changed while linking. Try again",
+      409,
+    );
+  }
+  if (resolved?.resolvedLicenseId === license) {
+    if (updated?.meta.changes === 1) {
+      try {
+        await finishMatch(ctx, resolved, license);
+      } catch (error) {
+        log("error", "match follow-up failed", { connectionId, itemId: item, error });
+      }
+    }
+    return toMatch(resolved);
+  }
+  throw new Refusal("conflict", resolvedElsewhere, 409);
+}
 
 const {
   taxAmount,
@@ -323,20 +570,17 @@ export const paymentOps = [
         )
         .orderBy(desc(matchQueue.createdAt), desc(matchQueue.id))
         .limit(200);
-      return {
-        items: rows.map((m) => ({
-          id: m.id,
-          connection_id: m.connectionId,
-          external_subscription_id: m.externalSubscriptionId,
-          payload: m.payload,
-          reason: m.reason,
-          candidates: m.candidates,
-          resolved_license_id: m.resolvedLicenseId,
-          resolved_at: m.resolvedAt,
-          created_at: m.createdAt,
-          updated_at: m.updatedAt,
-        })),
-      };
+      return { items: rows.map(toMatch) };
     },
+  }),
+  defineOp({
+    name: "matchQueue.resolve",
+    summary:
+      "Link a match queue item's provider subscription to any license of the seller and mark the item resolved. Candidates are only suggestions. Repeating the same call returns the same item.",
+    scope: "admin",
+    input: z.object({ item: id("match item"), license: id("license") }),
+    output: matchOut,
+    http: { method: "POST", path: "/v1/match-queue/{item}/resolve" },
+    handler: resolveMatch,
   }),
 ];

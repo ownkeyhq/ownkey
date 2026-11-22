@@ -283,7 +283,12 @@ function snapshotTime(sub: PolarSubscription): string {
   return isoOf(sub.modified_at ?? sub.created_at);
 }
 
-export function subscriptionRecords(s: Scope, sub: PolarSubscription, license: SQL): Statement[] {
+export function subscriptionRecords(
+  s: Scope,
+  sub: PolarSubscription,
+  license: SQL,
+  onlyIf: SQL = sql`1`,
+): Statement[] {
   const status = statusOf(sub);
   return [
     statement(
@@ -291,10 +296,11 @@ export function subscriptionRecords(s: Scope, sub: PolarSubscription, license: S
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           created_at, updated_at)
-        VALUES (${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
+        SELECT ${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
           ${sub.cancel_at_period_end ? 1 : 0}, ${sub.amount}, ${sub.currency.toUpperCase()},
           ${sub.current_period_end === null ? null : isoOf(sub.current_period_end)},
-          ${snapshotTime(sub)}, ${s.now}, ${s.now})
+          ${snapshotTime(sub)}, ${s.now}, ${s.now}
+        WHERE ${onlyIf}
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
           cancel_at_period_end = excluded.cancel_at_period_end,
@@ -309,22 +315,34 @@ export function subscriptionRecords(s: Scope, sub: PolarSubscription, license: S
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
             AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
     ),
+    ...subscriptionLinkRecords(s, sub.id, license, onlyIf),
+  ];
+}
+
+export function subscriptionLinkRecords(
+  s: Scope,
+  externalId: string,
+  license: SQL,
+  onlyIf: SQL = sql`1`,
+): Statement[] {
+  const attachedLicense = sql`(SELECT ${licenseOfSubscription(s.connectionId, externalId)} WHERE ${onlyIf})`;
+  return [
     statement(
       s.d1,
       sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
-        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NULL AND ${license} IS NOT NULL`,
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${externalId}
+          AND license_id IS NULL AND ${license} IS NOT NULL AND ${onlyIf}`,
     ),
     statement(
       s.d1,
-      sql`UPDATE payments SET license_id = ${licenseOfSubscription(s.connectionId, sub.id)},
-          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${licenseOfSubscription(s.connectionId, sub.id)})),
+      sql`UPDATE payments SET license_id = ${attachedLicense},
+          customer_id = coalesce(customer_id, (SELECT customer_id FROM licenses WHERE id = ${attachedLicense})),
           updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND license_id IS NULL
-          AND external_subscription_id = ${sub.id}
-          AND ${licenseOfSubscription(s.connectionId, sub.id)} IS NOT NULL`,
+          AND external_subscription_id = ${externalId}
+          AND ${attachedLicense} IS NOT NULL`,
     ),
-    ...settle(s.d1, licenseOfSubscription(s.connectionId, sub.id), s.now),
+    ...settle(s.d1, attachedLicense, s.now),
   ];
 }
 
@@ -652,7 +670,7 @@ async function subscriptionMigrated(
             ${licensesFound.length === 0 ? "no_match" : "several_matches"},
             ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
           WHERE NOT EXISTS (SELECT 1 FROM match_queue WHERE connection_id = ${s.connectionId}
-            AND external_subscription_id = ${sub.id} AND resolved_at IS NULL)`,
+            AND external_subscription_id = ${sub.id})`,
       ),
     ];
   }

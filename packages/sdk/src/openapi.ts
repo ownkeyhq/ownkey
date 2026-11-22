@@ -1152,6 +1152,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/match-queue/{item}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a match queue item's provider subscription to any license of the seller and mark the item resolved. Candidates are only suggestions. Repeating the same call returns the same item. */
+        post: operations["matchQueue.resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/licenses/{license}/renewal-checkout": {
         parameters: {
             query?: never;
@@ -5967,6 +5984,61 @@ export interface operations {
                             created_at: string;
                             updated_at: string;
                         }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "matchQueue.resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        connection_id: string;
+                        external_subscription_id: string;
+                        payload: unknown;
+                        reason: string;
+                        /** @description ids of licenses that could be the match */
+                        candidates: string[];
+                        resolved_license_id: string | null;
+                        resolved_at: string | null;
+                        created_at: string;
+                        updated_at: string;
                     };
                 };
             };

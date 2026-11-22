@@ -1,6 +1,8 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { formatDate, formatDateTime } from "../../../shared/format.ts";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
+import { formatDateTime } from "../../../shared/format.ts";
 import {
+  Confirm,
   Drawer,
   Empty,
   Facts,
@@ -13,10 +15,11 @@ import {
   Table,
   Truncate,
 } from "../../kit/index.ts";
-import { useOp } from "../../query.ts";
+import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
+import { FindLicense, type LinkTarget, MatchLicenseById } from "./match-licenses.tsx";
 
 const matchStates = [
   { value: "open", label: "Open" },
@@ -152,6 +155,8 @@ function MatchDrawer({
   connections: Map<string, ActivityConnection> | undefined;
   onClose: () => void;
 }) {
+  const [target, setTarget] = useState<LinkTarget | null>(null);
+  const resolve = useOpMutation("matchQueue.resolve", { invalidates: ["matchQueue", "licenses"] });
   const current = useOp("matchQueue.list", { resolved });
   const item = current.data?.items.find((item) => item.id === id);
   const other = useOp(
@@ -159,7 +164,7 @@ function MatchDrawer({
     { resolved: !resolved },
     { enabled: Boolean(current.data) && !item },
   );
-  const match = item ?? other.data?.items.find((item) => item.id === id);
+  const match = resolve.data ?? item ?? other.data?.items.find((item) => item.id === id);
   const connection = match && connections?.get(match.connection_id);
 
   return (
@@ -171,7 +176,10 @@ function MatchDrawer({
             : "Unmatched subscription"
           : "Subscription"
       }
-      onClose={onClose}
+      onClose={() => {
+        if (target) setTarget(null);
+        else onClose();
+      }}
     >
       {match ? (
         <>
@@ -190,17 +198,39 @@ function MatchDrawer({
               subscriptionId={match.external_subscription_id}
             />
           </Section>
-          <Section title="Candidate licenses">
-            {match.candidates.length === 0 ? (
-              <Empty
-                title="No candidate licenses"
-                text="Find the buyer by email in Customers."
-                action={<Link to="/customers">Customers</Link>}
-              />
-            ) : (
-              <Candidates ids={match.candidates} />
-            )}
-          </Section>
+          {match.resolved_license_id ? (
+            <Section title="Linked license">
+              <MatchLicenseById id={match.resolved_license_id} />
+            </Section>
+          ) : (
+            <>
+              <Section title="Candidate licenses">
+                {match.candidates.length === 0 ? (
+                  <Empty
+                    title="No candidate licenses"
+                    text="No license matched the previous subscription. Find it by key or the buyer's email below."
+                  />
+                ) : (
+                  <ShowMore items={match.candidates} limit={10}>
+                    {(visible) => (
+                      <ul className="divide-y divide-border border-y border-border">
+                        {visible.map((id) => (
+                          <li key={id}>
+                            <MatchLicenseById
+                              id={id}
+                              onLink={setTarget}
+                              linking={resolve.isPending}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </ShowMore>
+                )}
+              </Section>
+              <FindLicense onLink={setTarget} linking={resolve.isPending} />
+            </>
+          )}
           <Section title="Details">
             <Facts
               items={[
@@ -209,8 +239,8 @@ function MatchDrawer({
                 ...(match.resolved_license_id
                   ? [
                       [
-                        "Matched license ID",
-                        <Mono key="matched-license-id">{match.resolved_license_id}</Mono>,
+                        "Linked license ID",
+                        <Mono key="linked-license-id">{match.resolved_license_id}</Mono>,
                       ] as const,
                     ]
                   : []),
@@ -232,6 +262,29 @@ function MatchDrawer({
           Loading match…
         </p>
       )}
+      <Confirm
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open) setTarget(null);
+        }}
+        title="Link this subscription?"
+        text={
+          target &&
+          match && (
+            <p className="wrap-anywhere">
+              {connection ? `${providerName(connection.provider)} subscription` : "Subscription"}{" "}
+              <Mono>{match.external_subscription_id}</Mono> will renew{" "}
+              <strong>{target.title}</strong> (key <Mono>{target.maskedKey}</Mono>) for{" "}
+              {target.customer}. Its payments will extend this license from now on.
+            </p>
+          )
+        }
+        confirm="Link to license"
+        busyLabel="Linking…"
+        onConfirm={async () => {
+          if (target) await resolve.mutateAsync({ item: id, license: target.id });
+        }}
+      />
     </Drawer>
   );
 }
@@ -254,93 +307,6 @@ function SubscriptionSummary({
         ["Previous provider", provider ? providerName(provider) : "—"],
         ["Previous subscription ID", <Mono key="previous-id">{previousId || "—"}</Mono>],
         ["New subscription ID", <Mono key="new-id">{subscriptionId}</Mono>],
-      ]}
-    />
-  );
-}
-
-function Candidates({ ids }: { ids: string[] }) {
-  const products = useOp("products.list", {});
-  const plans = useOp("plans.list", {});
-  if (!products.data || !plans.data) {
-    const error = products.error ?? plans.error;
-    return error ? (
-      <LoadFailure
-        error={error}
-        retry={() => {
-          if (products.error) void products.refetch();
-          if (plans.error) void plans.refetch();
-        }}
-      />
-    ) : (
-      <p className="text-muted" role="status">
-        Loading candidate licenses…
-      </p>
-    );
-  }
-
-  const productNames = new Map(products.data.products.map(({ id, name }) => [id, name]));
-  const planNames = new Map(plans.data.plans.map(({ id, name }) => [id, name]));
-  return (
-    <ShowMore items={ids} limit={10}>
-      {(visible) => (
-        <ul className="grid divide-y divide-border border-y border-border">
-          {visible.map((id) => (
-            <li key={id} className="py-3">
-              <Candidate id={id} products={productNames} plans={planNames} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </ShowMore>
-  );
-}
-
-function Candidate({
-  id,
-  products,
-  plans,
-}: {
-  id: string;
-  products: Map<string, string>;
-  plans: Map<string, string>;
-}) {
-  const license = useOp("licenses.get", { license: id });
-  const data = license.data;
-  const customer = useOp(
-    "customers.get",
-    { customer: data?.customer_id ?? "" },
-    { enabled: Boolean(data) },
-  );
-
-  if (!data) {
-    return license.error ? (
-      <LoadFailure error={license.error} retry={() => void license.refetch()} />
-    ) : (
-      <p className="text-muted" role="status">
-        Loading license…
-      </p>
-    );
-  }
-
-  const maskedKey = data.key.length > 4 ? `•••• ${data.key.slice(-4)}` : "••••";
-  return (
-    <Facts
-      items={[
-        ["License key", <Mono key="license-key">{maskedKey}</Mono>],
-        [
-          "Customer",
-          customer.data?.name ||
-            customer.data?.email ||
-            (customer.error ? (
-              <LoadFailure error={customer.error} retry={() => void customer.refetch()} />
-            ) : (
-              "Loading…"
-            )),
-        ],
-        ["Product", products.get(data.product_id) ?? "Unknown product"],
-        ["Plan", plans.get(data.plan_id) ?? "Unknown plan"],
-        ["Paid until", data.paid_until ? formatDate(data.paid_until) : "Lifetime"],
       ]}
     />
   );

@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { type FormEvent, useContext, useState } from "react";
+import { type FormEvent, type ReactNode, useContext, useState } from "react";
 import type { Output } from "../../api.ts";
 import {
   Button,
@@ -17,6 +17,7 @@ import {
   Table,
   Truncate,
   useBusyAction,
+  useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
@@ -27,6 +28,7 @@ import {
 } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
+import { BrandForm, ColorSwatch, type EditableBrandField } from "./brand-form.tsx";
 
 type Brand = Output<"brands.list">["brands"][number];
 const none = "none";
@@ -36,6 +38,7 @@ export function Brands() {
   const navigate = useNavigate({ from: "/settings/brands" });
   const brands = useOp("brands.list", {});
   const connections = useOp("connections.list", {});
+  const [adding, setAdding] = useState(false);
   const all = brands.data?.brands;
   const named = connections.data ? distinguishConnections(connections.data.connections) : undefined;
   const byId = new Map(named?.map((item) => [item.id, item]));
@@ -62,7 +65,14 @@ export function Brands() {
   );
 
   return (
-    <Page title="Brands">
+    <Page
+      title="Brands"
+      actions={
+        <WriteButton variant="primary" onClick={() => setAdding(true)}>
+          Add brand
+        </WriteButton>
+      }
+    >
       {!all || !named ? (
         loading
       ) : visible?.length ? (
@@ -90,10 +100,27 @@ export function Brands() {
           }))}
         />
       ) : (
-        <Empty title="No brands yet" text="Create a brand with the API, the CLI or MCP." />
+        <Empty
+          title="No brands yet"
+          text="A brand is the name buyers see in emails and on the account page."
+          action={<WriteButton onClick={() => setAdding(true)}>Add brand</WriteButton>}
+        />
       )}
-      {id ? (
-        <Drawer key={id} title={selected?.name ?? "Brand"} onClose={() => open(undefined)}>
+      {adding ? (
+        <BrandForm
+          onClose={() => setAdding(false)}
+          onCreated={(brandId) => {
+            setAdding(false);
+            open(brandId);
+          }}
+        />
+      ) : id ? (
+        <Drawer
+          key={id}
+          title={selected?.name ?? "Brand"}
+          rest={selected?.domain}
+          onClose={() => open(undefined)}
+        >
           {!all || !named ? (
             loading
           ) : selected ? (
@@ -108,51 +135,76 @@ export function Brands() {
 }
 
 function BrandDetails({ brand, connections }: { brand: Brand; connections: ActivityConnection[] }) {
+  const { replace, back } = useDrawerView();
   const primary = brand.colors?.primary;
-  const sender = [brand.from_name, brand.from_email].filter(Boolean).join(" · ");
+
+  function row(label: string, field: EditableBrandField, value: ReactNode) {
+    return {
+      label,
+      value: value ?? <span className="text-muted">Not set</span>,
+      action: (
+        <WriteButton
+          variant="ghost"
+          size="sm"
+          onClick={() => replace(<BrandForm brand={brand} focus={field} onClose={back} />)}
+        >
+          Edit
+        </WriteButton>
+      ),
+    };
+  }
+
   return (
     <>
       <Section title="Checkout">
         <CheckoutConnection brand={brand} connections={connections} />
       </Section>
+      <Section title="Account page">
+        <Rows
+          items={[
+            row("Name", "name", brand.name),
+            row("Domain", "domain", brand.domain),
+            row("Account URL", "account_url", brand.account_url),
+            row(
+              "Embed origins",
+              "embed_origins",
+              brand.embed_origins.length ? (
+                <span className="whitespace-pre-line">{brand.embed_origins.join("\n")}</span>
+              ) : null,
+            ),
+            row(
+              "Logo",
+              "logo_url",
+              brand.logo_url && <BrandLogo key={brand.logo_url} url={brand.logo_url} />,
+            ),
+            row(
+              "Primary color",
+              "primary",
+              primary ? (
+                <span className="flex items-center gap-2">
+                  <ColorSwatch color={primary} />
+                  <Mono>{primary}</Mono>
+                </span>
+              ) : (
+                <span className="text-muted">Default</span>
+              ),
+            ),
+          ]}
+        />
+      </Section>
+      <Section title="Email">
+        <Rows
+          items={[
+            row("Sender name", "from_name", brand.from_name),
+            row("Reply-to address", "from_email", brand.from_email),
+          ]}
+        />
+      </Section>
       <Section title="Details">
         <Facts
           items={[
             ["Slug", <Mono key="slug">{brand.slug}</Mono>],
-            ["Domain", brand.domain ?? "—"],
-            ["Account URL", brand.account_url ?? "—"],
-            ["Sender", sender || "—"],
-            [
-              "Logo",
-              brand.logo_url ? <BrandLogo key={brand.logo_url} url={brand.logo_url} /> : "—",
-            ],
-            [
-              "Primary color",
-              primary ? (
-                <span key="primary" className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="size-4 rounded-sm border border-border"
-                    style={{ backgroundColor: primary }}
-                  />
-                  <Mono>{primary}</Mono>
-                </span>
-              ) : (
-                "—"
-              ),
-            ],
-            [
-              "Embed origins",
-              brand.embed_origins.length ? (
-                <ul key="origins">
-                  {brand.embed_origins.map((origin) => (
-                    <li key={origin}>{origin}</li>
-                  ))}
-                </ul>
-              ) : (
-                "—"
-              ),
-            ],
+            ["Brand ID", <Mono key="id">{brand.id}</Mono>],
           ]}
         />
       </Section>
@@ -199,19 +251,23 @@ function CheckoutConnection({
   const choice = draft === undefined ? saved : draft;
   const changed = choice !== saved;
   const current = connections.find((connection) => connection.id === choice);
-  const choices = [
-    { value: none, label: "None" },
-    ...connections
-      .filter(
-        ({ brand_id, state, provider }) =>
-          brand_id === brand.id &&
-          state === "active" &&
-          provider !== "lemonsqueezy" &&
-          provider !== "paddle_classic" &&
-          provider !== "edd",
-      )
-      .map(({ id, label }) => ({ value: id, label })),
-  ];
+  const savedConnection = connections.find((connection) => connection.id === saved);
+  const checkoutOptions = connections
+    .filter(
+      ({ brand_id, state, provider }) =>
+        brand_id === brand.id &&
+        state === "active" &&
+        provider !== "lemonsqueezy" &&
+        provider !== "paddle_classic" &&
+        provider !== "edd",
+    )
+    .map(({ id, label, provider, has_webhook_secret }) => {
+      const disabled = provider === "polar" && !has_webhook_secret;
+      return { value: id, label: disabled ? `${label} · No webhook secret` : label, disabled };
+    });
+  const choices = [{ value: none, label: "None" }, ...checkoutOptions];
+  const noCheckout = saved === null && !checkoutOptions.some((option) => !option.disabled);
+  const missingSecret = noCheckout && checkoutOptions.some((option) => option.disabled);
   const value = choice ?? none;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -284,10 +340,29 @@ function CheckoutConnection({
           <LoadFailure error={warnings.error} retry={() => void warnings.refetch()} />
         </div>
       ) : null}
-      {saved === null && choices.length === 1 ? (
+      {noCheckout ? (
         <p className="ok-text-links mt-3 text-[13px] text-muted">
-          This brand has no connection that can take payments.{" "}
-          <Link to="/settings/connections">View connections</Link>.
+          This brand has no connection that can take payments.
+          {missingSecret ? null : (
+            <>
+              {" "}
+              <Link to="/settings/connections">View connections</Link>.
+            </>
+          )}
+        </p>
+      ) : null}
+      {savedConnection?.provider === "polar" && !savedConnection.has_webhook_secret ? (
+        <p className="ok-text-links mt-3 text-[13px] text-warn" role="alert">
+          Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret
+          is set.{" "}
+          <Link to="/settings/connections" search={{ id: savedConnection.id }}>
+            Open connection
+          </Link>
+        </p>
+      ) : missingSecret ? (
+        <p className="ok-text-links mt-3 text-[13px] text-muted">
+          A connection takes payments once its webhook secret is set.{" "}
+          <Link to="/settings/connections">View connections</Link>
         </p>
       ) : null}
     </form>
