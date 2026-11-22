@@ -44,13 +44,13 @@ has its own ports and data. The background Worker log is in the verification tem
 
 - `full` has `owner@example.test`, `admin@example.test`, and `support@example.test`, two brands,
   and active Polar and Paddle Classic connections, a legacy Lemon Squeezy connection, and an
-  EDD import source.
+  EDD import source and a live legacy Paddle Classic connection.
   One brand has a long name, a synthetic logo URL, a primary color, and an inclusive-tax warning.
 - The three products include Publisher Bundle, whose annual plan grants the other two, and Studio
   Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
   beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
   metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
-- The 53 customers include a 254-character email, a 120-character name, and customers with no
+- The 59 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
@@ -58,12 +58,13 @@ has its own ports and data. The background Worker log is in the verification tem
   Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
   has an active Polar subscription that will charge. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
-- Overview includes 40 purchases and renewals in USD and EUR over the last 90 days, including
-  renewals linked to an existing license from the second brand's legacy Paddle Classic connection.
+- Overview has 40 payments over 90 days for six customers of the main brand. Polar purchases and
+  renewals use USD, and EDD purchases and their Paddle Classic renewals use EUR. Workshop's only payment is the legacy Lemon Squeezy one with a partial refund.
 - Activity includes two processed, two failed, and one pending provider event, and two open
   match items and one resolved item. The open items can be linked from a stored Polar migration
   event or an unlinked Polar subscription. Re-running `seed` restores both to open.
-- `empty` has an owner, `new@example.test`, and no business data. Use it to check first-run screens.
+- `empty` has `new@example.test` as owner, `newsupport@example.test` as support, and no business
+  data. Use it to check first-run screens.
 
 Fixtures upsert fixed ids in local D1. Re-running `seed` refreshes the fixture rows and keeps
 saved sessions. The read checks exercise dashboard POST operations as the full owner.
