@@ -61,6 +61,8 @@ for (const { slug, brandName, productName, primary } of brands) {
     keySuffix: "ABCD",
     optOutUrl: "https://api.example.test/app/reminders/stop?signature=demo",
     licenseUrl: `${accountUrl}?license=lic_demo`,
+    updatesExpire: slug !== "priority-vision",
+    supportUntil: "2027-04-04T12:00:00Z",
     paidUntil: "2027-04-04T12:00:00Z",
     interval: "year" as const,
     intervalCount: 1,

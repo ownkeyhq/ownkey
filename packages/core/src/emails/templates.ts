@@ -275,6 +275,8 @@ interface RenewalEmail extends EmailBrand {
   planName: string;
   keySuffix: string;
   paidUntil: string;
+  updatesExpire: boolean;
+  supportUntil: string | null;
   interval: "month" | "year";
   intervalCount: number;
   price: { amount: number; currency: string } | null;
@@ -292,10 +294,22 @@ function renewalAction({ price, interval, intervalCount, licenseUrl }: RenewalEm
   return { label: `Renew for ${priceLabel}`, url: licenseUrl };
 }
 
-function renewalFacts({ productName, planName, keySuffix }: RenewalEmail) {
+function renewalFacts({
+  productName,
+  planName,
+  keySuffix,
+  updatesExpire,
+  paidUntil,
+  supportUntil,
+}: RenewalEmail) {
+  const end = dateFormat.format(new Date(paidUntil));
   return [
     { label: "Product", value: `${productName}, ${planName}` },
     { label: "Key", value: `•••• ${keySuffix}` },
+    ...(updatesExpire ? [{ label: "Updates until", value: end }] : []),
+    ...(supportUntil
+      ? [{ label: "Support until", value: dateFormat.format(new Date(supportUntil)) }]
+      : []),
   ];
 }
 
@@ -314,8 +328,8 @@ export function renewReminder(
   const reason = closing
     ? `Our previous payment provider, ${closing.provider}, closes on ${dateFormat.format(new Date(closing.date))}, so your subscription there will not charge again. Renew once through our new checkout.`
     : canceled
-      ? "Your subscription was canceled. Renew to keep getting updates."
-      : "Your license has no active subscription. Renew to keep getting updates.";
+      ? "Your subscription was canceled."
+      : "Your license has no active subscription.";
   return layout({
     ...input,
     subject: input.days === 1 ? "Your license ends soon" : "Renew your license",
@@ -328,7 +342,6 @@ export function renewReminder(
     body: [],
     facts: [
       ...renewalFacts(input),
-      { label: "Updates until", value: end },
       { label: "Sites", value: `${sites} of ${limit ?? "unlimited"}` },
     ],
     reason: `your ${productName} license ends soon`,
@@ -339,14 +352,19 @@ export function licenseExpired(input: RenewalEmail, final = false): Rendered {
   const { productName } = input;
   const end = dateFormat.format(new Date(input.paidUntil));
   const period = input.intervalCount === 1 ? input.interval : "period";
-  const subject = final ? "Renew for updates and support" : "Your license expired";
+  const benefits = [
+    ...(input.updatesExpire ? ["updates"] : []),
+    ...(input.supportUntil ? ["support"] : []),
+  ].join(" and ");
+  const renewal = benefits ? `Renew for ${benefits}` : "Renew for a new paid period";
+  const subject = final ? renewal : "Your license expired";
   return layout({
     ...input,
     subject,
     title: final ? `Renew ${productName}.` : `Your ${productName} license expired.`,
     lead: `Your license ended on ${end}.`,
     beforeAction: paragraph(
-      `Renew to get updates and support again. You keep the same key and the new ${period} starts on the day you pay.`,
+      `${renewal}. You keep the same key and the new ${period} starts on the day you pay.`,
     ),
     action: renewalAction(input),
     body: [],
@@ -361,7 +379,7 @@ export function subscriptionCanceled(input: RenewalEmail): Rendered {
     ...input,
     subject: "Your subscription is canceled",
     title: "Your subscription is canceled.",
-    lead: `You keep updates and support until ${end}.`,
+    lead: `Your paid period ends on ${end}.`,
     action: renewalAction(input),
     body: [],
     facts: renewalFacts(input),

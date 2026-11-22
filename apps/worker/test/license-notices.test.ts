@@ -474,7 +474,7 @@ it("sends each scheduled step once through the email queue", async () => {
     expect(email.text).toContain("Stop reminders for this license");
   }
   expect(send.mock.calls.at(-1)?.[0]).toMatchObject({
-    text: expect.stringContaining("Renew to get updates and support again."),
+    text: expect.stringContaining("Renew for updates."),
   });
 });
 
@@ -654,4 +654,28 @@ it("caps delivery at one notice per UTC day when an older message catches up", a
   ]);
   await worker.queue(dlq, env, createExecutionContext());
   expect((await rows(world)).map((row) => row.status).sort()).toEqual(["sent", "skipped"]);
+});
+
+it("renders the final notice for lifetime updates with a separate support date", async () => {
+  const world = await seedPolarWorld();
+  const send = outbox();
+  publish();
+  const { license } = await seedLicense(world);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE plans SET downloads = 'lifetime' WHERE id = ?").bind(world.plan.id),
+    env.DB.prepare("UPDATE licenses SET support_until = ? WHERE id = ?").bind(
+      "2031-01-02T00:00:00.000Z",
+      license,
+    ),
+  ]);
+  const last = runAt + 60 * day;
+  vi.setSystemTime(last);
+  await tick(last);
+  const [notice] = await rows(world);
+  if (!notice) throw new Error("missing final notice");
+  await deliver({ emailId: notice.id });
+  expect(send.mock.calls[0]?.[0]).toMatchObject({
+    subject: "Renew for support",
+    text: expect.stringContaining("Support until: Jan 2, 2031"),
+  });
 });

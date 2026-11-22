@@ -150,6 +150,8 @@ const renewal = {
   keySuffix: "ABCD",
   optOutUrl: "https://api.example.test/app/reminders/stop?signature=demo",
   licenseUrl: `${brand.accountUrl}?license=lic_demo`,
+  updatesExpire: true,
+  supportUntil: "2027-04-04T12:00:00Z",
   paidUntil: "2027-04-04T00:00:00.000Z",
   interval: "month" as const,
   intervalCount: 3,

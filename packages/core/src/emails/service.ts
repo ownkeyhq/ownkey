@@ -183,6 +183,8 @@ async function render(
       planName: period.plan.name,
       keySuffix: period.keySuffix,
       paidUntil: period.paidUntil,
+      updatesExpire: period.plan.downloads === "while_paid",
+      supportUntil: period.supportUntil,
       interval: period.interval,
       intervalCount: period.plan.intervalCount,
       price: amount !== null && currency !== null ? { amount, currency } : null,
