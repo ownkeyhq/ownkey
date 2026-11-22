@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   browserProblems,
+  checkDownload,
+  checkOutline,
   openPage,
   openPath,
   screenshot,
@@ -26,10 +28,12 @@ import {
   start,
   stop,
 } from "./local.mjs";
-import { seed, signInLink } from "./seed.mjs";
+import { buyerSignInLink, seed, signInLink } from "./seed.mjs";
 
 const featureMap = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
 const { features, shared, routeSource, routes, omit } = featureMap;
+const buyerRoute = "/account/:brand";
+const buyerRouteSource = "apps/worker/src/web.ts";
 
 const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--port <port>]
   serve
@@ -119,9 +123,13 @@ async function map() {
     Array.from(source.matchAll(/\bpath:\s*["'](\/[^"']*)["']/g), ([, path]) => path),
   );
   if (/\bnotFoundComponent:/.test(source)) found.add("*");
+  const workerRoutes = readFileSync(join(root, buyerRouteSource), "utf8");
+  if (workerRoutes.includes(`app.get("${buyerRoute}"`)) found.add(buyerRoute);
   for (const route of found) if (!routes.includes(route)) fail(`undeclared route ${route}`);
   for (const route of routes) {
-    if (!found.has(route)) fail(`route ${route} missing from ${routeSource}`);
+    if (!found.has(route)) {
+      fail(`route ${route} missing from ${route === buyerRoute ? buyerRouteSource : routeSource}`);
+    }
     if (!features.some((entry) => entry.route === route) && !omit[route]) {
       fail(`uncovered route ${route}`);
     }
@@ -177,6 +185,8 @@ async function applySteps(page, steps, file) {
         if (!response.hold) return route.fulfill({ status: response.status, json: response.body });
       });
     } else if (step.click) await page.locator(step.click).click();
+    else if (step.outline) await checkOutline(page, step.outline);
+    else if (step.download) await checkDownload(page, step.download, step.filename);
     else if (step.files) {
       const files = step.value.map(({ name, size, fill = 0, fixture }) => {
         if (fixture === "edd-envelope") return eddEnvelope();
@@ -213,14 +223,19 @@ async function applySteps(page, steps, file) {
 async function checkFeature(browser, config, options, feature, file) {
   let opened;
   try {
+    const buyer = feature.route === buyerRoute;
     opened = await openPage(browser, config, {
       ...options,
+      forcedColors: feature.forcedColors,
       width: feature.fitViewport?.width ?? options.width,
-      session: feature.session !== false,
+      session: !buyer && feature.session !== false,
       seller: feature.seller ?? options.seller,
     });
     const { page } = opened;
-    await openPath(page, config, feature.path);
+    if (buyer) {
+      const response = await page.goto(await buyerSignInLink(config, feature.path));
+      if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
+    } else await openPath(page, config, feature.path);
     await applySteps(page, feature.steps ?? [], file);
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
