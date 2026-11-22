@@ -250,6 +250,8 @@ function fixtures() {
     external_customer_id: "verify-buyer",
   });
 
+  const renewableLicense = "lic_verifyrenewal";
+  const renewalCustomer = "cus_verify09";
   const states = [
     [license, customer, key, day(330), null, bundlePlan],
     ["lic_verify02", customer, "K@1", day(10), null, blocksPlan],
@@ -257,6 +259,7 @@ function fixtures() {
     ["lic_verify04", "cus_verify06", "VERIFY-DEMO-04", day(-40), null, bundlePlan],
     ["lic_verify05", "cus_verify07", "VERIFY-DEMO-05", day(60), day(-5), bundlePlan],
     ["lic_verify06", "cus_verify08", "VERIFY-DEMO-06", null, null, lifetimePlan],
+    [renewableLicense, renewalCustomer, "VERIFY-RENEWAL-01", day(200), null, bundlePlan],
   ];
   for (let i = 1; i <= 12; i += 1) {
     states.push([
@@ -292,6 +295,20 @@ function fixtures() {
       id === license ? day(-35) : undefined,
     );
   }
+
+  owned("checkouts", "chk_verifyrenewal", {
+    brand_id: mainBrand,
+    connection_id: polar,
+    customer_id: renewalCustomer,
+    license_id: renewableLicense,
+    plan_id: bundlePlan,
+    kind: "renewal",
+    amount: 9900,
+    currency: "USD",
+    url: "https://checkout.example.test/renewal/verify",
+    status: "open",
+    expires_at: day(365),
+  });
 
   for (let i = 1; i <= 50; i += 1) {
     const site = `site-${String(i).padStart(2, "0")}.example.test`;
@@ -379,6 +396,7 @@ function fixtures() {
     ["per_verifyannual", license, "pay_verifyannual", day(-35), day(330), "year"],
     ["per_verifymonthly", "lic_verify02", "pay_verifymonthly", day(-20), day(10), "month"],
     ["per_verifylifetime", "lic_verify06", null, day(-50), null, null],
+    ["per_verifyrenewal", renewableLicense, null, day(-165), day(200), "year"],
   ]) {
     owned("license_periods", id, {
       license_id,
@@ -523,6 +541,7 @@ export const readOps = [
   ["customers.get", { customer }],
   ["licenses.find", { key }],
   ["licenses.listByCustomer", { customer }],
+  ["licenses.list", {}],
   ["licenses.get", { license }],
   ["products.list", {}],
   ["products.get", { product }],

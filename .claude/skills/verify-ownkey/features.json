@@ -3,6 +3,7 @@
   "routes": [
     "/",
     "/customers",
+    "/licenses",
     "/products",
     "/events",
     "/match-queue",
@@ -127,6 +128,481 @@
       ],
       "proof": "role=navigation[name=\"Activity\"s] >> a[href=\"/match-queue\"][aria-current=\"page\"]",
       "code": ["apps/web/src/dashboard/screens/activity/**"]
+    },
+    {
+      "id": "licenses-list",
+      "title": "Navigate to Licenses and see license states",
+      "path": "/customers",
+      "route": "/licenses",
+      "url": "^/licenses$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Menu\"s]",
+          "maxWidth": 759
+        },
+        {
+          "click": "role=navigation[name=\"Main\"s] >> a[href=\"/licenses\"]"
+        }
+      ],
+      "proof": [
+        "role=columnheader[name=\"Paid until\"s]",
+        "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
+        "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
+        "tr:has-text(\"Buyer 08\") >> text=\"Lifetime\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "licenses-stat-valid",
+      "title": "Filter licenses using Valid",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?status=valid$",
+      "steps": [
+        {
+          "click": ".ok-stats >> role=link[name=/^Valid /]"
+        }
+      ],
+      "proof": [
+        "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
+        "role=combobox[name=\"Status\"s] >> text=\"Valid\""
+      ],
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+    },
+    {
+      "id": "licenses-stat-expiring",
+      "title": "Filter licenses using Expiring in 30 days",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?status=expiring$",
+      "steps": [
+        {
+          "click": ".ok-stats >> role=link[name=/^Expiring in 30 days /]"
+        }
+      ],
+      "proof": [
+        "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> text=\"Expiring\"",
+        "role=combobox[name=\"Status\"s] >> text=\"Expiring\""
+      ],
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+    },
+    {
+      "id": "licenses-stat-past-due",
+      "title": "Filter licenses using Past due",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?status=past_due$",
+      "steps": [
+        {
+          "click": ".ok-stats >> role=link[name=/^Past due /]"
+        }
+      ],
+      "proof": [
+        "tr:has-text(\"Alexandria\") >> text=\"Past due\"",
+        "role=combobox[name=\"Status\"s] >> text=\"Past due\""
+      ],
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+    },
+    {
+      "id": "licenses-stat-disabled",
+      "title": "Filter licenses using Disabled",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?status=disabled$",
+      "steps": [
+        {
+          "click": ".ok-stats >> role=link[name=/^Disabled /]"
+        }
+      ],
+      "proof": [
+        "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
+        "role=combobox[name=\"Status\"s] >> text=\"Disabled\""
+      ],
+      "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"]
+    },
+    {
+      "id": "licenses-filters-reload",
+      "title": "Keep status and product filters after reload",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?(?=.*\\bstatus=expired\\b)(?=.*\\bproduct=prd_verifybundle\\b).+$",
+      "steps": [
+        {
+          "click": "role=combobox[name=\"Status\"s]"
+        },
+        {
+          "click": "role=option[name=\"Expired\"s]"
+        },
+        {
+          "click": "role=combobox[name=\"Product\"s]"
+        },
+        {
+          "click": "role=option[name=\"Publisher Bundle\"s]"
+        },
+        {
+          "wait": "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=combobox[name=\"Status\"s] >> text=\"Expired\"",
+        "role=combobox[name=\"Product\"s] >> text=\"Publisher Bundle\"",
+        "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "licenses-brand-filter",
+      "title": "Scope the licenses to the selected brand",
+      "path": "/licenses?brand=brd_verifyworkshop",
+      "route": "/licenses",
+      "url": "^/licenses\\?brand=brd_verifyworkshop$",
+      "steps": [
+        {
+          "reload": true
+        },
+        {
+          "hidden": "role=combobox[name=\"Product\"s]"
+        }
+      ],
+      "proof": "text=\"No licenses match\"",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "license-drawer-reload",
+      "title": "Open a license from the table and keep it open after reload",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify06$",
+      "steps": [
+        {
+          "click": "tr >> role=button[name=/Buyer 08.*Layout Blocks/]"
+        },
+        {
+          "wait": "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> text=\"VERIFY-DEMO-06\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> text=\"VERIFY-DEMO-06\"",
+        "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> role=heading[name=\"Periods\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts"
+      ]
+    },
+    {
+      "id": "license-drawer-customer",
+      "title": "Open the customer's Licenses tab from the license",
+      "path": "/licenses?id=lic_verifyrenewal",
+      "route": "/customers",
+      "url": "^/customers\\?id=cus_verify09&tab=licenses$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=link[name=\"Buyer 09\"s]"
+        }
+      ],
+      "proof": "role=dialog[name=/^Buyer 09\\.?$/] >> text=\"VERIFY-RENEWAL-01\"",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "apps/web/src/dashboard/screens/customers/**"
+      ]
+    },
+    {
+      "id": "license-renewal-link",
+      "title": "Create a renewal link and copy the URL",
+      "path": "/licenses?id=lic_verifyrenewal",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Create renewal link\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Copy\"s]"
+        },
+        {
+          "wait": "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Copied\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=\"Renewal link\"s] >> text=\"https://checkout.example.test/renewal/verify\"",
+        "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at .*99.00 before tax/",
+        "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Done\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/ops/checkouts.ts",
+        ".claude/skills/verify-ownkey/seed.mjs"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "license-renewal-lifetime",
+      "title": "Explain why the lifetime license cannot have a renewal link",
+      "path": "/licenses?id=lic_verify06",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify06$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        }
+      ],
+      "proof": "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Create renewal link\") >> text=\"A lifetime license never needs renewing.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/ops/checkouts.ts",
+        ".claude/skills/verify-ownkey/seed.mjs"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "license-renewal-active",
+      "title": "Explain why the active license cannot have a renewal link",
+      "path": "/licenses?id=lic_verify01",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verify01$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        }
+      ],
+      "proof": "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Create renewal link\") >> text=\"An active subscription renews this license by itself.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/ops/checkouts.ts",
+        ".claude/skills/verify-ownkey/seed.mjs"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "license-support-actions",
+      "title": "Show disabled renewal and Add period actions to support",
+      "path": "/licenses?id=lic_verifyrenewal",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        }
+      ],
+      "proof": [
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Create renewal link\")",
+        "[role=menuitem][aria-disabled=true][data-disabled]:has-text(\"Add period\")",
+        "role=menu >> text=\"View only. Ask an owner or admin to make changes.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/ops/checkouts.ts",
+        ".claude/skills/verify-ownkey/seed.mjs"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "license-period-exact-preview",
+      "title": "Preview exact UTC dates and reject an end before the start",
+      "path": "/licenses?id=lic_verifyrenewal",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Add period\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Add period\"s] >> label:has-text(\"Exact dates\")"
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Starts\") + input",
+          "value": "2099-12-01"
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Ends\") + input",
+          "value": "2099-11-30"
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=\"Enter a valid period\""
+        },
+        {
+          "click": "role=dialog[name=\"Add period\"s] >> role=button[name=\"Add period\"s]"
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=\"The end date must be after the start.\""
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Ends\") + input",
+          "value": "2099-12-31"
+        },
+        {
+          "hidden": "role=dialog[name=\"Add period\"s] >> text=\"The end date must be after the start.\""
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=/New paid-until date Dec 31, 2099/"
+        }
+      ],
+      "proof": "role=dialog[name=\"Add period\"s] >> text=/New paid-until date Dec 31, 2099/",
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/licenses/dates.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "license-period-exact-submit",
+      "title": "Save an exact UTC period and see the new paid-until date",
+      "path": "/licenses?id=lic_verifyrenewal",
+      "route": "/licenses",
+      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "steps": [
+        {
+          "click": "role=button[name=\"License actions\"s]"
+        },
+        {
+          "click": "role=menuitem[name=\"Add period\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Add period\"s] >> label:has-text(\"Exact dates\")"
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Starts\") + input",
+          "value": "2099-12-01"
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Ends\") + input",
+          "value": "2099-11-30"
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=\"Enter a valid period\""
+        },
+        {
+          "click": "role=dialog[name=\"Add period\"s] >> role=button[name=\"Add period\"s]"
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=\"The end date must be after the start.\""
+        },
+        {
+          "fill": "role=dialog[name=\"Add period\"s] >> label:text-is(\"Ends\") + input",
+          "value": "2099-12-31"
+        },
+        {
+          "hidden": "role=dialog[name=\"Add period\"s] >> text=\"The end date must be after the start.\""
+        },
+        {
+          "wait": "role=dialog[name=\"Add period\"s] >> text=/New paid-until date Dec 31, 2099/"
+        },
+        {
+          "click": "role=dialog[name=\"Add period\"s] >> role=button[name=\"Add period\"s]"
+        },
+        {
+          "hidden": "role=dialog[name=\"Add period\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> dt:text-is(\"Paid until\") + dd:text-is(\"Dec 31, 2099\")",
+        "role=dialog >> tr:has-text(\"Dec 1, 2099 to Dec 31, 2099\") >> text=\"Added by hand\" >> nth=0"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/imports-edd.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/licenses/dates.ts"
+      ],
+      "role": "owner",
+      "writes": true
     },
     {
       "id": "products-list",

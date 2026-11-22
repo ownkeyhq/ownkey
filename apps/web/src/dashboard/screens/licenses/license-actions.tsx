@@ -1,12 +1,18 @@
 import { useContext, useState } from "react";
 import { addInterval } from "../../../../../../packages/core/src/licenses/dates.ts";
-import { formatDate, formatMoney, fractionDigits } from "../../../shared/format.ts";
+import { formatDate, formatDateTime, formatMoney, fractionDigits } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import {
+  Button,
+  Choice,
   Confirm,
+  CopyButton,
+  DrawerForm,
   Field,
   Input,
   Menu,
+  type MenuItem,
+  Mono,
   RoleContext,
   useBusyAction,
   useDrawerView,
@@ -18,17 +24,29 @@ import { PriceWarning } from "../price-warning.tsx";
 
 type License = Output<"licenses.get">;
 type Plan = Output<"plans.list">["plans"][number];
+type Checkout = Output<"checkouts.createRenewal">;
+
+const renewalReasons = {
+  disabled: "This license is disabled.",
+  lifetime: "A lifetime license never needs renewing.",
+  subscription_active: "An active subscription renews this license by itself.",
+  subscription_paused: "A paused subscription on this license can still resume.",
+  past_due: "The provider is still retrying this license's payment.",
+  edd_billing_unverified: "EDD billing for this license is not verified yet.",
+} satisfies Record<NonNullable<License["renewal"]["reason"]>, string>;
 
 export function LicenseActions({
   license,
   activeSites,
   plan,
   priceWarning,
+  showRenewal = false,
 }: {
   license: License;
   activeSites: number;
   plan: Plan | undefined;
   priceWarning: boolean;
+  showRenewal?: boolean;
 }) {
   const { canWrite } = useContext(RoleContext);
   const { replace } = useDrawerView();
@@ -38,6 +56,7 @@ export function LicenseActions({
   const disable = useOpMutation("licenses.disable", { invalidates: ["licenses"] });
   const enable = useOpMutation("licenses.enable", { invalidates: ["licenses"] });
   const resend = useOpMutation("emails.resendLicense", { invalidates: ["emails"] });
+  const renewal = useOpMutation("checkouts.createRenewal", { invalidates: ["checkouts"] });
   const input = { license: license.id };
 
   async function enableLicense() {
@@ -50,9 +69,19 @@ export function LicenseActions({
     if (result.ok) setNotice(`License email queued for ${result.value.to}.`);
   }
 
+  async function createRenewalLink() {
+    const result = await quick.run(async () => {
+      const checkout = await renewal.mutateAsync(input);
+      if (!checkout.url) throw new Error("The checkout did not return a renewal link.");
+      return { ...checkout, url: checkout.url };
+    });
+    if (result.ok) replace(<RenewalLink checkout={result.value} />);
+  }
+
   const lifetime = license.paid_until === null;
   const lifetimeReason = "This license is lifetime, it needs no more time.";
-  const items = [
+  const reason = license.renewal.reason;
+  const items: MenuItem[] = [
     {
       label: "Add period",
       disabled: lifetime || quick.busy,
@@ -84,6 +113,14 @@ export function LicenseActions({
       : { label: "Enable license", disabled: quick.busy, onSelect: enableLicense },
     { label: "Resend license email", disabled: quick.busy, onSelect: resendEmail },
   ];
+  if (showRenewal) {
+    items.push({
+      label: "Create renewal link",
+      disabled: !license.renewal.renewable || quick.busy,
+      ...(reason && { reason: renewalReasons[reason] }),
+      onSelect: createRenewalLink,
+    });
+  }
 
   return (
     <div className="contents">
@@ -106,7 +143,7 @@ export function LicenseActions({
         </p>
       ) : quick.busy || notice ? (
         <p role="status" className="basis-full wrap-anywhere text-muted">
-          {quick.busy ? "Working…" : notice}
+          {renewal.isPending ? "Creating link…" : quick.busy ? "Working…" : notice}
         </p>
       ) : null}
       <Confirm
@@ -122,61 +159,153 @@ export function LicenseActions({
   );
 }
 
+function RenewalLink({ checkout }: { checkout: Checkout & { url: string } }) {
+  const { back } = useDrawerView();
+  const { amount, currency, expires_at, url } = checkout;
+  return (
+    <DrawerForm
+      title="Renewal link"
+      lead={
+        <>
+          Send this link to the customer. It renews the license at {formatMoney(amount, currency)}{" "}
+          before tax.
+          {expires_at ? ` It works until ${formatDateTime(expires_at)}.` : null}
+        </>
+      }
+      footer={
+        <Button className="ml-auto" variant="primary" onClick={back}>
+          Done
+        </Button>
+      }
+    >
+      <div className="flex min-w-0 items-center justify-between gap-3 rounded-input border border-border bg-subtle px-3 py-2">
+        <div className="min-w-0 wrap-anywhere">
+          <Mono>{url}</Mono>
+        </div>
+        <CopyButton value={url} />
+      </div>
+    </DrawerForm>
+  );
+}
+
+const invalidEndDate = "The end date must be after the start.";
+
 function AddPeriod({ license, paidUntil }: { license: string; paidUntil: string }) {
   const mutation = useOpMutation("licenses.addPeriod", { invalidates: ["licenses"] });
+  const [length, setLength] = useState<"interval" | "dates">("interval");
   const [count, setCount] = useState("1");
   const [interval, setIntervalUnit] = useState<"month" | "year">("year");
   const [startsAt] = useState(() => {
     const now = new Date().toISOString();
     return paidUntil > now ? paidUntil : now;
   });
+  const [start, setStart] = useState(() => startsAt.slice(0, 10));
+  const [end, setEnd] = useState(() => addInterval(startsAt, "year", 1).slice(0, 10));
+  const exact = length === "dates";
   const number = Number(count);
-  const preview =
-    Number.isInteger(number) && number >= 1 && number <= 100
-      ? formatDate(addInterval(startsAt, interval, number))
-      : "Enter a valid period";
+  const starts = `${start}T00:00:00.000Z`;
+  const ends = `${end}T00:00:00.000Z`;
+  const validDates = Date.parse(ends) > Date.parse(starts);
+  const preview = exact
+    ? validDates && (Date.parse(ends) > Date.parse(paidUntil) ? ends : paidUntil)
+    : Number.isInteger(number) &&
+      number >= 1 &&
+      number <= 100 &&
+      addInterval(startsAt, interval, number);
 
   return (
     <ActionForm
       title="Add period"
       lead={`Paid until ${formatDate(paidUntil)}. A manual period extends the license without a payment.`}
       submit="Add period"
-      onSave={() => mutation.mutateAsync({ license, interval, interval_count: number })}
+      onSave={async () => {
+        if (!exact) {
+          return mutation.mutateAsync({ license, interval, interval_count: number });
+        }
+        if (!validDates) throw new Error(invalidEndDate);
+        return mutation.mutateAsync({ license, starts_at: starts, ends_at: ends });
+      }}
     >
       {(error) => (
         <>
+          <Choice
+            legend="Length"
+            value={length}
+            options={[
+              { value: "interval", label: "By interval", hint: `Starts ${formatDate(startsAt)}` },
+              { value: "dates", label: "Exact dates", hint: "Pick the start and end, in UTC" },
+            ]}
+            onChange={setLength}
+          />
           <div className="grid grid-cols-2 items-start gap-4">
-            <Field label="Count" help="1 to 100" error={error}>
-              {(props) => (
-                <Input
-                  {...props}
-                  type="number"
-                  min={1}
-                  max={100}
-                  required
-                  value={count}
-                  onChange={(event) => setCount(event.target.value)}
-                />
-              )}
-            </Field>
-            <Field label="Interval">
-              {(props) => (
-                <select
-                  {...props}
-                  className={nativeSelectClass}
-                  value={interval}
-                  onChange={(event) =>
-                    setIntervalUnit(event.target.value === "month" ? "month" : "year")
-                  }
+            {exact ? (
+              <>
+                <Field label="Starts">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      value={start}
+                      onChange={(event) => setStart(event.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Ends" error={validDates && error === invalidEndDate ? null : error}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      value={end}
+                      onChange={(event) => setEnd(event.target.value)}
+                    />
+                  )}
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field
+                  label="Count"
+                  help="1 to 100"
+                  error={error === invalidEndDate ? null : error}
                 >
-                  <option value="year">Years</option>
-                  <option value="month">Months</option>
-                </select>
-              )}
-            </Field>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="number"
+                      min={1}
+                      max={100}
+                      required
+                      value={count}
+                      onChange={(event) => setCount(event.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Interval">
+                  {(props) => (
+                    <select
+                      {...props}
+                      className={nativeSelectClass}
+                      value={interval}
+                      onChange={(event) =>
+                        setIntervalUnit(event.target.value === "month" ? "month" : "year")
+                      }
+                    >
+                      <option value="year">Years</option>
+                      <option value="month">Months</option>
+                    </select>
+                  )}
+                </Field>
+              </>
+            )}
           </div>
           <p className="rounded-input bg-subtle px-3 py-2 text-muted">
-            New paid-until date <strong className="text-fg">{preview}</strong>
+            {preview ? (
+              <>
+                New paid-until date <strong className="text-fg">{formatDate(preview)}</strong>
+              </>
+            ) : (
+              "Enter a valid period"
+            )}
           </p>
         </>
       )}

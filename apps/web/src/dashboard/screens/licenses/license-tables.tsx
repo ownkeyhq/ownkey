@@ -133,11 +133,13 @@ export function PeriodsTable({
             <div key="period" className="whitespace-normal">
               {formatDate(period.starts_at)} to{" "}
               {period.ends_at === null ? "lifetime" : formatDate(period.ends_at)}
-              <span className="block text-[13px] text-muted">
-                {period.interval === null
-                  ? "Lifetime"
-                  : `${count} ${period.interval}${count === 1 ? "" : "s"}`}
-              </span>
+              {period.interval !== null || period.ends_at === null ? (
+                <span className="block text-[13px] text-muted">
+                  {period.interval === null
+                    ? "Lifetime"
+                    : `${count} ${period.interval}${count === 1 ? "" : "s"}`}
+                </span>
+              ) : null}
               {period.voided_at ? (
                 <Status tone="danger">Voided {formatDate(period.voided_at)}</Status>
               ) : null}

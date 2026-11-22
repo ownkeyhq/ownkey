@@ -19,6 +19,8 @@ import { Page } from "./kit/index.ts";
 import { Events } from "./screens/activity/events.tsx";
 import { MatchQueue } from "./screens/activity/match-queue.tsx";
 import { Customers } from "./screens/customers/index.tsx";
+import { Licenses } from "./screens/licenses/index.tsx";
+import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { Products } from "./screens/products/index.tsx";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
@@ -56,6 +58,18 @@ function customerSearch(search: Search): CustomerSearch {
   const q = typeof search.q === "string" ? search.q.trim() : "";
   const tab = drawer.id && oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
   return { ...drawer, ...(q && { q }), ...(tab && { tab }) };
+}
+
+type LicenseSearch = {
+  id?: string | undefined;
+  product?: string | undefined;
+  status?: LicenseState | undefined;
+};
+
+function licenseSearch(search: Search): LicenseSearch {
+  const product = identifier(search.product);
+  const status = parseLicenseState(search.status);
+  return { ...drawerSearch(search), ...(product && { product }), ...(status && { status }) };
 }
 
 type ProductSearch = {
@@ -147,6 +161,12 @@ const customersRoute = createRoute({
   validateSearch: customerSearch,
   component: Customers,
 });
+const licensesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/licenses",
+  validateSearch: licenseSearch,
+  component: Licenses,
+});
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
@@ -236,6 +256,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     customersRoute,
+    licensesRoute,
     productsRoute,
     eventsRoute,
     matchQueueRoute,

@@ -53,7 +53,8 @@ has its own ports and data. The background Worker log is in the verification tem
 - The 52 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
-  emails. Other licenses represent past-due, expired, disabled, and lifetime cases.
+  emails. Other licenses represent past-due, expired, disabled, and lifetime cases. A renewable
+  annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Activity includes one processed, two failed, and one pending provider event, and two open
   match items and one resolved item.
 - `empty` has an owner, `new@example.test`, and no business data. Use it to check first-run screens.
@@ -65,5 +66,6 @@ saved sessions. The read checks exercise dashboard POST operations as the full o
 
 Update `features.json` in the same change that adds, moves, or removes a reachable dashboard
 surface. Use selectors that prove the resulting view or action and include the data layer in
-each feature's `code` globs. If `list --affected` prints `unmapped`, run `check --all`.
+each feature's `code` globs. Run `check license-period-exact-submit` explicitly to verify the
+exact-date write. It extends a synthetic license and is excluded from `check --all`. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.
