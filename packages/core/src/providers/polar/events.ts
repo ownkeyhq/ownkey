@@ -693,10 +693,19 @@ async function subscriptionMigrated(
           ${reason}, ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
         WHERE NOT ${hasMatch} AND (${onlyIf})`,
     );
+  const queuedSnapshot = subscriptionSnapshot(
+    s,
+    sub,
+    sql`NULL`,
+    sql`${hasMatch} AND EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id IS NULL)`,
+  );
   const old = results[0];
   if (licensesFound.length !== 1 || old === undefined) {
     return {
-      statements: [queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches")],
+      statements: [
+        queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches"),
+        queuedSnapshot,
+      ],
       followUp: null,
     };
   }
@@ -718,12 +727,6 @@ async function subscriptionMigrated(
   const queueConflict = queueMatch(
     "subscription_conflict",
     sql`(${matchStillCurrent}) AND NOT ${alreadyLinked} AND ${renewable ? targetConflict : sql`1`}`,
-  );
-  const queuedSnapshot = subscriptionSnapshot(
-    s,
-    sub,
-    sql`NULL`,
-    sql`${hasMatch} AND EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id IS NULL)`,
   );
   const linkAllowed = sql`NOT ${hasMatch} AND (${matchStillCurrent}) AND NOT ${targetConflict}`;
   const records = renewable
