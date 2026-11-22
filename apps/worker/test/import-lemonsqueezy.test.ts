@@ -181,6 +181,26 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts catalog and files", () => {
+  it("refuses mixed imports before opening runs and allows imports without files", async () => {
+    const marker = "_ops/release-file-writes/paused";
+    await env.FILES.put(marker, "");
+    try {
+      const endpoint = "/v1/imports/lemonsqueezy/run";
+      const input = { connection: ghostKit, parts: ["catalog", "files"], rerun: true };
+      const blocked = await api(seller.admin, "POST", endpoint, input);
+      expect(blocked.status).toBe(503);
+      expect(blocked.body.error.code).toBe("release_uploads_paused");
+      expect(await count("import_runs")).toBe(0);
+      expect(await count("releases")).toBe(0);
+      expect(fake.downloads).toEqual([]);
+      await runUntilDone(ghostKit, ["catalog"]);
+    } finally {
+      await env.FILES.delete(marker);
+    }
+    await runUntilDone(ghostKit, ["files"]);
+    expect(await count("release_assets")).toBeGreaterThan(0);
+  });
+
   it("dry run maps products by name and slug, lists the plans it would create, and writes nothing", async () => {
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
       connection: priorityVision,

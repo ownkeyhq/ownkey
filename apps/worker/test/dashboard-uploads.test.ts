@@ -91,6 +91,25 @@ describe("dashboard upload route", () => {
     expect((await env.FILES.list({ prefix })).objects).toEqual([]);
   });
 
+  it("refuses an owner upload during the pause without creating an asset", async () => {
+    const marker = "_ops/release-file-writes/paused";
+    await env.FILES.put(marker, "");
+    try {
+      await expectError(
+        await assetUpload({ release: releaseId, filename: "paused.zip" }),
+        503,
+        "release_uploads_paused",
+      );
+      expect(await readReleases()).toEqual([
+        expect.objectContaining({ id: releaseId, assets: [] }),
+      ]);
+      const prefix = `${seller.sellerId}/${catalog.product.id}/1.0.0/`;
+      expect((await env.FILES.list({ prefix })).objects).toEqual([]);
+    } finally {
+      await env.FILES.delete(marker);
+    }
+  });
+
   it("dispatches only uploads, and keeps them out of the JSON route", async () => {
     const options = { cookie: ownerCookie };
     await expectError(await dashboard("/app/uploads/releases.create", options), 404, "unknown_op");
