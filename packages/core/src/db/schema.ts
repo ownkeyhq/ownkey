@@ -285,6 +285,7 @@ export const licenses = sqliteTable(
     index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
     index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
     index("licenses_customer_idx").on(t.customerId),
+    index("licenses_seller_created_idx").on(t.sellerId, t.createdAt, t.id),
   ],
 );
 
@@ -317,6 +318,7 @@ export const payments = sqliteTable(
     index("payments_connection_subscription_idx").on(t.connectionId, t.externalSubscriptionId),
     index("payments_license_idx").on(t.licenseId),
     index("payments_customer_idx").on(t.customerId),
+    index("payments_seller_paid_idx").on(t.sellerId, t.paidAt, t.id),
   ],
 );
 

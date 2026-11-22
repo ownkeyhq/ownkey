@@ -288,7 +288,12 @@ function EventDrawer({
         <Empty
           title="This event was not found"
           action={
-            <Link to="/events" search={(previous) => ({ ...previous, id: undefined })} replace>
+            <Link
+              from="/events"
+              to="/events"
+              search={(previous) => ({ ...previous, id: undefined })}
+              replace
+            >
               Back to events
             </Link>
           }

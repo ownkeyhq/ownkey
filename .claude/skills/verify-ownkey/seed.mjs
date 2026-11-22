@@ -245,12 +245,20 @@ function fixtures() {
       day(1 - i),
     );
   }
+  owned(
+    "customers",
+    "cus_verifymaria",
+    { email: "orders.martin@example.test", name: "Maria Chen", country: "US" },
+    day(-52),
+  );
   owned("customer_accounts", "cac_verifybuyer", {
     customer_id: customer,
     connection_id: polar,
     external_customer_id: "verify-buyer",
   });
 
+  const renewableLicense = "lic_verifyrenewal";
+  const renewalCustomer = "cus_verify09";
   const states = [
     [license, customer, key, day(330), null, bundlePlan],
     ["lic_verify02", customer, "K@1", day(10), null, blocksPlan],
@@ -258,6 +266,7 @@ function fixtures() {
     ["lic_verify04", "cus_verify06", "VERIFY-DEMO-04", day(-40), null, bundlePlan],
     ["lic_verify05", "cus_verify07", "VERIFY-DEMO-05", day(60), day(-5), bundlePlan],
     ["lic_verify06", "cus_verify08", "VERIFY-DEMO-06", null, null, lifetimePlan],
+    [renewableLicense, renewalCustomer, "VERIFY-RENEWAL-01", day(200), null, bundlePlan],
   ];
   for (let i = 1; i <= 12; i += 1) {
     states.push([
@@ -294,6 +303,20 @@ function fixtures() {
     );
   }
 
+  owned("checkouts", "chk_verifyrenewal", {
+    brand_id: mainBrand,
+    connection_id: polar,
+    customer_id: renewalCustomer,
+    license_id: renewableLicense,
+    plan_id: bundlePlan,
+    kind: "renewal",
+    amount: 9900,
+    currency: "USD",
+    url: "https://checkout.example.test/renewal/verify",
+    status: "open",
+    expires_at: day(365),
+  });
+
   for (let i = 1; i <= 50; i += 1) {
     const site = `site-${String(i).padStart(2, "0")}.example.test`;
     owned("activations", `act_verify${i}`, {
@@ -322,6 +345,7 @@ function fixtures() {
   for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [
     ["sub_verifyactive", license, lemon, "active", 9900, "USD", day(330)],
     ["sub_verifypastdue", "lic_verify03", paddle, "past_due", 1500, "EUR", day(-2)],
+    ["sub_verifycharging", "lic_verifymany12", polar, "active", 1900, "USD", day(42)],
   ]) {
     owned("subscriptions", id, {
       license_id,
@@ -357,12 +381,69 @@ function fixtures() {
     paid_at,
     tax_amount,
     fee_amount,
+    customer_id,
+    refundKind,
+    refunded_at,
   ] of [
-    ["pay_verifyannual", license, polar, "new", 12900, "USD", day(-35), 2580, 620],
-    ["pay_verifymonthly", "lic_verify02", edd, "renewal", 1500, "EUR", day(-20), 285, 80],
+    [
+      "pay_verifyannual",
+      license,
+      polar,
+      "new",
+      12900,
+      "USD",
+      day(-35),
+      2580,
+      620,
+      customer,
+      "refund",
+      day(-10),
+    ],
+    [
+      "pay_verifymonthly",
+      "lic_verify02",
+      edd,
+      "renewal",
+      1500,
+      "EUR",
+      day(-20),
+      285,
+      80,
+      customer,
+      "refund",
+      day(-10),
+    ],
+    [
+      "pay_verifychargeback",
+      license,
+      paddle,
+      "upgrade",
+      4900,
+      "USD",
+      day(-2),
+      980,
+      200,
+      customer,
+      "chargeback",
+      day(-1),
+    ],
+    [
+      "pay_verifypartial",
+      null,
+      lemon,
+      "new",
+      3900,
+      "EUR",
+      day(-12),
+      null,
+      null,
+      null,
+      "refund",
+      day(-10),
+    ],
   ]) {
     owned("payments", id, {
-      customer_id: customer,
+      customer_id,
       license_id,
       connection_id,
       kind,
@@ -371,21 +452,21 @@ function fixtures() {
       paid_at,
       tax_amount,
       fee_amount,
-      net_amount: amount - fee_amount,
+      net_amount: fee_amount === null ? null : amount - fee_amount,
       tax_behavior: "exclusive",
       external_payment_id: id,
     });
     owned("refunds", id.replace("pay_", "ref_"), {
       payment_id: id,
       connection_id,
-      kind: "refund",
-      amount: 200,
+      kind: refundKind,
+      amount: refundKind === "chargeback" ? amount : 200,
       currency,
       external_refund_id: id,
-      refunded_at: day(-10),
-      tax_amount: 40,
-      fee_amount: 10,
-      net_amount: 190,
+      refunded_at,
+      tax_amount: refundKind === "refund" ? 40 : null,
+      fee_amount: refundKind === "refund" ? 10 : null,
+      net_amount: refundKind === "refund" ? 190 : null,
       tax_behavior: "exclusive",
     });
   }
@@ -393,6 +474,7 @@ function fixtures() {
     ["per_verifyannual", license, "pay_verifyannual", day(-35), day(330), "year"],
     ["per_verifymonthly", "lic_verify02", "pay_verifymonthly", day(-20), day(10), "month"],
     ["per_verifylifetime", "lic_verify06", null, day(-50), null, null],
+    ["per_verifyrenewal", renewableLicense, null, day(-165), day(200), "year"],
   ]) {
     owned("license_periods", id, {
       license_id,
@@ -558,9 +640,11 @@ export async function signInLink(config, seller, role) {
 export const readOps = [
   ["customers.list", {}],
   ["customers.find", { email: customerEmail }],
+  ["customers.search", { q: "mar" }],
   ["customers.get", { customer }],
   ["licenses.find", { key }],
   ["licenses.listByCustomer", { customer }],
+  ["licenses.list", {}],
   ["licenses.get", { license }],
   ["products.list", {}],
   ["products.get", { product }],
@@ -575,5 +659,7 @@ export const readOps = [
   ["apiKeys.list", {}],
   ["emails.list", { customer }],
   ["payments.listByCustomerWithMoney", { customer }],
+  ["payments.list", {}],
+  ["payments.get", { payment: "pay_verifychargeback" }],
   ["connections.listPriceWarnings", {}],
 ];

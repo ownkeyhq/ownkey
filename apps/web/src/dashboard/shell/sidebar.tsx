@@ -1,4 +1,6 @@
 import {
+  CreditCardIcon,
+  Key01Icon,
   PackageIcon,
   Pulse01Icon,
   Search01Icon,
@@ -19,6 +21,8 @@ import { useBrandSelection } from "./brand.ts";
 
 const nav = [
   { to: "/customers", label: "Customers", icon: UserIcon },
+  { to: "/licenses", label: "Licenses", icon: Key01Icon },
+  { to: "/payments", label: "Payments", icon: CreditCardIcon },
   { to: "/products", label: "Products", icon: PackageIcon },
   { to: "/events", label: "Activity", icon: Pulse01Icon },
   { to: "/settings", label: "Settings", icon: Settings01Icon },

@@ -14,6 +14,10 @@ export function formatDateTime(iso: string): string {
   return `${dateTimeFormat.format(new Date(iso))} UTC`;
 }
 
+export function formatMaskedKey(key: string): string {
+  return key.length > 4 ? `•••• ${key.slice(-4)}` : "••••";
+}
+
 export function fractionDigits(currency: string): number {
   return (
     new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()

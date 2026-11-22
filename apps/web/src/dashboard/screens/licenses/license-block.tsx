@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { CopyButton, Facts, Mono, Section, Status } from "../../kit/index.ts";
@@ -6,25 +7,35 @@ import type { Connections, Payment } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
 import { PeriodsTable, SitesTable, SubscriptionsTable } from "./license-tables.tsx";
+import { type LicenseState, LicenseStatus } from "./status.tsx";
 
 type License = Output<"licenses.get">;
 
-export function LicenseBlock({
-  summary,
+type Records = {
+  connections: Connections;
+  payments: ReadonlyMap<string, Payment>;
+};
+
+export function activeSiteCount(license: License) {
+  return license.activations.filter(
+    (site) =>
+      site.deactivated_at === null && (site.kind === "production" || !license.site_exemption),
+  ).length;
+}
+
+export function CustomerLicenseBlock({
+  id,
   product,
   plan,
   priceWarning,
-  connections,
-  payments,
-}: {
-  summary: Output<"licenses.listByCustomer">["licenses"][number];
+  ...records
+}: Records & {
+  id: string;
   product: Output<"products.list">["products"][number] | undefined;
   plan: Output<"plans.list">["plans"][number] | undefined;
   priceWarning: boolean;
-  connections: Connections;
-  payments: ReadonlyMap<string, Payment>;
 }) {
-  const query = useOp("licenses.get", { license: summary.id });
+  const query = useOp("licenses.get", { license: id });
   const license = query.data;
   if (!license) {
     return query.error ? (
@@ -35,15 +46,12 @@ export function LicenseBlock({
       </p>
     );
   }
-  const active = license.activations.filter(
-    (site) =>
-      site.deactivated_at === null && (site.kind === "production" || !license.site_exemption),
-  ).length;
+  const active = activeSiteCount(license);
   const disabled = license.disabled_at !== null;
   const expired = license.paid_until !== null && Date.parse(license.paid_until) < Date.now();
 
   return (
-    <article className="min-w-0 border-border pb-6 [&+&]:border-t [&+&]:pt-7">
+    <LicenseBlock license={license} activeSites={active} {...records}>
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1 wrap-anywhere">
           <h3 className="text-[16px]">
@@ -63,6 +71,26 @@ export function LicenseBlock({
           priceWarning={priceWarning}
         />
       </header>
+    </LicenseBlock>
+  );
+}
+
+export function LicenseBlock({
+  license,
+  activeSites,
+  connections,
+  payments,
+  children,
+  state = "valid",
+}: Records & {
+  license: License;
+  activeSites: number;
+  children?: ReactNode;
+  state?: LicenseState;
+}) {
+  return (
+    <article className="min-w-0 border-border pb-6 [&+&]:border-t [&+&]:pt-7">
+      {children}
       <div className="my-4 flex items-center justify-between gap-3 rounded-input border border-border bg-subtle px-3 py-2">
         <div className="min-w-0 wrap-anywhere">
           <Mono>{license.key}</Mono>
@@ -71,10 +99,13 @@ export function LicenseBlock({
       </div>
       <Facts
         items={[
+          ...(state === "valid"
+            ? []
+            : [["Status", <LicenseStatus key="status" state={state} />] as const]),
           ["Paid until", license.paid_until === null ? "Lifetime" : formatDate(license.paid_until)],
           [
             "Sites",
-            `${active.toLocaleString("en")} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
+            `${activeSites.toLocaleString("en")} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
           ],
           [
             "Support until",

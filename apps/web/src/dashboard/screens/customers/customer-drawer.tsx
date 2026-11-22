@@ -13,7 +13,8 @@ import {
   writeItem,
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
-import { LicenseBlock } from "../licenses/license-block.tsx";
+import { CustomerLicenseBlock } from "../licenses/license-block.tsx";
+import { useLicenseRecords } from "../licenses/license-records.ts";
 import { ActionForm, nativeSelectClass } from "./action-form.tsx";
 import { Emails, Payments, Profile } from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -199,32 +200,16 @@ function CustomerRecords({
   licenses: Output<"licenses.listByCustomer">["licenses"];
   tab: Exclude<Tab, "emails"> | undefined;
 }) {
-  const connections = useOp("connections.list", {});
-  const payments = useOp("payments.listByCustomerWithMoney", { customer: customer.id });
-  const transactions = payments.data?.payments ?? [];
-  const connectionNames = new Map<string, { provider: string }>(
-    connections.data?.connections.map((item) => [item.id, item]),
-  );
-  const needsEddSources =
-    connections.data !== undefined &&
-    transactions.some((payment) => !connectionNames.has(payment.connection_id));
-  const eddSources = useOp("imports.edd.listSources", {}, { enabled: needsEddSources });
   const showLicenses = tab === "licenses" && licenses.length > 0;
-  const products = useOp("products.list", {}, { enabled: showLicenses });
-  const plans = useOp("plans.list", {}, { enabled: showLicenses });
-  const brands = useOp("brands.list", {}, { enabled: showLicenses });
-  const warnings = useOp("connections.listPriceWarnings", {}, { enabled: showLicenses });
+  const { transactions, connectionNames, byPayment, catalog, failed, pending } = useLicenseRecords(
+    customer.id,
+    { showLicenses },
+  );
   if (tab === "licenses" && licenses.length === 0) return <Empty title="No licenses" />;
 
-  const required = [
-    connections,
-    payments,
-    ...(showLicenses ? [products, plans, brands, warnings] : []),
-  ];
-  const failed = required.find((query) => !query.data && query.error);
   if (failed?.error)
     return <LoadFailure error={failed.error} retry={() => void failed.refetch()} />;
-  if (required.some((query) => !query.data) || (needsEddSources && eddSources.isPending)) {
+  if (pending) {
     return (
       <p role="status" className="text-muted">
         Loading {tab ?? "profile"}…
@@ -232,9 +217,6 @@ function CustomerRecords({
     );
   }
 
-  for (const { id } of eddSources.data?.sources ?? []) {
-    if (!connectionNames.has(id)) connectionNames.set(id, { provider: "edd" });
-  }
   if (tab === "payments") {
     return <Payments payments={transactions} connections={connectionNames} licenses={licenses} />;
   }
@@ -242,25 +224,15 @@ function CustomerRecords({
     return <Profile customer={customer} payments={transactions} connections={connectionNames} />;
   }
 
-  const byPayment = new Map(transactions.map((payment) => [payment.id, payment]));
-  const byProduct = new Map(products.data?.products.map((product) => [product.id, product]));
-  const byPlan = new Map(plans.data?.plans.map((plan) => [plan.id, plan]));
-  const byBrand = new Map(brands.data?.brands.map((brand) => [brand.id, brand]));
-  const warningConnections = new Set(warnings.data?.connection_ids);
-  return licenses.toReversed().map((license) => {
-    const product = byProduct.get(license.product_id);
-    const connection = product && byBrand.get(product.brand_id)?.checkout_connection_id;
-    const priceWarning = connection != null && warningConnections.has(connection);
-    return (
-      <LicenseBlock
+  return licenses
+    .toReversed()
+    .map((license) => (
+      <CustomerLicenseBlock
         key={license.id}
-        summary={license}
-        product={product}
-        plan={byPlan.get(license.plan_id)}
-        priceWarning={priceWarning}
+        id={license.id}
+        {...catalog(license)}
         connections={connectionNames}
         payments={byPayment}
       />
-    );
-  });
+    ));
 }

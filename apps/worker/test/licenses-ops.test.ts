@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
-import { beforeAll, describe, expect, it } from "vitest";
-import { api } from "./helpers";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, type Json, seedCatalog } from "./helpers";
 import { periods, seedLicense, seedWorld, type World } from "./lemonsqueezy";
 
 let world: World;
@@ -73,12 +73,247 @@ describe("licenses.find and licenses.get", () => {
   });
 });
 
+describe("licenses.list and renewal eligibility", () => {
+  const now = "2026-12-01T00:00:00.000Z";
+  let catalog: World;
+  let second: Awaited<ReturnType<typeof seedCatalog>>;
+
+  beforeAll(async () => {
+    catalog = await seedWorld();
+    second = await seedCatalog(catalog.seller, "-second");
+    const { sellerId } = catalog.seller;
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO customers (id, seller_id, email, name) VALUES ('cus_states', ?, 'states@example.test', 'Test Buyer')",
+      ).bind(sellerId),
+      env.DB.prepare("UPDATE plans SET interval = NULL WHERE id = ?").bind(second.plan.id),
+      ...[
+        ["lic_valid", "2026-12-31T00:00:00.001Z", null],
+        ["lic_lifetime", null, null],
+        ["lic_expiring", "2026-12-31T00:00:00.000Z", null],
+        ["lic_past_due_paid", "2026-12-02T00:00:00.000Z", null],
+        ["lic_past_due_lapsed", "2026-11-30T00:00:00.000Z", null],
+        ["lic_expired", now, null],
+        ["lic_disabled", "2027-12-01T00:00:00.000Z", now],
+      ].map(([id, paidUntil, disabledAt]) => {
+        const lifetime = id === "lic_lifetime";
+        return env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
+             paid_until, disabled_at, source, created_at)
+           VALUES (?, ?, ?, upper(?), ?, ?, 'cus_states', ?, ?, 'manual', ?)`,
+        ).bind(
+          id,
+          sellerId,
+          id,
+          id,
+          lifetime ? second.product.id : catalog.product.id,
+          lifetime ? second.plan.id : catalog.personal.id,
+          paidUntil,
+          disabledAt,
+          lifetime || id === "lic_valid" ? "2026-01-02T00:00:00.000Z" : "2026-01-01T00:00:00.000Z",
+        );
+      }),
+      ...[
+        ["lic_expiring", "active"],
+        ["lic_past_due_paid", "past_due"],
+        ["lic_past_due_lapsed", "past_due"],
+        ["lic_disabled", "past_due"],
+      ].map(([id, status]) =>
+        env.DB.prepare(
+          `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).bind(`sub_${id}`, sellerId, id, catalog.connection, id, status),
+      ),
+    ]);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function list(query = "") {
+    const result = await api(catalog.seller.read, "GET", `/v1/licenses${query}`);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    return result.body;
+  }
+
+  it.each([
+    [
+      "valid",
+      [
+        ["lic_valid", "valid"],
+        ["lic_lifetime", "valid"],
+        ["lic_past_due_paid", "past_due"],
+        ["lic_expiring", "expiring"],
+      ],
+    ],
+    ["expiring", [["lic_expiring", "expiring"]]],
+    [
+      "past_due",
+      [
+        ["lic_past_due_paid", "past_due"],
+        ["lic_past_due_lapsed", "past_due"],
+      ],
+    ],
+    ["expired", [["lic_expired", "expired"]]],
+    ["disabled", [["lic_disabled", "disabled"]]],
+  ])("filters %s and returns the state of each row", async (status, expected) => {
+    const { licenses } = await list(`?status=${status}`);
+    expect(licenses.map((row: Json) => [row.id, row.state])).toEqual(expected);
+  });
+
+  it("filters by product and includes the customer, product and plan names", async () => {
+    const { licenses } = await list(`?product=${second.product.id}`);
+    expect(licenses).toMatchObject([
+      {
+        id: "lic_lifetime",
+        customer_email: "states@example.test",
+        customer_name: "Test Buyer",
+        product_name: "Lazy Blocks Pro",
+        plan_name: "Personal",
+      },
+    ]);
+  });
+
+  it("filters by the product's brand", async () => {
+    const { licenses } = await list(`?brand=${second.brand.id}`);
+    expect(licenses.map((row: Json) => row.id)).toEqual(["lic_lifetime"]);
+  });
+
+  it("pages by id across equal creation times", async () => {
+    const ids = async (query: string) => (await list(query)).licenses.map((row: Json) => row.id);
+    expect(await ids("?limit=1")).toEqual(["lic_valid"]);
+    expect(await ids("?limit=2&before=lic_valid")).toEqual(["lic_lifetime", "lic_past_due_paid"]);
+  });
+
+  it("counts all states independently of the status, cursor and page size", async () => {
+    const { counts } = await list("?status=expired&before=lic_lifetime&limit=1");
+    expect(counts).toEqual({ valid: 4, expiring: 1, past_due: 2, disabled: 1 });
+  });
+
+  it("counts only the filtered product and brand", async () => {
+    expect((await list(`?product=${catalog.product.id}`)).counts).toEqual({
+      valid: 3,
+      expiring: 1,
+      past_due: 2,
+      disabled: 1,
+    });
+    expect((await list(`?brand=${second.brand.id}`)).counts).toEqual({
+      valid: 1,
+      expiring: 0,
+      past_due: 0,
+      disabled: 0,
+    });
+  });
+
+  it("stops counting a PayPal retry after its Lemon Squeezy connection closes", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, payment_method)
+       VALUES ('sub_paypal_cutoff', ?, ?, ?, 'paypal-cutoff', 'past_due', 'paypal')`,
+    )
+      .bind(world.seller.sellerId, license.id, world.connection)
+      .run();
+
+    for (const [connectionState, state, pastDue] of [
+      ["active", "past_due", 1],
+      ["closed", "valid", 0],
+    ] as const) {
+      const connection = await api(
+        world.seller.admin,
+        "PUT",
+        `/v1/connections/${world.connection}/state`,
+        { state: connectionState, closes_at: "2026-11-30T00:00:00Z" },
+      );
+      expect(connection.status).toBe(200);
+
+      const list = await api(world.seller.read, "GET", "/v1/licenses");
+      expect(list.status).toBe(200);
+      expect(list.body.licenses).toMatchObject([{ id: license.id, state }]);
+      expect(list.body.counts.past_due).toBe(pastDue);
+
+      const detail = await api(world.seller.read, "GET", `/v1/licenses/${license.id}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body.state).toBe(state);
+    }
+  });
+
+  it("keeps past-due license views in sync with renewal eligibility across subscription cutoffs", async () => {
+    const world = await seedWorld();
+    const license = await seedLicense(world);
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+       VALUES ('sub_cutoff_matrix', ?, ?, ?, 'cutoff-matrix', 'past_due')`,
+    )
+      .bind(world.seller.sellerId, license.id, world.connection)
+      .run();
+
+    const day = 86_400_000;
+    const cases = ["lemonsqueezy", "polar"].flatMap((provider) =>
+      ["closed", "active"].flatMap((state) =>
+        [null, "2026-11-30T00:00:00.000Z", "2026-12-02T00:00:00.000Z"].flatMap((closesAt) =>
+          ["paypal", "card"].flatMap((paymentMethod) => {
+            const cutoff = Date.parse(closesAt ?? now);
+            return [
+              null,
+              new Date(cutoff - day).toISOString(),
+              new Date(cutoff + day).toISOString(),
+            ].map((periodEnd) => ({ provider, state, closesAt, paymentMethod, periodEnd }));
+          }),
+        ),
+      ),
+    );
+
+    for (const scenario of cases) {
+      const { provider, state, closesAt, paymentMethod, periodEnd } = scenario;
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE connections SET provider = ?, state = ?, closes_at = ? WHERE id = ?",
+        ).bind(provider, state, closesAt, world.connection),
+        env.DB.prepare(
+          "UPDATE subscriptions SET payment_method = ?, current_period_end = ? WHERE id = 'sub_cutoff_matrix'",
+        ).bind(paymentMethod, periodEnd),
+      ]);
+      const [detail, list] = await Promise.all([
+        api(world.seller.read, "GET", `/v1/licenses/${license.id}`),
+        api(world.seller.read, "GET", "/v1/licenses?status=past_due"),
+      ]);
+      const context = JSON.stringify(scenario);
+      expect(detail.status, context).toBe(200);
+      expect(list.status, context).toBe(200);
+      const retrying = detail.body.renewal.reason === "past_due";
+      expect(detail.body.state === "past_due", context).toBe(retrying);
+      expect(
+        list.body.licenses.map((row: Json) => row.id),
+        context,
+      ).toEqual(retrying ? [license.id] : []);
+    }
+  });
+
+  it.each([
+    ["lic_valid", { renewable: true, reason: null }],
+    ["lic_lifetime", { renewable: false, reason: "lifetime" }],
+    ["lic_expiring", { renewable: false, reason: "subscription_active" }],
+    ["lic_past_due_paid", { renewable: false, reason: "past_due" }],
+    ["lic_disabled", { renewable: false, reason: "disabled" }],
+  ])("reports renewal eligibility for %s", async (license, renewal) => {
+    const result = await api(catalog.seller.read, "GET", `/v1/licenses/${license}`);
+    expect(result.status).toBe(200);
+    expect(result.body.renewal).toEqual(renewal);
+  });
+});
+
 describe("licenses.addPeriod", () => {
   it("adds one month from a future paid_until, clamped to the month end, in SQL", async () => {
     const license = await seedLicense(world, { paidUntil: "2099-01-31T00:00:00.000Z" });
     const res = await admin("POST", `/v1/licenses/${license.id}/periods`, { interval: "month" });
     expect(res.status).toBe(200);
     expect(res.body.paid_until).toBe("2099-02-28T00:00:00.000Z");
+    expect(res.body.state).toBe("valid");
+    expect(res.body.renewal).toEqual({ renewable: true, reason: null });
     expect(res.body.periods).toMatchObject([
       {
         payment_id: null,
@@ -327,5 +562,164 @@ describe("customers, payments and the match queue", () => {
       { id: "mtq_ops2", candidates: [license.id], resolved_license_id: license.id },
     ]);
     expect((await api(other.seller.read, "GET", "/v1/match-queue")).body.items).toEqual([]);
+  });
+});
+
+describe("customers.search", () => {
+  let seller: World;
+  const longEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+
+  beforeAll(async () => {
+    seller = await seedWorld();
+    const { sellerId } = seller.seller;
+    const customers = [
+      ["cus_search_email", "alpha@example.test", "Alpha Buyer", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_name", "name@example.test", "Marina Buyer", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_key", "key@example.test", null, "2026-01-01T00:00:00.000Z"],
+      ["cus_search_elodie", "elodie@example.test", "Élodie Durand", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_maria", "maria@example.test", "Мария Иванова", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_zoe", "zoe@example.test", "Zoë Ézé", "2026-01-01T00:00:00.000Z"],
+      ["cus_search_overlap", "demo-key@example.test", null, "2026-01-01T00:00:00.000Z"],
+      ["cus_search_long", longEmail, null, "2026-01-01T00:00:00.000Z"],
+      [
+        "cus_search_literals",
+        "literal%off@example.test",
+        "Tier_One Back\\Slash",
+        "2026-01-01T00:00:00.000Z",
+      ],
+      [
+        "cus_search_decoy",
+        "literal10off@example.test",
+        "TierAOne BackXSlash",
+        "2026-01-01T00:00:00.000Z",
+      ],
+      ...Array.from({ length: 21 }, (_, i) => {
+        const day = String(i + 1).padStart(2, "0");
+        return [
+          `cus_gallery${day}`,
+          `pic${day}@example.test`,
+          "Gallery Buyer",
+          `2026-01-${day}T00:00:00.000Z`,
+        ];
+      }),
+    ];
+    await env.DB.batch([
+      ...customers.map(([id, email, name, createdAt]) =>
+        env.DB.prepare(
+          "INSERT INTO customers (id, seller_id, email, name, created_at) VALUES (?, ?, ?, ?, ?)",
+        ).bind(id, sellerId, email, name, createdAt),
+      ),
+      ...[
+        ["lic_search_email", "KEY-ALPHA-777", "cus_search_email", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_name", "KEY-MARINA-777", "cus_search_name", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_a", "KEY-BETA-001", "cus_search_key", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_b", "KEY-BETA-002", "cus_search_key", "2026-01-02T00:00:00.000Z"],
+        ["lic_search_exact", "KEY-EXACT", "cus_search_key", "2026-01-01T00:00:00.000Z"],
+        ["lic_search_newer", "KEY-EXACT-PLUS", "cus_search_key", "2026-01-02T00:00:00.000Z"],
+        ["lic_search_overlap", "DEMO-KEY", "cus_search_overlap", "2026-01-01T00:00:00.000Z"],
+      ].map(([id, key, customerId, createdAt]) =>
+        env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?)`,
+        ).bind(
+          id,
+          sellerId,
+          key,
+          key,
+          seller.product.id,
+          seller.personal.id,
+          customerId,
+          createdAt,
+        ),
+      ),
+    ]);
+  });
+
+  const search = (q: string) =>
+    api(seller.seller.read, "GET", `/v1/customers/search?q=${encodeURIComponent(q)}`);
+
+  it.each([
+    ["partial email", "  HA@EXAM  ", ["cus_search_email", "email", null, null]],
+    [
+      "partial name over key",
+      "mARin",
+      ["cus_search_name", "name", "lic_search_name", "KEY-MARINA-777"],
+    ],
+    ["lowercase accented name", "élodie", ["cus_search_elodie", "name", null, null]],
+    ["title-case accented name", "Élodie", ["cus_search_elodie", "name", null, null]],
+    ["uppercase accented name", "ÉLODIE", ["cus_search_elodie", "name", null, null]],
+    ["lowercase Cyrillic name", "мария", ["cus_search_maria", "name", null, null]],
+    ["title-case Cyrillic name", "Мария", ["cus_search_maria", "name", null, null]],
+    ["two lowercase Cyrillic words", "мария иванова", ["cus_search_maria", "name", null, null]],
+    ["fragment across Cyrillic words", "ария иванова", ["cus_search_maria", "name", null, null]],
+    ["fragment across accented words", "ë éz", ["cus_search_zoe", "name", null, null]],
+    ["full 254-character email", longEmail, ["cus_search_long", "email", null, null]],
+    ["normalized key", "b e t a", ["cus_search_key", "key", "lic_search_b", "KEY-BETA-002"]],
+    [
+      "exact key over newer fragment",
+      "key-exact",
+      ["cus_search_key", "key", "lic_search_exact", "KEY-EXACT"],
+    ],
+    [
+      "whole key also in email",
+      "demo-key",
+      ["cus_search_overlap", "email", "lic_search_overlap", "DEMO-KEY"],
+    ],
+    ["literal percent", "ral%off", ["cus_search_literals", "email", null, null]],
+    ["literal underscore", "er_on", ["cus_search_literals", "name", null, null]],
+    ["literal backslash", "ck\\sl", ["cus_search_literals", "name", null, null]],
+    [
+      "email over name and key",
+      "alpha",
+      ["cus_search_email", "email", "lic_search_email", "KEY-ALPHA-777"],
+    ],
+  ])("matches %s", async (_case, query, expected) => {
+    const result = await search(query);
+    expect(result.status).toBe(200);
+    expect(
+      result.body.results.map((row: Json) => [
+        row.customer.id,
+        row.matched,
+        row.license_id,
+        row.license_key,
+      ]),
+    ).toEqual([expected]);
+  });
+
+  it.each([
+    ["two characters", "ab"],
+    ["three spaces", "   "],
+    ["over 320 characters", "a".repeat(321)],
+  ])("refuses %s", async (_case, query) => {
+    const result = await search(query);
+    expect(result.status).toBe(400);
+    expect(result.body.error.code).toBe("invalid_input");
+  });
+
+  it("returns at most 20 customers, newest first", async () => {
+    const result = await search("gallery");
+    expect(result.status).toBe(200);
+    expect(result.body.results.map((row: Json) => row.customer.id)).toEqual([
+      "cus_gallery21",
+      "cus_gallery20",
+      "cus_gallery19",
+      "cus_gallery18",
+      "cus_gallery17",
+      "cus_gallery16",
+      "cus_gallery15",
+      "cus_gallery14",
+      "cus_gallery13",
+      "cus_gallery12",
+      "cus_gallery11",
+      "cus_gallery10",
+      "cus_gallery09",
+      "cus_gallery08",
+      "cus_gallery07",
+      "cus_gallery06",
+      "cus_gallery05",
+      "cus_gallery04",
+      "cus_gallery03",
+      "cus_gallery02",
+    ]);
   });
 });

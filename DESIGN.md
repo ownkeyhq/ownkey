@@ -89,7 +89,7 @@ uses the kit and adds no parallel component.
 ### Layout
 
 - A 240px sidebar on `--plate`: wordmark, seller name with the brand switcher ("All brands"),
-  Search with `⌘K` (Ctrl K off macOS), the navigation (Customers, Products, Activity with a count
+  Search with `⌘K` (Ctrl K off macOS), the navigation (Customers, Licenses, Payments, Products, Activity with a count
   of failed events and open match items, Settings with its sub-pages), and the signed-in email
   with the role and Sign out at the bottom.
 - One content column, centered, max 1200px, `--page-pad` on the sides.

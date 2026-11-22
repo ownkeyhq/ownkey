@@ -287,10 +287,10 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
-| customers | list, get, find by email, update, export |
-| licenses | find by key, list by customer, create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
+| customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
+| licenses | find by key, list (the seller's licenses newest first, filtered by state, product and brand, with counts of valid, expiring in 30 days, past due and disabled), list by customer, get (with whether it can be renewed and why not), create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
 | activations | list by license, deactivate |
-| payments | list by customer, list refunds |
+| payments | list (the seller's payments newest first with refunds, tax, fee and net, filtered by brand, provider and paid time), get, list by customer, list refunds |
 | checkouts | create renewal checkout for a license (refused unless renewable), create upgrade checkout, create checkout for a plan |
 | match queue | list, resolve |
 | emails | resend license, send sign-in link |
