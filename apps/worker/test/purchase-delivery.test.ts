@@ -67,6 +67,7 @@ beforeEach(async () => {
         account_url: destination,
         embed_origins: [site],
         from_email: "support@ghostkit.example",
+        from_name: null,
         colors: { primary: "#2e1645" },
       })
     ).status,

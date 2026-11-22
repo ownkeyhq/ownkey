@@ -164,7 +164,7 @@ describe("rule-17: a sign-in link", () => {
     ).toMatchObject({ status: 200, body: { sent: true } });
     await vi.waitFor(() => expect(queued.length).toBe(before + 1));
     expect(await deliveredMail(queued[before])).toMatchObject({
-      from: { email: sharedEmailFrom, name: "Lazy Blocks" },
+      from: { email: sharedEmailFrom, name: "Custom sender name" },
       replyTo: "support@lazyblocks.example",
       to: buyer,
       subject: "Sign in to Lazy Blocks",

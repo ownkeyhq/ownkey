@@ -812,7 +812,7 @@ describe("a new purchase on Polar", () => {
     expect(mailQueue).toEqual([emails[0].id]);
   });
 
-  it("sends the key email once from the shared mailbox with the brand name and support reply address", async () => {
+  it("sends the key email once from the shared mailbox with the saved sender name and support reply address", async () => {
     expect(
       await api(world.seller.admin, "PATCH", `/v1/products/${world.product.id}`, {
         activate_instructions: "Paste the **key**.",
@@ -826,7 +826,7 @@ describe("a new purchase on Polar", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const message = send.mock.calls[0]?.[0] as Json;
     expect(message.to).toBe(p.email);
-    expect(message.from).toEqual({ email: sharedEmailFrom, name: "Lazy Blocks" });
+    expect(message.from).toEqual({ email: sharedEmailFrom, name: "Custom sender name" });
     expect(message.replyTo).toBe("support@lazyblocks.example");
     expect(message.subject).toBe("Your Lazy Blocks Pro license key");
     const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
@@ -835,6 +835,7 @@ describe("a new purchase on Polar", () => {
     expect(message.text).toContain("2. Activate\nPaste the **key**.");
     expect(message.html).toContain("Paste the <strong>key</strong>.");
     for (const body of [message.text, message.html.replaceAll("<wbr>", "")]) {
+      expect(body).toContain("Sent by Lazy Blocks");
       expect(body).toContain("Sign in with the email address you used at checkout.");
       expect(body).toContain("download your files from the account page.");
       expect(body).toContain(p.license.key);
@@ -866,7 +867,7 @@ describe("a new purchase on Polar", () => {
         const message = send.mock.calls[0]?.[0] as Json;
         expect(message.from).toEqual({
           email: scenario === "approved" ? brandAddress : sharedEmailFrom,
-          name: "Lazy Blocks",
+          name: "Custom sender name",
         });
         expect(message.replyTo).toBe("support@lazyblocks.example");
         expect(message.to).toBe(p.email);
@@ -896,8 +897,8 @@ describe("a new purchase on Polar", () => {
     expect((await consumeEmails([email.id])).retryMessages).toHaveLength(0);
     expect(await state()).toEqual([{ status: "sent", attempts: 3, error: null }]);
     expect(send.mock.calls.map(([message]) => (message as Json).from)).toEqual([
-      { email: sharedEmailFrom, name: "Lazy Blocks" },
-      { email: sharedEmailFrom, name: "Lazy Blocks" },
+      { email: sharedEmailFrom, name: "Custom sender name" },
+      { email: sharedEmailFrom, name: "Custom sender name" },
     ]);
     send.mockRestore();
   });

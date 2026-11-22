@@ -279,7 +279,7 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     await ctx.mailer.send({
-      from: { email: emailFrom, name: brand?.name ?? "Ownkey" },
+      from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
       to: row.to,
       ...(brand?.fromEmail ? { replyTo: brand.fromEmail } : {}),
       subject: rendered.subject,
