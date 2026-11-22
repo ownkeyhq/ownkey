@@ -10790,6 +10790,16 @@
                               "null"
                             ]
                           },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "payment",
+                              "manual",
+                              "edd_import",
+                              "lemonsqueezy_import"
+                            ],
+                            "description": "What created the period: an import, a recorded payment, or a person"
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -10805,6 +10815,7 @@
                           "interval",
                           "interval_count",
                           "voided_at",
+                          "origin",
                           "created_at",
                           "updated_at"
                         ],
@@ -11517,6 +11528,16 @@
                               "null"
                             ]
                           },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "payment",
+                              "manual",
+                              "edd_import",
+                              "lemonsqueezy_import"
+                            ],
+                            "description": "What created the period: an import, a recorded payment, or a person"
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -11532,6 +11553,7 @@
                           "interval",
                           "interval_count",
                           "voided_at",
+                          "origin",
                           "created_at",
                           "updated_at"
                         ],

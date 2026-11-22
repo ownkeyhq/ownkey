@@ -15,12 +15,21 @@ fi
 sha=$(git rev-parse HEAD)
 
 deploy_args=(--env "$env" --var "COMMIT_SHA:$sha")
-if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ] || [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ]; then
+if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ] ||
+  [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ] ||
+  { [ -n "${ALERTS_EMAIL_TO:-}" ] && [ -n "${ALERTS_CF_ANALYTICS_TOKEN:-}" ] &&
+    [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; }; then
   ownkey_secrets_file=$(mktemp)
   trap 'rm -f "$ownkey_secrets_file"' EXIT
   node - "$ownkey_secrets_file" <<'JS'
 const fs = require("node:fs");
-const { BRAND_EMAIL_SENDERS } = process.env;
+const { z } = require("zod");
+const {
+  ALERTS_EMAIL_TO,
+  ALERTS_CF_ANALYTICS_TOKEN,
+  BRAND_EMAIL_SENDERS,
+  CLOUDFLARE_ACCOUNT_ID,
+} = process.env;
 const secrets = {};
 if (BRAND_EMAIL_SENDERS !== undefined) {
   secrets.BRAND_EMAIL_SENDERS = BRAND_EMAIL_SENDERS || "{}";
@@ -36,6 +45,19 @@ for (const [name, label] of [
     process.exit(1);
   }
   secrets[name] = hash || "disabled";
+}
+if (ALERTS_EMAIL_TO?.trim() && ALERTS_CF_ANALYTICS_TOKEN?.trim() && CLOUDFLARE_ACCOUNT_ID) {
+  const inbox = ALERTS_EMAIL_TO.trim();
+  const account = CLOUDFLARE_ACCOUNT_ID.trim();
+  if (!z.email().safeParse(inbox).success || !/^[a-f0-9]{32}$/i.test(account)) {
+    process.stderr.write("Invalid operational alert inbox or account configuration.\n");
+    process.exit(1);
+  }
+  Object.assign(secrets, {
+    ALERTS_EMAIL_TO: inbox,
+    ALERTS_CF_ACCOUNT_ID: account,
+    ALERTS_CF_ANALYTICS_TOKEN: ALERTS_CF_ANALYTICS_TOKEN.trim(),
+  });
 }
 fs.writeFileSync(process.argv[2], JSON.stringify(secrets));
 JS

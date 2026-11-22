@@ -427,6 +427,22 @@ describe("EDD entitlement writer", () => {
     },
   );
 
+  it("labels the imported period edd_import and a period added later by hand manual", async () => {
+    const world = await seed();
+    expect(await world.write()).toMatchObject({ ok: true });
+    const [[license]] = await stored(world.sellerId);
+    if (!license) throw new Error("Missing imported license");
+    const path = `/v1/licenses/${license.id}`;
+    expect(
+      await api(world.seller.admin, "POST", `${path}/periods`, { interval: "month" }),
+    ).toMatchObject({ status: 200 });
+    const got = await api(world.seller.admin, "GET", path);
+    expect(got.body.periods.map((p: { id: string; origin: string }) => [p.id, p.origin])).toEqual([
+      [`per_${license.id.slice(4)}`, "edd_import"],
+      [expect.not.stringMatching(`^per_${license.id.slice(4)}$`), "manual"],
+    ]);
+  });
+
   it("skips malformed or ambiguous entitlement evidence without exposing snapshot data", async () => {
     const world = await seed();
     const foreign = await seed();

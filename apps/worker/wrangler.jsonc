@@ -34,6 +34,7 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "staging",
+        "ALERTS_CF_WORKER_NAME": "ownkey-staging",
         "COMMIT_SHA": "unknown",
         "API_ORIGIN": "https://api-staging.ownkey.dev",
         "APP_ORIGIN": "https://app-staging.ownkey.dev",
@@ -66,6 +67,14 @@
           {
             "binding": "EMAIL_QUEUE",
             "queue": "ownkey-email-staging"
+          },
+          {
+            "binding": "ALERTS_PROVIDER_DLQ",
+            "queue": "ownkey-events-dlq-staging"
+          },
+          {
+            "binding": "ALERTS_EMAIL_DLQ",
+            "queue": "ownkey-email-dlq-staging"
           }
         ],
         "consumers": [
@@ -164,6 +173,7 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "production",
+        "ALERTS_CF_WORKER_NAME": "ownkey-production",
         "COMMIT_SHA": "unknown",
         "API_ORIGIN": "https://api.ownkey.dev",
         "APP_ORIGIN": "https://app.ownkey.dev",
@@ -196,6 +206,14 @@
           {
             "binding": "EMAIL_QUEUE",
             "queue": "ownkey-email-production"
+          },
+          {
+            "binding": "ALERTS_PROVIDER_DLQ",
+            "queue": "ownkey-events-dlq-production"
+          },
+          {
+            "binding": "ALERTS_EMAIL_DLQ",
+            "queue": "ownkey-email-dlq-production"
           }
         ],
         "consumers": [

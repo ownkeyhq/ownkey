@@ -107,6 +107,13 @@ export function SitesTable({
   );
 }
 
+const periodOrigins: Record<License["periods"][number]["origin"], string> = {
+  payment: "Recorded payment",
+  manual: "Added by hand",
+  edd_import: "Imported from EDD",
+  lemonsqueezy_import: "Imported from Lemon Squeezy",
+};
+
 export function PeriodsTable({
   periods,
   payments,
@@ -151,10 +158,8 @@ export function PeriodsTable({
                   {formatMoney(payment.amount, payment.currency, "code")}
                 </span>
               </>
-            ) : period.payment_id ? (
-              "Recorded payment"
             ) : (
-              "Added by hand"
+              periodOrigins[period.origin]
             ),
           ],
         };

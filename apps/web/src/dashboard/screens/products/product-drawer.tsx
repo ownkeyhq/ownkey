@@ -1,10 +1,12 @@
+import type { ReactNode } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
-import { Drawer, Facts, Mono, Tabs } from "../../kit/index.ts";
+import { Drawer, Facts, Mono, Rows, Tabs, useDrawerView, WriteButton } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
 import { ProductPlans } from "./plans.tsx";
+import { type EditableProductField, ProductForm } from "./product-form.tsx";
 import { ProductReleases } from "./releases.tsx";
 
 const tabs = [
@@ -42,7 +44,7 @@ export function ProductDrawer({
         ) : tab === "plans" ? (
           <ProductPlans product={product.data} />
         ) : (
-          <ProductReleases product={product.data.id} />
+          <ProductReleases product={product.data} />
         )
       ) : product.error ? (
         <LoadFailure error={product.error} retry={() => void product.refetch()} />
@@ -56,6 +58,7 @@ export function ProductDrawer({
 }
 
 function Overview({ product }: { product: Output<"products.get"> }) {
+  const { replace, back } = useDrawerView();
   const brands = useOp("brands.list", {});
   const brand = brands.data?.brands.find(({ id }) => id === product.brand_id);
 
@@ -63,28 +66,52 @@ function Overview({ product }: { product: Output<"products.get"> }) {
     return <LoadFailure error={brands.error} retry={() => void brands.refetch()} />;
   }
 
+  function row(label: string, field: EditableProductField, value: ReactNode) {
+    return {
+      label,
+      value,
+      action: (
+        <WriteButton
+          variant="ghost"
+          size="sm"
+          onClick={() => replace(<ProductForm product={product} focus={field} onClose={back} />)}
+        >
+          Edit
+        </WriteButton>
+      ),
+    };
+  }
+
   return (
     <>
-      <div className="[&>dl>div:last-child]:col-span-full">
-        <Facts
-          items={[
-            ["Name", product.name],
-            ["Slug", <Mono key="slug">{product.slug}</Mono>],
-            [
-              "Key prefix",
-              product.key_prefix === null ? (
-                "Uses slug"
-              ) : (
-                <Mono key="key-prefix">{product.key_prefix}</Mono>
-              ),
-            ],
-            ["Brand", brand?.name ?? (brands.data ? "Unknown brand" : "Loading…")],
-          ]}
-        />
-      </div>
+      <Rows
+        items={[
+          row("Name", "name", product.name),
+          row(
+            "Key prefix",
+            "key_prefix",
+            product.key_prefix ? (
+              <Mono>{product.key_prefix}</Mono>
+            ) : (
+              <span className="text-muted">Not set. Keys start with OK.</span>
+            ),
+          ),
+          row(
+            "Installation instructions",
+            "install_instructions",
+            product.install_instructions ? (
+              <span className="whitespace-pre-line">{product.install_instructions}</span>
+            ) : (
+              <span className="text-muted">Not set. Buyers see the default text.</span>
+            ),
+          ),
+          { label: "Brand", value: brand?.name ?? (brands.data ? "Unknown brand" : "Loading…") },
+        ]}
+      />
       <Details>
         <Facts
           items={[
+            ["Slug", <Mono key="slug">{product.slug}</Mono>],
             ["Product ID", <Mono key="product-id">{product.id}</Mono>],
             ["Created", formatDate(product.created_at)],
           ]}

@@ -2,8 +2,15 @@ import { describe, expect, it } from "vitest";
 import raw from "../wrangler.jsonc?raw";
 
 type Block = Record<string, unknown> & {
+  name?: string;
   d1_databases?: Array<Record<string, unknown>>;
   ratelimits?: Array<Record<string, unknown>>;
+  vars?: Record<string, string>;
+  secrets?: { required: string[] };
+  queues?: {
+    producers: Array<{ binding: string; queue: string }>;
+    consumers: Array<{ queue: string; dead_letter_queue?: string }>;
+  };
 };
 const config = JSON.parse(raw) as Block & { env: Record<string, Block> };
 
@@ -39,6 +46,36 @@ describe("wrangler config", () => {
       .replaceAll("app-staging.", "app.")
       .replaceAll("staging", "production");
     expect(withoutDatabaseIds(config.env.production as Block)).toEqual(JSON.parse(staging));
+  });
+
+  it.each(["staging", "production"])(
+    "wires alerts to the Worker and existing DLQs in %s",
+    (env) => {
+      const block = config.env[env];
+      expect(block?.vars?.ALERTS_CF_WORKER_NAME).toBe(block?.name ?? `${config.name}-${env}`);
+      const queues = block?.queues;
+      for (const [binding, source] of [
+        ["ALERTS_PROVIDER_DLQ", "events"],
+        ["ALERTS_EMAIL_DLQ", "email"],
+      ]) {
+        const queue = `ownkey-${source}-dlq-${env}`;
+        expect(queues?.producers.filter((producer) => producer.binding === binding)).toEqual([
+          { binding, queue },
+        ]);
+        expect(
+          queues?.consumers.find((consumer) => consumer.queue === `ownkey-${source}-${env}`),
+        ).toMatchObject({ dead_letter_queue: queue });
+        expect(queues?.consumers).toContainEqual({ queue });
+      }
+    },
+  );
+
+  it.each(["staging", "production"])("allows dormant alert deployment in %s", (env) => {
+    const { vars, secrets } = config.env[env] as Block;
+    const deployConfig = [...Object.keys(vars ?? {}), ...(secrets?.required ?? [])];
+    for (const name of ["ALERTS_EMAIL_TO", "ALERTS_CF_ACCOUNT_ID", "ALERTS_CF_ANALYTICS_TOKEN"]) {
+      expect(deployConfig).not.toContain(name);
+    }
   });
 
   it("gives every rate limiter its own namespace, so staging traffic never counts in production", () => {
