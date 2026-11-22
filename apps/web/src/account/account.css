@@ -26,6 +26,15 @@
   min-width: 0;
 }
 
+.buyer-links {
+  gap: 12px;
+}
+
+.buyer-links button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .brand-logo {
   display: block;
   max-height: 32px;

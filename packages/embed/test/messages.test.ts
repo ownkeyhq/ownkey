@@ -53,6 +53,25 @@ describe("rule-15: embed.js accepts messages only from its own iframe", () => {
     ).toBeNull();
     expect(readFrameMessage({ origin: ownkey, source: null, data }, ownkey, null)).toBeNull();
   });
+
+  it("allows buyer session calls only from the account frame and only for named operations", () => {
+    const send = (data: object, origin = ownkey, source = frameWindow) =>
+      readFrameMessage({ origin, source, data }, ownkey, frameWindow);
+    const request = {
+      type: "ownkey:browser-request",
+      operation: "browserSession.logout",
+      input: {},
+    };
+    expect(send(request)).toEqual({
+      type: "browser-request",
+      request: { operation: "browserSession.logout", input: {} },
+    });
+    expect(send(request, site)).toBeNull();
+    expect(send(request, ownkey, otherWindow)).toBeNull();
+    expect(send({ ...request, operation: "licenses.disable" })).toBeNull();
+    expect(send({ ...request, path: "/v1/brands" })).toBeNull();
+    expect(send({ ...request, input: null })).toBeNull();
+  });
 });
 
 describe("rule-15: the account iframe accepts messages only from its allowed parent", () => {

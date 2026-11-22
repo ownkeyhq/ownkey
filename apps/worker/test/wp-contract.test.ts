@@ -29,7 +29,6 @@ async function product(slug: string): Promise<string> {
     brand,
     slug,
     name: names[slug],
-    kind: "plugin",
   });
   await api(world.seller.admin, "POST", "/v1/plans", {
     product: res.body.id,

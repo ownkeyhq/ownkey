@@ -16,12 +16,16 @@ export interface Brand {
 export interface Page {
   brand: Brand;
   embedded: boolean;
+  browserSession: boolean;
   parentOrigin: string | null;
   returnUrl: string | null;
   initialCode: string | null;
   initialPurchase: string | null;
   purchaseUrl: string | null;
   waitingForPurchase: boolean;
+  checkout: { reference: string | null } | null;
+  accountUrl: string | null;
+  supportUrl: string | null;
 }
 
 function text(value: unknown): string {
@@ -49,6 +53,18 @@ export function readPage(): Page {
       (parentOrigin !== null &&
         back === purchaseUrl &&
         new URL(purchaseUrl).origin === parentOrigin));
+  const checkoutReturnUrl = text(config.checkout_return_url);
+  const checkoutPage =
+    parentOrigin !== null &&
+    back !== null &&
+    checkoutReturnUrl !== "" &&
+    new URL(checkoutReturnUrl).origin === parentOrigin &&
+    (back === checkoutReturnUrl || back.startsWith(`${checkoutReturnUrl}?`));
+  const checkoutReferences = checkoutPage
+    ? new URLSearchParams(back.slice(checkoutReturnUrl.length)).getAll("checkout")
+    : [];
+  const [reference] = checkoutReferences;
+  const returnUrl = back !== null && back !== "" && back.length <= 1000 ? back : null;
   return {
     brand: {
       id: text(brand.id),
@@ -57,12 +73,24 @@ export function readPage(): Page {
       primary: colors.primary,
     },
     embedded,
+    browserSession:
+      parentOrigin !== null &&
+      returnUrl !== null &&
+      URL.parse(returnUrl)?.origin === parentOrigin &&
+      search.get("browser_session") === "1",
     parentOrigin,
-    returnUrl: back !== null && back !== "" && back.length <= 1000 ? back : null,
+    returnUrl,
     initialCode: taken?.code ?? null,
     initialPurchase: purchaseAllowed && !embedded ? (taken?.purchase ?? null) : null,
     purchaseUrl: purchaseAllowed ? purchaseUrl : null,
     waitingForPurchase: purchaseAllowed && embedded && search.get("purchase") === "1",
+    checkout: checkoutPage
+      ? {
+          reference: checkoutReferences.length === 1 && reference?.length === 24 ? reference : null,
+        }
+      : null,
+    accountUrl: text(config.buyer_account_url) || null,
+    supportUrl: text(config.buyer_support_url) || null,
   };
 }
 

@@ -2,10 +2,12 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Dialog } from "radix-ui";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import { ApiError, errorText } from "../../shared/errors.ts";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { errorText } from "../../shared/errors.ts";
+import { formatMaskedKey } from "../../shared/format.ts";
 import { Truncate } from "../kit/index.ts";
 import { useOp } from "../query.ts";
+import { useCustomerSearch } from "../screens/customers/index.tsx";
 import { useBrandSelection } from "./brand.ts";
 
 const groups = ["Customers", "Licenses", "Products"] as const;
@@ -16,19 +18,6 @@ type Result = {
   detail?: string;
   open: () => void;
 };
-
-function useDebounced(value: string) {
-  const [settled, setSettled] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), 250);
-    return () => window.clearTimeout(timer);
-  }, [value]);
-  return settled;
-}
-
-function maskKey(key: string) {
-  return key.length > 4 ? `•••• ${key.slice(-4)}` : "••••";
-}
 
 export function Palette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -42,40 +31,35 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const listId = useId();
 
   const query = text.trim();
-  const settled = useDebounced(query);
-  const email = settled.toLowerCase();
-  const exact = query === settled && query !== "";
-  const canFindCustomer = settled.includes("@") && settled.length <= 320;
-  const canFindLicense = settled.length <= 200;
-  const customer = useOp("customers.find", { email }, { enabled: exact && canFindCustomer });
-  const license = useOp("licenses.find", { key: settled }, { enabled: exact && canFindLicense });
+  const lookup = useCustomerSearch(query);
   const products = useOp("products.list", brand ? { brand } : {}, { enabled: filterReady });
   const results: Result[] = [];
-  const foundCustomer = exact && canFindCustomer && customer.data;
-  if (foundCustomer)
-    results.push({
-      group: "Customers",
-      id: foundCustomer.id,
-      label: foundCustomer.email,
-      ...(foundCustomer.name && { detail: foundCustomer.name }),
-      open: () =>
-        void navigate({
-          to: "/customers",
-          search: (previous) => ({ q: previous.q, id: foundCustomer.id }),
-        }),
-    });
-  const foundLicense = exact && canFindLicense && license.data;
-  if (foundLicense)
-    results.push({
-      group: "Licenses",
-      id: foundLicense.id,
-      label: maskKey(foundLicense.key),
-      open: () =>
-        void navigate({
-          to: "/customers",
-          search: { id: foundLicense.customer_id, tab: "licenses" },
-        }),
-    });
+  const licenses: Result[] = [];
+  for (const { customer, matched, license_id, license_key } of lookup.results ?? []) {
+    if (license_id && license_key) {
+      licenses.push({
+        group: "Licenses",
+        id: license_id,
+        label: formatMaskedKey(license_key),
+        detail: customer.email,
+        open: () => void navigate({ to: "/licenses", search: { id: license_id } }),
+      });
+    }
+    if (matched === "email" || matched === "name") {
+      results.push({
+        group: "Customers",
+        id: customer.id,
+        label: customer.name || customer.email,
+        ...(customer.name && { detail: customer.email }),
+        open: () =>
+          void navigate({
+            to: "/customers",
+            search: (previous) => ({ q: previous.q, id: customer.id }),
+          }),
+      });
+    }
+  }
+  results.push(...licenses);
   if (query !== "") {
     const filter = query.toLowerCase();
     for (const product of products.data?.products ?? []) {
@@ -99,18 +83,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
   );
   const active = results[index];
   const activeId = active ? `${listId}-${active.id}` : undefined;
-  const searching =
-    query !== "" &&
-    (settled !== query ||
-      (canFindCustomer && customer.isFetching) ||
-      (canFindLicense && license.isFetching) ||
-      products.isFetching);
-
-  const lookupError =
-    products.error ??
-    [exact && canFindCustomer && customer.error, exact && canFindLicense && license.error].find(
-      (error) => error && (!(error instanceof ApiError) || error.status !== 404),
-    );
+  const searching = lookup.searching || (query !== "" && products.isFetching);
+  const lookupError = products.error ?? lookup.error;
 
   function choose(result: Result | undefined) {
     if (!result) return;
@@ -179,14 +153,16 @@ export function Palette({ onClose }: { onClose: () => void }) {
             />
             <kbd className="max-[760px]:hidden">esc</kbd>
           </div>
-          {query && !searching ? (
+          {!searching ? (
             lookupError ? (
               <p role="alert" className="ok-error px-4 py-4">
                 {errorText(lookupError)}
               </p>
             ) : results.length === 0 ? (
               <p role="status" className="px-4 py-4 text-muted">
-                Nothing found. Customers and keys need the exact email or key.
+                {query.length < 3
+                  ? "Type at least 3 characters to find customers and keys."
+                  : "Nothing found."}
               </p>
             ) : null
           ) : null}

@@ -46,7 +46,7 @@ const userAgent = "ownkey-importer/1 (+https://ownkey.dev)";
 const downloadHosts = /^([a-z0-9-]+\.)*(lemonsqueezy\.com|amazonaws\.com)$/;
 const maxFileBytes = 40_000_000;
 
-type ProductRow = typeof products.$inferSelect;
+type ProductRow = Pick<typeof products.$inferSelect, "id" | "slug" | "name">;
 
 export interface Counts {
   [name: string]: number;
@@ -84,7 +84,7 @@ function bump(counts: Counts, name: string, by = 1) {
 
 async function brandProducts(s: Session): Promise<ProductRow[]> {
   return s.ctx.db
-    .select()
+    .select({ id: products.id, slug: products.slug, name: products.name })
     .from(products)
     .where(
       and(eq(products.sellerId, s.ctx.auth.sellerId), eq(products.brandId, s.connection.brandId)),
@@ -93,7 +93,7 @@ async function brandProducts(s: Session): Promise<ProductRow[]> {
 
 function matchProduct(
   ls: Pick<LsProduct, "id" | "name" | "slug">,
-  candidates: Pick<ProductRow, "id" | "slug" | "name">[],
+  candidates: ProductRow[],
   map: Record<string, string>,
 ): { productId: string | null; candidates: string[] } {
   const wanted = map[ls.id];

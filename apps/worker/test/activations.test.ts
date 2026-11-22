@@ -132,7 +132,6 @@ describe("rule-03: local and staging sites take no slot, up to the free-site cap
         brand: world.product.brand_id,
         slug: "bundle-other",
         name: "Other",
-        kind: "plugin",
       })
     ).body;
     const bundle = (

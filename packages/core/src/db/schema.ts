@@ -151,6 +151,7 @@ export const products = sqliteTable(
     kind: text("kind", { enum: ["plugin", "theme", "app"] }).notNull(),
     keyPrefix: text("key_prefix"),
     wpSlug: text("wp_slug"),
+    installInstructions: text("install_instructions"),
   },
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );
@@ -285,6 +286,7 @@ export const licenses = sqliteTable(
     index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
     index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
     index("licenses_customer_idx").on(t.customerId),
+    index("licenses_seller_created_idx").on(t.sellerId, t.createdAt, t.id),
   ],
 );
 
@@ -317,6 +319,7 @@ export const payments = sqliteTable(
     index("payments_connection_subscription_idx").on(t.connectionId, t.externalSubscriptionId),
     index("payments_license_idx").on(t.licenseId),
     index("payments_customer_idx").on(t.customerId),
+    index("payments_seller_paid_idx").on(t.sellerId, t.paidAt, t.id),
   ],
 );
 
@@ -598,7 +601,9 @@ export const sessions = sqliteTable(
   "sessions",
   {
     ...owned("ses"),
-    kind: text("kind", { enum: ["user", "customer", "embed", "signin_code"] }).notNull(),
+    kind: text("kind", {
+      enum: ["user", "customer", "embed", "signin_code", "browser_customer"],
+    }).notNull(),
     subjectId: text("subject_id").notNull(),
     hash: text("hash").notNull(),
     expiresAt: text("expires_at").notNull(),

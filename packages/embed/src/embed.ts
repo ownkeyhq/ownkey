@@ -1,8 +1,21 @@
+import { type BrowserRequest, browserSessionPath } from "./browser-session.ts";
 import { frameSrc, readFrameMessage, takeAccountFragment, withoutHash } from "./messages.ts";
 
 const script = document.currentScript;
 const ownkeyOrigin = script instanceof HTMLScriptElement ? new URL(script.src).origin : "";
 const brand = script instanceof HTMLScriptElement ? (script.dataset.brand ?? "") : "";
+const browserSession =
+  script instanceof HTMLScriptElement &&
+  script.dataset.browserSession === "1" &&
+  window.top === window &&
+  location.protocol === "https:" &&
+  navigator.locks !== undefined &&
+  typeof BroadcastChannel !== "undefined";
+const sessionPath =
+  script instanceof HTMLScriptElement && script.dataset.browserSessionPath === "/ownkey/session/"
+    ? "/ownkey/session/"
+    : browserSessionPath;
+const sessionChannel = "ownkey:buyer-session";
 
 function takeCurrentFragment() {
   const taken = takeAccountFragment(location.href);
@@ -14,11 +27,50 @@ const taken = takeCurrentFragment();
 let pendingCode = taken?.code ?? null;
 let pendingPurchase = taken?.purchase ?? null;
 
+async function browserRequest(request: BrowserRequest) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    return await navigator.locks.request(
+      sessionChannel,
+      { signal: controller.signal },
+      async () => {
+        const response = await fetch(sessionPath, {
+          method: "POST",
+          mode: "same-origin",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+          signal: controller.signal,
+        });
+        return { status: response.status, body: (await response.json()) as unknown };
+      },
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 class OwnkeyAccount extends HTMLElement {
   #frame: HTMLIFrameElement | null = null;
   #loaded = false;
   #outbox: unknown[] = [];
   #purchase: string | null = null;
+  #sessionChannel: BroadcastChannel | null = null;
+
+  #sessionChanged(hideAccount: boolean) {
+    this.#post({ type: "ownkey:browser-session-changed", hideAccount });
+  }
+
+  #onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) this.#sessionChanged(false);
+  };
+
+  #onVisibilityChange = () => {
+    if (document.visibilityState === "visible") this.#sessionChanged(false);
+  };
 
   #onHashChange = () => {
     const taken = takeCurrentFragment();
@@ -36,6 +88,9 @@ class OwnkeyAccount extends HTMLElement {
     if (message.type === "resize") this.#frame.style.height = `${message.height}px`;
     else if (message.type === "close") {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
+    } else if (message.type === "browser-request") {
+      const [reply] = event.ports;
+      if (browserSession && reply !== undefined) void this.#reply(message.request, reply);
     } else if (this.#purchase !== null) {
       this.#post({ type: "ownkey:purchase", scope: this.#purchase });
     }
@@ -48,6 +103,12 @@ class OwnkeyAccount extends HTMLElement {
   connectedCallback() {
     window.addEventListener("message", this.#onMessage);
     window.addEventListener("hashchange", this.#onHashChange);
+    if (browserSession) {
+      this.#sessionChannel = new BroadcastChannel(sessionChannel);
+      this.#sessionChannel.onmessage = () => this.#sessionChanged(true);
+      window.addEventListener("pageshow", this.#onPageShow);
+      document.addEventListener("visibilitychange", this.#onVisibilityChange);
+    }
     if (this.#frame !== null || ownkeyOrigin === "" || brand === "") return;
     const frame = document.createElement("iframe");
     this.#purchase = pendingPurchase;
@@ -58,6 +119,7 @@ class OwnkeyAccount extends HTMLElement {
       location.origin,
       withoutHash(location.href),
       this.#purchase !== null,
+      browserSession,
     );
     frame.title = "Account";
     frame.allow = "clipboard-write";
@@ -77,6 +139,31 @@ class OwnkeyAccount extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("message", this.#onMessage);
     window.removeEventListener("hashchange", this.#onHashChange);
+    window.removeEventListener("pageshow", this.#onPageShow);
+    document.removeEventListener("visibilitychange", this.#onVisibilityChange);
+    this.#sessionChannel?.close();
+    this.#sessionChannel = null;
+  }
+
+  async #reply(request: BrowserRequest, reply: MessagePort) {
+    try {
+      const response = await browserRequest(request);
+      if (
+        response.status === 200 &&
+        (request.operation === "browserSession.logout" ||
+          request.operation === "browserSession.exchange")
+      ) {
+        this.#sessionChannel?.postMessage(null);
+      }
+      reply.postMessage(response);
+    } catch {
+      reply.postMessage({
+        status: 503,
+        body: { error: { message: "Your account did not respond. Try again." } },
+      });
+    } finally {
+      reply.close();
+    }
   }
 
   #post(message: unknown) {

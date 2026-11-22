@@ -1,4 +1,5 @@
 import {
+  buyerStorefront,
   dashboardRegistry,
   endSession,
   exchangeUserCode,
@@ -16,6 +17,7 @@ import { sellers } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
+import { mountBrowserSession } from "./browser-session";
 import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
 import { mountRest } from "./rest";
 
@@ -130,6 +132,7 @@ const dashboard = async (c: Context<AppEnv>) => {
 };
 
 export function mountWeb(app: Hono<AppEnv>): void {
+  mountBrowserSession(app);
   app.get("/embed.js", async (c) => {
     if (!onApi(c)) return notFound(c);
     const asset = await c.env.ASSETS.fetch(new URL("/embed.js", c.req.url));
@@ -152,6 +155,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
     if (brand === null) return notFound(c);
     const ancestors = brand.embedOrigins.length === 0 ? "'none'" : brand.embedOrigins.join(" ");
     const purchaseUrl = purchaseAccountUrl(brand);
+    const storefront = buyerStorefront(brand);
     return page(
       c,
       "/account.html",
@@ -164,14 +168,25 @@ export function mountWeb(app: Hono<AppEnv>): void {
           colors: brand.colors ?? {},
         },
         embed_origins: brand.embedOrigins,
-        ...(purchaseUrl === null ? {} : { purchase_account_url: purchaseUrl }),
+        ...(purchaseUrl === null
+          ? {}
+          : {
+              purchase_account_url: purchaseUrl,
+              buyer_account_url: storefront?.accountUrl ?? `${ctx.apiOrigin}/account/${brand.id}`,
+            }),
+        ...(storefront === null
+          ? {}
+          : {
+              checkout_return_url: storefront.purchaseUrl,
+              buyer_support_url: storefront.supportUrl,
+            }),
         api_origin: c.env.API_ORIGIN,
       },
       ancestors,
     );
   });
 
-  app.use("/app/account/:brand/purchase/*", async (c, next) => {
+  app.use("/app/account/:brand/:section{purchase|checkout}/*", async (c, next) => {
     if (!onApi(c)) return notFound(c);
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");

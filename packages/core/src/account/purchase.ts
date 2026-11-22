@@ -3,6 +3,7 @@ import { open, seal } from "../crypto/secretbox";
 import { type brands, licenses, plans, products } from "../db/schema";
 import { downloadLinkSeconds, signDownload, verifyDownload } from "../downloads/token";
 import type { OpContext } from "../ops/context";
+import { withProductInstructions } from "../ops/shared";
 import { purchaseAccountUrl } from "./brand";
 import { latestZip } from "./downloads";
 
@@ -31,22 +32,24 @@ export async function findPurchase(
   licenseId: string,
   customerId?: string,
 ) {
-  const [row] = await ctx.db
-    .select({ license: licenses, plan: plans, name: products.name, kind: products.kind })
-    .from(licenses)
-    .innerJoin(products, eq(products.id, licenses.productId))
-    .innerJoin(plans, eq(plans.id, licenses.planId))
-    .where(
-      and(
-        eq(licenses.id, licenseId),
-        eq(licenses.sellerId, brand.sellerId),
-        eq(products.sellerId, brand.sellerId),
-        eq(products.brandId, brand.id),
-        eq(plans.sellerId, brand.sellerId),
-        customerId === undefined ? undefined : eq(licenses.customerId, customerId),
-      ),
-    )
-    .limit(1);
+  const [row] = await withProductInstructions((installInstructions) =>
+    ctx.db
+      .select({ license: licenses, plan: plans, name: products.name, installInstructions })
+      .from(licenses)
+      .innerJoin(products, eq(products.id, licenses.productId))
+      .innerJoin(plans, eq(plans.id, licenses.planId))
+      .where(
+        and(
+          eq(licenses.id, licenseId),
+          eq(licenses.sellerId, brand.sellerId),
+          eq(products.sellerId, brand.sellerId),
+          eq(products.brandId, brand.id),
+          eq(plans.sellerId, brand.sellerId),
+          customerId === undefined ? undefined : eq(licenses.customerId, customerId),
+        ),
+      )
+      .limit(1),
+  );
   return row ?? null;
 }
 

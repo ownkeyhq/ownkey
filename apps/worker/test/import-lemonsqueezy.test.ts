@@ -153,7 +153,6 @@ beforeEach(async () => {
     brand: "ghost-kit",
     slug: "ghost-kit-pro",
     name: "Ghost Kit Pro",
-    kind: "plugin",
   });
   for (const [slug, name] of [
     ["aspect", "Aspect"],
@@ -164,7 +163,6 @@ beforeEach(async () => {
       brand: "priority-vision",
       slug,
       name,
-      kind: "theme",
     });
   }
   const connect = async (brand: string, store: string) =>

@@ -85,7 +85,6 @@ beforeAll(async () => {
     brand: catalog.brand.id,
     slug: "synthetic-desktop",
     name: "Synthetic Desktop",
-    kind: "app",
     key_prefix: "DESK",
   });
   expect(app.status).toBe(200);

@@ -61,6 +61,13 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     expect(logs).not.toContain(apiKey);
   });
 
+  it("redacts a buyer browser credential even in an unexpected path", async () => {
+    const credential = `okb_${"0".repeat(32)}`;
+    const logs = await captureLogs(new Request(`https://api.ownkey.dev/health/${credential}`));
+    expect(logs).toContain("/health/[redacted]");
+    expect(logs.includes(credential)).toBe(false);
+  });
+
   it.each([
     ["an unknown key", `Bearer ${apiKey.toLowerCase().replace("live", "test")}`],
     ["a production key on staging", `Bearer ${apiKey.toLowerCase()}`],

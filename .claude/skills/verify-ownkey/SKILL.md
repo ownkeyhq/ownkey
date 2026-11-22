@@ -50,10 +50,14 @@ has its own ports and data. The background Worker log is in the verification tem
   Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
   beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
   metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
-- The 52 customers include a 254-character email, a 120-character name, and customers with no
+- The 53 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
-  emails. Other licenses represent past-due, expired, disabled, and lifetime cases.
+  emails. Maria Chen supports partial email and name searches. Payments include a chargeback
+  and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
+  Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
+  has an active Polar subscription that will charge. A renewable
+  annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Activity includes two processed, two failed, and one pending provider event, and two open
   match items and one resolved item. The open items can be linked from a stored Polar migration
   event or an unlinked Polar subscription. Re-running `seed` restores both to open.
@@ -66,5 +70,6 @@ saved sessions. The read checks exercise dashboard POST operations as the full o
 
 Update `features.json` in the same change that adds, moves, or removes a reachable dashboard
 surface. Use selectors that prove the resulting view or action and include the data layer in
-each feature's `code` globs. If `list --affected` prints `unmapped`, run `check --all`.
+each feature's `code` globs. Run `check license-period-exact-submit` explicitly to verify the
+exact-date write. It extends a synthetic license and is excluded from `check --all`. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.

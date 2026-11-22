@@ -8,6 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
+import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
   customerSessionMs,
@@ -113,11 +114,15 @@ async function ownLicense(ctx: OpContext, licenseId: string) {
     .select({ license: licenses, plan: plans })
     .from(licenses)
     .innerJoin(plans, eq(plans.id, licenses.planId))
+    .innerJoin(products, eq(products.id, licenses.productId))
     .where(
       and(
         eq(licenses.sellerId, ctx.auth.sellerId),
         eq(licenses.customerId, customerId(ctx)),
         eq(licenses.id, licenseId),
+        ctx.auth.customerBrandId === undefined
+          ? undefined
+          : eq(products.brandId, ctx.auth.customerBrandId),
       ),
     )
     .limit(1);
@@ -191,6 +196,7 @@ export const accountOps = [
           customer.id,
           signInCodeMs,
           ctx.now(),
+          ctx.browserAudience === undefined ? undefined : browserAudienceParts(ctx.browserAudience),
         );
         await queueLoginLink(
           ctx,
@@ -257,7 +263,11 @@ export const accountOps = [
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
       const rows = await ctx.db
-        .select({ license: licenses, plan: plans, product: products })
+        .select({
+          license: licenses,
+          plan: plans,
+          product: { id: products.id, name: products.name },
+        })
         .from(licenses)
         .innerJoin(plans, eq(plans.id, licenses.planId))
         .innerJoin(products, eq(products.id, licenses.productId))
@@ -360,12 +370,16 @@ export const accountOps = [
         .select({ id: activations.id })
         .from(activations)
         .innerJoin(licenses, eq(licenses.id, activations.licenseId))
+        .innerJoin(products, eq(products.id, licenses.productId))
         .where(
           and(
             eq(activations.id, input.activation),
             siteActivation,
             eq(licenses.sellerId, ctx.auth.sellerId),
             eq(licenses.customerId, customerId(ctx)),
+            ctx.auth.customerBrandId === undefined
+              ? undefined
+              : eq(products.brandId, ctx.auth.customerBrandId),
           ),
         )
         .limit(1);
@@ -468,7 +482,7 @@ export const accountOps = [
         .limit(1);
       if (!account) throw new Refusal("not_found", "No subscription to manage", 404);
       const [brand] = await ctx.db
-        .select()
+        .select({ brands })
         .from(brands)
         .innerJoin(products, eq(products.brandId, brands.id))
         .where(eq(products.id, license.productId))

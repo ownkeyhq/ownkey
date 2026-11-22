@@ -64,7 +64,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
 | `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null) |
-| `products` | brand_id, slug, name, kind (`plugin`, `theme`, `app`), key_prefix, wp_slug |
+| `products` | brand_id, slug, name, key_prefix, install_instructions (nullable plain text, max 2,000 characters) |
 | `plans` | product_id, name, kind (`single`, `bundle`), activation_limit (null = unlimited, applied per granted product), free_sites (default 10), interval (`month`, `year`, null = lifetime), interval_count, downloads (`while_paid`, `lifetime`), support_interval, support_interval_count (null = no support period), price_amount, renewal_amount, currency |
 | `plan_grants` | plan_id, product_id. Every plan grants its own product; a bundle plan grants several |
 | `provider_prices` | connection_id, plan_id, kind (`new`, `renewal`, `locked`), amount, currency, interval, interval_count, external_product_id, external_price_id |
@@ -288,10 +288,10 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
-| customers | list, get, find by email, update, export |
-| licenses | find by key, list by customer, create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
+| customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
+| licenses | find by key, list (the seller's licenses newest first, filtered by state, product and brand, with counts of valid, expiring in 30 days, past due and disabled), list by customer, get (with whether it can be renewed and why not), create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
 | activations | list by license, deactivate |
-| payments | list by customer, list refunds |
+| payments | list (the seller's payments newest first with refunds, tax, fee and net, filtered by brand, provider and paid time), get, list by customer, list refunds |
 | checkouts | create renewal checkout for a license (refused unless renewable), create upgrade checkout, create checkout for a plan |
 | match queue | list, resolve |
 | emails | resend license, send sign-in link |
@@ -354,7 +354,8 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 * Signature: Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
 * Events: `order.paid` → customer, payment keyed by the order id, license (new, or a period on an existing one by `ownkey_checkout_id` or `subscription_id`), key email. `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked` → subscription row, applied only if newer than `provider_updated_at`. `subscription.migrated` → link to the old subscription (section 5). `order.refunded` → refund of that payment.
 * New purchases: the brand's Buy button opens Polar's hosted checkout, where the buyer enters email and payment details. The seller's authenticated `checkouts.createForPlan` operation can create the session for the selected plan without a buyer email. Ownkey sends `metadata.ownkey_checkout_id` and leaves the customer unset until the signed `order.paid` event binds the buyer and issues the key. Ownkey supplies downloads and manages licenses and activations. If Polar omits the buyer's email from the paid event, Ownkey uses a linked customer or looks up the Polar customer profile. If neither provides a recipient, the event fails and the checkout stays open for recovery.
-* The path plan is selected by default. Optional `alternate_plan_ids` lists other plans of the same product in display order. Every offered plan needs one new-price mapping on the brand's active Polar connection and a distinct Polar product. Ownkey sends a fixed price for each product with the Polar 2026-04 checkout API. Optional `return_url` enables Polar's Back button and must use HTTPS on the brand domain or an origin configured for that brand, with no URL credentials. The success URL still opens the brand's account page.
+* The path plan is selected by default. Optional `alternate_plan_ids` lists other plans of the same product in display order. Every offered plan needs one new-price mapping on the brand's active Polar connection and a distinct Polar product. Ownkey sends a fixed price for each product with the Polar 2026-04 checkout API. Optional `return_url` enables Polar's Back button and must use HTTPS on the brand domain or an origin configured for that brand, with no URL credentials.
+* New and renewal Polar checkouts for Ghost Kit, Lazy Blocks, Visual Portfolio and Priority Vision return to their configured branded `/purchase/` with an opaque Ownkey checkout reference. Other brands keep their existing account success URL. The purchase frame reads `GET /app/account/{brand}/checkout/status?checkout={reference}`, which returns only `state`. An applied verified payment is `paid`. An open checkout within its payment window is `processing`. Missing, unknown, expired and other-brand references are `unavailable`. The reference grants no account or download access.
 * Ownkey saves the offered products, plans, amounts and currencies with the checkout in one transaction. A first `order.paid` for a multi-plan checkout must identify the checkout and the selected Polar product. The Ownkey id and Polar id must resolve to the same checkout when both are present. The signed product and currency must match a saved offer. A paid event that arrives before its marked checkout or snapshot is available retries. The paid checkout, payment and license commit together with the selected plan. The license locks its recurring base from the saved offer, independent of coupons, tax and later price mapping edits. Legacy single-product sessions keep their existing fulfillment path.
 * Apply the checkout-offer migration before enabling storefront selection. Disabling storefront selection stops new multi-plan sessions. Before downgrading the Worker to a version without selection support, let existing multi-plan sessions pay or expire and finish processing any pending paid events for them.
 * Prefilled purchases and renewals include the buyer's email and the Ownkey customer id as `external_customer_id`. Locked prices go through `ensurePrice` (section 5); check in the sandbox whether an inline `prices` amount repeats on renewal.
@@ -417,21 +418,108 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 * A brand opts in with an HTTPS `account_url` on its configured `domain` or the matching `www` host, with no credentials or fragment, and its exact origin in `embed_origins`. The purchase email and recovery link return to that exact URL. The page loads the usual `embed.js` with the intended brand ID and an `<ownkey-account>` before analytics or navigation code reads the URL. Other brands keep the account-link email and current hosted or configured account URL.
 * The plain-text and HTML purchase email show the brand, product, one action that opens the branded page, and the license key. The action reads “Download {product}” for a single product and “View downloads” for a bundle. The reply line appears when the brand has a support reply address. The queue builds the link at each send attempt, including manual resend. The `ownkey_purchase` fragment carries a sealed brand-bound license reference. For a single product it also carries the existing one-hour token if an eligible ZIP exists. For a bundle it carries a versioned one-hour grant sealed for that brand and license with a distinct purpose. The URL carries no license key, customer session, or API key.
 * The embed script strips the fragment field before creating the iframe and when a new purchase link opens in the same document. The iframe asks for the scope only when the registered parent origin and configured return URL match. Both sides check the exact message origin and source window. A scanner visit performs no download or sign-in exchange. Downloads start only after an explicit action and use the existing download route and its revocation, expiry, plan and seller checks.
-* Before sign-in the purchase view shows the public brand identity, the matching product's name and kind, installation instructions, and available downloads or a recovery prompt. It exposes no key, customer identity, plan, sites, or other purchases. A single-file proof, including a previously issued bundle archive proof, stays valid only for its exact signed ZIP and original expiry. A bare reference shows purchase metadata. Unavailable or expired links can start the ordinary email sign-in flow with that reference. After sign-in, the account checks that the authenticated customer owns that exact license in the brand before showing its key or offering fresh downloads through the normal customer account operation.
-* A bundle lists the latest eligible stable ZIP for each product included by its current plan grants, then, under its own label, the file its plan gets from the latest stable release of the bundle's own product that holds a file the seller uploaded, of any file type. Each signed URL binds one file to the license and, for guests, expires with the purchase grant. Missing or yanked files follow the normal release rules and unavailable files are omitted. The purchase page shows installation steps only when an included ZIP is listed. A bundle owner can download the same files from the purchase page after sign-in or from the existing account card.
+* The payment status and purchase email views link to All purchases. The four branded purchase pages use their storefront's `/account/` page. The sign-in confirmation can resend through the ordinary rate-limited request. An empty account offers sign-in with another email and links to verified storefront support when available.
+* Before sign-in the purchase view shows the public brand identity, the matching product's name and available downloads or a recovery prompt. When a single product ZIP or an included bundle ZIP is available, the view shows the product's installation instructions, or "Unzip the download and follow the product's installation instructions." if they are empty. It exposes no key, customer identity, plan, sites, or other purchases. A single-file proof, including a previously issued bundle archive proof, stays valid only for its exact signed ZIP and original expiry. A bare reference shows purchase metadata. Unavailable or expired links can start the ordinary email sign-in flow with that reference. After sign-in, the account checks that the authenticated customer owns that exact license in the brand before showing its key or offering fresh downloads through the normal customer account operation.
+* A bundle lists the latest eligible stable ZIP for each product included by its current plan grants, then, under its own label, the file its plan gets from the latest stable release of the bundle's own product that holds a file the seller uploaded, of any file type. Each signed URL binds one file to the license and, for guests, expires with the purchase grant. Missing or yanked files follow the normal release rules and unavailable files are omitted. A bundle owner can download the same files from the purchase page after sign-in or from the existing account card.
 
 ## 13. Customer account and embedding
 
-One UI, shown four ways:
+The customer account supports these integrations.
 
 | Way | Setup | Sign-in |
 |---|---|---|
 | inline | `<script src="https://api.ownkey.dev/embed.js" data-brand="lazy-blocks">` and `<ownkey-account></ownkey-account>` on a page of the brand's site, for example `lazyblocks.com/account` | built-in email sign-in link that returns to the same page with a single-use code in the URL fragment; the script hands it to the iframe, which exchanges it for a session token kept in memory |
+| first-party inline | the store's same-origin session route and `data-browser-session="1"` on the inline script on both account and purchase pages | single-use code and an HttpOnly storefront cookie with a 30-day idle deadline |
 | overlay | `Ownkey.open({ brand, token })` | embed token from the seller's server |
 | hosted | `https://api.ownkey.dev/account/{brand}` | email sign-in link |
 | headless | customer API with a token | embed token |
 
 Inside: purchased products with plan and `paid_until`, the key with a copy button, sites with a Deactivate button, a download of the latest version, Renew for keys that meet the conditions in section 5, Upgrade, and a link to manage the subscription at the provider. The iframe reports its height and close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). The look comes from `brands`.
+
+### First-party buyer sessions
+
+Enable the proxy before adding `data-browser-session="1"` to the storefront's `embed.js` script.
+Use the same brand ID, Ownkey API environment and canonical HTTPS origin on `/account/` and
+`/purchase/`. Register the exact storefront origin in the brand's `embed_origins`. Use a
+separate hostname, API environment and brand configuration for staging. Serve the opted-in
+pages as top-level documents with `connect-src 'self'` for the same-origin request, plus the
+existing permissions for the Ownkey script and frame. Bypass page caching when rolling out the
+opt-in markup. The script needs Web Locks and BroadcastChannel for first-party mode and uses
+the ordinary inline flow where these APIs are unavailable.
+
+The store serves only `POST /ownkey/session` without query parameters. If the storefront
+requires a trailing slash, serve `POST /ownkey/session/` and put
+`data-browser-session-path="/ownkey/session/"` on the inline script on both pages. Require
+`Content-Type: application/json`, at most 4096 bytes, and an `Origin` equal to the store's
+configured HTTPS origin. If the browser sends `Sec-Fetch-Site`, require `same-origin`.
+Forward the JSON unchanged to the store's fixed Ownkey
+`POST https://api.ownkey.dev/app/account/{brand}/browser-session` endpoint. Pin the API origin and
+brand in server configuration. Forward the validated `Origin`, JSON content type and only
+`__Host-ownkey-buyer` from `Cookie`, if present. Never accept an upstream URL or authorization
+header from the client. Disable redirects, CORS, and caching at the store, CDN and upstream
+fetch. Relay the upstream status, JSON, and any `Set-Cookie` header unchanged. Set
+`Cache-Control: no-store` on every proxy response, including errors. Exclude request and
+response bodies and cookies from proxy, CDN and application logs.
+
+Send `{"operation":"browserSession.status","input":{}}` to check and renew the session. The
+gateway accepts exactly `operation` and `input` in the JSON object, and rejects extra fields in
+each operation's input. It supplies the brand from the route. Allowed operations and inputs:
+
+| Operation | Input |
+|---|---|
+| `browserSession.exchange` | `{code}`, the code from the email fragment |
+| `browserSession.status`, `account.get` | `{}` |
+| `browserSession.logout` | `{session_id}` from exchange or status |
+| `purchase.recover` | `{scope}`, the purchase reference or existing signed purchase proof |
+| `account.deactivateSite` | `{activation}` |
+| `account.downloadLink` | `{license, product?}` |
+| `account.renew` | `{license}` |
+| `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
+
+The iframe requests the email directly with
+`POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
+where the return URL is on the brand's registered storefront origin. This route uses the
+usual per-IP and per-email limits and replies `{"sent":true}`. When a proxy reaches its
+exchange rate limit, exchanges require an indexed check for a usable code before they can
+write a session. Invalid attempts on that proxy receive HTTP 429 `exchange_limited` while
+buyers with valid codes can still sign in.
+
+Exchange and status reply
+`{"ok":true,"session_id":"ses_…"}`. The session ID identifies the session for logout and grants
+no access. Logout replies `{"ok":true}`. Account and purchase operations keep their existing reply bodies. Errors use
+`{"error":{"code":"…","message":"…"}}`. A missing, expired, revoked or wrong-audience
+credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
+for 15 minutes, works once, and is bound to the brand, exact storefront origin and Ownkey
+environment. Existing inline email codes can still exchange through the in-memory flow.
+Public checkout status, purchase proofs and seller-supplied overlay tokens retain their
+existing paths.
+
+The gateway sets `__Host-ownkey-buyer=<opaque>; Path=/; HttpOnly; Secure; SameSite=Strict;
+Max-Age=2592000` on exchange and authenticated activity. The browser stores it on the storefront
+host. Ownkey stores its digest bound to the issuing brand, storefront origin and API
+environment. The credential appears only in cookie headers, and the bearer API rejects it.
+Logout revokes the matching session before returning the same cookie with an empty value and
+`Max-Age=0`. It is safe to retry logout. If another tab has replaced the session, the old
+logout receives HTTP 409 `session_changed` without changing the cookie. Storefront tabs
+serialize cookie requests and refresh their view after session changes. Every authenticated
+request checks the deadline in Ownkey.
+
+Run the Worker and browser checks from the repository root:
+
+```sh
+pnpm --filter @ownkey/web build
+pnpm --filter @ownkey/worker exec vitest run test/browser-session.test.ts test/account.test.ts test/purchase-delivery.test.ts
+pnpm exec tsx apps/worker/test/browser-session.browser.mjs chromium webkit
+```
+
+The browser test uses the Playwright installation at
+`~/.cache/ownkey-verify/node_modules/playwright-core` or the directory in
+`OWNKEY_PLAYWRIGHT`. Install its Chromium and WebKit browsers before running it. It uses a
+local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
+the store route without a cookie and expect HTTP 401 `invalid_session`, `Cache-Control: no-store`
+and no `Set-Cookie`. Verify both pages after reload and browser restart, use a test buyer on
+staging before production, confirm a second tab loses access after sign-out, and follow a
+valid purchase email link through All purchases.
 
 ## 14. Seller dashboard
 
