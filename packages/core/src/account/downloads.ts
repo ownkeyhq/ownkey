@@ -1,6 +1,13 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { externalRefs, type licenses, planGrants, plans, products } from "../db/schema";
+import {
+  connections,
+  externalRefs,
+  type licenses,
+  planGrants,
+  plans,
+  products,
+} from "../db/schema";
 import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
 import { mayDownload } from "../licenses/access";
@@ -95,7 +102,13 @@ export async function bundleDownloadsFor(
             .from(externalRefs)
             .where(
               and(
-                eq(externalRefs.sellerId, sellerId),
+                inArray(
+                  externalRefs.connectionId,
+                  ctx.db
+                    .select({ id: connections.id })
+                    .from(connections)
+                    .where(eq(connections.sellerId, sellerId)),
+                ),
                 eq(externalRefs.kind, lemonSqueezyFileRef),
                 inArray(
                   externalRefs.targetId,
@@ -105,21 +118,22 @@ export async function bundleDownloadsFor(
             )
         ).map(({ id }) => id),
   );
-  for (const id of ownIds) {
-    catalog.set(
+  const ownCatalog = new Map(
+    [...ownIds].map((id) => [
       id,
       (catalog.get(id) ?? []).map((release) => ({
         ...release,
         assets: release.assets.filter((asset) => !imported.has(asset.id)),
       })),
-    );
-  }
+    ]),
+  );
   const candidatesByPlan = new Map<
     string,
     { product: (typeof granted)[number]; assetId: string }[]
   >();
   for (const product of granted) {
-    const { asset } = latestIn(catalog.get(product.id) ?? [], product.planId);
+    const releases = (product.own ? ownCatalog : catalog).get(product.id) ?? [];
+    const { asset } = latestIn(releases, product.planId);
     if (!asset || (!product.own && !asset.filename.toLowerCase().endsWith(".zip"))) continue;
     const candidates = candidatesByPlan.get(product.planId) ?? [];
     candidates.push({ product, assetId: asset.id });

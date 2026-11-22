@@ -310,7 +310,7 @@ export async function planFiles(s: Session) {
   }
   return {
     files: all.length,
-    pending: all.filter((f) => !done.has(f.id)).length,
+    pending: [...files, ...skipped].filter((f) => !done.has(f.id)).length,
     variant_without_plan: skipped.length,
     bundle_variant: bundled.length,
     products: [...byProduct.entries()].map(([productId, p]) => ({
@@ -663,7 +663,7 @@ async function placeUnversioned(s: Session, file: PendingFile, counts: Counts, r
 
 export async function runFiles(s: Session, counts: Counts, report: Report): Promise<boolean> {
   const { files, bundled, done } = await listFiles(s);
-  if (bundled.length > 0) bump(counts, "files_skipped_bundle", bundled.length);
+  if (bundled.length > 0) counts.files_skipped_bundle = bundled.length;
   const pending = files.filter((f) => !done.has(f.id));
   const planRows = await s.ctx.db
     .select({ id: plans.id, name: plans.name })

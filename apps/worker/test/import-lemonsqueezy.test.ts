@@ -322,6 +322,11 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     const again = await runUntilDone(priorityVision, ["files"]);
     expect(again.runs[0].counts.files_skipped_bundle).toBe(3);
     expect(fake.downloads).toEqual([]);
+    const dry = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
+      connection: priorityVision,
+      parts: ["files"],
+    });
+    expect(dry.body.files).toMatchObject({ pending: 0, bundle_variant: 3 });
     expect(
       (await api(seller.admin, "PATCH", `/v1/plans/${plan.id}`, { kind: "single" })).status,
     ).toBe(200);
