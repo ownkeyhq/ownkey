@@ -474,6 +474,7 @@ export interface AppliedEvent {
   statements: Statement[];
   followUp: OrderFollowUp | null;
   failure?: string;
+  processedWhen?: SQL;
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
@@ -668,7 +669,7 @@ async function subscriptionMigrated(
   s: Scope,
   event: PolarWebhook,
   sub: PolarSubscription,
-): Promise<Statement[]> {
+): Promise<AppliedEvent> {
   const normalizedProvider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
   const provider = normalizedProvider === "paddleclassic" ? "paddle_classic" : normalizedProvider;
   const fromId = event.provider_subscription_id ?? "";
@@ -694,7 +695,10 @@ async function subscriptionMigrated(
     );
   const old = results[0];
   if (licensesFound.length !== 1 || old === undefined) {
-    return [queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches")];
+    return {
+      statements: [queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches")],
+      followUp: null,
+    };
   }
   const license = sql`${old.license_id}`;
   const { renewable, snapshotMatches } = await subscriptionLinkEligibility(
@@ -706,24 +710,33 @@ async function subscriptionMigrated(
   );
   const alreadyLinked = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey}
     AND license_id = ${license} AND migrated_from_id = ${old.id})`;
-  const canLink = renewable
-    ? sql`${snapshotMatches}
+  const matchStillCurrent = sql`${snapshotMatches}
       AND EXISTS (SELECT 1 ${predecessors} AND src.id = ${old.id} AND src.license_id = ${license})
-      AND NOT EXISTS (SELECT 1 ${predecessors} AND src.license_id <> ${license})
-      AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id <> ${license})`
-    : sql`0`;
-  const linkAllowed = sql`NOT ${hasMatch} AND (${canLink})`;
-  return [
-    queueMatch("subscription_conflict", sql`NOT (${canLink}) AND NOT ${alreadyLinked}`),
-    subscriptionSnapshot(s, sub, license, linkAllowed),
-    statement(
-      s.d1,
-      sql`UPDATE subscriptions SET license_id = ${license}, migrated_from_id = ${old.id}, updated_at = ${s.now}
-        WHERE ${subscriptionKey} AND (license_id IS NULL OR license_id = ${license})
-          AND migrated_from_id IS NULL AND (${linkAllowed})`,
-    ),
-    ...subscriptionLinkRecords(s, sub.id, license, sql`${alreadyLinked} AND NOT ${hasMatch}`),
-  ];
+      AND NOT EXISTS (SELECT 1 ${predecessors} AND src.license_id <> ${license})`;
+  const targetConflict = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey}
+    AND (license_id <> ${license} OR migrated_from_id <> ${old.id}))`;
+  const queueConflict = queueMatch(
+    "subscription_conflict",
+    sql`(${matchStillCurrent}) AND NOT ${alreadyLinked} AND ${renewable ? targetConflict : sql`1`}`,
+  );
+  const linkAllowed = sql`NOT ${hasMatch} AND (${matchStillCurrent}) AND NOT ${targetConflict}`;
+  const records = renewable
+    ? [
+        subscriptionSnapshot(s, sub, license, linkAllowed),
+        statement(
+          s.d1,
+          sql`UPDATE subscriptions SET license_id = ${license}, migrated_from_id = ${old.id}, updated_at = ${s.now}
+            WHERE ${subscriptionKey} AND (license_id IS NULL OR license_id = ${license})
+              AND migrated_from_id IS NULL AND (${linkAllowed})`,
+        ),
+        ...subscriptionLinkRecords(s, sub.id, license, sql`${alreadyLinked} AND NOT ${hasMatch}`),
+      ]
+    : [];
+  return {
+    statements: [queueConflict, ...records],
+    followUp: null,
+    processedWhen: sql`${hasMatch} OR ${alreadyLinked}`,
+  };
 }
 
 const subscriptionEvents = new Set([
@@ -770,10 +783,7 @@ export async function applyPolarEvent(
     return { statements: await orderRefunded(ctx, s, parse(polarOrder)), followUp: null };
   }
   if (event.type === "subscription.migrated") {
-    return {
-      statements: await subscriptionMigrated(ctx, s, event, parse(polarSubscription)),
-      followUp: null,
-    };
+    return subscriptionMigrated(ctx, s, event, parse(polarSubscription));
   }
   if (subscriptionEvents.has(event.type)) {
     const sub = parse(polarSubscription);

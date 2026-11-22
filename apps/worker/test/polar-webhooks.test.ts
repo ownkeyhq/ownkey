@@ -1637,6 +1637,15 @@ describe("subscription.migrated", () => {
       subId,
     );
 
+  const eventId = async (externalId: string) =>
+    (
+      await rows(
+        "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+        world.connection,
+        externalId,
+      )
+    )[0].id;
+
   it.each(["Paddle Classic", "Lemon Squeezy"])(
     "rule-10: links an active %s predecessor when the other subscription is set to cancel",
     async (provider) => {
@@ -1704,7 +1713,37 @@ describe("subscription.migrated", () => {
     expect(await matches(sub.id)).toEqual(queued);
   });
 
-  it("rule-10: queues a migration if another webhook links a charging subscription before its write", async () => {
+  it("rule-10: retries a changed snapshot and links when the competitor still will not charge", async () => {
+    const { licenseId } = await importedLicense(3900);
+    const provider = "Lemon Squeezy";
+    const old = await predecessor(licenseId, provider);
+    const competitor = await lsSubscription(licenseId, "active", true);
+    const { sub, message } = migration(provider, old.previousId);
+    expect((await postPolar(world.connection, message)).status).toBe(200);
+    const id = await eventId(message.id);
+
+    const batch = env.DB.batch.bind(env.DB);
+    const beforeCommit = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+      await env.DB.prepare(
+        "UPDATE subscriptions SET updated_at = ? WHERE connection_id = ? AND external_subscription_id = ?",
+      )
+        .bind("2027-01-01T00:00:00Z", world.lsConnection, competitor)
+        .run();
+      return batch(statements);
+    });
+    try {
+      expect((await consumeEvents([id])).retryMessages).toHaveLength(1);
+    } finally {
+      beforeCommit.mockRestore();
+    }
+    expect(await matches(sub.id)).toEqual([]);
+    expect(await links(sub.id)).toEqual([]);
+    expect((await consumeEvents([id])).retryMessages).toEqual([]);
+    expect(await links(sub.id)).toEqual([{ license_id: licenseId, migrated_from_id: old.id }]);
+    expect(await matches(sub.id)).toEqual([]);
+  });
+
+  it("rule-10: retries a changed snapshot and queues a competing charge", async () => {
     const { licenseId } = await importedLicense(3900);
     const provider = "Lemon Squeezy";
     const old = await predecessor(licenseId, provider);
@@ -1712,14 +1751,6 @@ describe("subscription.migrated", () => {
     const second = migration(provider, old.previousId);
     expect((await postPolar(world.connection, first.message)).status).toBe(200);
     expect((await postPolar(world.connection, second.message)).status).toBe(200);
-    const eventId = async (externalId: string) =>
-      (
-        await rows(
-          "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
-          world.connection,
-          externalId,
-        )
-      )[0].id;
     const firstId = await eventId(first.message.id);
     const secondId = await eventId(second.message.id);
 
@@ -1729,13 +1760,16 @@ describe("subscription.migrated", () => {
       return batch(statements);
     });
     try {
-      expect((await consumeEvents([firstId])).retryMessages).toEqual([]);
+      expect((await consumeEvents([firstId])).retryMessages).toHaveLength(1);
     } finally {
       beforeCommit.mockRestore();
     }
     expect(await links(second.sub.id)).toEqual([
       { license_id: licenseId, migrated_from_id: old.id },
     ]);
+    expect(await links(first.sub.id)).toEqual([]);
+    expect(await matches(first.sub.id)).toEqual([]);
+    expect((await consumeEvents([firstId])).retryMessages).toEqual([]);
     expect(await links(first.sub.id)).toEqual([]);
     const queued = await matches(first.sub.id);
     expect(queued).toMatchObject([
