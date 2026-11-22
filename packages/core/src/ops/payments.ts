@@ -1,6 +1,21 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { matchQueue, payments, refunds } from "../db/schema";
+import {
+  connections,
+  licenses,
+  matchQueue,
+  payments,
+  providerEvents,
+  refunds,
+  subscriptions,
+} from "../db/schema";
+import { statement } from "../licenses/ledger";
+import {
+  parsePolarWebhook,
+  polarSubscription,
+  subscriptionLinkRecords,
+  subscriptionRecords,
+} from "../providers/polar/events";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -46,6 +61,155 @@ const matchOut = z.object({
   resolved_at: z.string().nullable(),
   ...timestamps,
 });
+
+const migrationPayload = z.object({ provider: z.string(), provider_subscription_id: z.string() });
+
+function toMatch(row: typeof matchQueue.$inferSelect): z.output<typeof matchOut> {
+  return {
+    id: row.id,
+    connection_id: row.connectionId,
+    external_subscription_id: row.externalSubscriptionId,
+    payload: row.payload,
+    reason: row.reason,
+    candidates: row.candidates,
+    resolved_license_id: row.resolvedLicenseId,
+    resolved_at: row.resolvedAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function normalizeProvider(provider: string): string {
+  return provider.toLowerCase().replace(/[^a-z]/g, "");
+}
+
+async function resolveMatch(ctx: OpContext, { item, license }: { item: string; license: string }) {
+  const sellerId = ctx.auth.sellerId;
+  const matchKey = and(eq(matchQueue.sellerId, sellerId), eq(matchQueue.id, item));
+  const readItem = () => ctx.db.select().from(matchQueue).where(matchKey).get();
+  const row = await readItem();
+  if (!row) throw new Refusal("not_found", `No match item "${item}"`, 404);
+
+  const resolvedElsewhere = "This subscription is already linked to another license";
+  if (row.resolvedAt !== null) {
+    if (row.resolvedLicenseId === license) return toMatch(row);
+    throw new Refusal("conflict", resolvedElsewhere, 409);
+  }
+
+  const selectedLicense = await ctx.db
+    .select({ id: licenses.id })
+    .from(licenses)
+    .where(and(eq(licenses.sellerId, sellerId), eq(licenses.id, license)))
+    .get();
+  if (!selectedLicense) throw new Refusal("not_found", `No license "${license}"`, 404);
+
+  const { connectionId, externalSubscriptionId } = row;
+  const subscriptionKey = sql`connection_id = ${connectionId} AND external_subscription_id = ${externalSubscriptionId}`;
+  const existing = await ctx.db
+    .select({ licenseId: subscriptions.licenseId })
+    .from(subscriptions)
+    .where(subscriptionKey)
+    .get();
+  const renewsElsewhere = "This subscription already renews another license";
+  if (existing?.licenseId != null && existing.licenseId !== license) {
+    throw new Refusal("conflict", renewsElsewhere, 409);
+  }
+
+  const payload = migrationPayload.safeParse(row.payload);
+  const oldSubscriptions = payload.success
+    ? await ctx.db
+        .select({ id: subscriptions.id, provider: connections.provider })
+        .from(subscriptions)
+        .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
+        .where(
+          and(
+            eq(subscriptions.sellerId, sellerId),
+            eq(subscriptions.licenseId, license),
+            eq(subscriptions.externalSubscriptionId, payload.data.provider_subscription_id),
+            sql`NOT (${subscriptions.connectionId} = ${connectionId} AND ${subscriptions.externalSubscriptionId} = ${externalSubscriptionId})`,
+          ),
+        )
+        .orderBy(asc(subscriptions.id))
+    : [];
+  const old = payload.success
+    ? oldSubscriptions.find(
+        (sub) => normalizeProvider(sub.provider) === normalizeProvider(payload.data.provider),
+      )
+    : undefined;
+
+  const willCharge =
+    "This license already has a subscription that will charge again. Cancel it first or pick another license";
+  const conflict = sql`CASE
+    WHEN EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id <> ${license})
+      THEN ${renewsElsewhere}
+    WHEN EXISTS (SELECT 1 FROM subscriptions WHERE seller_id = ${sellerId} AND license_id = ${license}
+      AND NOT (${subscriptionKey}) AND id IS NOT ${old?.id ?? null}
+      AND status IN ('active', 'past_due', 'paused') AND cancel_at_period_end = 0)
+      THEN ${willCharge}
+  END`;
+  const readConflict = () =>
+    ctx.db.get<{ message: string | null }>(sql`SELECT ${conflict} AS message`);
+  const { message } = await readConflict();
+  if (message) throw new Refusal("conflict", message, 409);
+
+  const now = ctx.now().toISOString();
+  const scope = { d1: ctx.d1, sellerId, connectionId, now };
+  const won = sql`EXISTS (SELECT 1 FROM match_queue WHERE ${matchKey}
+    AND resolved_license_id = ${license} AND resolved_at = ${now})`;
+  const targetLicense = sql`${license}`;
+  let linkRecords: ReturnType<typeof subscriptionRecords>;
+  if (existing) {
+    linkRecords = subscriptionLinkRecords(scope, externalSubscriptionId, targetLicense, won);
+  } else {
+    const stored = await ctx.db
+      .select({ body: providerEvents.body })
+      .from(providerEvents)
+      .where(
+        and(
+          eq(providerEvents.sellerId, sellerId),
+          eq(providerEvents.connectionId, connectionId),
+          eq(providerEvents.type, "subscription.migrated"),
+          isNotNull(providerEvents.body),
+          sql`CASE WHEN json_valid(${providerEvents.body}) THEN json_extract(${providerEvents.body}, '$.data.id') END = ${externalSubscriptionId}`,
+        ),
+      )
+      .orderBy(desc(providerEvents.receivedAt), desc(providerEvents.id))
+      .get();
+    const event = stored?.body ? parsePolarWebhook(stored.body) : null;
+    const sub = polarSubscription.safeParse(event?.data);
+    if (event?.type !== "subscription.migrated" || !sub.success) {
+      throw new Refusal(
+        "conflict",
+        "Ownkey has no copy of this subscription yet. It can be linked after the provider sends its next update for it",
+        409,
+      );
+    }
+    linkRecords = subscriptionRecords(scope, sub.data, targetLicense, won);
+  }
+
+  await ctx.d1.batch([
+    statement(
+      ctx.d1,
+      sql`UPDATE match_queue SET resolved_license_id = ${license}, resolved_at = ${now}, updated_at = ${now}
+        WHERE ${matchKey} AND resolved_at IS NULL AND (${conflict}) IS NULL`,
+    ),
+    ...linkRecords,
+    ...(old
+      ? [
+          statement(
+            ctx.d1,
+            sql`UPDATE subscriptions SET migrated_from_id = ${old.id}, updated_at = ${now}
+          WHERE ${subscriptionKey} AND migrated_from_id IS NULL AND ${won}`,
+          ),
+        ]
+      : []),
+  ]);
+
+  const resolved = await readItem();
+  if (resolved?.resolvedLicenseId === license) return toMatch(resolved);
+  const refusal = resolved?.resolvedAt === null ? (await readConflict()).message : null;
+  throw new Refusal("conflict", refusal ?? resolvedElsewhere, 409);
+}
 
 const {
   taxAmount,
@@ -208,20 +372,17 @@ export const paymentOps = [
         )
         .orderBy(desc(matchQueue.createdAt), desc(matchQueue.id))
         .limit(200);
-      return {
-        items: rows.map((m) => ({
-          id: m.id,
-          connection_id: m.connectionId,
-          external_subscription_id: m.externalSubscriptionId,
-          payload: m.payload,
-          reason: m.reason,
-          candidates: m.candidates,
-          resolved_license_id: m.resolvedLicenseId,
-          resolved_at: m.resolvedAt,
-          created_at: m.createdAt,
-          updated_at: m.updatedAt,
-        })),
-      };
+      return { items: rows.map(toMatch) };
     },
+  }),
+  defineOp({
+    name: "matchQueue.resolve",
+    summary:
+      "Link a match queue item's provider subscription to any license of the seller and mark the item resolved. Candidates are only suggestions. Repeating the same call returns the same item.",
+    scope: "admin",
+    input: z.object({ item: id("match item"), license: id("license") }),
+    output: matchOut,
+    http: { method: "POST", path: "/v1/match-queue/{item}/resolve" },
+    handler: resolveMatch,
   }),
 ];
