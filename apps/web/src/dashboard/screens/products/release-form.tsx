@@ -89,11 +89,12 @@ async function sendFile(
       ).join("");
       if (sha256 === asset.sha256) {
         if (matchesUploadSettings(asset, file.planIds, replaces ?? null)) return;
-        throw new ApiError(
-          409,
-          error.code,
-          "This file is already uploaded with other download settings. Change them back, or remove the file.",
-        );
+        return {
+          state: "failed",
+          stored: true,
+          error:
+            "This file is already uploaded with other download settings. Change them back to continue.",
+        } as const;
       }
     }
     throw new ApiError(
@@ -128,6 +129,7 @@ export function ReleaseForm({
   const [notes, setNotes] = useState("");
   const [versionError, setVersionError] = useState<string>();
   const [error, setError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<Release>();
   const [queue, setQueue] = useState<UploadQueue>(
     existing ? { phase: "idle", files: [], release: existing } : { phase: "idle", files: [] },
   );
@@ -150,21 +152,37 @@ export function ReleaseForm({
   const isUploading = phase === "uploading";
   const busy = phase === "creating" || isUploading || phase === "moving";
   const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
-  const blockNavigation = phase === "creating" || phase === "moving" || canCancelUpload;
   useBlocker({
-    shouldBlockFn: useCallback(() => {
+    shouldBlockFn: useCallback(({ current, next }) => {
+      if (
+        next.pathname === current.pathname &&
+        ("id" in next.search ? next.search.id : undefined) ===
+          ("id" in current.search ? current.search.id : undefined)
+      ) {
+        return false;
+      }
       if (!window.confirm("Files are still uploading. Leave and stop the upload?")) return true;
       active.current?.abort();
       return false;
     }, []),
-    enableBeforeUnload: blockNavigation,
-    disabled: !blockNavigation,
+    enableBeforeUnload: canCancelUpload,
+    disabled: !canCancelUpload,
   });
   const targets = replacementTargets(files, assets);
   const fileErrors = validateUploadFiles(files, assets, new Set(plans.map(({ id }) => id)));
   const needsPlans = files.some(({ status }) => status.state !== "uploaded") && !plansQuery.data;
   const desiredChannel = existing ? undefined : channel;
   const next = nextUploadStep(queue, desiredChannel);
+  const offeredRelease =
+    next.step === "create" &&
+    recovery?.version === version.trim() &&
+    recovery.channel === next.channel
+      ? recovery
+      : undefined;
+  const footerError = offeredRelease
+    ? `${offeredRelease.version} already exists with no files, maybe from your last try.`
+    : error;
+  const cannotSubmit = needsPlans || Boolean(existing && files.length === 0);
 
   function editFiles(edit: (files: QueuedFile[]) => QueuedFile[]) {
     setQueue((current) => ({
@@ -173,11 +191,13 @@ export function ReleaseForm({
     }));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (active.current || busy || !canWrite || needsPlans || (existing && files.length === 0)) {
-      return;
-    }
+    void run();
+  }
+
+  async function run(saved?: Release) {
+    if (active.current || busy || !canWrite || cannotSubmit) return;
 
     const submittedVersion = version.trim();
     setError(null);
@@ -187,6 +207,7 @@ export function ReleaseForm({
     }
     if (fileErrors.size > 0) return;
     setVersionError(undefined);
+    setRecovery(undefined);
 
     const controller = new AbortController();
     active.current = controller;
@@ -196,8 +217,16 @@ export function ReleaseForm({
       current = next;
       setQueue(next);
     }
+    function markReleaseChanged() {
+      needsRefresh.current = true;
+      if (signal.aborted) void refreshReleases();
+    }
 
     try {
+      if (saved) {
+        setNotes(saved.notes ?? "");
+        update({ ...current, release: saved });
+      }
       while (!signal.aborted) {
         const step = nextUploadStep(current, desiredChannel);
         switch (step.step) {
@@ -212,7 +241,17 @@ export function ReleaseForm({
                 notes: notes.trim() || null,
               });
             } catch (failure) {
-              if (failure instanceof TypeError) unconfirmedVersions.current.add(submittedVersion);
+              if (
+                failure instanceof TypeError ||
+                (failure instanceof ApiError && failure.status >= 500)
+              ) {
+                unconfirmedVersions.current.add(submittedVersion);
+                markReleaseChanged();
+                if (signal.aborted) return;
+                setError("The release may not be saved. Check your connection and try again.");
+                update({ ...current, phase: "stopped" });
+                return;
+              }
               if (
                 !(failure instanceof ApiError) ||
                 failure.status !== 409 ||
@@ -224,17 +263,25 @@ export function ReleaseForm({
               const { releases } = await op("releases.list", { product }).catch(
                 (error: unknown) => {
                   handleError(error);
-                  throw error;
+                  throw failure;
                 },
               );
               signal.throwIfAborted();
-              const saved = releases.find(({ version }) => version === submittedVersion);
-              if (!saved || saved.assets.length > 0 || saved.channel !== step.channel)
+              const recovery = releases.find(({ version }) => version === submittedVersion);
+              if (
+                !recovery ||
+                recovery.assets.length > 0 ||
+                recovery.yanked_at !== null ||
+                recovery.channel !== step.channel
+              ) {
                 throw failure;
-              created = saved;
-              setNotes(saved.notes ?? "");
+              }
+              setRecovery(recovery);
+              update({ ...current, phase: "stopped" });
+              return;
             }
-            needsRefresh.current = true;
+            markReleaseChanged();
+            if (signal.aborted) return;
             update({ ...current, release: created });
             break;
           }
@@ -244,7 +291,7 @@ export function ReleaseForm({
             update(setUploadStatus(current, file.id, { state: "uploading" }));
             needsRefresh.current = true;
             try {
-              await sendFile(
+              const mismatch = await sendFile(
                 product,
                 step.release,
                 file,
@@ -252,7 +299,8 @@ export function ReleaseForm({
                 signal,
                 setLoaded,
               );
-              update(setUploadStatus(current, file.id, { state: "uploaded" }));
+              update(setUploadStatus(current, file.id, mismatch ?? { state: "uploaded" }));
+              if (mismatch) return;
             } catch (failure) {
               handleError(failure);
               const canceled =
@@ -262,11 +310,13 @@ export function ReleaseForm({
                 failure instanceof ApiError && failure.code === "network"
                   ? "The upload stopped. Check your connection and try again."
                   : errorText(failure);
+              const stored = file.status.state === "failed" && file.status.stored;
+              const failed = stored ? file.status : ({ state: "failed", error: message } as const);
               update(
                 setUploadStatus(
                   current,
                   file.id,
-                  canceled ? { state: "canceled" } : { state: "failed", error: message },
+                  canceled && !stored ? { state: "canceled" } : failed,
                 ),
               );
               return;
@@ -276,7 +326,8 @@ export function ReleaseForm({
           case "move": {
             update({ ...current, phase: "moving" });
             const moved = await move.mutateAsync({ release: step.release.id, channel: "stable" });
-            needsRefresh.current = true;
+            markReleaseChanged();
+            if (signal.aborted) return;
             update({ ...current, release: moved });
             break;
           }
@@ -294,8 +345,6 @@ export function ReleaseForm({
       if (signal.aborted) return;
       if (current.phase === "moving") {
         setError("The files are uploaded, but the release is still on beta. Try again.");
-      } else if (current.phase === "creating" && failure instanceof TypeError) {
-        setError("The release may not be saved. Check your connection and try again.");
       } else if (failure instanceof ApiError && failure.status === 409) {
         setVersionError(`This product already has version ${submittedVersion}.`);
       } else if (
@@ -347,9 +396,9 @@ export function ReleaseForm({
       onSubmit={submit}
       footer={
         <>
-          {error ? (
+          {footerError ? (
             <p className="ok-error basis-full wrap-anywhere" role="alert">
-              {error}
+              {footerError}
             </p>
           ) : null}
           {stopped && desiredChannel === "stable" && next.step === "upload" ? (
@@ -358,6 +407,15 @@ export function ReleaseForm({
             </p>
           ) : null}
           <div className="ml-auto flex flex-wrap gap-2">
+            {offeredRelease ? (
+              <WriteButton
+                variant="secondary"
+                disabled={busy || cannotSubmit}
+                onClick={() => void run(offeredRelease)}
+              >
+                Upload to {offeredRelease.version}
+              </WriteButton>
+            ) : null}
             {canCancelUpload ? (
               <Button onClick={() => active.current?.abort()}>Cancel upload</Button>
             ) : (
@@ -370,7 +428,7 @@ export function ReleaseForm({
               variant="primary"
               busy={busy}
               busyLabel={busyLabel}
-              disabled={needsPlans || Boolean(existing && files.length === 0)}
+              disabled={cannotSubmit}
             >
               {action}
             </WriteButton>
@@ -395,6 +453,7 @@ export function ReleaseForm({
                   setVersion(event.target.value);
                   setVersionError(undefined);
                   setError(null);
+                  setRecovery(undefined);
                 }}
               />
             )}
@@ -521,6 +580,7 @@ function FileRow({
 }) {
   const { name, planIds, status } = file;
   const editable = !busy && status.state !== "uploaded";
+  const stored = status.state === "failed" && status.stored;
 
   return (
     <li className="grid min-w-0 gap-3 p-3">
@@ -537,7 +597,7 @@ function FileRow({
                   {...attrs}
                   className="font-mono"
                   value={name}
-                  readOnly={!editable}
+                  readOnly={!editable || stored}
                   onChange={(event) => change({ name: event.target.value })}
                 />
               )}
@@ -547,7 +607,7 @@ function FileRow({
         <span className="shrink-0 text-[13px] text-muted tabular-nums">
           {formatBytes(file.file.size)}
         </span>
-        {status.state !== "uploaded" && status.state !== "uploading" ? (
+        {!stored && status.state !== "uploaded" && status.state !== "uploading" ? (
           <Button
             className="ml-auto shrink-0"
             variant="ghost"

@@ -6,7 +6,7 @@ type Asset = Pick<Release["assets"][number], "id" | "filename" | "plan_ids">;
 
 type FileStatus =
   | { state: "waiting" | "uploading" | "uploaded" | "canceled" }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: string; stored?: true };
 
 export type QueuedFile = {
   id: string;

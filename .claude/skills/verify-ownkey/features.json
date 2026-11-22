@@ -1776,7 +1776,7 @@
         }
       ],
       "proof": [
-        "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> text=/Only Publisher Annual/",
+        "role=dialog >> li:has-text(\"bundle-9.9.2-agency.zip\") >> text=\"1 MB · Only Publisher Annual\"",
         "role=dialog >> text=\"Replaces\""
       ],
       "code": [
