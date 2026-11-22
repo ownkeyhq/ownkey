@@ -7,7 +7,7 @@ import {
   definedOnly,
   findBrand,
   findProduct,
-  isMissingProductColumn,
+  isMissingInstallInstructionsColumn,
   nowIso,
   productColumns,
   ref,
@@ -23,7 +23,7 @@ const keyPrefix = z
 const installInstructionsInput = z.string().trim().max(2000).nullable().optional();
 
 function rethrowProductWriteError(error: unknown): never {
-  if (isMissingProductColumn(error, "install_instructions")) {
+  if (isMissingInstallInstructionsColumn(error)) {
     throw new Refusal(
       "install_instructions_unavailable",
       "Installation instructions are temporarily unavailable",
@@ -107,26 +107,16 @@ export const productOps = [
       const brand = await findBrand(ctx, input.brand);
       const id = newId("prd");
       const instructions = input.install_instructions;
-      // Drizzle includes every declared column in INSERT. The database can omit wp_slug and kind.
-      const insert = (withKind: boolean) =>
-        unique(
-          ctx.db.run(sql`
-            INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
-              ${withKind ? sql`, kind` : sql``}
-              ${instructions == null ? sql`` : sql`, install_instructions`})
-            VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
-              ${input.key_prefix ?? null}
-              ${withKind ? sql`, 'app'` : sql``}
-              ${instructions == null ? sql`` : sql`, ${instructions}`})
-          `),
-          `A product with slug "${input.slug}" already exists`,
-        );
-      await insert(true)
-        .catch((error) => {
-          if (!isMissingProductColumn(error, "kind")) throw error;
-          return insert(false);
-        })
-        .catch(rethrowProductWriteError);
+      await unique(
+        ctx.db.run(sql`
+          INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
+            ${instructions == null ? sql`` : sql`, install_instructions`})
+          VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
+            ${input.key_prefix ?? null}
+            ${instructions == null ? sql`` : sql`, ${instructions}`})
+        `),
+        `A product with slug "${input.slug}" already exists`,
+      ).catch(rethrowProductWriteError);
       return toProduct(await findProduct(ctx, id));
     },
   }),
@@ -160,7 +150,7 @@ export const productOps = [
           await update(set);
         } catch (error) {
           if (set.installInstructions !== null) rethrowProductWriteError(error);
-          if (!isMissingProductColumn(error, "install_instructions")) throw error;
+          if (!isMissingInstallInstructionsColumn(error)) throw error;
           await update({ name: set.name, keyPrefix: set.keyPrefix });
         }
       }

@@ -286,8 +286,8 @@ async function fixture() {
       .prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)")
       .bind(customer, seller, email),
     db
-      .prepare(`INSERT INTO products (id, seller_id, brand_id, slug, name, kind, key_prefix)
-      VALUES ('prd_browser', ?, ?, 'synthetic-plugin', ?, 'plugin', 'SYN')`)
+      .prepare(`INSERT INTO products (id, seller_id, brand_id, slug, name, key_prefix)
+      VALUES ('prd_browser', ?, ?, 'synthetic-plugin', ?, 'SYN')`)
       .bind(seller, brand, product),
     db
       .prepare(`INSERT INTO plans (id, seller_id, product_id, name, currency)

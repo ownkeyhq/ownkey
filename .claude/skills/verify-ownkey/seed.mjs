@@ -113,18 +113,16 @@ function fixtures() {
 
   const blocks = "prd_verifyblocks";
   const themes = "prd_verifythemes";
-  for (const [id, brand_id, slug, name, kind, key_prefix] of [
-    [product, mainBrand, "publisher-bundle", "Publisher Bundle", "app", "VERIFY"],
-    [blocks, mainBrand, "layout-blocks", "Layout Blocks", "plugin", "BLOCKS"],
-    [themes, plainBrand, "studio-themes", "Studio Themes", "theme", "THEMES"],
+  for (const [id, brand_id, slug, name, key_prefix] of [
+    [product, mainBrand, "publisher-bundle", "Publisher Bundle", "VERIFY"],
+    [blocks, mainBrand, "layout-blocks", "Layout Blocks", "BLOCKS"],
+    [themes, plainBrand, "studio-themes", "Studio Themes", "THEMES"],
   ]) {
     owned("products", id, {
       brand_id,
       slug,
       name,
-      kind,
       key_prefix,
-      wp_slug: kind === "app" ? null : slug,
     });
   }
   const bundlePlan = "pln_verifybundle";

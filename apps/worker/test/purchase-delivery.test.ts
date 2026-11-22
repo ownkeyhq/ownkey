@@ -811,8 +811,8 @@ it("lists two full bundles within a fixed D1 budget and bounds R2 requests in fl
        WHERE seller_id = ? LIMIT 1`,
     ).bind(seller, imported.id, seller),
     env.DB.prepare(
-      `INSERT INTO products (id, seller_id, brand_id, slug, name, kind)
-       SELECT 'prd_' || (value ->> '$.suffix'), ?, ?, value ->> '$.suffix', value ->> '$.suffix', 'theme'
+      `INSERT INTO products (id, seller_id, brand_id, slug, name)
+       SELECT 'prd_' || (value ->> '$.suffix'), ?, ?, value ->> '$.suffix', value ->> '$.suffix'
        FROM json_each(?)`,
     ).bind(seller, world.brand.id, seed),
     env.DB.prepare(

@@ -63,7 +63,6 @@ async function seed(suffix: string) {
       brandId,
       slug: suffix,
       name: suffix,
-      kind: "plugin",
     }),
     db.insert(plans).values({ id: planId, sellerId, productId, name: suffix }),
     db.insert(customers).values({ id: customerId, sellerId, email: "buyer@example.test" }),
@@ -506,7 +505,6 @@ describe("EDD seller planning", () => {
       brandId: seller.brandId,
       slug: "other",
       name: "Other",
-      kind: "plugin",
     });
     const before = await storedRows();
     await expect(
