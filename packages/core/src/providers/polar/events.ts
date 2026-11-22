@@ -26,9 +26,9 @@ import {
 } from "../../licenses/ledger";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
-import { PermanentError } from "../lemonsqueezy/events";
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
+import { PermanentError, planChangeRecords } from "../plan-changes";
 import { polarPaymentMoney } from "./money";
 
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
@@ -593,7 +593,7 @@ async function orderPaid(
       ),
     );
   }
-  if (order.subscription) {
+  if (order.subscription && !upgrade) {
     out.push(...subscriptionRecords(s, order.subscription, license));
   } else if (order.subscription_id !== null) {
     out.push(
@@ -608,7 +608,7 @@ async function orderPaid(
   out.push(...settle(s.d1, license, s.now));
   return {
     statements: out,
-    followUp: { orderId: order.id, subscriptionId: order.subscription_id },
+    followUp: upgrade ? null : { orderId: order.id, subscriptionId: order.subscription_id },
   };
 }
 
@@ -731,7 +731,17 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
-    return { statements: subscriptionRecords(s, sub, license), followUp: null };
+    const planChange =
+      event.type === "subscription.updated"
+        ? await planChangeRecords(
+            s,
+            sub.id,
+            snapshotTime(sub),
+            `Polar product ${sub.product_id}`,
+            () => planOfPolarProduct(ctx, connection.id, sub.product_id),
+          )
+        : [];
+    return { statements: [...planChange, ...subscriptionRecords(s, sub, license)], followUp: null };
   }
   return { statements: [], followUp: null };
 }

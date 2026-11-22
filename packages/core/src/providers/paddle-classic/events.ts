@@ -1,6 +1,6 @@
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ConnectionRow } from "../../db/schema";
+import { type ConnectionRow, plans, providerPrices } from "../../db/schema";
 import { newId } from "../../ids";
 import {
   hasPaymentMoneyColumns,
@@ -12,7 +12,7 @@ import {
 } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
-import { PermanentError } from "../lemonsqueezy/events";
+import { PermanentError, planChangeRecords } from "../plan-changes";
 import { hasHistoricalPaddleAdjustments } from "./history";
 import {
   confirmedRenewalRef,
@@ -53,11 +53,13 @@ const refund = {
 const alert = z.discriminatedUnion("alert_name", [
   z.object({
     ...subscription,
-    alert_name: z.enum([
-      "subscription_created",
-      "subscription_updated",
-      "subscription_payment_failed",
-    ]),
+    alert_name: z.enum(["subscription_created", "subscription_payment_failed"]),
+  }),
+  z.object({
+    ...subscription,
+    alert_name: z.literal("subscription_updated"),
+    old_subscription_plan_id: classicSubscriptionId.optional().catch(undefined),
+    subscription_plan_id: classicSubscriptionId.optional().catch(undefined),
   }),
   z.object({
     ...subscription,
@@ -278,7 +280,35 @@ export async function applyPaddleClassicAlert(
         AND (${persisted})
     `,
     );
-  if (event.alert_name !== "subscription_payment_succeeded") return { statements: [snapshot()] };
+  if (event.alert_name !== "subscription_payment_succeeded") {
+    if (event.alert_name !== "subscription_updated") return { statements: [snapshot()] };
+    const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
+    if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
+      return { statements: [snapshot()] };
+    }
+    const planChange = await planChangeRecords(
+      { d1, sellerId, connectionId, now },
+      event.subscription_id,
+      time,
+      `Paddle Classic plan ${planId}`,
+      async () => {
+        const [row] = await ctx.db
+          .select({ plan: plans })
+          .from(providerPrices)
+          .innerJoin(plans, eq(plans.id, providerPrices.planId))
+          .where(
+            and(
+              eq(providerPrices.connectionId, connectionId),
+              eq(providerPrices.kind, "new"),
+              eq(providerPrices.externalPriceId, planId),
+            ),
+          )
+          .limit(1);
+        return row?.plan ?? null;
+      },
+    );
+    return { statements: [...planChange, snapshot()] };
+  }
   if (event.initial_payment === "1") {
     if (sub.orderId !== event.order_id)
       throw new PermanentError("Paddle Classic initial order does not match the EDD binding");

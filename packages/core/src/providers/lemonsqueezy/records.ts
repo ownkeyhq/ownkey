@@ -447,7 +447,8 @@ export function licenseRecords(
             ELSE excluded.activation_limit END,
           external_limit = excluded.external_limit,
           updated_at = excluded.updated_at
-        WHERE licenses.external_limit IS NOT excluded.external_limit`,
+        WHERE licenses.plan_id = excluded.plan_id
+          AND licenses.external_limit IS NOT excluded.external_limit`,
     ),
   ];
   out.push(

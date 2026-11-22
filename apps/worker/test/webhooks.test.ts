@@ -875,3 +875,70 @@ describe("the queues, edge cases", () => {
     });
   });
 });
+
+describe("provider plan changes", () => {
+  beforeEach(async () => {
+    await buy();
+    await issue();
+    await subscribe();
+  });
+
+  it("applies a mapped Lemon Squeezy variant to the same license without adding time", async () => {
+    const before = await license();
+    await deliver("subscription_updated", "subscriptions", "900", {
+      ...subscription("900", { updatedAt: "2026-06-01T00:00:00Z" }),
+      variant_id: variants.agency,
+    });
+    await deliver("license_key_updated", "license-keys", "300", licenseKey({ limit: 3 }));
+    expect(await license()).toMatchObject({
+      id: before.id,
+      key: before.key,
+      paid_until: before.paid_until,
+      plan_id: world.agency.id,
+      activation_limit: null,
+      locked_renewal_amount: 9900,
+    });
+  });
+
+  it("reports an unmapped variant and applies the change when the mapped event is replayed", async () => {
+    const before = await license();
+    await deliver("subscription_updated", "subscriptions", "900", {
+      ...subscription("900", { updatedAt: "2026-06-01T00:00:00Z" }),
+      variant_id: 9999,
+    });
+    expect(await license()).toEqual(before);
+    const events = await env.DB.prepare(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription_updated'",
+    )
+      .bind(world.connection)
+      .first<{ id: string }>();
+    const path = `/v1/provider-events/${events?.id}`;
+    expect(await api(world.seller.admin, "GET", path)).toMatchObject({
+      status: 200,
+      body: { status: "failed", error: "Lemon Squeezy variant 9999 has no plan in Ownkey" },
+    });
+    expect(
+      await api(world.seller.admin, "POST", `/v1/plans/${world.agency.id}/provider-prices`, {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 9900,
+        currency: "USD",
+        interval: "year",
+        interval_count: 1,
+        external_price_id: "9999",
+      }),
+    ).toMatchObject({ status: 200 });
+    expect(await api(world.seller.admin, "POST", `${path}/replay`)).toMatchObject({ status: 200 });
+    await drain(world.connection);
+    expect(await api(world.seller.admin, "GET", path)).toMatchObject({
+      status: 200,
+      body: { status: "processed", error: null },
+    });
+    expect(await license()).toMatchObject({
+      id: before.id,
+      key: before.key,
+      paid_until: before.paid_until,
+      plan_id: world.agency.id,
+    });
+  });
+});

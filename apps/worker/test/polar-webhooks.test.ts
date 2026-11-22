@@ -2211,3 +2211,124 @@ describe("review round 2", () => {
     expect(providers.calls.filter((c) => c.path.endsWith(`/subscriptions/${lsSub}`))).toEqual([]);
   });
 });
+
+describe("provider plan changes", () => {
+  it.each([true, false])(
+    "changes the plan on the same license without adding time (upgrade payment first: %s)",
+    async (paymentFirst) => {
+      const { order: orderId, sub, license: before } = await purchase();
+      const product = await api(world.seller.admin, "POST", "/v1/products", {
+        brand: world.brand.id,
+        slug: `agency-${seq}`,
+        name: "Agency",
+      });
+      expect(product.status).toBe(200);
+      const plan = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: product.body.id,
+        name: "Agency",
+        activation_limit: 10,
+        interval: "month",
+        price_amount: 9900,
+        renewal_amount: 8900,
+        currency: "EUR",
+      });
+      expect(plan.status).toBe(200);
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${plan.body.id}/provider-prices`, {
+          connection_id: world.connection,
+          kind: "new",
+          amount: 9900,
+          currency: "EUR",
+          interval: "month",
+          interval_count: 1,
+          external_product_id: "prod-agency-audit",
+          external_price_id: "price-agency-audit",
+        }),
+      ).toMatchObject({ status: 200 });
+      const snapshot = {
+        ...sub,
+        currency: "eur",
+        product_id: "prod-agency-audit",
+        modified_at: "2026-12-01T00:00:00Z",
+      };
+      const update = event("subscription.updated", snapshot);
+      const payment = event(
+        "order.paid",
+        order(`ord_upgrade_mapped_${seq}`, {
+          reason: "subscription_update",
+          subscription: snapshot,
+          createdAt: snapshot.modified_at,
+        }),
+      );
+      const sameTime = event("subscription.updated", { ...sub, modified_at: snapshot.modified_at });
+      const stale = event("subscription.updated", {
+        ...sub,
+        product_id: "unmapped-stale-product",
+        modified_at: "2026-11-30T00:00:00Z",
+      });
+      const events = paymentFirst ? [payment, update] : [update, payment];
+      for (const delivery of [...events, stale, sameTime, ...events]) {
+        await deliverPolar(world.connection, delivery);
+      }
+      expect(
+        await rows(
+          "SELECT status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+          world.connection,
+          stale.id,
+        ),
+      ).toEqual([{ status: "processed", error: null }]);
+      expect(
+        await rows("SELECT ends_at FROM license_periods WHERE license_id = ?", before.id),
+      ).toEqual([{ ends_at: before.paid_until }]);
+      expect(await licenseOfOrder(world.seller.sellerId, orderId)).toMatchObject({
+        id: before.id,
+        key: before.key,
+        paid_until: before.paid_until,
+        product_id: product.body.id,
+        plan_id: plan.body.id,
+        activation_limit: 10,
+        locked_renewal_amount: 8900,
+        locked_renewal_currency: "EUR",
+      });
+    },
+  );
+
+  it("fails an unmapped Polar product change", async () => {
+    const { order: orderId, sub, license: before } = await purchase();
+    const change = event("subscription.updated", {
+      ...sub,
+      product_id: "prod-unmapped-audit",
+      modified_at: "2026-12-01T00:00:00Z",
+    });
+    await deliverPolar(world.connection, change);
+    expect(await licenseOfOrder(world.seller.sellerId, orderId)).toEqual(before);
+    expect(
+      await rows(
+        "SELECT status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+        world.connection,
+        change.id,
+      ),
+    ).toMatchObject([{ status: "failed", error: expect.stringContaining("prod-unmapped-audit") }]);
+  });
+
+  it("records an identified Polar upgrade payment without adding a period", async () => {
+    const { order: orderId, sub, license: before } = await purchase();
+    const paid = order("ord_upgrade_audit", {
+      reason: "subscription_update",
+      subscription: sub,
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    await deliverPolar(world.connection, event("order.paid", paid));
+    expect(
+      await rows(
+        "SELECT kind, license_id FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+        world.connection,
+        paid.id,
+      ),
+    ).toEqual([{ kind: "upgrade", license_id: before.id }]);
+    expect(await licenseOfOrder(world.seller.sellerId, orderId)).toEqual(before);
+    expect(
+      await rows("SELECT ends_at FROM license_periods WHERE license_id = ?", before.id),
+    ).toEqual([{ ends_at: before.paid_until }]);
+  });
+});

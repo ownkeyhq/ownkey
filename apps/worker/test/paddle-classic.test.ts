@@ -1774,3 +1774,105 @@ it.each([
     }
   },
 );
+
+it.each([true, false])(
+  "applies the Classic plan change or records a failure (mapped: %s)",
+  async (mapped) => {
+    const world = await fixture();
+    vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+    expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+    const plan = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Agency",
+      activation_limit: 10,
+      interval: "year",
+      price_amount: 9900,
+      renewal_amount: 8900,
+      currency: "USD",
+    });
+    expect(plan.status).toBe(200);
+    if (mapped) {
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${plan.body.id}/provider-prices`, {
+          connection_id: world.connection,
+          kind: "new",
+          amount: 9900,
+          currency: "USD",
+          interval: "year",
+          interval_count: 1,
+          external_price_id: "202",
+        }),
+      ).toMatchObject({ status: 200 });
+    }
+    await world.deliver(
+      world.fields("500", {
+        alert_name: "subscription_updated",
+        old_subscription_plan_id: "201",
+        subscription_plan_id: "202",
+      }),
+    );
+    const license = await db.select().from(licenses).where(eq(licenses.id, world.ids.license));
+    expect(license).toMatchObject([
+      {
+        key: fixtureKey,
+        paidUntil: expiry,
+        planId: mapped ? plan.body.id : world.plan.id,
+        lockedRenewalAmount: mapped ? 8900 : 3900,
+        activationLimit: mapped ? 10 : 3,
+      },
+    ]);
+    const row = await world.event("500");
+    expect(
+      (await api(world.seller.admin, "GET", `/v1/provider-events/${row?.id}`)).body,
+    ).toMatchObject({
+      status: mapped ? "processed" : "failed",
+      error: mapped ? null : "Paddle Classic plan 202 has no plan in Ownkey",
+    });
+  },
+);
+
+it("records an unclassified Classic payment after a plan change as a renewal", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  expect(
+    await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/provider-prices`, {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      interval: "year",
+      interval_count: 1,
+      external_price_id: "202",
+    }),
+  ).toMatchObject({ status: 200 });
+  await world.deliver(
+    world.fields("500", {
+      alert_name: "subscription_updated",
+      old_subscription_plan_id: "201",
+      subscription_plan_id: "202",
+    }),
+  );
+  await world.deliver(
+    world.fields("501", {
+      event_time: "2026-05-15 00:00:01",
+      subscription_plan_id: "202",
+      next_bill_date: "2026-06-01",
+    }),
+  );
+
+  expect(
+    await db
+      .select({ kind: payments.kind })
+      .from(payments)
+      .where(
+        and(eq(payments.connectionId, world.connection), eq(payments.externalPaymentId, "302")),
+      ),
+  ).toEqual([{ kind: "renewal" }]);
+  expect(
+    await db
+      .select({ paidUntil: licenses.paidUntil })
+      .from(licenses)
+      .where(eq(licenses.id, world.ids.license)),
+  ).toEqual([{ paidUntil: "2027-06-01T00:00:00.000Z" }]);
+});
