@@ -23,7 +23,7 @@ export function AlertDialogContent({
         <AlertDialogPrimitive.Content
           data-slot="alert-dialog-content"
           className={cn(
-            "ok-alert-dialog pointer-events-auto flex max-h-full w-full max-w-[460px] flex-col overflow-auto rounded-frame border border-border bg-frame focus:outline-none",
+            "ok-alert-dialog pointer-events-auto flex max-h-full w-full max-w-[460px] flex-col overflow-auto rounded-frame bg-frame shadow-raised-lg focus:outline-none",
             className,
           )}
           {...props}

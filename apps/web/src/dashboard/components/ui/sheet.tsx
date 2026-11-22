@@ -12,7 +12,7 @@ export function SheetContent({ className, ...props }: ComponentProps<typeof Dial
       <Dialog.Content
         data-slot="sheet-content"
         className={cn(
-          "ok-drawer fixed inset-y-0 right-0 z-40 flex w-[560px] max-w-full flex-col overflow-hidden border-l border-border bg-bg focus:outline-none max-[640px]:w-full max-[760px]:border-l-0",
+          "ok-drawer fixed inset-y-0 right-0 z-40 flex w-[560px] max-w-full flex-col overflow-hidden bg-bg shadow-raised-lg focus:outline-none max-[640px]:w-full",
           className,
         )}
         {...props}

@@ -11,6 +11,18 @@
   --frame: #ffffff;
   --subtle: #f7f7f8;
   --hover: #f4f4f5;
+  --well: #f0f0f2;
+  --ring: rgb(0 0 0 / 8%);
+  --shadow-strength: 1;
+  --shadow-xs:
+    0 1px 2px rgb(0 0 0 / calc(5% * var(--shadow-strength))),
+    0 2px 4px rgb(0 0 0 / calc(2% * var(--shadow-strength)));
+  --shadow-md:
+    0 2px 4px rgb(0 0 0 / calc(4% * var(--shadow-strength))),
+    0 8px 16px rgb(0 0 0 / calc(5% * var(--shadow-strength)));
+  --shadow-lg:
+    0 4px 8px rgb(0 0 0 / calc(4% * var(--shadow-strength))),
+    0 16px 32px rgb(0 0 0 / calc(7% * var(--shadow-strength)));
   --primary: #0b0b0c;
   --primary-fg: #ffffff;
   --ok: #137a3d;
@@ -40,6 +52,9 @@
     --frame: #18181b;
     --subtle: #1c1c1f;
     --hover: #232327;
+    --well: #1f1f23;
+    --ring: rgb(255 255 255 / 12%);
+    --shadow-strength: 6;
     --primary: #f4f4f5;
     --primary-fg: #0b0b0c;
     --ok: #4ade80;
@@ -59,6 +74,7 @@
   --color-frame: var(--frame);
   --color-subtle: var(--subtle);
   --color-hover: var(--hover);
+  --color-well: var(--well);
   --color-primary: var(--primary);
   --color-primary-fg: var(--primary-fg);
   --color-ok: var(--ok);
@@ -70,6 +86,20 @@
   --font-mono: var(--mono);
   --radius-input: 10px;
   --radius-frame: 12px;
+  --shadow-raised-xs: 0 0 0 0.5px var(--ring), var(--shadow-xs);
+  --shadow-raised-md: 0 0 0 0.5px var(--ring), var(--shadow-md);
+  --shadow-raised-lg: 0 0 0 0.5px var(--ring), var(--shadow-lg);
+}
+
+@layer utilities {
+  .ok-palette,
+  [data-slot="chart-tooltip-content"] {
+    @apply border-0 shadow-raised-md;
+  }
+
+  .ok-drawer.ok-mobile-menu {
+    @apply border-r-0;
+  }
 }
 
 @layer base {
