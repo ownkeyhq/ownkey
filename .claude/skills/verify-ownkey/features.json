@@ -1495,6 +1495,178 @@
       "seller": "full"
     },
     {
+      "id": "release-create",
+      "title": "Create a beta release without files",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Create release\"s]"
+        },
+        {
+          "wait": "role=dialog >> input[name=version][placeholder=\"2.0.1\"]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Version\"s]",
+          "value": "2.0.0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create release\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"This product already has version 2.0.0.\""
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Version\"s]",
+          "value": "9.9.0-beta.1"
+        },
+        {
+          "click": "role=dialog >> label:has-text(\"Not offered as an update\")"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Notes\"s]",
+          "value": "Verify catalog release"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create release\"s]"
+        },
+        {
+          "wait": "role=dialog >> button[aria-expanded=true]:has-text(\"9.9.0-beta.1\")"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"ownkey releases push publisher-bundle 9.9.0-beta.1 <file>\"",
+        "role=dialog >> text=\"Verify catalog release\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "release-move-channel",
+      "title": "Move the beta release to stable",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"2.1.0-beta.1\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Move to stable\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=button[name=\"Move to beta\"s]"
+        },
+        {
+          "reload": true
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"2.1.0-beta.1\"s]"
+        }
+      ],
+      "proof": "role=dialog >> tr:has-text(\"2.1.0-beta.1\") >> td:text-is(\"Stable\")",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "release-yank",
+      "title": "Yank a release after confirming",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"2.1.0-beta.1\"s]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Yank…\"s]"
+        },
+        {
+          "wait": "role=alertdialog >> text=/Installed sites stop getting 2.1.0-beta.1 as an update/"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Yank release\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "wait": "role=dialog >> text=/^Yanked on .*Sites are no longer offered it\\.$/"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> tr:has-text(\"2.1.0-beta.1\") >> text=\"Yanked\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "release-copy-link",
+      "title": "Copy a one-hour download link for a file",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
+        {
+          "click": "role=dialog >> li:has-text(\"publisher.zip\") >> role=button[name=\"Copy 1-hour link\"s] >> nth=0"
+        }
+      ],
+      "proof": "role=dialog >> text=\"Copied\" >> nth=0",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "releases-support-read-only",
+      "title": "Show release writes disabled to support",
+      "path": "/products?id=prd_verifybundle&tab=releases",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Create release\"s][disabled]",
+        "role=dialog >> role=button[name=\"Copy 1-hour link\"s][disabled] >> nth=0",
+        "role=dialog >> role=button[name=\"Yank…\"s][disabled]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "role": "support",
+      "seller": "full"
+    },
+    {
       "id": "products-empty",
       "title": "See the first-run product message",
       "path": "/products",

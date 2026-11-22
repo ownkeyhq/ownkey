@@ -44,7 +44,7 @@ export function ProductDrawer({
         ) : tab === "plans" ? (
           <ProductPlans product={product.data} />
         ) : (
-          <ProductReleases product={product.data.id} />
+          <ProductReleases product={product.data} />
         )
       ) : product.error ? (
         <LoadFailure error={product.error} retry={() => void product.refetch()} />
