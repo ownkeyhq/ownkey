@@ -679,3 +679,35 @@ it("renders the final notice for lifetime updates with a separate support date",
     text: expect.stringContaining("Support until: Jan 2, 2031"),
   });
 });
+
+it("sends cancellation when an earlier notice failed the same day", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const { license } = await seedLicense(world);
+  const today = runAt + day;
+  vi.setSystemTime(today);
+  await tick(today);
+  const [reminder] = await rows(world);
+  if (!reminder) throw new Error("missing catch-up reminder");
+  const sub = await subscribe(world, license);
+  await deliver({ emailId: reminder.id });
+  expect((await rows(world))[0]?.status).toBe("failed");
+
+  await deliverPolar(
+    world.connection,
+    event(
+      "subscription.canceled",
+      subscription(sub, {
+        modifiedAt: new Date(today).toISOString(),
+        periodEnd: paidUntil,
+        cancel: true,
+      }),
+    ),
+  );
+  const notice = (await rows(world)).find((row) => row.template === "subscription_canceled");
+  expect(notice?.status).toBe("queued");
+  if (!notice) throw new Error("missing cancellation notice");
+  await deliver({ emailId: notice.id });
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ subject: "Your subscription is canceled" });
+});

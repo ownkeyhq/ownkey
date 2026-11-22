@@ -187,8 +187,9 @@ function noticeInsert(
   const timestamp = now.toISOString();
   const occupied = sql`EXISTS (SELECT 1 FROM emails e
     WHERE e.seller_id = l.seller_id AND e.license_id = l.id
-      AND e.template IN (${noticeSql}) AND e.status <> 'skipped'
-      AND (e.created_at >= ${dayStart(now.getTime())} OR e.sent_at >= ${dayStart(now.getTime())}))`;
+      AND e.template IN (${noticeSql})
+      AND (e.sent_at >= ${dayStart(now.getTime())}
+        OR (e.status IN ('queued', 'sending') AND e.created_at >= ${dayStart(now.getTime())})))`;
   const cancellationKey = noticeKey("subscription_canceled", id, paidUntil);
   const legacyKey = noticeKey("renew_reminder", id, paidUntil);
   return statement(

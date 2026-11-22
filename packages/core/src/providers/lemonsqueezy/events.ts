@@ -227,7 +227,13 @@ export async function applyWebhook(
         : [];
     const cancellation =
       sub.status === "cancelled" || sub.cancelled
-        ? await cancellationNotice(ctx, connection.id, sub.id, isoOf(sub.updated_at))
+        ? await cancellationNotice(
+            ctx,
+            connection.id,
+            sub.id,
+            isoOf(sub.updated_at),
+            sub.status === "expired",
+          )
         : [];
     return [...planChange, ...cancellation, ...subscriptionRecords(s, sub, null)];
   }
