@@ -1101,6 +1101,400 @@
       "seller": "full"
     },
     {
+      "id": "product-create",
+      "title": "Create a product for the second brand and land on its plans",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products\\?id=prd_[^&]+&tab=overview$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create product\"s] >> nth=0"
+        },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Brand\"s]",
+          "value": "brd_verifyworkshop"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog tool"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Key prefix\"s]",
+          "value": "vct"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Installation instructions\"s]",
+          "value": "Run the installer, then sign in."
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create product\"s]"
+        },
+        {
+          "wait": "role=dialog[name=/^Verify catalog tool/] >> text=\"No plans yet\""
+        },
+        {
+          "reload": true
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Overview\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:has-text(\"Key prefix\")) >> text=\"VCT\"",
+        "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:has-text(\"Brand\")) >> text=\"Verification Workshop\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "product-create-duplicate-slug",
+      "title": "Keep the form and show a taken slug beside its field",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create product\"s] >> nth=0"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Publisher Bundle"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create product\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=/^Create product/] >> text=\"Another product uses this slug. Pick another.\"",
+        "role=dialog[name=/^Create product/] >> input[name=slug][aria-invalid=true]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "product-key-prefix-invalid",
+      "title": "Refuse a one-letter key prefix before sending it",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle$",
+      "steps": [
+        {
+          "click": "role=dialog >> div:has(> dt:has-text(\"Key prefix\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Key prefix\"s]",
+          "value": "v"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        }
+      ],
+      "proof": "role=dialog >> text=\"Use 2 to 8 capital letters or digits, starting with a letter.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "product-edit-instructions",
+      "title": "Edit installation instructions from the overview row",
+      "path": "/products?id=prd_verifythemes",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifythemes$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Not set. Buyers see the default text.\""
+        },
+        {
+          "click": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Installation instructions\"s]",
+          "value": "Upload the theme ZIP in Appearance → Themes."
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "wait": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> text=\"Upload the theme ZIP in Appearance → Themes.\""
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> div:has(> dt:has-text(\"Installation instructions\")) >> text=\"Upload the theme ZIP in Appearance → Themes.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "products-support-read-only",
+      "title": "Show product writes disabled to support",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> div:has(> dt:has-text(\"Name\")) >> role=button[name=\"Edit\"s][disabled]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "support",
+      "seller": "full"
+    },
+    {
+      "id": "plan-create-single",
+      "title": "Create a single plan and see its price",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog single"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "29"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog single\"))"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"$29.00\")",
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"Yearly\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "plan-create-bundle",
+      "title": "Create a bundle that grants a second product",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog bundle"
+        },
+        {
+          "click": "role=dialog >> label:has-text(\"One key for several products\")"
+        },
+        {
+          "click": "role=dialog >> role=checkbox[name=\"Publisher Bundle\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "99.00"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\"))"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> li:text-is(\"Publisher Bundle\")",
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> li:text-is(\"Layout Blocks\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "plan-create-lifetime",
+      "title": "Create a lifetime plan priced in yen",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog lifetime"
+        },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Billing unit\"s]",
+          "value": ""
+        },
+        {
+          "wait": "role=dialog >> text=\"Lifetime plans don't renew.\""
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Currency\"s]",
+          "value": "jpy"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "49.5"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Enter an amount such as 4900.\""
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "4900"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Create plan\"s]"
+        },
+        {
+          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\"))"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\")) >> dd:text-is(\"¥4,900\")",
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\")) >> dd:text-is(\"Lifetime\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "plan-price-note",
+      "title": "Warn that a price edit applies to new buyers only",
+      "path": "/products?id=prd_verifybundle&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> section:has(h2:text-is(\"Publisher Annual\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "hidden": "role=dialog >> text=\"Applies to new buyers. Existing licenses renew at their locked price.\""
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "49.999"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Enter an amount such as 49.00.\""
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Price\"s]",
+          "value": "139.00"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Applies to new buyers. Existing licenses renew at their locked price.\"",
+        "role=dialog >> role=checkbox[name=\"Studio Themes\"s][checked]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "plan-map-price",
+      "title": "Map a provider price to a plan",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        {
+          "click": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> role=button[name=\"Map price\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "verify-catalog-product"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider price ID\"s]",
+          "value": "verify-catalog-price"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Map price\"s]"
+        },
+        {
+          "wait": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\")"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\") >> text=\"EUR 19.00\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
       "id": "products-empty",
       "title": "See the first-run product message",
       "path": "/products",
@@ -1109,7 +1503,9 @@
       "steps": [],
       "proof": [
         "text=\"No products yet\"",
-        "text=\"Create products with the CLI or the API for now.\""
+        "text=\"A product belongs to a brand. Add a brand first.\"",
+        "main >> role=link[name=\"Add a brand\"s]",
+        "main >> role=button[name=\"Create product\"s][disabled]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
