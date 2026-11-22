@@ -20,6 +20,7 @@ it("shows the purchase action, key, instructions and recovery in reading order",
     ...license,
     url: purchaseUrl,
     bundle: false,
+    timedDownload: true,
     replyTo: "support@example.test",
   });
   expect(text).toBe(
@@ -59,6 +60,7 @@ it("shows bundle downloads and omits absent instructions and support contact", (
     installInstructions: " ",
     url: purchaseUrl,
     bundle: true,
+    timedDownload: true,
   });
   expect(text).toContain(`View downloads\n${purchaseUrl}`);
   expect(text).toContain("1. Download each product from the page the button opens.");
@@ -116,3 +118,14 @@ it.each([
     expect(mail.html).toContain(`>${label}</a>`);
   },
 );
+
+it("keeps a white brand name and action visible against the light plate", () => {
+  const { html } = loginLink({
+    ...brand,
+    primary: "#ffffff",
+    link: brand.accountUrl,
+    kind: "buyer",
+  });
+  expect(html).toMatch(/<td class="brand" style="[^"]*color:#0b0b0c">Studio &amp; Co<\/td>/);
+  expect(html).toContain('class="button-cell" bgcolor="#0b0b0c"');
+});

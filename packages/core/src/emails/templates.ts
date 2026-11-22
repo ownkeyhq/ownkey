@@ -95,7 +95,8 @@ function layout(input: EmailLayout): Rendered {
   const { brandName, recipient, accountUrl, replyTo, subject, title, lead, action, facts, reason } =
     input;
   const accent = accentColors(input.primary);
-  const light = accent ?? { accent: ink, text: "#ffffff" };
+  const light =
+    accent && contrastRatio(accent.accent, plate) >= 3 ? accent : { accent: ink, text: "#ffffff" };
   const dark =
     accent && contrastRatio(accent.accent, darkPlate) >= 3
       ? accent
@@ -178,12 +179,15 @@ export function licenseIssued(input: LicenseEmail): Rendered {
   });
 }
 
-export function purchaseReady(input: LicenseEmail & { url: string; bundle: boolean }): Rendered {
-  const { productName, key, url, bundle, accountUrl } = input;
+export function purchaseReady(
+  input: LicenseEmail & { url: string; bundle: boolean; timedDownload: boolean },
+): Rendered {
+  const { productName, key, url, bundle, accountUrl, timedDownload } = input;
   const subject = `${productName} is ready`;
   const accountLabel = accountUrl.replace(/^https:\/\//, "");
-  const downloadNote =
-    "The download link works for one hour. After that, sign in to your account at";
+  const downloadNote = timedDownload
+    ? "The download link works for one hour. After that, sign in to your account at"
+    : "Sign in to your account at";
   return layout({
     ...input,
     subject,
@@ -195,7 +199,9 @@ export function purchaseReady(input: LicenseEmail & { url: string; bundle: boole
       nextSteps(
         bundle
           ? "Download each product from the page the button opens."
-          : "Download the file with the button above.",
+          : timedDownload
+            ? "Download the file with the button above."
+            : "Open the purchase page with the button above.",
         input.installInstructions,
       ),
       {

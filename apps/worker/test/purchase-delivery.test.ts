@@ -492,6 +492,9 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
   expect((await consumeEmails([mail])).retryMessages).toHaveLength(1);
   const unavailable = mailLink(0);
   expect(unavailable.scope).not.toContain("~");
+  expect(unavailable.message.text).toContain("Open the purchase page with the button above.");
+  expect(unavailable.message.text).not.toContain("The download link works for one hour.");
+  expect(unavailable.message.html).not.toContain("The download link works for one hour.");
   expect((await inspect(unavailable.scope)).body.purchase).toMatchObject({
     state: "unavailable",
     download_url: null,
@@ -502,6 +505,7 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
   await consumeEmails([mail, mail]);
   expect(send).toHaveBeenCalledTimes(2);
   const ready = mailLink();
+  expect(ready.message.text).toContain("The download link works for one hour.");
   const { download_url: downloadUrl } = (await inspect(ready.scope)).body.purchase;
   expect((await SELF.fetch(downloadUrl, { method: "HEAD" })).status).toBe(200);
 

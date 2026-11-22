@@ -52,6 +52,7 @@ for (const { slug, brandName, productName, primary } of brands) {
       ...license,
       url: `https://${domain}/purchase/#ownkey_purchase=demo`,
       bundle: false,
+      timedDownload: true,
     }),
     "license-issued": licenseIssued(license),
     "buyer-login": loginLink({

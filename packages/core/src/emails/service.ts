@@ -5,7 +5,7 @@ import {
   hostedAccountUrl,
   purchaseAccountUrl,
 } from "../account/brand";
-import { purchaseEmailUrl } from "../account/purchase";
+import { purchaseEmailLink } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
@@ -153,7 +153,7 @@ async function render(
     if (destination !== null) {
       return purchaseReady({
         ...input,
-        url: await purchaseEmailUrl(ctx, brand, destination, license.license, license.planKind),
+        ...(await purchaseEmailLink(ctx, brand, destination, license.license, license.planKind)),
         bundle: license.planKind === "bundle",
       });
     }
