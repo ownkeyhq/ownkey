@@ -63,14 +63,26 @@ Keep the rollout held on read errors or ambiguous writer outcomes.
 
 ## Activate quotas and resume
 
-1. After both drain prerequisites pass, release the quota PR through the normal CI deployment.
-   Confirm additive migrations are applied and the expected quota Worker deploys to 100%.
-   Check the expected commit on both production origins and run the quota stage's read-only probes.
-2. Create the permanent `quota-required` fence while `paused` still exists. Remove `paused`
-   only after the fence put succeeds. The fence keeps the pause-only version closed even if
-   propagation leaves a request on that version or a request reaches admission late.
-3. Keep `quota-required` in place on subsequent releases. Check the deployed commit and controls
-   with `node --import tsx scripts/check-release-file-cutover.mjs resumed` and `SERIES_COMMIT` set to the quota merge commit.
+After both drain prerequisites pass, release the quota PR through the normal CI deployment.
+Confirm additive migrations are applied and the expected quota Worker deploys to 100%.
+Run the quota stage's read-only probes. Set `SERIES_COMMIT` to the quota merge commit and
+check that both origins serve it while the pause is still in place.
+
+```sh
+(
+  set -eu
+  : "${SERIES_COMMIT:?Set SERIES_COMMIT to the quota merge commit}"
+  for origin in https://api.ownkey.dev https://app.ownkey.dev; do
+    curl -fsS --max-time 10 "$origin/health" |
+      jq -e --arg commit "$SERIES_COMMIT" '.env == "production" and .commit == $commit and .release_file_write_gate == 1'
+  done
+)
+```
+
+After the checks pass, create `quota-required` while `paused` still exists. Keep the fence in
+place on subsequent releases. The fence keeps the pause-only version closed while requests reach
+that version during propagation or arrive late at admission. After removing `paused`, run
+`node --import tsx scripts/check-release-file-cutover.mjs resumed` with the same quota merge commit.
 
 ```sh
 printf '' | wr r2 object put "$marker/quota-required" --pipe --remote &&
