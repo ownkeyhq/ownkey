@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { log } from "@ownkey/core";
 import { expect, it, vi } from "vitest";
+import { issueSession, userSessionMs } from "../../../packages/core/src/auth/sessions";
 import { dashboard, keyInput, keyPath, keyRows, seedDashboardUser, signIn } from "./dashboard-keys";
 import { explore, type World } from "./explore";
 import type { Json } from "./helpers";
@@ -15,7 +16,15 @@ it("model: issuing and revoking keys uses only the current seller session and ro
     const verdict = await explore(async (): Promise<World> => {
       vi.setSystemTime(start);
       const user = await seedDashboardUser();
-      let cookie = await signIn(user);
+      const { token } = await issueSession(
+        env.DB,
+        "user",
+        user.sellerId,
+        user.userId,
+        userSessionMs,
+        new Date(),
+      );
+      let cookie = `ownkey_session=${token}`;
       let signedIn = true;
       let fresh = true;
       let admin = true;
