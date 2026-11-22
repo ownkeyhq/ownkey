@@ -6697,6 +6697,7 @@ export interface operations {
                             paid_until: string | null;
                             support_until: string | null;
                             activation_limit: number | null;
+                            site_exemption: boolean;
                             sites: {
                                 id: string;
                                 product_id: string;

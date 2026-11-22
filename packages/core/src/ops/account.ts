@@ -25,6 +25,7 @@ import {
   customerAccounts,
   customers,
   type emails,
+  historicalPaddleAdjustments,
   licenses,
   payments,
   plans,
@@ -102,6 +103,8 @@ const accountLicenseOut = z.object({
   paid_until: z.string().nullable().describe("null = lifetime"),
   support_until: z.string().nullable(),
   activation_limit: z.int().nullable(),
+  site_exemption: z.boolean(),
+
   sites: z.array(siteOut),
   devices: z.array(deviceOut),
   payments: z.array(accountPaymentOut),
@@ -202,12 +205,17 @@ function customerPayments(ctx: OpContext, owner: string, licenseIds: string[]) {
       amount: payments.amount,
       currency: payments.currency,
       provider: connections.provider,
-      refunded_amount: sql<number>`(
-        SELECT coalesce(sum(${refunds.amount}), 0)
-        FROM ${refunds}
-        WHERE ${refunds.paymentId} = ${payments.id}
-          AND ${refunds.sellerId} = ${payments.sellerId}
-          AND ${refunds.currency} = ${payments.currency}
+      refunded_amount: sql<number>`min(${payments.amount},
+        coalesce((SELECT sum(${refunds.amount})
+          FROM ${refunds}
+          WHERE ${refunds.paymentId} = ${payments.id}
+            AND ${refunds.sellerId} = ${payments.sellerId}
+            AND ${refunds.currency} = ${payments.currency}), 0)
+        + coalesce((SELECT sum(${historicalPaddleAdjustments.amount})
+          FROM ${historicalPaddleAdjustments}
+          WHERE ${historicalPaddleAdjustments.paymentId} = ${payments.id}
+            AND ${historicalPaddleAdjustments.sellerId} = ${payments.sellerId}
+            AND ${historicalPaddleAdjustments.currency} = ${payments.currency}), 0)
       )`.mapWith(Number),
     })
     .from(payments)
@@ -438,6 +446,7 @@ export const accountOps = [
           paid_until: license.paidUntil,
           support_until: license.supportUntil,
           activation_limit: license.activationLimit,
+          site_exemption: license.siteExemption,
           sites: sites
             .filter((s) => s.licenseId === license.id)
             .map((s) => ({

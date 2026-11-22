@@ -451,6 +451,9 @@ the logo and accent.
 
 `account.get` returns the buyer's licenses for that brand, including the latest downloadable
 release, subscription provider, payments tied to that license and customer, sites, and devices.
+Payment refund totals include live refunds and archived Paddle Classic adjustments. The account
+shows whether the license exempts local and staging sites and describes bundle limits per
+granted product.
 Sites and machine activations have separate deactivation operations. A device label uses a short
 suffix of its stored fingerprint hash when no name is recorded. Customer operations are available
 through REST, the SDK and the first-party browser gateway. The seller MCP transport omits them.

@@ -159,7 +159,15 @@ export function PurchaseView({
       <div className="section-stack">
         <p className="muted small">Thank you for your purchase</p>
         <h1 className="wrap">
-          {product.name} is ready. <span className="muted">Here is how to set it up.</span>
+          {available ? (
+            <>
+              {product.name} is ready. <span className="muted">Here is how to set it up.</span>
+            </>
+          ) : (
+            <>
+              Your purchase. <span className="muted">{product.name}.</span>
+            </>
+          )}
         </h1>
       </div>
       <ol className="list-card">

@@ -16277,6 +16277,9 @@
                               }
                             ]
                           },
+                          "site_exemption": {
+                            "type": "boolean"
+                          },
                           "sites": {
                             "type": "array",
                             "items": {
@@ -16608,6 +16611,7 @@
                           "paid_until",
                           "support_until",
                           "activation_limit",
+                          "site_exemption",
                           "sites",
                           "devices",
                           "payments",

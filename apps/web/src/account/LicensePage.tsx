@@ -55,8 +55,10 @@ export function LicensePage({
   const panelClose = useRef<HTMLButtonElement>(null);
   const panelTitle = useId();
   const alive = useRef(true);
-  const [hasDevices] = useState(license.devices.length > 0);
-  const [hasSites] = useState(license.sites.length > 0 || license.devices.length === 0);
+  const [initialDevices] = useState(license.devices.length > 0);
+  const [initialSites] = useState(license.sites.length > 0);
+  const hasDevices = initialDevices || license.devices.length > 0;
+  const hasSites = initialSites || license.sites.length > 0 || !hasDevices;
 
   useEffect(() => {
     alive.current = true;
@@ -95,7 +97,7 @@ export function LicensePage({
   const install = license.product.install_instructions?.trim()
     ? license.product.install_instructions
     : null;
-  const showDownload = license.status === "valid" && release !== null;
+  const showDownload = release !== null;
   const showManage = license.subscription?.manageable;
   const paymentPrimary = license.status !== "disabled" && state.updatePayment && showManage;
   const billingPrimary = state.renewPrimary || paymentPrimary;
@@ -160,7 +162,7 @@ export function LicensePage({
   }
 
   const menuItems = [
-    ...(showDownload
+    ...(showDownload && license.status === "valid"
       ? [
           {
             label: "All versions",
@@ -213,8 +215,7 @@ export function LicensePage({
             </div>
           </div>
           {bundle !== null
-            ? license.status === "valid" &&
-              bundle.length > 0 && (
+            ? bundle.length > 0 && (
                 <BundleDownloads
                   downloads={bundle}
                   heading="h3"

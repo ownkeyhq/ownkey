@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { HoldButton } from "../shared/HoldButton.tsx";
 import type { License } from "./api.ts";
-import { usageText } from "./license-state.ts";
+import { activationUsage, siteLabel, usageText } from "./license-state.ts";
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const kindLabel = { production: "", staging: "Staging, free", local: "Local, free" };
+const kindLabel = { production: "", staging: "Staging", local: "Local" };
 
 function checked(iso: string) {
   const days = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
@@ -30,18 +30,26 @@ export function Activations({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isSite = noun === "site";
-  const production = license.sites.filter((site) => site.kind === "production");
-  const free = license.sites.filter((site) => site.kind !== "production");
+  const { paidSites, devices, free } = activationUsage(license);
   const limit = license.activation_limit;
-  const used = production.length + license.devices.length;
+  const perProduct = license.bundle_downloads !== null;
+  const used = paidSites + devices;
   const showUsage = !sharedUsage || isSite;
-  const showFree = isSite && free.length > 0;
+  const showFree = isSite && free > 0;
   const rows = isSite
-    ? [...production, ...free].map((site) => ({
-        id: site.id,
-        label: URL.parse(site.site_url)?.host || site.site_url,
-        detail: [kindLabel[site.kind], checked(site.last_seen_at)].filter(Boolean).join(" · "),
-      }))
+    ? [...license.sites]
+        .sort(
+          (first, second) =>
+            Number(second.kind === "production") - Number(first.kind === "production"),
+        )
+        .map((site) => ({
+          id: site.id,
+          label: siteLabel(site.site_url),
+          detail:
+            site.kind === "production"
+              ? checked(site.last_seen_at)
+              : `${kindLabel[site.kind]}${license.site_exemption ? ", free" : ""} · ${checked(site.last_seen_at)}`,
+        }))
     : license.devices.map((device) => ({
         id: device.id,
         label: device.label,
@@ -51,7 +59,12 @@ export function Activations({
   const usage = usageText(
     used,
     limit,
-    sharedUsage ? "paid activation" : isSite && limit !== null ? "production site" : noun,
+    sharedUsage
+      ? "paid activation"
+      : isSite && license.site_exemption && limit !== null
+        ? "production site"
+        : noun,
+    perProduct,
     ", no limit",
   );
 
@@ -61,10 +74,10 @@ export function Activations({
       {(showUsage || showFree) && (
         <div className="spread small muted">
           {showUsage && <span>{usage}</span>}
-          {showFree && <span>{free.length} staging and local, free</span>}
+          {showFree && <span>{free} staging and local, free</span>}
         </div>
       )}
-      {showUsage && limit !== null && (
+      {showUsage && !perProduct && limit !== null && (
         <meter
           className="usage-meter"
           min={0}

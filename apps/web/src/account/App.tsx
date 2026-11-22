@@ -16,7 +16,7 @@ import { type Account, type AccountAccess, api } from "./api.ts";
 import { CheckoutView } from "./CheckoutView.tsx";
 import { type Brand, onParentMessage, type Page } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
-import { licenseState, usageText } from "./license-state.ts";
+import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { PurchaseView } from "./PurchaseView.tsx";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
@@ -750,9 +750,8 @@ function SignedIn({
             <ul className="list-card">
               {licenses.map((item) => {
                 const { status, term } = licenseState(item);
-                const sites = item.sites.filter((site) => site.kind === "production").length;
-                const devices = item.devices.length;
-                const noun = devices > 0 ? (sites > 0 ? "paid activation" : "device") : "site";
+                const { paidSites, devices } = activationUsage(item);
+                const noun = devices > 0 ? (paidSites > 0 ? "paid activation" : "device") : "site";
                 return (
                   <li className="list-row" key={item.id}>
                     <a
@@ -770,7 +769,12 @@ function SignedIn({
                         {status && (
                           <span className={`status status-${status.tone}`}>{status.label}</span>
                         )}
-                        {usageText(sites + devices, item.activation_limit, noun)}
+                        {usageText(
+                          paidSites + devices,
+                          item.activation_limit,
+                          noun,
+                          item.bundle_downloads !== null,
+                        )}
                       </span>
                       <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
                     </a>

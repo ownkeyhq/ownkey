@@ -184,9 +184,9 @@ and keys and versions use monospace.
 | Renews automatically | | Billing shows the date and known price. Download is primary. |
 | Canceled, more than 30 days | | Renewable licenses explain when to renew. Download is primary. |
 | Renewable, ends within 30 days | Ends in N days | Renew is primary. |
-| Past due | Payment failed | Show the retry date when known. Update payment method is primary when available. |
+| Past due | Payment failed | Update payment method is primary when available. |
 | Paused | | Billing shows the pause. Download is primary. |
-| Expired | Expired | Show the end date. Renew is primary when available. |
+| Expired | Expired | Show the end date. Renew is primary when available. Plans with lifetime download rights retain the latest download. |
 | Disabled | Disabled | Explain the known cause and provide support guidance. |
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 
