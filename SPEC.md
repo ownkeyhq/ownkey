@@ -476,8 +476,10 @@ each operation's input. It supplies the brand from the route. Allowed operations
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
 where the return URL is on the brand's registered storefront origin. This route uses the
-usual per-IP and per-email limits and replies `{"sent":true}`. Exchange limits attempts by
-code so buyers sharing a storefront proxy have independent limits.
+usual per-IP and per-email limits and replies `{"sent":true}`. When a proxy reaches its
+exchange rate limit, exchanges require an indexed check for a usable code before they can
+write a session. Invalid attempts on that proxy receive HTTP 429 `exchange_limited` while
+buyers with valid codes can still sign in.
 
 Exchange and status reply
 `{"ok":true,"session_id":"ses_…"}`. The session ID identifies the session for logout and grants

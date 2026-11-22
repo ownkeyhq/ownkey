@@ -320,6 +320,10 @@ it("keeps direct sign-in request limits separate from the cookie exchange", asyn
   expect(
     (await gateway({ email: buyer, return_url: `${site}/account/` }, { signIn: true })).status,
   ).toBe(429);
+  const guessed = await operation("browserSession.exchange", { code: `okc_${"0".repeat(32)}` });
+  expect(guessed.status).toBe(429);
+  expect(await guessed.json()).toMatchObject({ error: { code: "exchange_limited" } });
+  expect(guessed.headers.has("set-cookie")).toBe(false);
   await cookieOf(await operation("browserSession.exchange", { code: token }));
   expect(mail).toHaveLength(1);
 });

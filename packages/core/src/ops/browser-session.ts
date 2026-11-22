@@ -31,17 +31,17 @@ const sessionOps = [
     output: established,
     http: { method: "POST", path: `${route}/exchange` },
     handler: async (ctx: BrowserContext, input) => {
-      if (!(await ctx.rateLimit("key", `browser-exchange:${input.code}`))) {
-        throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
-      }
+      const limited = !(await ctx.rateLimit("ip", `browser-exchange:${ctx.clientIp ?? "unknown"}`));
       const session = await exchangeBrowserCode(
         ctx.d1,
         ctx.browserAudience,
         input.code,
         ctx.browserToken,
         ctx.now(),
+        limited,
       );
       if (session === null) {
+        if (limited) throw new Refusal("exchange_limited", "Too many attempts", 429);
         throw new Refusal(
           "invalid_code",
           "This sign-in link is used or expired; ask for a new one",

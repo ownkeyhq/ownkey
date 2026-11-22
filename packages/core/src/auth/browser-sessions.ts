@@ -31,14 +31,25 @@ export async function exchangeBrowserCode(
   code: string,
   previousToken: string | null,
   now: Date,
+  requirePendingCode: boolean,
 ): Promise<{ token: string; id: string } | null> {
   if (!isSignInCode(code)) return null;
   const at = now.toISOString();
+  const codeHash = await sessionDigest(code, browserAudienceParts(audience));
+  const pendingCode = `hash = ? AND seller_id = ? AND kind = 'signin_code' AND used_at IS NULL
+    AND expires_at > ? AND substr(subject_id, 1, 4) = 'cus_'`;
+  const codeParams = [codeHash, audience.sellerId, at];
+  if (requirePendingCode) {
+    const pending = await d1
+      .prepare(`SELECT 1 FROM sessions WHERE ${pendingCode}`)
+      .bind(...codeParams)
+      .first();
+    if (pending === null) return null;
+  }
   const token = newToken("okb_");
   const id = newId("ses");
-  const [hash, codeHash, previousHash] = await Promise.all([
+  const [hash, previousHash] = await Promise.all([
     browserHash(token, audience),
-    sessionDigest(code, browserAudienceParts(audience)),
     browserHash(previousToken, audience),
   ]);
   const [inserted] = await d1.batch([
@@ -46,10 +57,9 @@ export async function exchangeBrowserCode(
       .prepare(
         `INSERT INTO sessions (id, seller_id, kind, subject_id, hash, expires_at, created_at, updated_at)
          SELECT ?, seller_id, 'browser_customer', subject_id, ?, ?, ?, ? FROM sessions
-         WHERE hash = ? AND seller_id = ? AND kind = 'signin_code' AND used_at IS NULL
-           AND expires_at > ? AND substr(subject_id, 1, 4) = 'cus_'`,
+         WHERE ${pendingCode}`,
       )
-      .bind(id, hash, browserExpiry(now), at, at, codeHash, audience.sellerId, at),
+      .bind(id, hash, browserExpiry(now), at, at, ...codeParams),
     d1
       .prepare(
         `UPDATE sessions SET used_at = ?, updated_at = ?

@@ -115,7 +115,14 @@ export function App({ page }: { page: Page }) {
             const sessionId = await api.exchangeBrowser(browserOrigin, code);
             return { kind: "browser", parentOrigin: browserOrigin, sessionId };
           } catch (error) {
-            if (!(error instanceof ApiError && error.code === "invalid_code")) throw error;
+            if (
+              !(
+                error instanceof ApiError &&
+                (error.code === "invalid_code" || error.code === "exchange_limited")
+              )
+            ) {
+              throw error;
+            }
           }
         }
         return { kind: "bearer", token: (await api.createSession(code)).token };
