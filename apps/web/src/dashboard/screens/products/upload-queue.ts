@@ -113,8 +113,8 @@ export function validateUploadFiles(files: QueuedFile[], assets: Asset[], planId
         size:
           file.size === 0
             ? "This file is empty."
-            : file.size > 100_000_000
-              ? "This file is over 100 MB."
+            : file.size > 5_000_000_000
+              ? "This file is over 5 GB."
               : undefined,
         plans: picked ? planError(picked, planIds) : undefined,
         replacement:

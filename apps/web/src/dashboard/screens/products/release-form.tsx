@@ -1,3 +1,4 @@
+import { releaseTransferUrl } from "@ownkey/sdk";
 import { useBlocker } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
@@ -18,6 +19,7 @@ import {
 import { handleError, queryClient, useOp, useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { fileSha256 } from "./file-sha256.ts";
 import { formatBytes } from "./format-bytes.ts";
 import {
   canRecoverRelease,
@@ -56,26 +58,68 @@ function refreshReleases() {
   });
 }
 
+async function transferFile(
+  transfer: NonNullable<Output<"releases.prepareUpload">["transfer"]>,
+  file: File,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+) {
+  signal.throwIfAborted();
+  const xhr = new XMLHttpRequest();
+  const abort = () => xhr.abort();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      xhr.open("PUT", releaseTransferUrl(transfer.url));
+      for (const [name, value] of Object.entries(transfer.headers))
+        xhr.setRequestHeader(name, value);
+      xhr.upload.onprogress = ({ loaded }) => onProgress(loaded);
+      xhr.onload = () => {
+        if ((xhr.status >= 200 && xhr.status < 300) || xhr.status === 412) resolve();
+        else reject(new ApiError(xhr.status, "transfer_failed", "R2 refused the file transfer."));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "network", ""));
+      xhr.onabort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      xhr.send(file);
+    });
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 async function sendFile(
   product: string,
   release: UploadRelease,
   file: QueuedFile,
   replaces: string | undefined,
+  requests: Map<string, string>,
   signal: AbortSignal,
   onProgress: (loaded: number) => void,
 ) {
+  const input = {
+    release: release.id,
+    filename: file.name,
+    ...(file.planIds ? { plan_ids: file.planIds } : {}),
+    ...(replaces ? { replaces } : {}),
+  };
+  const direct = file.file.size > 100_000_000;
   try {
-    await upload(
-      "releases.addAsset",
-      {
-        release: release.id,
-        filename: file.name,
-        ...(file.planIds ? { plan_ids: file.planIds } : {}),
-        ...(replaces ? { replaces } : {}),
-      },
-      file.file,
-      { signal, onProgress },
-    );
+    if (direct) {
+      const key = JSON.stringify([file.id, input]);
+      const requestId = requests.get(key) ?? crypto.randomUUID();
+      requests.set(key, requestId);
+      const { asset_id, transfer } = await op("releases.prepareUpload", {
+        ...input,
+        size: file.file.size,
+        sha256: await fileSha256(file.file, signal),
+        request_id: requestId,
+      });
+      if (transfer) await transferFile(transfer, file.file, signal, onProgress);
+      signal.throwIfAborted();
+      await op("releases.confirmUpload", { release: release.id, asset: asset_id });
+    } else {
+      await upload("releases.addAsset", input, file.file, { signal, onProgress });
+    }
   } catch (error) {
     if (
       !signal.aborted &&
@@ -88,7 +132,7 @@ async function sendFile(
       return failedUpload(file.status, errorText(error), "not_stored");
     }
     const retried = file.status.state === "failed" || file.status.state === "canceled";
-    if (!retried || !(error instanceof ApiError) || error.status !== 409) throw error;
+    if (direct || !retried || !(error instanceof ApiError) || error.status !== 409) throw error;
     signal.throwIfAborted();
     const { releases } = await op("releases.list", { product });
     signal.throwIfAborted();
@@ -96,11 +140,7 @@ async function sendFile(
       .find(({ id }) => id === release.id)
       ?.assets.find(({ filename }) => filename === file.name);
     if (asset) {
-      const hash = await crypto.subtle.digest("SHA-256", await file.file.arrayBuffer());
-      signal.throwIfAborted();
-      const sha256 = Array.from(new Uint8Array(hash), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-      ).join("");
+      const sha256 = await fileSha256(file.file, signal);
       if (sha256 === asset.sha256) {
         if (matchesUploadSettings(asset, file.planIds, replaces ?? null)) return;
         return {
@@ -151,6 +191,7 @@ export function ReleaseForm({
   const [loaded, setLoaded] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const fileId = useRef(0);
+  const requests = useRef(new Map<string, string>());
   const active = useRef<AbortController | null>(null);
   const unconfirmedVersions = useRef(new Set<string>());
   const needsRefresh = useRef(false);
@@ -317,6 +358,7 @@ export function ReleaseForm({
                 step.release,
                 file,
                 targets.get(file.replacement),
+                requests.current,
                 signal,
                 setLoaded,
               );
@@ -348,7 +390,22 @@ export function ReleaseForm({
           }
           case "move": {
             update({ ...current, phase: "moving" });
-            const moved = await move.mutateAsync({ release: step.release.id, channel: "stable" });
+            let moved: Release;
+            if (current.files.some(({ file }) => file.size > 100_000_000)) {
+              const { releases } = await op("releases.list", { product });
+              signal.throwIfAborted();
+              const stored = releases.find(({ id }) => id === step.release.id)?.assets ?? [];
+              const expected = current.files.map(
+                ({ name }) => stored.find(({ filename }) => filename === name)?.id,
+              );
+              const ids = expected.filter((id) => id !== undefined);
+              if (ids.length !== expected.length) {
+                throw new Error("Every expected file must be confirmed before publishing.");
+              }
+              moved = await op("releases.publish", { release: step.release.id, assets: ids });
+            } else {
+              moved = await move.mutateAsync({ release: step.release.id, channel: "stable" });
+            }
             markReleaseChanged();
             if (signal.aborted) return;
             update({ ...current, release: moved });

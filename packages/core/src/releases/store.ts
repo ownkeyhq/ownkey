@@ -13,7 +13,7 @@ import {
   reserveStorage,
 } from "./quota";
 
-async function digestOf(stream: ReadableStream<Uint8Array>): Promise<string> {
+export async function digestOf(stream: ReadableStream<Uint8Array>): Promise<string> {
   const digest = new crypto.DigestStream("SHA-256");
   await stream.pipeTo(digest);
   return toHex(await digest.digest);

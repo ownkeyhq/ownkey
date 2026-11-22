@@ -1,4 +1,4 @@
-import { createClient, type JsonSchema, OwnkeyError } from "@ownkey/sdk";
+import { createClient, type JsonSchema, OwnkeyError, putReleaseFile } from "@ownkey/sdk";
 import { input, type Parsed, UsageError } from "./args.ts";
 import { clientFor, defaultUrl, Failure, type Io, print } from "./context.ts";
 
@@ -21,7 +21,15 @@ function positionals(parsed: Parsed, names: string[]): string[] {
 }
 
 async function sha256(io: Io, path: string): Promise<string> {
-  const { stream } = await io.openFile(path);
+  if (io.hashFile) return io.hashFile(path);
+  const { stream, size } = await io.openFile(path);
+  if (size > 100_000_000) {
+    await stream.cancel();
+    throw new Failure(
+      "sha256_unavailable",
+      "A streaming SHA-256 implementation is required for this file",
+    );
+  }
   const chunks: Uint8Array[] = [];
   let length = 0;
   for await (const chunk of stream) {
@@ -36,6 +44,17 @@ async function sha256(io: Io, path: string): Promise<string> {
   }
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function uploadRequestId(input: object): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(input)),
+  );
+  const hex = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 const login: Command = {
@@ -102,16 +121,23 @@ const push: Command = {
       }
     }
     const { stream, size } = await io.openFile(file);
-    const asset = await client.call(
-      "releases.addAsset",
-      {
-        release: release.id,
-        filename: flags.filename ?? (file.split(/[\\/]/).pop() as string),
-        ...(flags.plan_ids ? { plan_ids: flags.plan_ids } : {}),
-        ...(flags.replaces ? { replaces: flags.replaces } : {}),
-      },
-      { body: stream, length: size },
-    );
+    const settings = {
+      release: release.id,
+      filename: flags.filename ?? (file.split(/[\\/]/).pop() as string),
+      ...(flags.plan_ids ? { plan_ids: flags.plan_ids } : {}),
+      ...(flags.replaces ? { replaces: flags.replaces } : {}),
+    };
+    const upload = { body: stream, length: size };
+    const asset = await (async () => {
+      if (size <= 100_000_000) return client.call("releases.addAsset", settings, upload);
+      const intent = { ...settings, size, sha256: local };
+      const grant = await client.call("releases.prepareUpload", {
+        ...intent,
+        request_id: await uploadRequestId(intent),
+      });
+      if (grant.transfer) await putReleaseFile(grant.transfer, upload, io.fetch);
+      return client.call("releases.confirmUpload", { release: release.id, asset: grant.asset_id });
+    })().finally(() => stream.cancel().catch(() => {}));
     if (asset.sha256 !== local) {
       throw new Failure(
         "sha256_mismatch",

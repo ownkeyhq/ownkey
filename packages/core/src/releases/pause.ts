@@ -5,6 +5,10 @@ const pauseKey = "_ops/release-file-writes/paused";
 const legacyBlockKey = "_ops/release-file-writes/quota-required";
 const writerPrefix = "_ops/release-file-writes/active/";
 
+export function directWriterKey(key: string): string | null {
+  return key.split("/")[1] === "direct-assets" ? `${writerPrefix}${key}` : null;
+}
+
 function paused(): Refusal {
   return new Refusal("release_uploads_paused", "Release file writes are paused. Retry later.", 503);
 }

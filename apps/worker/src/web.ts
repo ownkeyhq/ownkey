@@ -19,7 +19,15 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { mountBrowserSession } from "./browser-session";
-import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
+import {
+  type AppEnv,
+  directUploadSigner,
+  mailOf,
+  opContext,
+  rateLimit,
+  refusal,
+  signupEnabled,
+} from "./context";
 import { mountRest } from "./rest";
 import { queryInput, uploadOf } from "./upload";
 
@@ -40,6 +48,11 @@ function onApi(c: Context<AppEnv>): boolean {
 
 function json(value: unknown): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
+function directUploadHost(env: AppEnv["Bindings"]) {
+  const signer = directUploadSigner(env);
+  return signer ? `https://${signer.account}.r2.cloudflarestorage.com` : null;
 }
 
 async function page(
@@ -64,7 +77,9 @@ async function page(
         `script-src 'self'${extraScript}`,
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' https: data:",
-        "connect-src 'self'",
+        ["connect-src", "'self'", file === "/dashboard.html" ? directUploadHost(c.env) : null]
+          .filter(Boolean)
+          .join(" "),
         "base-uri 'none'",
         "form-action 'self'",
         `frame-ancestors ${frameAncestors}`,
