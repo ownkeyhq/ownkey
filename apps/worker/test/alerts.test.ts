@@ -1,5 +1,6 @@
 import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { backupCron } from "../src/backup";
 import worker from "../src/index";
 
 const minute = 60_000;
@@ -168,6 +169,103 @@ describe("operational alert job", () => {
     expect(send.mock.calls.map(([message]) => (message as EmailMessageBuilder).text)).toEqual([
       "Found 1 failed provider event. Review Events in Ownkey.",
     ]);
+  });
+
+  it.each(["schedule", "errored", "terminated"] as const)(
+    "groups daily backup %s failures in the reconciliation cron",
+    async (failure) => {
+      const planned = new Date("2026-11-20T03:05:00Z").getTime();
+      const tick = planned + 5 * minute;
+      const send = sender();
+      const testEnv = { ...bindings(send), D1_BACKUP_MODE: "synthetic" };
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      if (failure === "schedule") {
+        vi.spyOn(env.D1_BACKUP_WORKFLOW, "createBatch").mockRejectedValue(new Error(privateData));
+        await expect(
+          worker.scheduled({ cron: backupCron, scheduledTime: planned, noRetry() {} }, testEnv),
+        ).rejects.toThrow("D1 backup scheduling failed");
+        await run(testEnv, Date.now() + minute);
+        await run(testEnv, Date.now() + 61 * minute);
+      } else {
+        const status = vi
+          .fn<WorkflowInstance["status"]>()
+          .mockResolvedValueOnce({ status: "running" })
+          .mockResolvedValue({ status: failure, error: { name: "Error", message: privateData } });
+        const get = vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockImplementation(async (id) => {
+          if (id !== "d1-backup-2026-11-20") throw new Error("Unexpected instance ID");
+          return { status } as unknown as WorkflowInstance;
+        });
+        await run(testEnv, tick);
+        expect(send).not.toHaveBeenCalled();
+        await Promise.all([run(testEnv, tick + minute), run(testEnv, tick + minute)]);
+        await run(testEnv, tick + 62 * minute);
+        expect(get).toHaveBeenCalledWith("d1-backup-2026-11-20");
+      }
+      expect(send).toHaveBeenCalledExactlyOnceWith({
+        to,
+        from,
+        subject: "Ownkey staging alert",
+        text: "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.",
+      });
+      expect(JSON.stringify([send.mock.calls, errors.mock.calls])).not.toContain(privateData);
+    },
+  );
+
+  it("alerts on a missed backup after the deployed schedule has had time to run", async () => {
+    const planned = new Date("2026-11-20T03:05:00Z").getTime();
+    const send = sender();
+    const testEnv = {
+      ...bindings(send),
+      D1_BACKUP_MODE: "synthetic",
+      D1_BACKUP_VERSION: { id: "synthetic", tag: "", timestamp: "2026-11-20T02:30:00Z" },
+    };
+    vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockRejectedValue(new Error("instance.not_found"));
+
+    await run(testEnv, planned + 5 * minute);
+    await run(
+      {
+        ...testEnv,
+        D1_BACKUP_VERSION: { id: "new-release", tag: "", timestamp: "2026-11-20T03:00:00Z" },
+      },
+      planned + 25 * minute,
+    );
+    expect(send).not.toHaveBeenCalled();
+    await run(testEnv, planned + 25 * minute);
+    await run(testEnv, planned + 90 * minute);
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      to,
+      from,
+      subject: "Ownkey staging alert",
+      text: "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.",
+    });
+  });
+
+  it("keeps a scheduled backup due when the Worker deploys again after the scheduled time", async () => {
+    const planned = new Date("2026-11-20T03:05:00Z").getTime();
+    const send = sender();
+    const testEnv = { ...bindings(send), D1_BACKUP_MODE: "synthetic" };
+    vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockRejectedValue(new Error("instance.not_found"));
+
+    await run(
+      {
+        ...testEnv,
+        D1_BACKUP_VERSION: { id: "old-release", tag: "", timestamp: "2026-11-20T02:30:00Z" },
+      },
+      planned - 5 * minute,
+    );
+    expect(send).not.toHaveBeenCalled();
+    const replacement = {
+      ...testEnv,
+      D1_BACKUP_VERSION: { id: "new-release", tag: "", timestamp: "2026-11-20T03:12:00Z" },
+    };
+    await run(replacement, planned + 25 * minute);
+    await run(replacement, planned + 90 * minute);
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      to,
+      from,
+      subject: "Ownkey staging alert",
+      text: "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.",
+    });
   });
 
   it("alerts on an email DLQ arrival after acknowledgement empties the queue", async () => {

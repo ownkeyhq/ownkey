@@ -17,6 +17,9 @@ const config = JSON.parse(raw) as Block & { env: Record<string, Block> };
 function withoutDatabaseIds(block: Block): Record<string, unknown> {
   return {
     ...block,
+    vars: Object.fromEntries(
+      Object.entries(block.vars ?? {}).filter(([name]) => name !== "D1_BACKUP_DATABASE_ID"),
+    ),
     d1_databases: block.d1_databases?.map(({ database_id: _, ...rest }) => rest),
     ratelimits: block.ratelimits?.map(({ namespace_id: _, ...rest }) => rest),
   };
@@ -46,6 +49,28 @@ describe("wrangler config", () => {
       .replaceAll("app-staging.", "app.")
       .replaceAll("staging", "production");
     expect(withoutDatabaseIds(config.env.production as Block)).toEqual(JSON.parse(staging));
+  });
+
+  it.each(["staging", "production"])("ships dormant backup wiring for %s", (env) => {
+    const block = config.env[env] as Block;
+    expect(block.vars?.D1_BACKUP_MODE).toBe("off");
+    expect(block.vars?.D1_BACKUP_DATABASE_ID).toBe(
+      block.d1_databases?.find(({ binding }) => binding === "DB")?.database_id,
+    );
+    expect(block.triggers).toEqual({ crons: ["*/10 * * * *"] });
+    expect(block.version_metadata).toEqual({ binding: "D1_BACKUP_VERSION" });
+    expect(block.r2_buckets).toContainEqual({
+      binding: "D1_BACKUPS",
+      bucket_name: `ownkey-backups-${env}`,
+    });
+    expect(block.workflows).toEqual([
+      {
+        binding: "D1_BACKUP_WORKFLOW",
+        name: `ownkey-d1-backup-${env}`,
+        class_name: "D1BackupWorkflow",
+        concurrency: { limit: 1 },
+      },
+    ]);
   });
 
   it.each(["staging", "production"])(
