@@ -1,0 +1,69 @@
+---
+name: verify-ownkey
+description: Run the local Ownkey Worker and verify the seller dashboard in Chrome with synthetic data. Use for dashboard changes, screenshots, and checks across seller roles, color schemes, and viewport widths.
+---
+
+Run commands from the checkout root with `node .claude/skills/verify-ownkey/verify.mjs`.
+
+| Command | Behavior |
+| --- | --- |
+| `serve --port P` | Runs the local Worker in the foreground for `.claude/worktree.json`. Use Ctrl+C to stop it. |
+| `start` | Starts the Worker in the background or reports that it reused one from this checkout. |
+| `doctor` | Checks the install, Worker, browser prerequisites, and saved full-owner session. Run `seed` to establish the session on a fresh checkout. |
+| `seed` | Inserts or refreshes the synthetic fixtures and checks the current dashboard's read operations through the Worker. |
+| `signin --seller full\|empty --role owner\|support` | Prints a one-time local dashboard sign-in link, usable for 15 minutes. The empty seller has an owner. |
+| `shot --path '/path?query' --out /tmp/page.png` | Saves a full-page screenshot. Repeat `--click <selector>` to interact with the page first. Also accepts `--seller full\|empty`. |
+| `list [--affected <base>]` | Lists features, optionally scoped to changes since the base. Unmapped changed files appear on standard error. |
+| `check <id>...\|--all [--out <dir>] [--block <url glob>]` | Walks each feature, checks the URL and visible proof, and saves screenshots. Blocks matching requests when asked. |
+| `map` | Checks route coverage and verifies that each feature's code globs match files. |
+| `stop` | Stops the background process started by `start` and waits for its listener to close. A reused foreground server stays running. |
+
+For a new checkout, run `pnpm install`, then `start`, `seed`, `doctor`, and `check --all`.
+Run `stop` when the verification is finished. `check` and `shot` also start the Worker if needed
+and rebuild dashboard assets when reusing it, so the browser sees worktree edits. Pass
+`--width <px>`, `--theme light|dark`, or `--role owner|support` to either browser command.
+The default is 1280px, light, and owner. The old dashboard uses hash navigation, so
+`shot --path '/#/customers/cus_verify01'` opens the seeded customer with 50 sites.
+
+The CLI uses the installed Google Chrome binary at
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver
+with `npm i --prefix ~/.cache/ownkey-verify playwright-core` or set `OWNKEY_PLAYWRIGHT` to the
+absolute path of an existing `playwright-core` package directory. The CLI stores separate browser
+sessions by seller and role in an OS temp directory keyed by checkout and port. It exchanges a
+synthetic sign-in code through the real dashboard and renews a saved session after `/app/me`
+returns 401. No email is needed.
+
+The port comes from `--port`, `OWNKEY_PORT`, the `web` entry of `.claude/launch.json`, or 3700,
+in that order. `serve` builds `@ownkey/web`, applies local staging D1 migrations, and runs
+`wrangler dev --env staging --local` from `apps/worker`. The local app and API use
+`http://app.localhost:<port>` and `http://api.localhost:<port>`. Signing up is disabled. Wrangler
+stores local D1, R2, and queue data in the checkout's ignored `apps/worker/.wrangler/`. When
+`apps/worker/.dev.vars` is absent, the CLI creates it with random local credentials. Each checkout
+has its own ports and data. The background Worker log is in the verification temp directory.
+
+## Seed
+
+- `full` has `owner@example.test`, `admin@example.test`, and `support@example.test`, two brands,
+  and active Polar, Paddle Classic and EDD connections plus a legacy Lemon Squeezy connection.
+  One brand has a long name, a synthetic logo URL, a primary color, and an inclusive-tax warning.
+- The three products include Publisher Bundle, whose annual plan grants the other two, and Studio
+  Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
+  beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
+  metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
+- The 40 customers include a 254-character email, a 120-character name, and customers with no
+  licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
+  a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
+  emails. Other licenses represent past-due, expired, disabled, and lifetime cases.
+- Activity includes one processed, two failed, and one pending provider event, and two open
+  match items and one resolved item with candidate licenses.
+- `empty` has an owner, `new@example.test`, and no business data. Use it to check first-run screens.
+
+Fixtures upsert fixed ids in local D1. Re-running `seed` refreshes the fixture rows and keeps
+saved sessions. The read checks exercise dashboard POST operations as the full owner.
+
+## Feature map
+
+Update `features.json` in the same change that adds, moves, or removes a reachable dashboard
+surface. Use selectors that prove the resulting view or action and include the data layer in
+each feature's `code` globs. If `list --affected` prints `unmapped`, run `check --all`.
+Extend the CLI when verification needs a new command.

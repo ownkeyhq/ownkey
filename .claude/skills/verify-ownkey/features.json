@@ -1,0 +1,450 @@
+{
+  "routeSource": "apps/web/src/dashboard/App.tsx",
+  "routes": ["/", "/signup", "/signup/confirm"],
+  "omit": {
+    "/signup": "Seller signup is disabled in the local harness.",
+    "/signup/confirm": "Seller signup is disabled in the local harness."
+  },
+  "shared": [
+    "apps/web/src/shared/**",
+    "apps/web/package.json",
+    "apps/web/vite.config.ts",
+    "apps/web/dashboard.html",
+    "apps/worker/src/web.ts",
+    "apps/web/src/dashboard/App.tsx",
+    "apps/web/src/dashboard/api.ts",
+    "apps/web/src/dashboard/ui.tsx",
+    "apps/web/src/dashboard/dashboard.css",
+    "apps/web/src/dashboard/main.tsx",
+    "packages/embed/**",
+    "packages/core/src/db/**",
+    "apps/worker/migrations/**"
+  ],
+  "features": [
+    {
+      "id": "sign-in",
+      "title": "Signed-out dashboard",
+      "path": "/",
+      "route": "/",
+      "url": "^/$",
+      "steps": [],
+      "proof": "role=textbox[name=\"Email\"s]",
+      "code": ["apps/web/src/dashboard/App.tsx", "packages/core/src/auth/**"],
+      "session": false
+    },
+    {
+      "id": "customers",
+      "title": "Customers",
+      "path": "/",
+      "route": "/",
+      "url": "^/$",
+      "steps": [],
+      "proof": "role=link[name=\"buyer@example.test\"s]",
+      "code": ["apps/web/src/dashboard/pages/Customers.tsx", "packages/core/src/ops/customers.ts"]
+    },
+    {
+      "id": "customers-empty",
+      "title": "New seller with no customers",
+      "path": "/",
+      "route": "/",
+      "url": "^/$",
+      "steps": [],
+      "proof": "text=\"No customers yet. They appear after an import or a first purchase.\"",
+      "code": ["apps/web/src/dashboard/pages/Customers.tsx", "packages/core/src/ops/customers.ts"],
+      "seller": "empty",
+      "role": "owner"
+    },
+    {
+      "id": "customer-email-search",
+      "title": "Find a customer by email",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers\\?q=buyer%40example\\.test$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "buyer@example.test"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "tbody tr:only-child >> role=link[name=\"buyer@example.test\"s]",
+      "code": ["apps/web/src/dashboard/pages/Customers.tsx", "packages/core/src/ops/customers.ts"]
+    },
+    {
+      "id": "customer-key-search",
+      "title": "Find a customer by license key",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers\\?q=VERIFY-DEMO-01$",
+      "steps": [
+        {
+          "fill": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "VERIFY-DEMO-01"
+        },
+        {
+          "press": "role=searchbox[name=\"Search by email or license key\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "tbody tr:only-child >> role=link[name=\"buyer@example.test\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Customers.tsx",
+        "packages/core/src/ops/customers.ts",
+        "packages/core/src/ops/licenses.ts"
+      ]
+    },
+    {
+      "id": "customer-detail",
+      "title": "Customer details and license data",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers/cus_verify01$",
+      "steps": [
+        {
+          "click": "role=link[name=\"buyer@example.test\"s]"
+        }
+      ],
+      "proof": [
+        "role=heading[name=\"buyer@example.test\"s]",
+        "role=cell[name=\"https://site-50.example.test\"s]",
+        "section[aria-label=\"Payments\"] table",
+        "section[aria-label=\"Emails\"] table"
+      ],
+      "code": [
+        "apps/web/src/dashboard/pages/Customers.tsx",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/pages/CustomerCard.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/licenses/**"
+      ]
+    },
+    {
+      "id": "customer-without-licenses",
+      "title": "Customer with no licenses",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers/cus_verify04$",
+      "steps": [
+        {
+          "click": "role=link[name=\"no-licenses@example.test\"s]"
+        }
+      ],
+      "proof": "text=\"No licenses for this customer.\"",
+      "code": [
+        "apps/web/src/dashboard/pages/Customers.tsx",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/pages/CustomerCard.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/licenses/**"
+      ]
+    },
+    {
+      "id": "customer-license-details",
+      "title": "Open a collapsed license",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers/cus_verify05$",
+      "steps": [
+        {
+          "click": "role=link[name=\"many-licenses@example.test\"s]"
+        },
+        {
+          "click": "summary >> text=\"VERIFY-MANY-1\""
+        }
+      ],
+      "proof": "details[open]:has(summary:has-text(\"VERIFY-MANY-1\")) >> role=heading[name=\"Periods\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Customers.tsx",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/pages/CustomerCard.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/licenses/**"
+      ]
+    },
+    {
+      "id": "customer-send-sign-in",
+      "title": "Open the send sign-in form",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/customers/cus_verify01$",
+      "steps": [
+        {
+          "click": "role=link[name=\"buyer@example.test\"s]"
+        },
+        {
+          "click": "role=button[name=\"Send sign-in link\"s]"
+        }
+      ],
+      "proof": "role=button[name=\"Send link\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Customers.tsx",
+        "packages/core/src/ops/customers.ts",
+        "apps/web/src/dashboard/pages/CustomerCard.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/checkouts.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/licenses/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "products",
+      "title": "Products",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/products$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Products\"s]"
+        }
+      ],
+      "proof": "role=link[name=\"Publisher Bundle\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Products.tsx",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts"
+      ]
+    },
+    {
+      "id": "product-detail",
+      "title": "Bundle plans and releases",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/products/prd_verifybundle$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Products\"s]"
+        },
+        {
+          "click": "role=link[name=\"Publisher Bundle\"s]"
+        }
+      ],
+      "proof": ["role=cell[name=\"Publisher Annual\"s]", "role=cell[name=\"2.1.0-beta.1\"s]"],
+      "code": [
+        "apps/web/src/dashboard/pages/Products.tsx",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts"
+      ]
+    },
+    {
+      "id": "product-without-plans",
+      "title": "Product with no plans",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/products/prd_verifythemes$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Products\"s]"
+        },
+        {
+          "click": "role=link[name=\"Studio Themes\"s]"
+        }
+      ],
+      "proof": "text=\"No plans for this product.\"",
+      "code": [
+        "apps/web/src/dashboard/pages/Products.tsx",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/releases.ts"
+      ]
+    },
+    {
+      "id": "connections",
+      "title": "Brand connections and tax warning",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/connections$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Connections\"s]"
+        }
+      ],
+      "proof": [
+        "role=cell[name=\"Polar\"s]",
+        "role=cell[name=\"Paddle Classic\"s]",
+        "role=cell[name=\"Lemon Squeezy\"s]",
+        ".notice[role=\"status\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ]
+    },
+    {
+      "id": "connection-test",
+      "title": "Open the connection test confirmation",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/connections$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Connections\"s]"
+        },
+        {
+          "click": "tr:has(td:text-is(\"Polar\")) >> role=button[name=\"Test\"s]"
+        }
+      ],
+      "proof": "role=button[name=\"Run test\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "apps/web/src/dashboard/InclusivePriceWarning.tsx",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "events",
+      "title": "Provider events",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/events$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Events\"s]"
+        }
+      ],
+      "proof": "role=cell[name=\"order.paid\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Events.tsx",
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "events-failed",
+      "title": "Filter failed events",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/events$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Events\"s]"
+        },
+        {
+          "select": "role=combobox[name=\"Status\"s]",
+          "value": "failed"
+        }
+      ],
+      "proof": "table:not(:has-text(\"order.paid\")) >> text=\"Synthetic price mapping error\"",
+      "code": [
+        "apps/web/src/dashboard/pages/Events.tsx",
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "event-replay",
+      "title": "Open the failed event replay confirmation",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/events$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Events\"s]"
+        },
+        {
+          "click": "tr:has-text(\"Synthetic price mapping error\") >> role=button[name=\"Replay\"s]"
+        }
+      ],
+      "proof": "role=button[name=\"Replay event\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/Events.tsx",
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "match-queue",
+      "title": "Unresolved match queue",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/match-queue$",
+      "steps": [
+        {
+          "click": "role=link[name=\"Match queue\"s]"
+        }
+      ],
+      "proof": "role=cell[name=\"More than one candidate\"s]",
+      "code": [
+        "apps/web/src/dashboard/pages/MatchQueue.tsx",
+        "apps/web/src/dashboard/pages/Connections.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/connections.ts"
+      ]
+    },
+    {
+      "id": "api-keys",
+      "title": "API keys",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/api-keys$",
+      "steps": [
+        {
+          "click": "role=link[name=\"API keys\"s]"
+        }
+      ],
+      "proof": [
+        "role=cell[name=\"Fixture read key\"s]",
+        "role=heading[name=\"Create an API key\"s]"
+      ],
+      "code": ["apps/web/src/dashboard/pages/ApiKeys.tsx", "packages/core/src/ops/api-keys.ts"],
+      "role": "owner"
+    },
+    {
+      "id": "api-key-revoke",
+      "title": "Open the revoke API key confirmation",
+      "path": "/",
+      "route": "/",
+      "url": "^/#/api-keys$",
+      "steps": [
+        {
+          "click": "role=link[name=\"API keys\"s]"
+        },
+        {
+          "click": "role=button[name=\"Revoke\"s]"
+        }
+      ],
+      "proof": "role=button[name=\"Revoke key\"s]",
+      "code": ["apps/web/src/dashboard/pages/ApiKeys.tsx", "packages/core/src/ops/api-keys.ts"],
+      "role": "owner"
+    }
+  ]
+}

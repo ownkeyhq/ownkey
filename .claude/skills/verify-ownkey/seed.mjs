@@ -1,0 +1,500 @@
+import { createHash, randomBytes } from "node:crypto";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { d1 } from "./local.mjs";
+
+const fullSeller = "sel_verifyfull";
+const emptySeller = "sel_verifyempty";
+const customer = "cus_verify01";
+const product = "prd_verifybundle";
+const license = "lic_verify01";
+const key = "VERIFY-DEMO-01";
+const customerEmail = "buyer@example.test";
+const crockford = "0123456789abcdefghjkmnpqrstvwxyz";
+const dayMs = 86_400_000;
+const signInMinutes = 15;
+
+const users = [
+  [fullSeller, "owner", "owner@example.test"],
+  [fullSeller, "admin", "admin@example.test"],
+  [fullSeller, "support", "support@example.test"],
+  [emptySeller, "owner", "new@example.test"],
+];
+
+function userId(email) {
+  return `usr_verify${email.split("@")[0]}`;
+}
+
+function quote(value) {
+  if (value === null) return "NULL";
+  if (typeof value === "number") return String(value);
+  const serialized = typeof value === "string" ? value : JSON.stringify(value);
+  return `'${serialized.replaceAll("'", "''")}'`;
+}
+
+function insert(table, row, upsert = true) {
+  const columns = Object.keys(row).map((column) => `"${column}"`);
+  const values = Object.values(row).map(quote);
+  const updates = columns.slice(1).map((column) => `${column} = excluded.${column}`);
+  const conflict = upsert ? ` ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}` : "";
+  return `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${values.join(", ")})${conflict};`;
+}
+
+function fixtures() {
+  const midnight = new Date().setUTCHours(0, 0, 0, 0);
+  const day = (offset) => new Date(midnight + offset * dayMs).toISOString();
+  const oldest = day(-90);
+  const rows = [];
+  function add(table, id, values, created_at = oldest) {
+    rows.push(insert(table, { id, created_at, updated_at: created_at, ...values }));
+  }
+  function owned(table, id, values, createdAt) {
+    add(table, id, { seller_id: fullSeller, ...values }, createdAt);
+  }
+  add("sellers", fullSeller, { name: "Ownkey Verification Studio" });
+  add("sellers", emptySeller, { name: "New Verification Seller" });
+  for (const [seller, role, email] of users) {
+    const id = userId(email);
+    add("users", id, { email });
+    add("seller_users", id.replace("usr_", "sus_"), { seller_id: seller, user_id: id, role });
+  }
+
+  const mainBrand = "brd_verifystudio";
+  const plainBrand = "brd_verifyworkshop";
+  owned("brands", mainBrand, {
+    slug: "verification-studio",
+    name: "Verification Studio for Independent Publishers, Designers, Developers, and Other People Who Make Things for the Open Web",
+    logo_url: "https://assets.example.test/verification-studio.png",
+    colors: { primary: "#2563eb" },
+  });
+  owned("brands", plainBrand, { slug: "verification-workshop", name: "Verification Workshop" });
+
+  const polar = "con_verifypolar";
+  const paddle = "con_verifypaddle";
+  const lemon = "con_verifylemon";
+  const edd = "con_verifyedd";
+  for (const [id, brand_id, provider, mode, state, external_store_id, tax_behavior] of [
+    [
+      polar,
+      mainBrand,
+      "polar",
+      "sandbox",
+      "active",
+      "00000000-0000-4000-8000-000000000001",
+      "inclusive",
+    ],
+    [paddle, mainBrand, "paddle_classic", "sandbox", "active", "1001", null],
+    [lemon, plainBrand, "lemonsqueezy", "live", "legacy", "1002", null],
+    [edd, plainBrand, "edd", "live", "active", null, null],
+  ]) {
+    owned("connections", id, {
+      brand_id,
+      provider,
+      mode,
+      state,
+      external_store_id,
+      tax_behavior,
+      credentials: "verify fixture",
+      closes_at: state === "legacy" ? day(90) : null,
+    });
+  }
+  rows.push(
+    `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
+  );
+
+  const blocks = "prd_verifyblocks";
+  const themes = "prd_verifythemes";
+  for (const [id, brand_id, slug, name, kind, key_prefix] of [
+    [product, mainBrand, "publisher-bundle", "Publisher Bundle", "app", "VERIFY"],
+    [blocks, mainBrand, "layout-blocks", "Layout Blocks", "plugin", "BLOCKS"],
+    [themes, plainBrand, "studio-themes", "Studio Themes", "theme", "THEMES"],
+  ]) {
+    owned("products", id, {
+      brand_id,
+      slug,
+      name,
+      kind,
+      key_prefix,
+      wp_slug: kind === "app" ? null : slug,
+    });
+  }
+  const bundlePlan = "pln_verifybundle";
+  const blocksPlan = "pln_verifyblocks";
+  const lifetimePlan = "pln_verifylifetime";
+  for (const [
+    id,
+    product_id,
+    name,
+    kind,
+    interval,
+    activation_limit,
+    price_amount,
+    renewal_amount,
+    currency,
+    downloads,
+  ] of [
+    [
+      bundlePlan,
+      product,
+      "Publisher Annual",
+      "bundle",
+      "year",
+      50,
+      12900,
+      9900,
+      "USD",
+      "while_paid",
+    ],
+    [blocksPlan, blocks, "Blocks Monthly", "single", "month", 3, 1900, 1500, "EUR", "while_paid"],
+    [lifetimePlan, blocks, "Blocks Lifetime", "single", null, null, 24900, null, "EUR", "lifetime"],
+  ]) {
+    owned("plans", id, {
+      product_id,
+      name,
+      kind,
+      interval,
+      activation_limit,
+      price_amount,
+      renewal_amount,
+      currency,
+      downloads,
+    });
+  }
+  for (const [suffix, plan_id, product_id] of [
+    ["bundle", bundlePlan, product],
+    ["bundleblocks", bundlePlan, blocks],
+    ["bundlethemes", bundlePlan, themes],
+    ["blocks", blocksPlan, blocks],
+    ["lifetime", lifetimePlan, blocks],
+  ]) {
+    owned("plan_grants", `pgr_verify${suffix}`, { plan_id, product_id });
+  }
+  for (const [suffix, connection_id, plan_id, kind, amount, currency, interval] of [
+    ["annualnew", polar, bundlePlan, "new", 12900, "USD", "year"],
+    ["annualrenewal", polar, bundlePlan, "renewal", 9900, "USD", "year"],
+    ["monthlynew", paddle, blocksPlan, "new", 1900, "EUR", "month"],
+  ]) {
+    owned("provider_prices", `ppr_verify${suffix}`, {
+      connection_id,
+      plan_id,
+      kind,
+      amount,
+      currency,
+      interval,
+      interval_count: 1,
+      external_product_id: `verify-${plan_id}`,
+      external_price_id: `verify-${suffix}`,
+    });
+  }
+
+  const stableRelease = "rel_verifystable";
+  for (const [id, version, channel, released_at, yanked_at] of [
+    [stableRelease, "2.0.0", "stable", day(-7), null],
+    ["rel_verifybeta", "2.1.0-beta.1", "beta", day(-2), null],
+    ["rel_verifyyanked", "1.9.0", "stable", day(-25), day(-14)],
+  ]) {
+    owned("releases", id, {
+      product_id: product,
+      version,
+      channel,
+      released_at,
+      yanked_at,
+      notes: "Synthetic release notes",
+    });
+  }
+  for (const [id, filename, plan_ids, replaces] of [
+    ["ast_verifyshared", "publisher.zip", null, null],
+    ["ast_verifybundle", "publisher-bundle.zip", [bundlePlan], "publisher.zip"],
+  ]) {
+    owned("release_assets", id, {
+      release_id: stableRelease,
+      filename,
+      plan_ids,
+      replaces,
+      r2_key: `verify/${filename}`,
+      sha256: createHash("sha256").update(filename).digest("hex"),
+      size: 4096,
+    });
+  }
+
+  const longEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+  for (let i = 1; i <= 40; i += 1) {
+    const suffix = String(i).padStart(2, "0");
+    const email =
+      [
+        customerEmail,
+        longEmail,
+        "long-name@example.test",
+        "no-licenses@example.test",
+        "many-licenses@example.test",
+      ][i - 1] ?? `buyer-${suffix}@example.test`;
+    const name = i === 3 ? "Alexandria ".repeat(11).trim() : `Buyer ${suffix}`;
+    owned(
+      "customers",
+      `cus_verify${suffix}`,
+      { email, name, country: i % 2 === 0 ? "DE" : "US" },
+      day(1 - i),
+    );
+  }
+  owned("customer_accounts", "cac_verifybuyer", {
+    customer_id: customer,
+    connection_id: polar,
+    external_customer_id: "verify-buyer",
+  });
+
+  const states = [
+    [license, customer, key, day(330), null, bundlePlan],
+    ["lic_verify02", customer, "VERIFY-DEMO-02", day(10), null, blocksPlan],
+    ["lic_verify03", "cus_verify03", "VERIFY-DEMO-03", day(-2), null, blocksPlan],
+    ["lic_verify04", "cus_verify06", "VERIFY-DEMO-04", day(-40), null, bundlePlan],
+    ["lic_verify05", "cus_verify07", "VERIFY-DEMO-05", day(60), day(-5), bundlePlan],
+    ["lic_verify06", "cus_verify08", "VERIFY-DEMO-06", null, null, lifetimePlan],
+  ];
+  for (let i = 1; i <= 12; i += 1) {
+    states.push([
+      `lic_verifymany${i}`,
+      "cus_verify05",
+      `VERIFY-MANY-${i}`,
+      day(30 + i),
+      null,
+      blocksPlan,
+    ]);
+  }
+  for (const [id, customer_id, licenseKey, paid_until, disabled_at, plan_id] of states) {
+    const isBundle = plan_id === bundlePlan;
+    owned("licenses", id, {
+      customer_id,
+      product_id: isBundle ? product : blocks,
+      plan_id,
+      key: licenseKey,
+      key_normalized: licenseKey,
+      paid_until,
+      disabled_at,
+      disabled_reason: disabled_at ? "manual" : null,
+      activation_limit: isBundle ? 50 : plan_id === lifetimePlan ? null : 3,
+      source: isBundle ? "polar" : "paddle_classic",
+    });
+  }
+
+  for (let i = 1; i <= 50; i += 1) {
+    const site = `site-${String(i).padStart(2, "0")}.example.test`;
+    owned("activations", `act_verify${i}`, {
+      license_id: license,
+      product_id: product,
+      instance_id: `verify-site-${i}`,
+      site_url: `https://${site}`,
+      site_url_normalized: site,
+      kind: "production",
+      first_seen_at: day(-30),
+      last_seen_at: day(-1),
+    });
+  }
+  for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [
+    ["sub_verifyactive", license, polar, "active", 9900, "USD", day(330)],
+    ["sub_verifypastdue", "lic_verify03", paddle, "past_due", 1500, "EUR", day(-2)],
+  ]) {
+    owned("subscriptions", id, {
+      license_id,
+      connection_id,
+      status,
+      amount,
+      currency,
+      current_period_end,
+      external_subscription_id: id,
+    });
+  }
+
+  for (const [
+    id,
+    license_id,
+    connection_id,
+    kind,
+    amount,
+    currency,
+    paid_at,
+    tax_amount,
+    fee_amount,
+  ] of [
+    ["pay_verifyannual", license, polar, "new", 12900, "USD", day(-35), 2580, 620],
+    ["pay_verifymonthly", "lic_verify02", paddle, "renewal", 1500, "EUR", day(-20), 285, 80],
+  ]) {
+    owned("payments", id, {
+      customer_id: customer,
+      license_id,
+      connection_id,
+      kind,
+      amount,
+      currency,
+      paid_at,
+      tax_amount,
+      fee_amount,
+      net_amount: amount - fee_amount,
+      tax_behavior: "exclusive",
+      external_payment_id: id,
+    });
+    owned("refunds", id.replace("pay_", "ref_"), {
+      payment_id: id,
+      connection_id,
+      kind: "refund",
+      amount: 200,
+      currency,
+      external_refund_id: id,
+      refunded_at: day(-10),
+      tax_amount: 40,
+      fee_amount: 10,
+      net_amount: 190,
+      tax_behavior: "exclusive",
+    });
+  }
+  for (const [id, license_id, payment_id, starts_at, ends_at, interval] of [
+    ["per_verifyannual", license, "pay_verifyannual", day(-35), day(330), "year"],
+    ["per_verifymonthly", "lic_verify02", "pay_verifymonthly", day(-20), day(10), "month"],
+    ["per_verifylifetime", "lic_verify06", null, day(-50), null, null],
+  ]) {
+    owned("license_periods", id, {
+      license_id,
+      payment_id,
+      starts_at,
+      ends_at,
+      interval,
+      interval_count: interval === null ? null : 1,
+    });
+  }
+  owned("emails", "eml_verifylicense", {
+    customer_id: customer,
+    brand_id: mainBrand,
+    license_id: license,
+    template: "license_issued",
+    to: customerEmail,
+    status: "sent",
+    sent_at: day(-35),
+    attempts: 1,
+  });
+  owned("emails", "eml_verifylogin", {
+    customer_id: customer,
+    brand_id: mainBrand,
+    template: "login_link",
+    to: customerEmail,
+    status: "sent",
+    sent_at: day(-2),
+    attempts: 1,
+  });
+
+  for (const [id, connection_id, type, status, received_at, error] of [
+    ["evt_verifyprocessed", polar, "order.paid", "processed", day(-4), null],
+    [
+      "evt_verifyfailed1",
+      paddle,
+      "subscription_payment_succeeded",
+      "failed",
+      day(-3),
+      "Synthetic price mapping error",
+    ],
+    [
+      "evt_verifyfailed2",
+      lemon,
+      "subscription_updated",
+      "failed",
+      day(-2),
+      "Synthetic customer mapping error",
+    ],
+    ["evt_verifypending", polar, "subscription.updated", "pending", day(-1), null],
+  ]) {
+    owned("provider_events", id, {
+      connection_id,
+      external_event_id: id,
+      type,
+      status,
+      received_at,
+      error,
+      attempts: status === "pending" ? 0 : 1,
+      processed_at: status === "processed" ? received_at : null,
+      body: JSON.stringify({ type, synthetic: true }),
+    });
+  }
+  for (const [id, resolved_license_id, reason] of [
+    ["mtq_verifyopen1", null, "More than one candidate"],
+    ["mtq_verifyopen2", null, "Customer reference missing"],
+    ["mtq_verifyresolved", license, "Matched to a synthetic license"],
+  ]) {
+    owned("match_queue", id, {
+      connection_id: polar,
+      external_subscription_id: id,
+      payload: { synthetic: true },
+      reason,
+      candidates: [license, "lic_verify02"],
+      resolved_license_id,
+      resolved_at: resolved_license_id ? day(-4) : null,
+    });
+  }
+  owned("api_keys", "apk_verifyread", {
+    name: "Fixture read key",
+    prefix: "ok_test_fake",
+    scope: "read",
+    hash: createHash("sha256").update("ownkey verification inactive API key").digest("hex"),
+  });
+  return rows.join("\n");
+}
+
+export async function seed(config) {
+  const file = join(config.state, `seed-${process.pid}.sql`);
+  writeFileSync(file, fixtures(), { mode: 0o600 });
+  try {
+    await d1(config, ["--file", file, "--yes"]);
+  } finally {
+    unlinkSync(file);
+  }
+}
+
+export function seedUser(seller, role) {
+  const sellerId = seller === "full" ? fullSeller : emptySeller;
+  const row = users.find(([id, fixtureRole]) => id === sellerId && fixtureRole === role);
+  if (!row) throw new Error(`No ${role} seed user for seller ${seller}`);
+  return { sellerId, email: row[2] };
+}
+
+export async function signInLink(config, seller, role) {
+  const { sellerId, email } = seedUser(seller, role);
+  const code = `okc_${[...randomBytes(32)].map((byte) => crockford[byte & 31]).join("")}`;
+  const now = new Date();
+  await d1(config, [
+    "--command",
+    insert(
+      "sessions",
+      {
+        id: `ses_${randomBytes(10).toString("hex")}`,
+        seller_id: sellerId,
+        kind: "signin_code",
+        subject_id: userId(email),
+        hash: createHash("sha256").update(code).digest("hex"),
+        expires_at: new Date(now.getTime() + signInMinutes * 60_000).toISOString(),
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+      },
+      false,
+    ),
+  ]);
+  return `${config.app}/#ownkey_code=${code}`;
+}
+
+export const readOps = [
+  ["customers.list", {}],
+  ["customers.find", { email: customerEmail }],
+  ["customers.get", { customer }],
+  ["licenses.find", { key }],
+  ["licenses.listByCustomer", { customer }],
+  ["licenses.get", { license }],
+  ["products.list", {}],
+  ["products.get", { product }],
+  ["plans.list", { product }],
+  ["releases.list", { product }],
+  ["brands.list", {}],
+  ["connections.list", {}],
+  ["providerEvents.list", {}],
+  ["matchQueue.list", {}],
+  ["matchQueue.list", { resolved: true }],
+  ["apiKeys.list", {}],
+  ["emails.list", { customer }],
+  ["payments.listByCustomerWithMoney", { customer }],
+  ["connections.listPriceWarnings", {}],
+];
