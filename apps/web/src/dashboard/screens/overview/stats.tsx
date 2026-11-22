@@ -7,11 +7,10 @@ import { paymentPeriods } from "../payments/filters.ts";
 type Summary = Output<"overview.summary">;
 
 const tiers = {
-  start: "Start tier, up to 500",
-  grow: "Grow tier, up to 2,500",
-  pro: "Pro tier, up to 10,000",
-  scale: "Scale tier, up to 40,000",
-  above_scale: "Above the Scale tier",
+  start: { name: "Start", limit: "500" },
+  grow: { name: "Grow", limit: "2,500" },
+  pro: { name: "Pro", limit: "10,000" },
+  scale: { name: "Scale", limit: "40,000" },
 };
 
 const signedCount = new Intl.NumberFormat("en", { signDisplay: "always" });
@@ -48,17 +47,32 @@ function change(current: number, previous: number, period: string) {
   return `${signedCount.format(percent).replace("-", "−")}% from the previous ${period}`;
 }
 
+export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]) {
+  return amount !== 0 || daily.some((day) => day.amount !== 0);
+}
+
+function tierHint(tier: Summary["valid_licenses"]["tier"], hasBrand: boolean) {
+  if (tier === "above_scale")
+    return hasBrand ? "Account above the Scale tier" : "Above the Scale tier";
+  const { name, limit } = tiers[tier];
+  return hasBrand ? `Account on the ${name} tier` : `${name} tier, up to ${limit}`;
+}
+
 export function OverviewStats({
   summary,
+  hasBrand,
   hasProvider,
 }: {
   summary: Summary;
+  hasBrand: boolean;
   hasProvider: boolean;
 }) {
   const [main, ...others] = summary.revenue;
   const period = periodWords(summary.period);
   const revenueChange = main && change(main.amount, main.previous_amount, period);
-  const moreRevenue = others.map(({ amount, currency }) => formatWholeMoney(amount, currency));
+  const moreRevenue = others
+    .filter(hasRevenueActivity)
+    .map(({ amount, currency }) => formatWholeMoney(amount, currency));
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
   const allProviders = hasProvider ? <div>All providers</div> : null;
@@ -106,7 +120,7 @@ export function OverviewStats({
                   </time>
                 </div>
               )}
-              <div>{tiers[licenses.tier]}</div>
+              <div>{tierHint(licenses.tier, hasBrand)}</div>
             </>
           ),
         },

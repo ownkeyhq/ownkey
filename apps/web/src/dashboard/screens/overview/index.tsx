@@ -5,6 +5,7 @@ import { useSession } from "../../auth/session-state.ts";
 import { Page, providerName, Section, Select, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
+import { useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
@@ -20,6 +21,7 @@ export function Overview() {
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
 
   const connections = useOp("connections.list", {});
+  const activityConnections = useActivityConnections();
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
@@ -30,7 +32,7 @@ export function Overview() {
   );
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   const items = attention.isSuccess
-    ? attentionItems(attention.data, connections.data?.connections ?? [])
+    ? attentionItems(attention.data, activityConnections.data)
     : undefined;
   const notice = items ? attentionNotice(items.length) : undefined;
 
@@ -83,7 +85,11 @@ export function Overview() {
             <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
           ) : summary.data && !connections.isPending && !products.isPending ? (
             <>
-              <OverviewStats summary={summary.data} hasProvider={provider !== undefined} />
+              <OverviewStats
+                summary={summary.data}
+                hasBrand={brand !== undefined}
+                hasProvider={provider !== undefined}
+              />
               <OverviewChart
                 summary={summary.data}
                 mode={chart ?? "revenue"}
@@ -105,7 +111,13 @@ export function Overview() {
           ) : (
             <div className="mb-(--gap-section) h-24 max-[760px]:h-40" aria-hidden="true" />
           )}
-          {items?.length ? <Attention items={items} /> : null}
+          {attention.isError && !attention.data ? (
+            <Section title="Needs attention">
+              <LoadFailure error={attention.error} retry={() => void attention.refetch()} />
+            </Section>
+          ) : items?.length ? (
+            <Attention items={items} />
+          ) : null}
           {summary.data?.top_products.length ? (
             <TopProducts products={summary.data.top_products} />
           ) : null}

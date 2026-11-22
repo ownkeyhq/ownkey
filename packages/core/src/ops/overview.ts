@@ -240,8 +240,10 @@ async function summarize(
     db
       .select({
         productId: products.id,
+        name: products.name,
         currency: refunds.currency,
-        amount: sql<number>`sum(${refunds.amount})`,
+        amount: sql<number>`-sum(${refunds.amount})`,
+        newLicenses: sql<number>`0`.as("new_licenses"),
       })
       .from(refunds)
       .innerJoin(connections, refundConnection)
@@ -276,12 +278,19 @@ async function summarize(
       money.set(currency, totals);
     }
   }
-  const revenue = Array.from(money, ([currency, totals]) => ({
-    currency,
-    amount: totals.amount,
-    previous_amount: totals.previousAmount,
-    daily: dates.map((date) => ({ date, amount: totals.daily.get(date) ?? 0 })),
-  })).sort((a, b) => b.amount - a.amount || a.currency.localeCompare(b.currency));
+  const revenue = [...money]
+    .sort(
+      ([currencyA, a], [currencyB, b]) =>
+        Number(b.daily.size > 0) - Number(a.daily.size > 0) ||
+        b.amount - a.amount ||
+        currencyA.localeCompare(currencyB),
+    )
+    .map(([currency, totals]) => ({
+      currency,
+      amount: totals.amount,
+      previous_amount: totals.previousAmount,
+      daily: dates.map((date) => ({ date, amount: totals.daily.get(date) ?? 0 })),
+    }));
 
   const newByDay = new Map<string, number>();
   for (const row of currentPayments) {
@@ -290,7 +299,7 @@ async function summarize(
 
   const currency = revenue[0]?.currency ?? null;
   const byProduct = new Map<string, z.output<typeof summaryOutput>["top_products"][number]>();
-  for (const row of productPayments) {
+  for (const row of [...productPayments, ...productRefunds]) {
     const product = byProduct.get(row.productId) ?? {
       product_id: row.productId,
       name: row.name,
@@ -301,10 +310,6 @@ async function summarize(
     if (row.currency === currency) product.amount += row.amount;
     product.new_licenses += row.newLicenses;
     byProduct.set(row.productId, product);
-  }
-  for (const row of productRefunds) {
-    const product = byProduct.get(row.productId);
-    if (product && row.currency === currency) product.amount -= row.amount;
   }
   const topProducts = [...byProduct.values()]
     .filter((product) => product.amount !== 0 || product.new_licenses > 0)
@@ -416,7 +421,7 @@ async function attention(
         and(
           connectionSeller,
           connectionBrand,
-          eq(connections.state, "active"),
+          inArray(connections.state, ["active", "legacy"]),
           isNull(connections.webhookSecret),
           ne(connections.provider, "edd"),
         ),

@@ -4,7 +4,7 @@ import { formatMoney, fractionDigits } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "../../components/ui/chart.tsx";
 import { Select, Tabs } from "../../kit/index.ts";
-import { formatShortDate, periodWords } from "./stats.tsx";
+import { formatShortDate, hasRevenueActivity, periodWords } from "./stats.tsx";
 
 type Summary = Output<"overview.summary">;
 type ChartMode = "revenue" | "licenses";
@@ -81,6 +81,9 @@ export function OverviewChart({
   const bg = useSyncExternalStore(subscribeToScheme, background);
   const revenue =
     summary.revenue.find((entry) => entry.currency === currency) ?? summary.revenue[0];
+  const currencies = summary.revenue.filter(
+    (entry) => entry === revenue || hasRevenueActivity(entry),
+  );
   const money = mode === "revenue" ? revenue?.currency : undefined;
   const period = periodWords(summary.period);
   const label = mode === "revenue" ? "Revenue" : "New licenses";
@@ -106,7 +109,7 @@ export function OverviewChart({
         style: "currency",
         currency: money,
         notation: "compact",
-        maximumFractionDigits: 0,
+        maximumFractionDigits: 1,
       })
     : undefined;
   const axisValue = (value: number) =>
@@ -123,11 +126,11 @@ export function OverviewChart({
     <section>
       <div className="flex flex-wrap items-center justify-between gap-2 [--tabs-top:0px]">
         <Tabs tabs={tabs} current={mode} label="Chart" onChange={onMode} />
-        {mode === "revenue" && revenue && summary.revenue.length > 1 ? (
+        {mode === "revenue" && revenue && currencies.length > 1 ? (
           <Select
             label="Currency"
             value={revenue.currency}
-            options={summary.revenue.map(({ currency }) => ({ value: currency, label: currency }))}
+            options={currencies.map(({ currency }) => ({ value: currency, label: currency }))}
             onChange={onCurrency}
           />
         ) : null}

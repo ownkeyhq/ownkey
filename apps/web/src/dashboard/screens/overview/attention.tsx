@@ -2,10 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { Output } from "../../api.ts";
 import { count, providerName, Section } from "../../kit/index.ts";
-import { distinguishConnections } from "../activity/connections.tsx";
+import type { ActivityConnection } from "../activity/connections.tsx";
 
 type AttentionResult = Output<"overview.attention">;
-type Connection = Output<"connections.list">["connections"][number];
 type AttentionItem = {
   id: string;
   text: string;
@@ -25,7 +24,10 @@ const fullDate = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export function attentionItems(data: AttentionResult, connections: readonly Connection[]) {
+export function attentionItems(
+  data: AttentionResult,
+  connections: ReadonlyMap<string, ActivityConnection> | undefined,
+) {
   const items: AttentionItem[] = [];
   const {
     failed_events: failed,
@@ -68,26 +70,26 @@ export function attentionItems(data: AttentionResult, connections: readonly Conn
     });
   }
 
-  const labels = new Map(distinguishConnections(connections).map(({ id, label }) => [id, label]));
   const firstClosing = closing[0];
   if (firstClosing) {
     if (closing.length === 1) {
       const { id, provider, closes_at } = firstClosing;
       items.push({
         id,
-        text: `${labels.get(id) ?? providerName(provider)} stops processing on ${fullDate.format(new Date(closes_at))}.`,
+        text: `${connections?.get(id)?.label ?? providerName(provider)} stops processing on ${fullDate.format(new Date(closes_at))}.`,
         action: "Open connection",
         link: { to: "/settings/connections", search: { id } },
       });
     } else {
       const providers = [...new Set(closing.map(({ provider }) => providerName(provider)))];
       const date = firstClosing.closes_at.slice(0, 10);
+      const formattedDate = fullDate.format(new Date(date));
       const deadline = closing.every(({ closes_at }) => closes_at.startsWith(date))
-        ? `on ${fullDate.format(new Date(date))}`
-        : "within 6 months";
+        ? ` on ${formattedDate}`
+        : `, the first on ${formattedDate}`;
       items.push({
         id: "closing",
-        text: `${count(closing.length, `${providers.join(" and ")} connection`)} stop processing ${deadline}.`,
+        text: `${count(closing.length, `${providers.join(" and ")} connection`)} stop processing${deadline}.`,
         action: "Open connections",
         link: { to: "/settings/connections" },
       });
@@ -107,7 +109,7 @@ export function attentionItems(data: AttentionResult, connections: readonly Conn
     const secret = provider === "paddle_classic" ? "public key" : "webhook secret";
     items.push({
       id: `secret-${id}`,
-      text: `${labels.get(id) ?? providerName(provider)} has no ${secret}, so its events cannot be verified.`,
+      text: `${connections?.get(id)?.label ?? providerName(provider)} has no ${secret}, so its events cannot be verified.`,
       action: "Add secret",
       link: { to: "/settings/connections", search: { id } },
     });

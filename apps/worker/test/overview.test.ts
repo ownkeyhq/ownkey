@@ -116,6 +116,7 @@ beforeAll(async () => {
   const refundRows = [
     ["alpha", "alpha", "con_polar", "USD", 100, "2026-11-26T00:00:00.000Z"],
     ["old", "before", "con_polar", "USD", 150, "2026-11-28T00:00:00.000Z"],
+    ["later", "before", "con_polar", "USD", 250, "2026-12-04T00:00:00.000Z"],
     ["golf", "golf", "con_edd", "EUR", 50, now],
     ["previous", "before", "con_polar", "USD", 30, "2026-11-21T00:00:00.000Z"],
     ["foreign", "foreign", "con_foreign", "JPY", 800, now],
@@ -274,6 +275,17 @@ describe("overview.summary", () => {
     ]);
   });
 
+  it("puts a current refund currency before currencies with only previous revenue", async () => {
+    vi.setSystemTime("2026-12-08T12:00:00.000Z");
+    const { revenue } = await get(`${summaryPath}&provider=polar`);
+    expect(
+      revenue.map((row: { currency: string; amount: number }) => [row.currency, row.amount]),
+    ).toEqual([
+      ["USD", -250],
+      ["EUR", 0],
+    ]);
+  });
+
   it("subtracts each refund on its own day, even if its payment is outside the window", async () => {
     const { revenue } = await get(summaryPath);
     expect(revenue[0].daily).toEqual(
@@ -384,6 +396,14 @@ describe("overview.summary", () => {
     ]);
   });
 
+  it("ranks a product with only a refund in the current window", async () => {
+    vi.setSystemTime("2026-12-08T12:00:00.000Z");
+    const { top_products } = await get(`${summaryPath}&provider=polar`);
+    expect(top_products).toEqual([
+      { product_id: "prd_alpha", name: "Alpha", currency: "USD", amount: -250, new_licenses: 0 },
+    ]);
+  });
+
   it("returns empty money summaries and zero counts when the filter matches no rows", async () => {
     const body = await get(`${summaryPath}&brand=brd_foreign`);
     expect(body).toMatchObject({
@@ -462,8 +482,10 @@ describe("overview.attention", () => {
     ]);
   });
 
-  it("omits EDD without a secret and Paddle Classic with a public key from missing secrets", async () => {
+  it("lists active and legacy connections without secrets, excluding closed, EDD, and configured connections", async () => {
     expect((await get(attentionPath)).connections_without_secret).toEqual([
+      { id: "con_late", provider: "lemonsqueezy", brand_id: "brd_birch" },
+      { id: "con_legacy", provider: "lemonsqueezy", brand_id: "brd_birch" },
       { id: "con_soon", provider: "polar", brand_id: "brd_atlas" },
     ]);
   });
@@ -492,7 +514,10 @@ describe("overview.attention", () => {
         },
       ],
       brands_without_checkout: [{ id: "brd_birch", name: "Birch" }],
-      connections_without_secret: [],
+      connections_without_secret: [
+        { id: "con_late", provider: "lemonsqueezy", brand_id: "brd_birch" },
+        { id: "con_legacy", provider: "lemonsqueezy", brand_id: "brd_birch" },
+      ],
       past_due_licenses: 1,
     });
     expect(await get(`${path}brd_foreign`)).toEqual({
