@@ -53,7 +53,7 @@ const periodOut = z.object({
   voided_at: z.string().nullable(),
   origin: z
     .enum(["payment", "manual", "edd_import", "lemonsqueezy_import"])
-    .describe("What created the period: a payment, a person, or an import"),
+    .describe("What created the period: an import, a recorded payment, or a person"),
   ...timestamps,
 });
 
@@ -278,9 +278,9 @@ async function licenseDetail(
       interval: p.interval,
       interval_count: p.intervalCount,
       voided_at: p.voidedAt,
-      origin: p.paymentId
-        ? "payment"
-        : (p.id === importedPeriod && importOrigins[row.source]) || "manual",
+      origin:
+        (p.id === importedPeriod && importOrigins[row.source]) ||
+        (p.paymentId ? "payment" : "manual"),
       created_at: p.createdAt,
       updated_at: p.updatedAt,
     })),

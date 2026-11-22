@@ -4889,7 +4889,7 @@ export interface operations {
                             interval_count: number | null;
                             voided_at: string | null;
                             /**
-                             * @description What created the period: a payment, a person, or an import
+                             * @description What created the period: an import, a recorded payment, or a person
                              * @enum {string}
                              */
                             origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";
@@ -5074,7 +5074,7 @@ export interface operations {
                             interval_count: number | null;
                             voided_at: string | null;
                             /**
-                             * @description What created the period: a payment, a person, or an import
+                             * @description What created the period: an import, a recorded payment, or a person
                              * @enum {string}
                              */
                             origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";

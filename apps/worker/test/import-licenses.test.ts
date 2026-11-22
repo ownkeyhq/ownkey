@@ -425,7 +425,7 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     expect((await license("expired")).paid_until).toBe(iso(keyOf("expired").attributes.expires_at));
   });
 
-  it("labels each imported period by payment or lemonsqueezy_import and a period added later by hand manual", async () => {
+  it("labels each imported period lemonsqueezy_import, with or without a payment, and a period added later by hand manual", async () => {
     await runUntilDone();
     const imported = await env.DB.prepare(
       `SELECT l.id, p.payment_id FROM licenses l JOIN license_periods p ON p.id = 'per_' || substr(l.id, 5)
@@ -452,7 +452,7 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     const paidPeriods = (await api(world.seller.admin, "GET", `/v1/licenses/${paid.id}`)).body
       .periods;
     expect(paidPeriods.map((p: Json) => [p.id, p.payment_id, p.origin])).toEqual([
-      [`per_${paid.id.slice(4)}`, paid.payment_id, "payment"],
+      [`per_${paid.id.slice(4)}`, paid.payment_id, "lemonsqueezy_import"],
     ]);
   });
 
@@ -574,6 +574,12 @@ describe("import and webhooks together", () => {
     expect((await license(label)).paid_until).toBe(
       addInterval(addInterval(before, "month", 1), "year", 1),
     );
+    const got = await api(world.seller.admin, "GET", `/v1/licenses/${(await license(label)).id}`);
+    expect(got.body.periods.map((p: Json) => p.origin)).toEqual([
+      "lemonsqueezy_import",
+      "manual",
+      "payment",
+    ]);
   });
 
   it("refuses the licenses part before the payments and subscriptions parts ran", async () => {
