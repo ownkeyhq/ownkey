@@ -7,22 +7,27 @@ if (!account || !/^[a-f0-9]{32}$/i.test(account) || !token) {
 }
 
 const worker = "ownkey-production";
-try {
+async function cloudflare(path) {
   const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${worker}/settings`,
+    `https://api.cloudflare.com/client/v4/accounts/${account}/workers/${path}`,
     {
       headers: { Authorization: `Bearer ${token}` },
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     },
   );
-  if (!response.ok) {
-    log("error", "operational_alert_metadata_request_failed", { status: response.status });
-    process.exit(2);
-  }
+  if (!response.ok) throw new Error();
   const { success, result } = await response.json();
-  if (!success || !Array.isArray(result?.bindings)) throw new Error();
-  const bindings = new Map(result.bindings.map((binding) => [binding.name, binding]));
+  if (success !== true || !result) throw new Error();
+  return result;
+}
+
+try {
+  const [settings, metadata] = await Promise.all([
+    cloudflare(`scripts/${worker}/settings`),
+    cloudflare(`workers/${worker}`),
+  ]);
+  const bindings = new Map(settings.bindings.map((binding) => [binding.name, binding]));
   const checks = {
     encryptedBindings: [
       "ALERTS_EMAIL_TO",
@@ -36,8 +41,8 @@ try {
     emailDlq: bindings.get("ALERTS_EMAIL_DLQ")?.queue_name === "ownkey-email-dlq-production",
     sender: bindings.get("EMAIL")?.type === "send_email",
     observability:
-      result.observability?.enabled === false && result.observability.logs?.enabled !== true,
-    logpush: result.logpush === false,
+      metadata.observability?.enabled === false && metadata.observability.logs?.enabled === false,
+    logpush: metadata.logpush === false,
   };
   const passed = Object.values(checks).every(Boolean);
   log(passed ? "info" : "error", "operational_alert_metadata_checked", checks);

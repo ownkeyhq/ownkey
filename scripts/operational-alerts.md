@@ -2,12 +2,19 @@
 
 ## Configure delivery
 
-Set `ALERTS_EMAIL_TO`, `ALERTS_CF_ACCOUNT_ID`, and `ALERTS_CF_ANALYTICS_TOKEN`
-as encrypted Worker secrets in each environment. Give the analytics token Account
-Analytics Read on the Worker account. Configure the Email Sending service for
-the Worker’s existing `EMAIL_FROM` sender. Wrangler carries existing encrypted
-secrets forward when CI deploys. Alerts start when all three secrets and the
-configured bindings are valid. Remove the inbox secret to stop alerts.
+For production, set the GitHub Actions secrets `ALERTS_EMAIL_TO` and
+`ALERTS_CF_ANALYTICS_TOKEN`. Give the analytics token Account Analytics Read on
+the Worker account. The CI deploy uses its existing `CLOUDFLARE_ACCOUNT_ID` to
+set the encrypted Worker binding `ALERTS_CF_ACCOUNT_ID`. All three values go
+through Wrangler’s protected secrets file when the inputs are present. CI
+validates the inbox and account ID before deploying.
+Wrangler carries existing encrypted bindings forward on later deploys.
+Configure Email Sending for the Worker’s existing `EMAIL_FROM` sender.
+To stop production alerts, remove the inbox secret from GitHub Actions and
+delete the corresponding Worker secret.
+
+For an isolated staging Worker, provide the three alert inputs as encrypted
+Worker secrets outside Git.
 
 ## Verify a payment processing failure in a temporary staging Worker
 

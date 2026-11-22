@@ -10,6 +10,7 @@ export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main
 export GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-account
 unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
+unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
 export EDD_LEGACY_PROXY_KEY="$(printf 'ok_live_%032d' 0)"
 export EDD_LEGACY_PRODUCTS='{"101":"prd_exampleone","102":"prd_exampletwo","103":"prd_examplethree"}'
 
@@ -65,12 +66,23 @@ case "${0##*/} $*" in
   'pnpm exec wrangler deploy '*)
     echo deploy >> "$TRACE"
     expected="exec wrangler deploy --env $DEPLOY_ENV --var COMMIT_SHA:$GITHUB_SHA"
-    if [ -n "${BRAND_EMAIL_SENDERS+x}" ]; then
+    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ]; then
       secrets_file=$9
       expected+=" --secrets-file $secrets_file"
-      jq -e --arg hash "$TRUSTED_PROXY_KEY_SHA256" '
-        .BRAND_EMAIL_SENDERS == "{}" and .TRUSTED_PROXY_KEY_SHA256 == $hash
-      ' "$secrets_file" >/dev/null
+      if [ -n "${BRAND_EMAIL_SENDERS+x}" ]; then
+        jq -e --arg hash "$TRUSTED_PROXY_KEY_SHA256" '
+          .BRAND_EMAIL_SENDERS == "{}" and .TRUSTED_PROXY_KEY_SHA256 == $hash
+        ' "$secrets_file" >/dev/null
+      fi
+      if [ "${EXPECT_ALERTS:-}" = true ]; then
+        jq -e --arg inbox "$ALERTS_EMAIL_TO" --arg token "$ALERTS_CF_ANALYTICS_TOKEN" \
+          --arg account "$CLOUDFLARE_ACCOUNT_ID" '
+          .ALERTS_EMAIL_TO == $inbox and .ALERTS_CF_ANALYTICS_TOKEN == $token and
+          .ALERTS_CF_ACCOUNT_ID == $account
+        ' "$secrets_file" >/dev/null
+      else
+        jq -e 'keys | all(startswith("ALERTS_") | not)' "$secrets_file" >/dev/null
+      fi
     fi
     [ "$*" = "$expected${EXPECTED_FLAG:+ --var EDD_LEGACY_ENABLED:$EXPECTED_FLAG}" ]
     ;;
@@ -122,3 +134,17 @@ check 'API accepts explicit off' 0 'build migrate deploy' env EDD_LEGACY_ENABLED
 check 'API accepts explicit opt-in and passes existing secrets' 0 'build migrate deploy' env EDD_LEGACY_ENABLED=true EXPECTED_FLAG=true BRAND_EMAIL_SENDERS='{}' TRUSTED_PROXY_KEY_SHA256="$(printf '%064d' 1)" scripts/deploy.sh production
 check 'API rejects an invalid flag before build or migration' 2 '' env EDD_LEGACY_ENABLED=TRUE scripts/deploy.sh production
 check 'API staging ignores the production flag' 0 'build migrate deploy' env EDD_LEGACY_ENABLED=true DEPLOY_ENV=staging EXPECTED_FLAG= scripts/deploy.sh staging
+
+check 'API hands alert inputs to Wrangler with existing secrets' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false EXPECT_ALERTS=true ALERTS_EMAIL_TO=operator@example.invalid \
+  CLOUDFLARE_ACCOUNT_ID="$(printf '%032d' 1)" \
+  ALERTS_CF_ANALYTICS_TOKEN=synthetic-analytics BRAND_EMAIL_SENDERS='{}' \
+  TRUSTED_PROXY_KEY_SHA256="$(printf '%064d' 1)" scripts/deploy.sh production
+check 'API keeps a partial alert configuration dormant' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false ALERTS_EMAIL_TO=operator@example.invalid ALERTS_CF_ANALYTICS_TOKEN= \
+  BRAND_EMAIL_SENDERS='{}' TRUSTED_PROXY_KEY_SHA256="$(printf '%064d' 1)" scripts/deploy.sh production
+check 'API ignores empty alert inputs from CI' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false ALERTS_EMAIL_TO= ALERTS_CF_ANALYTICS_TOKEN= scripts/deploy.sh production
+check 'API rejects invalid complete alert inputs before deployment' 1 '' env \
+  EXPECTED_FLAG=false ALERTS_EMAIL_TO=operator@example.invalid ALERTS_CF_ANALYTICS_TOKEN=synthetic-analytics \
+  scripts/deploy.sh production
