@@ -8,6 +8,7 @@ import { eddLegacyOp } from "./edd-legacy";
 import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
 import { licenseOps } from "./licenses";
+import { overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
 import { dashboardPaymentOps, paymentOps } from "./payments";
 import { planOps } from "./plans";
@@ -33,6 +34,7 @@ export const registry = createRegistry([
   ...licenseOps,
   ...customerOps,
   ...paymentOps,
+  ...overviewOps,
   ...checkoutOps,
   ...accountOps,
 ]);

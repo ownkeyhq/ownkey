@@ -11,6 +11,7 @@ export GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-account
 unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
 unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
+unset D1_BACKUP_API_TOKEN
 export EDD_LEGACY_PROXY_KEY="$(printf 'ok_live_%032d' 0)"
 export EDD_LEGACY_PRODUCTS='{"101":"prd_exampleone","102":"prd_exampletwo","103":"prd_examplethree"}'
 
@@ -66,9 +67,24 @@ case "${0##*/} $*" in
   'pnpm exec wrangler deploy '*)
     echo deploy >> "$TRACE"
     expected="exec wrangler deploy --env $DEPLOY_ENV --var COMMIT_SHA:$GITHUB_SHA"
-    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ]; then
-      secrets_file=$9
+    if [ "${EXPECT_BACKUP:-}" = true ]; then
+      expected+=" --var D1_BACKUP_MODE:production-approved --triggers */10 * * * * 5 3 * * *"
+      [ "$8" = '--var' ] && [ "${10}" = '--triggers' ]
+      [ "${11}" = '*/10 * * * *' ] && [ "${12}" = '5 3 * * *' ]
+      secrets_file=${14}
+    else
+      secrets_file=${9:-}
+    fi
+    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ]; then
       expected+=" --secrets-file $secrets_file"
+      node -e 'const s = require("node:fs").statSync(process.argv[1]); if ((s.mode & 0o777) !== 0o600) process.exit(1)' "$secrets_file"
+      if [ "${EXPECT_BACKUP:-}" = true ]; then
+        jq -e --arg token "$D1_BACKUP_API_TOKEN" --arg account "$CLOUDFLARE_ACCOUNT_ID" '
+          .D1_BACKUP_API_TOKEN == $token and .D1_BACKUP_ACCOUNT_ID == $account
+        ' "$secrets_file" >/dev/null
+      else
+        jq -e 'keys | all(startswith("D1_BACKUP_") | not)' "$secrets_file" >/dev/null
+      fi
       if [ -n "${BRAND_EMAIL_SENDERS+x}" ]; then
         jq -e --arg hash "$TRUSTED_PROXY_KEY_SHA256" '
           .BRAND_EMAIL_SENDERS == "{}" and .TRUSTED_PROXY_KEY_SHA256 == $hash
@@ -101,7 +117,7 @@ check() {
   local actual=0
   "$@" > "$temp/output" 2>&1 || actual=$?
   if [ "$actual" != "$status" ] || [ "$(paste -sd ' ' "$TRACE")" != "$expected_trace" ] ||
-    grep -Eq 'ok_live_|prd_example|synthetic private diagnostic' "$temp/output" ||
+    grep -Eq 'ok_live_|prd_example|synthetic private diagnostic|synthetic-backup-token' "$temp/output" ||
     find "$temp" -name secrets.json -print | grep -q .; then
     printf 'FAIL %s (exit %s, expected %s, trace %s)\n' "$label" "$actual" "$status" "$(paste -sd ' ' "$TRACE")" >&2
     exit 1
@@ -148,3 +164,17 @@ check 'API ignores empty alert inputs from CI' 0 'build migrate deploy' env \
 check 'API rejects invalid complete alert inputs before deployment' 1 '' env \
   EXPECTED_FLAG=false ALERTS_EMAIL_TO=operator@example.invalid ALERTS_CF_ANALYTICS_TOKEN=synthetic-analytics \
   scripts/deploy.sh production
+
+grep -Fq 'D1_BACKUP_API_TOKEN: ${{ secrets.D1_BACKUP_API_TOKEN }}' .github/workflows/deploy.yml
+check 'API enables both crons and delivers backup and alert secrets together in production CI' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false EXPECT_ALERTS=true EXPECT_BACKUP=true ALERTS_EMAIL_TO=operator@example.invalid \
+  ALERTS_CF_ANALYTICS_TOKEN=synthetic-analytics CLOUDFLARE_ACCOUNT_ID="$(printf '%032d' 1)" \
+  D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh production
+check 'API keeps backups off for an empty CI secret' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false D1_BACKUP_API_TOKEN=' ' scripts/deploy.sh production
+check 'API ignores the backup secret on a local deploy' 0 'build migrate deploy' env \
+  -u GITHUB_ACTIONS EXPECTED_FLAG=false D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh production
+check 'API ignores the backup secret in staging' 0 'build migrate deploy' env \
+  DEPLOY_ENV=staging EXPECTED_FLAG= D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh staging
+check 'API rejects an invalid backup account before deployment' 1 '' env \
+  EXPECTED_FLAG=false D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh production

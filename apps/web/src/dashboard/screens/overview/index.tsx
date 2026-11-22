@@ -1,0 +1,167 @@
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { formatMoney } from "../../../shared/format.ts";
+import type { Output } from "../../api.ts";
+import { useSession } from "../../auth/session-state.ts";
+import { Page, providerName, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import { useOp } from "../../query.ts";
+import { useBrandSelection } from "../../shell/brand.ts";
+import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
+import { LoadFailure } from "../customers/load-failure.tsx";
+import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
+import { Attention, attentionItems } from "./attention.tsx";
+import { OverviewChart } from "./chart.tsx";
+import { Setup } from "./setup.tsx";
+import { OverviewStats } from "./stats.tsx";
+
+export function Overview() {
+  const { period, provider, chart, currency } = useSearch({ from: "/overview" });
+  const navigate = useNavigate({ from: "/overview" });
+  const session = useSession();
+  const seller = session.kind === "signedIn" ? session.user.seller_name : "";
+  const { filter: brand, filterReady, selected, brands } = useBrandSelection();
+
+  const connections = useOp("connections.list", {});
+  const activityConnections = useActivityConnections();
+  const products = useOp("products.list", {});
+  const eddSources = useOp("imports.edd.listSources", {});
+  const scope = brand ? { brand } : {};
+  const summary = useOp(
+    "overview.summary",
+    { ...scope, period: period ?? "30d", ...(provider && { provider }) },
+    { enabled: filterReady },
+  );
+  const attention = useOp("overview.attention", scope, { enabled: filterReady });
+  const labeledConnections =
+    activityConnections.data ??
+    (connections.data &&
+      new Map(
+        distinguishConnections(connections.data.connections).map((connection) => [
+          connection.id,
+          connection,
+        ]),
+      ));
+  const items = attention.data ? attentionItems(attention.data, labeledConnections) : undefined;
+  const notice = items ? attentionNotice(items.length) : undefined;
+
+  const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
+  if (eddSources.data?.sources.length) connected.add("edd");
+  const providers = paymentProviders.filter((value) => connected.has(value) || value === provider);
+  const setup = connections.data?.connections.length === 0 && products.data?.products.length === 0;
+
+  return (
+    <Page
+      title={setup ? `Set up ${seller}` : (selected?.name ?? seller)}
+      rest={setup ? `${brands?.length ? 1 : 0} of 3 steps done.` : notice}
+    >
+      {setup ? null : (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Select
+            label="Period"
+            options={paymentPeriods}
+            value={period ?? "30d"}
+            onChange={(value) => {
+              const next = paymentPeriods.find((option) => option.value === value)?.value;
+              void navigate({
+                search: (previous) => ({ ...previous, period: next === "30d" ? undefined : next }),
+              });
+            }}
+          />
+          <Select
+            label="Provider"
+            options={[
+              { value: "all", label: "All" },
+              ...providers.map((value) => ({ value, label: providerName(value) })),
+            ]}
+            value={provider ?? "all"}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  provider: paymentProviders.find((option) => option === value),
+                }),
+              })
+            }
+          />
+        </div>
+      )}
+      {setup ? (
+        <Setup hasBrand={Boolean(brands?.length)} />
+      ) : (
+        <>
+          {summary.isError && !summary.data ? (
+            <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
+          ) : summary.data && !connections.isPending && !products.isPending ? (
+            <>
+              <OverviewStats
+                summary={summary.data}
+                hasBrand={brand !== undefined}
+                hasProvider={provider !== undefined}
+              />
+              <OverviewChart
+                summary={summary.data}
+                mode={chart ?? "revenue"}
+                currency={currency}
+                primary={selected?.colors?.primary}
+                onMode={(mode) =>
+                  void navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      chart: mode === "licenses" ? mode : undefined,
+                    }),
+                  })
+                }
+                onCurrency={(value) =>
+                  void navigate({ search: (previous) => ({ ...previous, currency: value }) })
+                }
+              />
+            </>
+          ) : (
+            <div className="mb-(--gap-section) h-24 max-[760px]:h-40" aria-hidden="true" />
+          )}
+          {attention.isError && !attention.data ? (
+            <Section title="Needs attention">
+              <LoadFailure error={attention.error} retry={() => void attention.refetch()} />
+            </Section>
+          ) : items?.length ? (
+            <Attention items={items} />
+          ) : null}
+          {summary.data?.top_products.length ? (
+            <TopProducts products={summary.data.top_products} />
+          ) : null}
+        </>
+      )}
+    </Page>
+  );
+}
+
+function attentionNotice(total: number) {
+  if (total === 0) return "Nothing needs your attention.";
+  if (total === 1) return "1 thing needs your attention.";
+  return `${total.toLocaleString("en")} things need your attention.`;
+}
+
+function TopProducts({ products }: { products: Output<"overview.summary">["top_products"] }) {
+  const navigate = useNavigate({ from: "/overview" });
+  const currency = products[0]?.currency;
+  return (
+    <Section title="Top products" aside={currency ? `By revenue in ${currency}` : undefined}>
+      <Table
+        chevron
+        head={[
+          { key: "product", label: "Product", wide: true },
+          { key: "revenue", label: "Revenue", className: "text-right tabular-nums" },
+          { key: "new", label: "New licenses", className: "text-right tabular-nums" },
+        ]}
+        rows={products.map((product) => ({
+          key: product.product_id,
+          onOpen: () => void navigate({ to: "/products", search: { id: product.product_id } }),
+          cells: [
+            <Truncate key="name">{product.name}</Truncate>,
+            product.currency ? formatMoney(product.amount, product.currency) : "0",
+            product.new_licenses.toLocaleString("en"),
+          ],
+        }))}
+      />
+    </Section>
+  );
+}

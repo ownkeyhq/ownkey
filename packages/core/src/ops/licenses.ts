@@ -131,7 +131,7 @@ const licenseListOut = z.object({
 
 type LicenseRow = typeof licenses.$inferSelect;
 
-function licenseStateAt(now: string) {
+export function licenseStateAt(now: string) {
   const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
   const retrying = sql`EXISTS (
     SELECT 1 FROM ${subscriptions}

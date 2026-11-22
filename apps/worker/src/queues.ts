@@ -22,8 +22,9 @@ import {
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { checkOperationalAlerts, observeDeadLetters } from "./alerts";
+import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
+import { backupCron, scheduleBackup } from "./backup";
 import { mailOf, signupEnabled } from "./context";
 
 type EventMessage = { eventId: string };
@@ -253,7 +254,9 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
       : consume === consumeDeadEmails
         ? "email_dlq"
         : null;
-  if (deadLetter && batch.messages.length > 0) ctx.waitUntil(observeDeadLetters(env, deadLetter));
+  if (deadLetter && batch.messages.length > 0) {
+    ctx.waitUntil(observeOperationalSignal(env, deadLetter));
+  }
   await consume(batch, env, ctx);
 }
 
@@ -298,6 +301,15 @@ export async function scheduled(
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
+  if (controller.cron === backupCron) {
+    try {
+      await scheduleBackup(controller, env);
+    } catch (error) {
+      await observeOperationalSignal(env, "d1_backup_failed");
+      throw error;
+    }
+    return;
+  }
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),

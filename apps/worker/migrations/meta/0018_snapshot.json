@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "443f1e6d-7b71-408f-8b28-aecfc6a51308",
+  "id": "7c94a54a-9187-433f-bfd0-38c6bc8105d8",
   "prevId": "954bcb25-a0f6-4d52-93d5-5c1b4b2f46b2",
   "tables": {
     "activations": {
@@ -143,6 +143,15 @@
             "instance_id"
           ],
           "isUnique": true
+        },
+        "activations_seller_kind_idx": {
+          "name": "activations_seller_kind_idx",
+          "columns": [
+            "seller_id",
+            "kind",
+            "deactivated_at"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -1380,166 +1389,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "historical_paddle_adjustments": {
-      "name": "historical_paddle_adjustments",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "seller_id": {
-          "name": "seller_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "external_refund_id": {
-          "name": "external_refund_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "external_order_id": {
-          "name": "external_order_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "amount": {
-          "name": "amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "tax_amount": {
-          "name": "tax_amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "refunded_at": {
-          "name": "refunded_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "historical_paddle_adjustments_external_unique": {
-          "name": "historical_paddle_adjustments_external_unique",
-          "columns": [
-            "connection_id",
-            "kind",
-            "external_refund_id"
-          ],
-          "isUnique": true
-        },
-        "historical_paddle_adjustments_payment_idx": {
-          "name": "historical_paddle_adjustments_payment_idx",
-          "columns": [
-            "payment_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "historical_paddle_adjustments_seller_id_sellers_id_fk": {
-          "name": "historical_paddle_adjustments_seller_id_sellers_id_fk",
-          "tableFrom": "historical_paddle_adjustments",
-          "tableTo": "sellers",
-          "columnsFrom": [
-            "seller_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "historical_paddle_adjustments_payment_id_payments_id_fk": {
-          "name": "historical_paddle_adjustments_payment_id_payments_id_fk",
-          "tableFrom": "historical_paddle_adjustments",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "historical_paddle_adjustments_connection_id_connections_id_fk": {
-          "name": "historical_paddle_adjustments_connection_id_connections_id_fk",
-          "tableFrom": "historical_paddle_adjustments",
-          "tableTo": "connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "import_runs": {
       "name": "import_runs",
       "columns": {
@@ -2188,7 +2037,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "match_queue_seller_resolved_idx": {
+          "name": "match_queue_seller_resolved_idx",
+          "columns": [
+            "seller_id",
+            "resolved_at"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "match_queue_seller_id_sellers_id_fk": {
           "name": "match_queue_seller_id_sellers_id_fk",
@@ -3304,6 +3162,14 @@
             "payment_id"
           ],
           "isUnique": false
+        },
+        "refunds_seller_refunded_idx": {
+          "name": "refunds_seller_refunded_idx",
+          "columns": [
+            "seller_id",
+            "refunded_at"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -4263,7 +4129,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "usage_daily_seller_date_idx": {
+          "name": "usage_daily_seller_date_idx",
+          "columns": [
+            "seller_id",
+            "date"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "usage_daily_seller_id_sellers_id_fk": {
           "name": "usage_daily_seller_id_sellers_id_fk",

@@ -17,6 +17,7 @@
   --warn: #9a5b00;
   --danger: #c4232d;
   --scrim: rgb(11 11 12 / 0.16);
+  --chart: #2f6fed;
   --font:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
@@ -45,6 +46,7 @@
     --warn: #fbbf24;
     --danger: #ff6b6b;
     --scrim: rgb(0 0 0 / 0.5);
+    --chart: #6b9bff;
   }
 }
 
@@ -63,6 +65,7 @@
   --color-warn: var(--warn);
   --color-danger: var(--danger);
   --color-scrim: var(--scrim);
+  --color-chart: var(--chart);
   --font-sans: var(--font);
   --font-mono: var(--mono);
   --radius-input: 10px;

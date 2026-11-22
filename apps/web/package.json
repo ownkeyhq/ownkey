@@ -19,6 +19,7 @@
     "radix-ui": "1.8.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",
+    "recharts": "3.10.1",
     "tailwind-merge": "3.7.1"
   },
   "devDependencies": {
