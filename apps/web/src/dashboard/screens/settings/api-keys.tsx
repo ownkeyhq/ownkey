@@ -137,7 +137,7 @@ export function ApiKeys() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="justify-self-start"
+                className="-ml-3 justify-self-start"
                 aria-expanded={showRevoked}
                 onClick={() => setShowRevoked((visible) => !visible)}
               >
