@@ -54,3 +54,11 @@ it("preserves escaped text produced by the editor without creating tags", () => 
     "<p>Setup &amp; updates &lt;folder&gt;</p>",
   );
 });
+
+it("preserves a legacy Windows network path and its Markdown-escaped equivalent", () => {
+  const path = String.raw`\\server\share`;
+  expect(renderInstructions(`Copy the file to ${path}`)).toBe(`<p>Copy the file to ${path}</p>`);
+  expect(renderInstructions(String.raw`Copy the file to \\\\server\\share`)).toBe(
+    `<p>Copy the file to ${path}</p>`,
+  );
+});

@@ -2619,6 +2619,19 @@
           "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Link\"s]"
         },
         {
+          "press": "role=textbox[name=\"Link address\"s]",
+          "value": "Escape"
+        },
+        {
+          "hidden": "role=textbox[name=\"Link address\"s]"
+        },
+        {
+          "wait": "role=dialog >> role=heading[name=\"Edit product\"s]"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Link\"s]"
+        },
+        {
           "fill": "role=textbox[name=\"Link address\"s]",
           "value": "http://example.test/setup"
         },
@@ -2634,6 +2647,26 @@
         },
         {
           "wait": "role=dialog >> role=textbox[name=\"Install\"s] >> a[href=\"https://example.test/setup)\"]"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Link\"s]"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Remove link\"s]"
+        },
+        {
+          "hidden": "role=dialog >> role=textbox[name=\"Install\"s] >> a"
+        },
+        {
+          "click": "role=group[name=\"Install formatting\"] >> role=button[name=\"Link\"s]"
+        },
+        {
+          "fill": "role=textbox[name=\"Link address\"s]",
+          "value": "https://example.test/setup)"
+        },
+        {
+          "press": "role=textbox[name=\"Link address\"s]",
+          "value": "Enter"
         },
         {
           "click": "role=dialog >> role=button[name=\"Save changes\"s]"
@@ -2661,6 +2694,39 @@
       "role": "owner",
       "writes": true,
       "seller": "full"
+    },
+    {
+      "id": "product-instructions-load-failure",
+      "title": "Keep product edits when the instructions editor fails to load",
+      "path": "/products?id=prd_verifyblocks",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks$",
+      "steps": [
+        {
+          "respond": "**/assets/instruction-editor-*.js",
+          "with": [
+            {
+              "status": 200,
+              "body": {},
+              "after": "role=dialog >> input[value=\"Unsaved draft\"]"
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Unsaved draft"
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=alert >> text=The instruction editor did not load.",
+        "role=dialog >> input[value=\"Unsaved draft\"]",
+        "role=dialog >> role=combobox[name=\"Template\"s][disabled]"
+      ],
+      "code": ["apps/web/src/dashboard/screens/products/product-form.tsx"],
+      "role": "owner"
     },
     {
       "id": "products-support-read-only",

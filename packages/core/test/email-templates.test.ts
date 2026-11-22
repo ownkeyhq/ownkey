@@ -17,7 +17,7 @@ const license = {
   productName: "Studio Toolkit",
   key: "DEMO-SYNTHETIC-KEY",
   installInstructions: "Unpack the ZIP.\nRestart the plugin.",
-  activateInstructions: "- Enter the **key**.",
+  activateInstructions: "- Enter the **key** &amp; run the app.",
 };
 const purchaseUrl = "https://studio.example.test/purchase/#example-grant";
 
@@ -48,7 +48,7 @@ Next steps
 Unpack the ZIP.
 Restart the plugin.
 3. Activate
-- Enter the **key**.
+- Enter the **key** & run the app.
 
 The download link works for one hour. After that, sign in to your account at studio.example.test/account/ with this email.
 
@@ -57,7 +57,7 @@ Sent by Studio & Co to buyer@example.test because you bought Studio Toolkit.
 https://studio.example.test/account/`,
   );
   expect(html).toMatch(
-    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+>Install<\/p><p[^>]*>Unpack the ZIP\.<br>Restart the plugin\.<\/p><\/li>[\s\S]+>Activate<\/p><ul[^>]*><li>Enter the <strong>key<\/strong>\.<\/li><\/ul>[\s\S]+The download link works for one hour\.[\s\S]+href="mailto:support@example\.test"/,
+    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+>Install<\/p><p[^>]*>Unpack the ZIP\.<br>Restart the plugin\.<\/p><\/li>[\s\S]+>Activate<\/p><ul[^>]*><li>Enter the <strong>key<\/strong> &amp; run the app\.<\/li><\/ul>[\s\S]+The download link works for one hour\.[\s\S]+href="mailto:support@example\.test"/,
   );
   expect(html).toContain('bgcolor="#2e1645"');
   expect(html).toContain(".button-cell{background-color:#f4f4f5!important}");

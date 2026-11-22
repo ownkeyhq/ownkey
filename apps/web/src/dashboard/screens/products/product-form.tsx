@@ -1,4 +1,4 @@
-import { type FormEvent, lazy, Suspense, useContext, useId, useState } from "react";
+import { type FormEvent, useContext, useEffect, useId, useState } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import type { DashboardInput, Output } from "../../api.ts";
 import {
@@ -16,7 +16,10 @@ import { nativeSelectClass } from "../customers/action-form.tsx";
 
 import { instructionTemplates } from "./instruction-templates.ts";
 
-const InstructionEditor = lazy(() => import("./instruction-editor.tsx"));
+type InstructionEditorLoad =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; Editor: typeof import("./instruction-editor.tsx").default };
 
 type Brand = Output<"brands.list">["brands"][number];
 type Product = Output<"products.get">;
@@ -54,6 +57,23 @@ export function ProductForm(props: ProductFormProps) {
   });
   const [slugEdited, setSlugEdited] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [editorLoad, setEditorLoad] = useState<InstructionEditorLoad>({ kind: "loading" });
+  useEffect(() => {
+    let active = true;
+    void import("./instruction-editor.tsx").then(
+      ({ default: Editor }) => {
+        if (active) setEditorLoad({ kind: "ready", Editor });
+      },
+      () => {
+        if (active) setEditorLoad({ kind: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const InstructionEditor = editorLoad.kind === "ready" ? editorLoad.Editor : null;
   const [template, setTemplate] = useState<{
     name: string;
     previous: Pick<typeof draft, InstructionField>;
@@ -228,7 +248,7 @@ export function ProductForm(props: ProductFormProps) {
               {...attrs}
               className={nativeSelectClass}
               value={template?.name ?? ""}
-              disabled={busy || !canWrite}
+              disabled={busy || !canWrite || !InstructionEditor}
               data-autofocus={editing?.focus === "instructions" || undefined}
               onChange={(event) => {
                 const starter = instructionTemplates.find(
@@ -274,30 +294,34 @@ export function ProductForm(props: ProductFormProps) {
             </Button>
           </div>
         )}
-        <Suspense
-          fallback={
-            <p className="text-[13px] text-muted" role="status">
-              Loading instructions…
-            </p>
-          }
-        >
-          <InstructionEditor
-            label="Install"
-            help="Leave empty to skip the step."
-            error={fieldErrors.install_instructions}
-            value={draft.install_instructions}
-            onChange={(value) => change("install_instructions", value)}
-            readOnly={busy || !canWrite}
-          />
-          <InstructionEditor
-            label="Activate"
-            help="Leave empty when the product needs no key. The key still shows in the account."
-            error={fieldErrors.activate_instructions}
-            value={draft.activate_instructions}
-            onChange={(value) => change("activate_instructions", value)}
-            readOnly={busy || !canWrite}
-          />
-        </Suspense>
+        {InstructionEditor ? (
+          <>
+            <InstructionEditor
+              label="Install"
+              help="Leave empty to skip the step."
+              error={fieldErrors.install_instructions}
+              value={draft.install_instructions}
+              onChange={(value) => change("install_instructions", value)}
+              readOnly={busy || !canWrite}
+            />
+            <InstructionEditor
+              label="Activate"
+              help="Leave empty when the product needs no key. The key still shows in the account."
+              error={fieldErrors.activate_instructions}
+              value={draft.activate_instructions}
+              onChange={(value) => change("activate_instructions", value)}
+              readOnly={busy || !canWrite}
+            />
+          </>
+        ) : editorLoad.kind === "failed" ? (
+          <p className="ok-error" role="alert">
+            The instruction editor did not load. Reload the page to edit instructions.
+          </p>
+        ) : (
+          <p className="text-[13px] text-muted" role="status">
+            Loading instructions…
+          </p>
+        )}
       </fieldset>
     </div>
   );

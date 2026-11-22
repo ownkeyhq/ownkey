@@ -1,3 +1,4 @@
+import { instructionText } from "@ownkey/core/instruction-text";
 import type { ReactNode } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
@@ -103,12 +104,14 @@ function Overview({ product }: { product: Output<"products.get"> }) {
               <div className="grid gap-2">
                 {product.install_instructions?.trim() && (
                   <p className="whitespace-pre-line">
-                    <span className="font-medium">Install</span> {product.install_instructions}
+                    <span className="font-medium">Install</span>{" "}
+                    {instructionText(product.install_instructions)}
                   </p>
                 )}
                 {product.activate_instructions?.trim() && (
                   <p className="whitespace-pre-line">
-                    <span className="font-medium">Activate</span> {product.activate_instructions}
+                    <span className="font-medium">Activate</span>{" "}
+                    {instructionText(product.activate_instructions)}
                   </p>
                 )}
               </div>

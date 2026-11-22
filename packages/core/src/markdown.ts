@@ -31,15 +31,19 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
   }
   function inline(tokens: Token[]): string {
     return tokens
-      .map((token) => {
+      .map((token, index) => {
         switch (token.type) {
           case "text":
             return textWithBreaks(token.text).replace(
               /&amp;((?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/gi,
               "&$1",
             );
-          case "escape":
-            return textWithBreaks(token.text);
+          case "escape": {
+            const next = tokens[index + 1];
+            const legacyNetworkPath =
+              token.raw === "\\\\" && next?.type === "text" && /^[^\s\\]+\\/.test(next.raw);
+            return textWithBreaks(legacyNetworkPath ? token.raw : token.text);
+          }
           case "br":
             return "<br>";
           case "strong":

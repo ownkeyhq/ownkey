@@ -1,4 +1,5 @@
 import { accentColors, contrastRatio } from "../color";
+import { instructionText } from "../instruction-text";
 import { escapeHtml, renderInstructions } from "../markdown";
 
 export interface Rendered {
@@ -72,7 +73,7 @@ function nextSteps(download: string, input: LicenseEmail): EmailBlock {
         ? []
         : [
             {
-              text: `${label}\n${markdown?.trim()}`,
+              text: `${label}\n${instructionText(markdown?.trim() ?? "")}`,
               html: `<p style="margin:0 0 4px;font-weight:500">${label}</p>${html}`,
             },
           ];

@@ -1,6 +1,8 @@
 import { renderInstructions } from "@ownkey/core/markdown";
 import { Markdown } from "@tiptap/markdown";
-import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import { type Editor, EditorContent, Extension, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, Check, Italic, Link2, List, ListOrdered, X } from "lucide-react";
@@ -30,6 +32,28 @@ const InstructionStarterKit = StarterKit.extend({
   },
 });
 
+function allowedListDepth(node: ProseMirrorNode, parentDepth = 0): boolean {
+  const isList = node.type.name === "bulletList" || node.type.name === "orderedList";
+  const depth = isList ? parentDepth + 1 : parentDepth;
+  if (depth > 2) return false;
+  for (let index = 0; index < node.childCount; index++) {
+    if (!allowedListDepth(node.child(index), depth)) return false;
+  }
+  return true;
+}
+
+const instructionListDepth = Extension.create({
+  name: "instructionListDepth",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction: (transaction) =>
+          !transaction.docChanged || allowedListDepth(transaction.doc),
+      }),
+    ];
+  },
+});
+
 const extensions = [
   InstructionStarterKit.configure({
     blockquote: false,
@@ -47,6 +71,7 @@ const extensions = [
     },
   }),
   Markdown,
+  instructionListDepth,
 ];
 
 function Formatting({ editor, label }: { editor: Editor; label: string }) {
@@ -141,7 +166,17 @@ function Formatting({ editor, label }: { editor: Editor; label: string }) {
           </Button>
         ))
       ) : (
-        <>
+        <fieldset
+          aria-label="Edit link"
+          className="flex flex-wrap items-center gap-1"
+          data-drawer-handles-escape
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closeLink();
+            }
+          }}
+        >
           <Input
             ref={linkInput}
             className="h-[30px] w-44"
@@ -190,7 +225,7 @@ function Formatting({ editor, label }: { editor: Editor; label: string }) {
           >
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </Button>
-        </>
+        </fieldset>
       )}
     </BubbleMenu>
   );

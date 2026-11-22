@@ -151,6 +151,8 @@ export function PurchaseView({
   }
 
   const { install_html: install, activate_html: activate } = product;
+  const showInstall =
+    install && available && (bundle === null || bundle.some((file) => file.source === "included"));
   return (
     <section className="account-view">
       <div className="section-stack">
@@ -219,7 +221,7 @@ export function PurchaseView({
             )}
           </div>
         </li>
-        {install && (
+        {showInstall && (
           <li className="list-row step-row">
             <span className="step-number" aria-hidden="true">
               2
@@ -232,7 +234,7 @@ export function PurchaseView({
         )}
         <li className="list-row step-row">
           <span className="step-number" aria-hidden="true">
-            {install ? 3 : 2}
+            {showInstall ? 3 : 2}
           </span>
           <div>
             <h3>{activate ? "Activate" : "License key"}</h3>
