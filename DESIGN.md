@@ -43,6 +43,7 @@ CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overrid
 | `--warn` | `#9a5b00` | `#fbbf24` | expiring, past due, pending, missing setup |
 | `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed, disabled, chargeback |
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
+| `--chart` | `#2f6fed` | `#6b9bff` | the bars of the overview chart |
 
 Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 48px, `--gap-section` 48px,
 `--row-pad` 13px, `--title-size` 30px, `--stat-size` 36px.
@@ -78,6 +79,13 @@ uses the kit and adds no parallel component.
 - Settings are plain rows (label and one line of help on the left, value or control on the
   right), not cards.
 - At most four stats on a page.
+- A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
+  period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers. A change
+  is not a status, so it has no color.
+- Charts: one series at a time, bars by UTC day, horizontal grid lines in `--border`, muted 12px
+  axis labels, no animation, and a visually hidden caption that states the total and the peak.
+  The bars use `--chart`, or the selected brand's `colors.primary` when one brand is selected and
+  that color keeps a 3:1 contrast with `--bg` in the current scheme.
 - Ids and technical fields (ids, external ids, sha256, raw reasons) live in a drawer's Details
   section, never in lists or headers. License keys are masked in lists and shown in full with
   Copy in the drawer.
@@ -89,7 +97,7 @@ uses the kit and adds no parallel component.
 ### Layout
 
 - A 240px sidebar on `--plate`: wordmark, seller name with the brand switcher ("All brands"),
-  Search with `⌘K` (Ctrl K off macOS), the navigation (Customers, Licenses, Payments, Products, Activity with a count
+  Search with `⌘K` (Ctrl K off macOS), the navigation (Overview, Customers, Licenses, Payments, Products, Activity with a count
   of failed events and open match items, Settings with its sub-pages), and the signed-in email
   with the role and Sign out at the bottom.
 - One content column, centered, max 1200px, `--page-pad` on the sides.

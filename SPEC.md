@@ -4,7 +4,7 @@ Ownkey keeps a seller's license keys, activations, customers, orders, releases a
 
 The first seller is nK, the team building Ownkey: brands Ghost Kit, Lazy Blocks, Visual Portfolio and Priority Vision. We move our own products and files into Ownkey the way a future customer would: through the CLI, the MCP server and the Lemon Squeezy importer, never by copying files into R2 by hand.
 
-Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email or revenue analytics. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
+Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email. Its revenue view is a minimal summary: sums and a daily series per currency for a period, filterable by brand and provider, with no MRR, churn or cohorts. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
 
 The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Until then the repository is private.
 
@@ -297,6 +297,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | emails | resend license, send sign-in link |
 | sessions | create embed session for a customer |
 | provider events | list, get, replay |
+| overview | summary (revenue per currency and new licenses for a period with a daily series and the previous period, filtered by brand and provider; valid licenses with the seller's tier; production sites; top products), attention (failed and stuck events, open match items, connections closing soon, brands without a checkout connection, connections without a webhook secret, past-due licenses) |
 | webhooks | endpoints CRUD, deliveries list, redeliver |
 | export | run (JSON and CSV to R2, download link) |
 | api keys | list, create, revoke |
@@ -523,7 +524,7 @@ valid purchase email link through All purchases.
 
 ## 14. Seller dashboard
 
-First version: search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
+First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
 
 ## 15. Outgoing webhooks
 

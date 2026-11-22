@@ -366,6 +366,7 @@ export const refunds = sqliteTable(
   (t) => [
     uniqueIndex("refunds_connection_external_unique").on(t.connectionId, t.externalRefundId),
     index("refunds_payment_idx").on(t.paymentId),
+    index("refunds_seller_refunded_idx").on(t.sellerId, t.refundedAt),
   ],
 );
 
@@ -448,18 +449,22 @@ export const checkoutOffers = sqliteTable("checkout_offers", {
   offers: text("offers", { mode: "json" }).$type<CheckoutOffer[]>().notNull(),
 });
 
-export const matchQueue = sqliteTable("match_queue", {
-  ...owned("mtq"),
-  connectionId: text("connection_id")
-    .notNull()
-    .references(() => connections.id),
-  externalSubscriptionId: text("external_subscription_id").notNull(),
-  payload: text("payload", { mode: "json" }).notNull(),
-  reason: text("reason").notNull(),
-  candidates: text("candidates", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
-  resolvedLicenseId: text("resolved_license_id").references(() => licenses.id),
-  resolvedAt: text("resolved_at"),
-});
+export const matchQueue = sqliteTable(
+  "match_queue",
+  {
+    ...owned("mtq"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalSubscriptionId: text("external_subscription_id").notNull(),
+    payload: text("payload", { mode: "json" }).notNull(),
+    reason: text("reason").notNull(),
+    candidates: text("candidates", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+    resolvedLicenseId: text("resolved_license_id").references(() => licenses.id),
+    resolvedAt: text("resolved_at"),
+  },
+  (t) => [index("match_queue_seller_resolved_idx").on(t.sellerId, t.resolvedAt)],
+);
 
 export const activations = sqliteTable(
   "activations",
@@ -491,6 +496,7 @@ export const activations = sqliteTable(
         sql`${t.kind} = 'machine' AND ${t.deactivatedAt} IS NULL AND ${t.fingerprintHash} IS NOT NULL`,
       ),
     uniqueIndex("activations_license_instance_unique").on(t.licenseId, t.instanceId),
+    index("activations_seller_kind_idx").on(t.sellerId, t.kind, t.deactivatedAt),
   ],
 );
 
@@ -628,11 +634,15 @@ export const webhookDeliveries = sqliteTable("webhook_deliveries", {
   nextAttemptAt: text("next_attempt_at"),
 });
 
-export const usageDaily = sqliteTable("usage_daily", {
-  ...owned("usd"),
-  date: text("date").notNull(),
-  validLicenses: integer("valid_licenses").notNull(),
-});
+export const usageDaily = sqliteTable(
+  "usage_daily",
+  {
+    ...owned("usd"),
+    date: text("date").notNull(),
+    validLicenses: integer("valid_licenses").notNull(),
+  },
+  (t) => [index("usage_daily_seller_date_idx").on(t.sellerId, t.date)],
+);
 
 export const sitePatterns = sqliteTable("site_patterns", {
   ...owned("sip"),
