@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Read a revenue and license summary with `overview.summary` and the items that need attention with `overview.attention`.
+
 ## 0.2.0
 
 - Products now have an optional `install_instructions` field. The `kind` and `wp_slug` fields were removed.

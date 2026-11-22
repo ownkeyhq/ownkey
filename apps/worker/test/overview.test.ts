@@ -1,0 +1,574 @@
+import { env } from "cloudflare:test";
+import {
+  activations,
+  brands,
+  connections,
+  customers,
+  licenses,
+  matchQueue,
+  payments,
+  plans,
+  products,
+  providerEvents,
+  refunds,
+  subscriptions,
+  usageDaily,
+} from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, callTool, type Seller, seedSeller } from "./helpers";
+
+const now = "2026-12-01T12:00:00.000Z";
+const db = drizzle(env.DB);
+let seller: Seller;
+let foreign: Seller;
+
+beforeAll(async () => {
+  seller = await seedSeller("Overview fixture");
+  foreign = await seedSeller("Other seller fixture");
+  const { sellerId } = seller;
+  const catalog = [
+    ["alpha", "Alpha", "brd_atlas", "2026-12-02T00:00:00.000Z", null],
+    ["beta", "Beta", "brd_atlas", null, null],
+    ["charlie", "Charlie", "brd_atlas", "2026-11-30T00:00:00.000Z", null],
+    ["delta", "Delta", "brd_atlas", null, now],
+    ["echo", "Echo", "brd_atlas", null, null],
+    ["foxtrot", "Foxtrot", "brd_atlas", null, null],
+    ["golf", "Golf", "brd_birch", null, null],
+    ["foreign", "Foreign", "brd_foreign", null, null],
+  ] as const;
+  const connectionRows = [
+    ["con_polar", "brd_atlas", "polar", "active", null, "fixture-secret"],
+    ["con_paddle", "brd_atlas", "paddle_classic", "active", null, "fixture-public-key"],
+    ["con_soon", "brd_atlas", "polar", "active", "2027-05-30T12:00:00Z", null],
+    ["con_edd", "brd_birch", "edd", "active", null, null],
+    ["con_legacy", "brd_birch", "lemonsqueezy", "legacy", "2027-05-29T12:00:00Z", null],
+    ["con_late", "brd_birch", "lemonsqueezy", "legacy", "2027-05-31T12:00:00Z", null],
+    ["con_closed", "brd_birch", "lemonsqueezy", "closed", "2026-12-02T12:00:00Z", null],
+    ["con_foreign", "brd_foreign", "polar", "active", "2026-12-02T12:00:00Z", null],
+  ] as const;
+  await db.batch([
+    db.insert(brands).values([
+      { id: "brd_atlas", sellerId, slug: "atlas", name: "Atlas" },
+      { id: "brd_birch", sellerId, slug: "birch", name: "Birch" },
+      { id: "brd_setup", sellerId, slug: "setup", name: "A Setup" },
+      { id: "brd_foreign", sellerId: foreign.sellerId, slug: "foreign", name: "Foreign" },
+    ]),
+    ...connectionRows.map(([id, brandId, provider, state, closesAt, webhookSecret]) =>
+      db.insert(connections).values({
+        id,
+        sellerId: id === "con_foreign" ? foreign.sellerId : sellerId,
+        brandId,
+        provider,
+        state,
+        mode: "live",
+        closesAt,
+        webhookSecret,
+        credentials: "",
+      }),
+    ),
+    db.update(brands).set({ checkoutConnectionId: "con_polar" }).where(eq(brands.id, "brd_atlas")),
+    db.update(brands).set({ checkoutConnectionId: "con_legacy" }).where(eq(brands.id, "brd_birch")),
+    db.insert(customers).values([
+      { id: "cus_fixture", sellerId, email: "buyer@example.test" },
+      { id: "cus_foreign", sellerId: foreign.sellerId, email: "different@example.test" },
+    ]),
+    ...catalog.flatMap(([slug, name, brandId, paidUntil, disabledAt]) => {
+      const owner = slug === "foreign" ? foreign.sellerId : sellerId;
+      const productId = `prd_${slug}`;
+      const planId = `pln_${slug}`;
+      return [
+        db.insert(products).values({ id: productId, sellerId: owner, brandId, slug, name }),
+        db.insert(plans).values({ id: planId, sellerId: owner, productId, name: "Fixture" }),
+        db.insert(licenses).values({
+          id: `lic_${slug}`,
+          sellerId: owner,
+          key: slug,
+          keyNormalized: slug.toUpperCase(),
+          productId,
+          planId,
+          customerId: slug === "foreign" ? "cus_foreign" : "cus_fixture",
+          source: "manual",
+          paidUntil,
+          disabledAt,
+        }),
+      ];
+    }),
+  ]);
+
+  const paymentRows = [
+    ["alpha", "alpha", "con_polar", "USD", 1200, "new", "2026-11-25T00:00:00.000Z", null],
+    ["alpha_eur", "alpha", "con_polar", "EUR", 20, "new", "2026-11-28T12:00:00.000Z", null],
+    ["beta", "beta", "con_polar", "USD", 750, "new", "2026-11-27T00:00:00.000Z", now],
+    ["charlie", "charlie", "con_paddle", "USD", 700, "renewal", "2026-11-29T00:00:00.000Z", null],
+    ["delta", "delta", "con_polar", "USD", 400, "new", "2026-11-30T00:00:00.000Z", null],
+    ["echo", "echo", "con_polar", "USD", 400, "new", "2026-11-30T00:00:00.000Z", null],
+    ["foxtrot", "foxtrot", "con_polar", "USD", 400, "renewal", "2026-11-30T00:00:00.000Z", null],
+    ["golf", "golf", "con_edd", "EUR", 800, "new", now, null],
+    ["before", "alpha", "con_polar", "USD", 10_000, "new", "2026-11-17T23:59:59.999Z", null],
+    ["previous_first", "beta", "con_polar", "USD", 200, "new", "2026-11-18T00:00:00.001Z", null],
+    ["previous_last", "beta", "con_polar", "GBP", 300, "new", "2026-11-24T12:00:00.000Z", null],
+    ["between", "beta", "con_polar", "USD", 9000, "new", "2026-11-24T12:00:00.001Z", null],
+    ["after", "beta", "con_polar", "USD", 9000, "new", "2026-12-01T12:00:00.001Z", null],
+    ["foreign", "foreign", "con_foreign", "JPY", 10_000, "new", now, null],
+  ] as const;
+  const refundRows = [
+    ["alpha", "alpha", "con_polar", "USD", 100, "2026-11-26T00:00:00.000Z"],
+    ["old", "before", "con_polar", "USD", 150, "2026-11-28T00:00:00.000Z"],
+    ["golf", "golf", "con_edd", "EUR", 50, now],
+    ["previous", "before", "con_polar", "USD", 30, "2026-11-21T00:00:00.000Z"],
+    ["foreign", "foreign", "con_foreign", "JPY", 800, now],
+  ] as const;
+  const eventRows = [
+    ["failed", "con_polar", "failed", now],
+    ["young", "con_polar", "pending", "2026-12-01T11:51:00.000Z"],
+    ["old", "con_polar", "pending", "2026-12-01T11:49:00.000Z"],
+    ["threshold", "con_polar", "pending", "2026-12-01T11:50:00.000Z"],
+    ["processed", "con_polar", "processed", "2026-12-01T11:00:00.000Z"],
+    ["second_failed", "con_edd", "failed", now],
+    ["second_pending", "con_edd", "pending", "2026-12-01T11:49:00.000Z"],
+    ["foreign_failed", "con_foreign", "failed", now],
+    ["foreign_pending", "con_foreign", "pending", "2026-12-01T11:49:00.000Z"],
+  ] as const;
+
+  await db.batch([
+    db.insert(usageDaily).values([
+      { id: "usd_foreign_7d", sellerId: foreign.sellerId, date: "2026-11-25", validLicenses: 600 },
+      { id: "usd_foreign_12m", sellerId: foreign.sellerId, date: "2025-12-02", validLicenses: 700 },
+      { id: "usd_fixture", sellerId, date: "2026-11-25", validLicenses: 4 },
+    ]),
+    ...paymentRows.map(([id, product, connectionId, currency, amount, kind, paidAt, importedAt]) =>
+      db.insert(payments).values({
+        id: `pay_${id}`,
+        sellerId: id === "foreign" ? foreign.sellerId : sellerId,
+        licenseId: `lic_${product}`,
+        connectionId,
+        externalPaymentId: id,
+        kind,
+        amount,
+        currency,
+        paidAt,
+        importedAt,
+      }),
+    ),
+    ...refundRows.map(([id, payment, connectionId, currency, amount, refundedAt]) =>
+      db.insert(refunds).values({
+        id: `ref_${id}`,
+        sellerId: id === "foreign" ? foreign.sellerId : sellerId,
+        paymentId: `pay_${payment}`,
+        connectionId,
+        externalRefundId: id,
+        kind: "refund",
+        amount,
+        currency,
+        refundedAt,
+      }),
+    ),
+    ...(
+      [
+        ["alpha", "production", null],
+        ["beta", "staging", null],
+        ["echo", "production", now],
+        ["golf", "production", null],
+        ["foreign", "production", null],
+      ] as const
+    ).map(([slug, kind, deactivatedAt]) =>
+      db.insert(activations).values({
+        id: `act_${slug}`,
+        sellerId: slug === "foreign" ? foreign.sellerId : sellerId,
+        licenseId: `lic_${slug}`,
+        productId: `prd_${slug}`,
+        instanceId: slug,
+        siteUrl: `https://${slug}.example.test`,
+        siteUrlNormalized: `${slug}.example.test`,
+        kind,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        deactivatedAt,
+      }),
+    ),
+    ...eventRows.map(([id, connectionId, status, receivedAt]) =>
+      db.insert(providerEvents).values({
+        id: `evt_${id}`,
+        sellerId: connectionId === "con_foreign" ? foreign.sellerId : sellerId,
+        connectionId,
+        externalEventId: id,
+        type: "fixture",
+        status,
+        receivedAt,
+      }),
+    ),
+    ...(
+      [
+        ["main", "con_polar", null],
+        ["second", "con_edd", null],
+        ["resolved", "con_polar", now],
+        ["foreign", "con_foreign", null],
+      ] as const
+    ).map(([id, connectionId, resolvedAt]) =>
+      db.insert(matchQueue).values({
+        id: `mtq_${id}`,
+        sellerId: id === "foreign" ? foreign.sellerId : sellerId,
+        connectionId,
+        externalSubscriptionId: id,
+        payload: {},
+        reason: "not_found",
+        resolvedAt,
+      }),
+    ),
+    ...(
+      [
+        ["charlie", "con_polar"],
+        ["delta", "con_polar"],
+        ["golf", "con_edd"],
+        ["foreign", "con_foreign"],
+      ] as const
+    ).map(([slug, connectionId]) =>
+      db.insert(subscriptions).values({
+        id: `sub_${slug}`,
+        sellerId: slug === "foreign" ? foreign.sellerId : sellerId,
+        licenseId: `lic_${slug}`,
+        connectionId,
+        externalSubscriptionId: slug,
+        status: "past_due",
+      }),
+    ),
+  ]);
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+});
+
+afterEach(() => vi.useRealTimers());
+
+async function get(path: string, reader = seller) {
+  const response = await api(reader.read, "GET", path);
+  expect(response.status, response.text).toBe(200);
+  return response.body;
+}
+
+const dates = [
+  "2026-11-25",
+  "2026-11-26",
+  "2026-11-27",
+  "2026-11-28",
+  "2026-11-29",
+  "2026-11-30",
+  "2026-12-01",
+];
+const summaryPath = "/v1/overview?period=7d";
+const attentionPath = "/v1/overview/attention";
+
+describe("overview.summary", () => {
+  it("keeps currency totals separate and sorts by current revenue (P-O1)", async () => {
+    const { revenue } = await get(summaryPath);
+    expect(
+      revenue.map((row: { currency: string; amount: number }) => [row.currency, row.amount]),
+    ).toEqual([
+      ["USD", 3600],
+      ["EUR", 770],
+      ["GBP", 0],
+    ]);
+  });
+
+  it("subtracts each refund on its own day, even if its payment is outside the window", async () => {
+    const { revenue } = await get(summaryPath);
+    expect(revenue[0].daily).toEqual(
+      [1200, -100, 750, -150, 700, 1200, 0].map((amount, index) => ({
+        date: dates[index],
+        amount,
+      })),
+    );
+    expect(revenue[1].daily[6]).toEqual({ date: "2026-12-01", amount: 750 });
+  });
+
+  it("scopes revenue and new licenses to the selected connection brand", async () => {
+    const body = await get(`${summaryPath}&brand=brd_birch`);
+    expect(body.revenue).toMatchObject([{ currency: "EUR", amount: 750, previous_amount: 0 }]);
+    expect(body.new_licenses.count).toBe(1);
+    expect(body.valid_licenses).toEqual({
+      count: 1,
+      seller_count: 5,
+      at_period_start: null,
+      tier: "start",
+    });
+    expect(body.production_sites).toBe(1);
+    expect(body.top_products).toEqual([
+      { product_id: "prd_golf", name: "Golf", currency: "EUR", amount: 750, new_licenses: 1 },
+    ]);
+  });
+
+  it("scopes money to the selected provider and keeps seller-wide license and site counts", async () => {
+    const body = await get(`${summaryPath}&provider=paddle_classic`);
+    expect(body.revenue).toMatchObject([{ currency: "USD", amount: 700, previous_amount: 0 }]);
+    expect(body.new_licenses.count).toBe(0);
+    expect(body.valid_licenses.count).toBe(5);
+    expect(body.production_sites).toBe(2);
+    expect(body.top_products).toEqual([
+      { product_id: "prd_charlie", name: "Charlie", currency: "USD", amount: 700, new_licenses: 0 },
+    ]);
+  });
+
+  it("uses equal-length windows and excludes payments just outside the previous window", async () => {
+    const body = await get(summaryPath);
+    expect(body).toMatchObject({
+      period: "7d",
+      from: "2026-11-25T00:00:00.000Z",
+      to: now,
+      previous_from: "2026-11-18T00:00:00.000Z",
+      previous_to: "2026-11-24T12:00:00.000Z",
+      new_licenses: { count: 6, previous_count: 2 },
+    });
+    expect(body.revenue.map((row: { previous_amount: number }) => row.previous_amount)).toEqual([
+      170, 0, 300,
+    ]);
+  });
+
+  it("counts imported payments on paid_at and returns seven UTC days including empty days", async () => {
+    const body = await get(summaryPath);
+    expect(body.new_licenses.daily).toEqual(
+      [1, 0, 1, 1, 0, 2, 1].map((count, index) => ({ date: dates[index], count })),
+    );
+    for (const { daily } of body.revenue) {
+      expect(daily.map((row: { date: string }) => row.date)).toEqual(dates);
+    }
+  });
+
+  it("returns 365 aligned UTC dates for 12m and retains the historical sales dates", async () => {
+    const body = await get("/v1/overview?period=12m");
+    const { daily } = body.new_licenses;
+    expect(daily).toHaveLength(365);
+    expect(daily[0]).toEqual({ date: "2025-12-02", count: 0 });
+    expect(daily.at(-1)).toEqual({ date: "2026-12-01", count: 1 });
+    expect(daily.filter((row: { count: number }) => row.count > 0)).toEqual([
+      { date: "2026-11-17", count: 1 },
+      { date: "2026-11-18", count: 1 },
+      { date: "2026-11-24", count: 2 },
+      { date: "2026-11-25", count: 1 },
+      { date: "2026-11-27", count: 1 },
+      { date: "2026-11-28", count: 1 },
+      { date: "2026-11-30", count: 2 },
+      { date: "2026-12-01", count: 1 },
+    ]);
+    expect(body.revenue.map((row: { daily: unknown[] }) => row.daily.length)).toEqual([
+      365, 365, 365,
+    ]);
+  });
+
+  it("reads only the seller's usage snapshot on the first day, with no snapshot under a brand", async () => {
+    expect((await get(summaryPath)).valid_licenses).toEqual({
+      count: 5,
+      seller_count: 5,
+      at_period_start: 4,
+      tier: "start",
+    });
+    expect((await get("/v1/overview?period=12m")).valid_licenses.at_period_start).toBeNull();
+    expect((await get(`${summaryPath}&brand=brd_atlas`)).valid_licenses.at_period_start).toBeNull();
+  });
+
+  it("excludes deactivated and staging activations from production sites", async () => {
+    expect((await get(summaryPath)).production_sites).toBe(2);
+    expect((await get(`${summaryPath}&brand=brd_atlas`)).production_sites).toBe(1);
+  });
+
+  it("ranks up to five products in the largest revenue currency, using new licenses and name for ties", async () => {
+    expect((await get(summaryPath)).top_products).toEqual([
+      { product_id: "prd_alpha", name: "Alpha", currency: "USD", amount: 950, new_licenses: 2 },
+      { product_id: "prd_beta", name: "Beta", currency: "USD", amount: 750, new_licenses: 1 },
+      { product_id: "prd_charlie", name: "Charlie", currency: "USD", amount: 700, new_licenses: 0 },
+      { product_id: "prd_delta", name: "Delta", currency: "USD", amount: 400, new_licenses: 1 },
+      { product_id: "prd_echo", name: "Echo", currency: "USD", amount: 400, new_licenses: 1 },
+    ]);
+  });
+
+  it("returns empty money summaries and zero counts when the filter matches no rows", async () => {
+    const body = await get(`${summaryPath}&brand=brd_foreign`);
+    expect(body).toMatchObject({
+      revenue: [],
+      new_licenses: { count: 0, previous_count: 0 },
+      valid_licenses: { count: 0, seller_count: 5, at_period_start: null, tier: "start" },
+      production_sites: 0,
+      top_products: [],
+    });
+  });
+
+  it("switches from start to grow at 501 valid licenses using the unfiltered seller count", async () => {
+    const seed = env.DB.prepare(`
+      WITH RECURSIVE fixture(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM fixture WHERE n < ?)
+      INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+      SELECT 'lic_tier_' || n, ?, 'TIER' || n, 'TIER' || n, 'prd_alpha', 'pln_alpha', 'cus_fixture', 'manual'
+      FROM fixture
+    `);
+    try {
+      await seed.bind(495, seller.sellerId).run();
+      const path = `${summaryPath}&brand=brd_birch`;
+      expect((await get(path)).valid_licenses).toEqual({
+        count: 1,
+        seller_count: 500,
+        at_period_start: null,
+        tier: "start",
+      });
+      await env.DB.prepare("UPDATE licenses SET disabled_at = NULL WHERE id = 'lic_delta'").run();
+      expect((await get(path)).valid_licenses).toEqual({
+        count: 1,
+        seller_count: 501,
+        at_period_start: null,
+        tier: "grow",
+      });
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM licenses WHERE seller_id = ? AND id LIKE 'lic_tier_%'").bind(
+          seller.sellerId,
+        ),
+        env.DB.prepare("UPDATE licenses SET disabled_at = ? WHERE id = 'lic_delta'").bind(now),
+      ]);
+    }
+  });
+});
+
+describe("overview.attention", () => {
+  it("counts failed events, pending events at 10 and 11 minutes, and unresolved matches", async () => {
+    expect(await get(attentionPath)).toMatchObject({
+      failed_events: 2,
+      pending_events: 3,
+      open_matches: 2,
+    });
+  });
+
+  it("lists active and legacy connections closing within 180 days in chronological order", async () => {
+    expect((await get(attentionPath)).closing_connections).toEqual([
+      {
+        id: "con_legacy",
+        provider: "lemonsqueezy",
+        brand_id: "brd_birch",
+        closes_at: "2027-05-29T12:00:00Z",
+      },
+      {
+        id: "con_soon",
+        provider: "polar",
+        brand_id: "brd_atlas",
+        closes_at: "2027-05-30T12:00:00Z",
+      },
+    ]);
+  });
+
+  it("lists brands with missing or legacy checkout connections, sorted by name", async () => {
+    expect((await get(attentionPath)).brands_without_checkout).toEqual([
+      { id: "brd_setup", name: "A Setup" },
+      { id: "brd_birch", name: "Birch" },
+    ]);
+  });
+
+  it("omits EDD without a secret and Paddle Classic with a public key from missing secrets", async () => {
+    expect((await get(attentionPath)).connections_without_secret).toEqual([
+      { id: "con_soon", provider: "polar", brand_id: "brd_atlas" },
+    ]);
+  });
+
+  it("agrees with the past-due licenses list, including a lapsed license and excluding a disabled license", async () => {
+    const [{ past_due_licenses }, { licenses: rows }] = await Promise.all([
+      get(attentionPath),
+      get("/v1/licenses?status=past_due"),
+    ]);
+    expect(rows.map((row: { id: string }) => row.id).sort()).toEqual(["lic_charlie", "lic_golf"]);
+    expect(past_due_licenses).toBe(rows.length);
+  });
+
+  it("filters attention by connection brand and excludes a brand owned by another seller", async () => {
+    const path = `${attentionPath}?brand=`;
+    expect(await get(`${path}brd_birch`)).toEqual({
+      failed_events: 1,
+      pending_events: 1,
+      open_matches: 1,
+      closing_connections: [
+        {
+          id: "con_legacy",
+          provider: "lemonsqueezy",
+          brand_id: "brd_birch",
+          closes_at: "2027-05-29T12:00:00Z",
+        },
+      ],
+      brands_without_checkout: [{ id: "brd_birch", name: "Birch" }],
+      connections_without_secret: [],
+      past_due_licenses: 1,
+    });
+    expect(await get(`${path}brd_foreign`)).toEqual({
+      failed_events: 0,
+      pending_events: 0,
+      open_matches: 0,
+      closing_connections: [],
+      brands_without_checkout: [],
+      connections_without_secret: [],
+      past_due_licenses: 0,
+    });
+  });
+  it("counts past-due licenses by the retrying connection's brand and excludes foreign connections", async () => {
+    const alpha = {
+      id: "sub_attention_birch",
+      sellerId: seller.sellerId,
+      licenseId: "lic_alpha",
+      connectionId: "con_edd",
+      externalSubscriptionId: "attention-birch",
+      status: "past_due",
+    } as const;
+    const mismatched = {
+      ...alpha,
+      id: "sub_attention_foreign",
+      licenseId: "lic_foxtrot",
+      connectionId: "con_foreign",
+      externalSubscriptionId: "attention-foreign",
+    };
+    try {
+      await db.insert(subscriptions).values([alpha, mismatched]);
+      expect((await get(attentionPath)).past_due_licenses).toBe(3);
+      expect((await get(`${attentionPath}?brand=brd_birch`)).past_due_licenses).toBe(2);
+    } finally {
+      await db.batch([
+        db.delete(subscriptions).where(eq(subscriptions.id, alpha.id)),
+        db.delete(subscriptions).where(eq(subscriptions.id, mismatched.id)),
+      ]);
+    }
+  });
+});
+
+it("keeps everything in the second seller's fixture out of the first seller's overview", async () => {
+  const [summary, attention] = await Promise.all([
+    get(summaryPath, foreign),
+    get(attentionPath, foreign),
+  ]);
+  expect(summary).toMatchObject({
+    revenue: [{ currency: "JPY", amount: 9200, previous_amount: 0 }],
+    new_licenses: { count: 1, previous_count: 0 },
+    valid_licenses: { count: 1, seller_count: 1, at_period_start: 600 },
+    production_sites: 1,
+    top_products: [{ product_id: "prd_foreign", amount: 9200, new_licenses: 1 }],
+  });
+  expect(attention).toEqual({
+    failed_events: 1,
+    pending_events: 1,
+    open_matches: 1,
+    closing_connections: [
+      {
+        id: "con_foreign",
+        provider: "polar",
+        brand_id: "brd_foreign",
+        closes_at: "2026-12-02T12:00:00Z",
+      },
+    ],
+    brands_without_checkout: [{ id: "brd_foreign", name: "Foreign" }],
+    connections_without_secret: [{ id: "con_foreign", provider: "polar", brand_id: "brd_foreign" }],
+    past_due_licenses: 1,
+  });
+});
+
+it.each([
+  ["overview_summary", summaryPath, { period: "7d" }],
+  ["overview_attention", attentionPath, {}],
+])("serves %s to a read key through both REST and MCP", async (operation, path, input) => {
+  const [rest, tool] = await Promise.all([get(path), callTool(seller.read, operation, input)]);
+  expect(tool.isError).toBe(false);
+  expect(tool.data).toEqual(rest);
+});

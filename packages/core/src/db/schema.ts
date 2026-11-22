@@ -448,18 +448,22 @@ export const checkoutOffers = sqliteTable("checkout_offers", {
   offers: text("offers", { mode: "json" }).$type<CheckoutOffer[]>().notNull(),
 });
 
-export const matchQueue = sqliteTable("match_queue", {
-  ...owned("mtq"),
-  connectionId: text("connection_id")
-    .notNull()
-    .references(() => connections.id),
-  externalSubscriptionId: text("external_subscription_id").notNull(),
-  payload: text("payload", { mode: "json" }).notNull(),
-  reason: text("reason").notNull(),
-  candidates: text("candidates", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
-  resolvedLicenseId: text("resolved_license_id").references(() => licenses.id),
-  resolvedAt: text("resolved_at"),
-});
+export const matchQueue = sqliteTable(
+  "match_queue",
+  {
+    ...owned("mtq"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    externalSubscriptionId: text("external_subscription_id").notNull(),
+    payload: text("payload", { mode: "json" }).notNull(),
+    reason: text("reason").notNull(),
+    candidates: text("candidates", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+    resolvedLicenseId: text("resolved_license_id").references(() => licenses.id),
+    resolvedAt: text("resolved_at"),
+  },
+  (t) => [index("match_queue_seller_resolved_idx").on(t.sellerId, t.resolvedAt)],
+);
 
 export const activations = sqliteTable(
   "activations",
@@ -628,11 +632,15 @@ export const webhookDeliveries = sqliteTable("webhook_deliveries", {
   nextAttemptAt: text("next_attempt_at"),
 });
 
-export const usageDaily = sqliteTable("usage_daily", {
-  ...owned("usd"),
-  date: text("date").notNull(),
-  validLicenses: integer("valid_licenses").notNull(),
-});
+export const usageDaily = sqliteTable(
+  "usage_daily",
+  {
+    ...owned("usd"),
+    date: text("date").notNull(),
+    validLicenses: integer("valid_licenses").notNull(),
+  },
+  (t) => [index("usage_daily_seller_date_idx").on(t.sellerId, t.date)],
+);
 
 export const sitePatterns = sqliteTable("site_patterns", {
   ...owned("sip"),

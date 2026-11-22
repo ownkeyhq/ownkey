@@ -1,0 +1,480 @@
+import { and, asc, count, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  activations,
+  brands,
+  connections,
+  licenses,
+  matchQueue,
+  payments,
+  products,
+  providerEvents,
+  refunds,
+  usageDaily,
+} from "../db/schema";
+import type { OpContext } from "./context";
+import { licenseStateAt } from "./licenses";
+import { defineOp } from "./registry";
+import { id, isoTime, nowIso } from "./shared";
+
+const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
+const brandFilter = { brand: id("brand").optional() };
+const summaryInput = z.object({
+  period: z.enum(["7d", "30d", "90d", "12m"]).default("30d"),
+  ...brandFilter,
+  provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
+});
+const tier = z.enum(["start", "grow", "pro", "scale", "above_scale"]);
+
+const summaryOutput = z.object({
+  period: summaryInput.shape.period.unwrap(),
+  from: isoTime,
+  to: isoTime,
+  previous_from: isoTime,
+  previous_to: isoTime,
+  revenue: z.array(
+    z.object({
+      currency: z.string(),
+      amount: z.int(),
+      previous_amount: z.int(),
+      daily: z.array(z.object({ date: z.iso.date(), amount: z.int() })),
+    }),
+  ),
+  new_licenses: z.object({
+    count: z.int(),
+    previous_count: z.int(),
+    daily: z.array(z.object({ date: z.iso.date(), count: z.int() })),
+  }),
+  valid_licenses: z.object({
+    count: z.int(),
+    at_period_start: z.int().nullable(),
+    seller_count: z.int(),
+    tier,
+  }),
+  production_sites: z.int(),
+  top_products: z.array(
+    z.object({
+      product_id: z.string(),
+      name: z.string(),
+      currency: z.string().nullable(),
+      amount: z.int(),
+      new_licenses: z.int(),
+    }),
+  ),
+});
+
+const attentionConnection = z.object({
+  id: z.string(),
+  provider: z.string(),
+  brand_id: z.string(),
+});
+const attentionOutput = z.object({
+  failed_events: z.int(),
+  pending_events: z.int(),
+  open_matches: z.int(),
+  closing_connections: z.array(attentionConnection.extend({ closes_at: isoTime })),
+  brands_without_checkout: z.array(z.object({ id: z.string(), name: z.string() })),
+  connections_without_secret: z.array(attentionConnection),
+  past_due_licenses: z.int(),
+});
+
+const dayMs = 86_400_000;
+
+function shiftDays(time: string, days: number): string {
+  return new Date(Date.parse(time) + days * dayMs).toISOString();
+}
+
+function licenseTier(count: number): z.output<typeof tier> {
+  if (count <= 500) return "start";
+  if (count <= 2500) return "grow";
+  if (count <= 10_000) return "pro";
+  if (count <= 40_000) return "scale";
+  return "above_scale";
+}
+
+const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
+const refundedDay = sql<string>`substr(${refunds.refundedAt}, 1, 10)`;
+const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
+
+async function summarize(
+  ctx: OpContext,
+  { period, brand, provider }: z.output<typeof summaryInput>,
+): Promise<z.output<typeof summaryOutput>> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const days = periods[period];
+  const to = nowIso(ctx);
+  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
+  const previousFrom = shiftDays(from, -days);
+  const previousTo = shiftDays(to, -days);
+  const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
+
+  const paymentConnection = and(
+    eq(connections.id, payments.connectionId),
+    eq(connections.sellerId, sellerId),
+  );
+  const refundConnection = and(
+    eq(connections.id, refunds.connectionId),
+    eq(connections.sellerId, sellerId),
+  );
+  const connectionFilters = and(
+    brand === undefined ? undefined : eq(connections.brandId, brand),
+    provider === undefined ? undefined : eq(connections.provider, provider),
+  );
+  const paymentWindow = (start: string, end: string) =>
+    and(
+      eq(payments.sellerId, sellerId),
+      gte(payments.paidAt, start),
+      lte(payments.paidAt, end),
+      connectionFilters,
+    );
+  const refundWindow = (start: string, end: string) =>
+    and(
+      eq(refunds.sellerId, sellerId),
+      gte(refunds.refundedAt, start),
+      lte(refunds.refundedAt, end),
+      connectionFilters,
+    );
+  const dailyPayments = (start: string, end: string) =>
+    db
+      .select({
+        date: paidDay,
+        currency: payments.currency,
+        amount: sql<number>`sum(${payments.amount})`,
+        newLicenses: newLicenseCount,
+      })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .where(paymentWindow(start, end))
+      .groupBy(paidDay, payments.currency);
+  const dailyRefunds = (start: string, end: string) =>
+    db
+      .select({
+        date: refundedDay,
+        currency: refunds.currency,
+        amount: sql<number>`-sum(${refunds.amount})`,
+      })
+      .from(refunds)
+      .innerJoin(connections, refundConnection)
+      .where(refundWindow(start, end))
+      .groupBy(refundedDay, refunds.currency);
+
+  const productOfLicense = and(
+    eq(products.id, licenses.productId),
+    eq(products.sellerId, sellerId),
+  );
+  const licenseOfPayment = and(
+    eq(licenses.id, payments.licenseId),
+    eq(licenses.sellerId, sellerId),
+  );
+  const productBrand = brand === undefined ? undefined : eq(products.brandId, brand);
+
+  const usageAtStart = db
+    .select({ count: usageDaily.validLicenses })
+    .from(usageDaily)
+    .where(and(eq(usageDaily.sellerId, sellerId), eq(usageDaily.date, from.slice(0, 10))))
+    .limit(1);
+  const [
+    currentPayments,
+    currentRefunds,
+    previousPayments,
+    previousRefunds,
+    [valid],
+    [sites],
+    productPayments,
+    productRefunds,
+    usage,
+  ] = await db.batch([
+    dailyPayments(from, to),
+    dailyRefunds(from, to),
+    dailyPayments(previousFrom, previousTo),
+    dailyRefunds(previousFrom, previousTo),
+    db
+      .select({
+        count:
+          productBrand === undefined
+            ? count()
+            : sql<number>`count(*) FILTER (WHERE ${productBrand})`,
+        sellerCount: count().as("seller_count"),
+      })
+      .from(licenses)
+      .innerJoin(products, productOfLicense)
+      .where(
+        and(
+          eq(licenses.sellerId, sellerId),
+          isNull(licenses.disabledAt),
+          or(isNull(licenses.paidUntil), gt(licenses.paidUntil, to)),
+        ),
+      ),
+    db
+      .select({ count: count() })
+      .from(activations)
+      .innerJoin(
+        products,
+        and(eq(products.id, activations.productId), eq(products.sellerId, sellerId)),
+      )
+      .where(
+        and(
+          eq(activations.sellerId, sellerId),
+          eq(activations.kind, "production"),
+          isNull(activations.deactivatedAt),
+          productBrand,
+        ),
+      ),
+    db
+      .select({
+        productId: products.id,
+        name: products.name,
+        currency: payments.currency,
+        amount: sql<number>`sum(${payments.amount})`,
+        newLicenses: newLicenseCount,
+      })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .innerJoin(licenses, licenseOfPayment)
+      .innerJoin(products, productOfLicense)
+      .where(paymentWindow(from, to))
+      .groupBy(products.id, payments.currency),
+    db
+      .select({
+        productId: products.id,
+        currency: refunds.currency,
+        amount: sql<number>`sum(${refunds.amount})`,
+      })
+      .from(refunds)
+      .innerJoin(connections, refundConnection)
+      .innerJoin(payments, and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)))
+      .innerJoin(licenses, licenseOfPayment)
+      .innerJoin(products, productOfLicense)
+      .where(refundWindow(from, to))
+      .groupBy(products.id, refunds.currency),
+    ...(brand === undefined ? ([usageAtStart] as const) : ([] as const)),
+  ]);
+
+  const money = new Map<
+    string,
+    { amount: number; previousAmount: number; daily: Map<string, number> }
+  >();
+  for (const [previous, rows] of [
+    [false, [...currentPayments, ...currentRefunds]],
+    [true, [...previousPayments, ...previousRefunds]],
+  ] as const) {
+    for (const { currency, date, amount } of rows) {
+      const totals = money.get(currency) ?? {
+        amount: 0,
+        previousAmount: 0,
+        daily: new Map<string, number>(),
+      };
+      if (previous) {
+        totals.previousAmount += amount;
+      } else {
+        totals.amount += amount;
+        totals.daily.set(date, (totals.daily.get(date) ?? 0) + amount);
+      }
+      money.set(currency, totals);
+    }
+  }
+  const revenue = Array.from(money, ([currency, totals]) => ({
+    currency,
+    amount: totals.amount,
+    previous_amount: totals.previousAmount,
+    daily: dates.map((date) => ({ date, amount: totals.daily.get(date) ?? 0 })),
+  })).sort((a, b) => b.amount - a.amount || a.currency.localeCompare(b.currency));
+
+  const newByDay = new Map<string, number>();
+  for (const row of currentPayments) {
+    newByDay.set(row.date, (newByDay.get(row.date) ?? 0) + row.newLicenses);
+  }
+
+  const currency = revenue[0]?.currency ?? null;
+  const byProduct = new Map<string, z.output<typeof summaryOutput>["top_products"][number]>();
+  for (const row of productPayments) {
+    const product = byProduct.get(row.productId) ?? {
+      product_id: row.productId,
+      name: row.name,
+      currency,
+      amount: 0,
+      new_licenses: 0,
+    };
+    if (row.currency === currency) product.amount += row.amount;
+    product.new_licenses += row.newLicenses;
+    byProduct.set(row.productId, product);
+  }
+  for (const row of productRefunds) {
+    const product = byProduct.get(row.productId);
+    if (product && row.currency === currency) product.amount -= row.amount;
+  }
+  const topProducts = [...byProduct.values()]
+    .filter((product) => product.amount !== 0 || product.new_licenses > 0)
+    .sort(
+      (a, b) =>
+        b.amount - a.amount || b.new_licenses - a.new_licenses || a.name.localeCompare(b.name),
+    )
+    .slice(0, 5);
+
+  const sellerCount = valid?.sellerCount ?? 0;
+  return {
+    period,
+    from,
+    to,
+    previous_from: previousFrom,
+    previous_to: previousTo,
+    revenue,
+    new_licenses: {
+      count: currentPayments.reduce((sum, row) => sum + row.newLicenses, 0),
+      previous_count: previousPayments.reduce((sum, row) => sum + row.newLicenses, 0),
+      daily: dates.map((date) => ({ date, count: newByDay.get(date) ?? 0 })),
+    },
+    valid_licenses: {
+      count: valid?.count ?? 0,
+      at_period_start: usage?.[0]?.count ?? null,
+      seller_count: sellerCount,
+      tier: licenseTier(sellerCount),
+    },
+    production_sites: sites?.count ?? 0,
+    top_products: topProducts,
+  };
+}
+
+async function attention(
+  ctx: OpContext,
+  { brand }: { brand?: string | undefined },
+): Promise<z.output<typeof attentionOutput>> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const now = nowIso(ctx);
+  const pendingBefore = new Date(Date.parse(now) - 10 * 60_000).toISOString();
+  const closingBefore = shiftDays(now, 180);
+  const connectionSeller = eq(connections.sellerId, sellerId);
+  const connectionBrand = brand === undefined ? undefined : eq(connections.brandId, brand);
+  const connectionFields = {
+    id: connections.id,
+    provider: connections.provider,
+    brand_id: connections.brandId,
+  };
+  const closesAt = sql<number>`julianday(${connections.closesAt})`;
+  const pending = and(
+    eq(providerEvents.status, "pending"),
+    lte(providerEvents.receivedAt, pendingBefore),
+  );
+  const failed = eq(providerEvents.status, "failed");
+
+  // SQLite resolves the references in licenseStateAt through this CTE before the main table.
+  const scopedConnections = db.$with("connections").as(
+    db
+      .select({
+        id: sql`${connections.id}`,
+        provider: sql`${connections.provider}`,
+        state: sql`${connections.state}`,
+        closesAt: sql`${connections.closesAt}`,
+      })
+      .from(sql`main.${sql.identifier("connections")}`)
+      .where(and(connectionSeller, connectionBrand)),
+  );
+
+  const [[events], [matches], closing, withoutCheckout, withoutSecret, [pastDue]] = await db.batch([
+    db
+      .select({
+        failed: sql<number>`count(*) FILTER (WHERE ${failed})`,
+        pending: sql<number>`count(*) FILTER (WHERE ${pending})`,
+      })
+      .from(providerEvents)
+      .innerJoin(
+        connections,
+        and(eq(connections.id, providerEvents.connectionId), connectionSeller),
+      )
+      .where(and(eq(providerEvents.sellerId, sellerId), connectionBrand, or(failed, pending))),
+    db
+      .select({ count: count() })
+      .from(matchQueue)
+      .innerJoin(connections, and(eq(connections.id, matchQueue.connectionId), connectionSeller))
+      .where(
+        and(eq(matchQueue.sellerId, sellerId), isNull(matchQueue.resolvedAt), connectionBrand),
+      ),
+    db
+      .select({ ...connectionFields, closes_at: sql<string>`${connections.closesAt}` })
+      .from(connections)
+      .where(
+        and(
+          connectionSeller,
+          connectionBrand,
+          inArray(connections.state, ["active", "legacy"]),
+          sql`${closesAt} > julianday(${now})`,
+          sql`${closesAt} <= julianday(${closingBefore})`,
+        ),
+      )
+      .orderBy(asc(closesAt), asc(connections.id))
+      .limit(100),
+    db
+      .select({ id: brands.id, name: brands.name })
+      .from(brands)
+      .leftJoin(connections, and(eq(connections.id, brands.checkoutConnectionId), connectionSeller))
+      .where(
+        and(
+          eq(brands.sellerId, sellerId),
+          brand === undefined ? undefined : eq(brands.id, brand),
+          or(isNull(connections.id), ne(connections.state, "active")),
+        ),
+      )
+      .orderBy(asc(brands.name), asc(brands.id))
+      .limit(100),
+    db
+      .select(connectionFields)
+      .from(connections)
+      .where(
+        and(
+          connectionSeller,
+          connectionBrand,
+          eq(connections.state, "active"),
+          isNull(connections.webhookSecret),
+          ne(connections.provider, "edd"),
+        ),
+      )
+      .orderBy(asc(connections.id))
+      .limit(100),
+    db
+      .with(scopedConnections)
+      .select({ count: count() })
+      .from(licenses)
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)),
+      )
+      .where(and(eq(licenses.sellerId, sellerId), eq(licenseStateAt(now), "past_due"))),
+  ]);
+
+  return {
+    failed_events: events?.failed ?? 0,
+    pending_events: events?.pending ?? 0,
+    open_matches: matches?.count ?? 0,
+    closing_connections: closing,
+    brands_without_checkout: withoutCheckout,
+    connections_without_secret: withoutSecret,
+    past_due_licenses: pastDue?.count ?? 0,
+  };
+}
+
+export const overviewOps = [
+  defineOp({
+    name: "overview.summary",
+    summary: "Summarize revenue, new and valid licenses, production sites, and top products.",
+    scope: "read",
+    input: summaryInput,
+    output: summaryOutput,
+    http: { method: "GET", path: "/v1/overview" },
+    handler: summarize,
+  }),
+  defineOp({
+    name: "overview.attention",
+    summary: "List and count the items that need the seller's attention.",
+    scope: "read",
+    input: z.object(brandFilter),
+    output: attentionOutput,
+    http: { method: "GET", path: "/v1/overview/attention" },
+    handler: attention,
+  }),
+];
