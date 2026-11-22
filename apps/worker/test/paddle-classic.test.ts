@@ -432,22 +432,21 @@ it("shows only the remaining amount of a live full refund after an archived part
   const world = await fixture({ importPurchase: true });
   const { seller, connection, ids } = world;
   expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
-  const archive = await api(
-    seller.admin,
-    "POST",
-    `/v1/connections/${connection}/paddle-classic/historical-adjustments`,
-    {
-      payment: ids.payment,
-      edd_order_id: "20",
-      order_id: ids.order,
-      adjustment_id: "901",
-      kind: "refund",
-      amount: 400,
-      currency: "USD",
-      refunded_at: "2024-06-03T00:00:00Z",
-    },
+  const path = `/v1/connections/${connection}/paddle-classic/historical-adjustments`;
+  const input = {
+    payment: ids.payment,
+    edd_order_id: "20",
+    order_id: ids.order,
+    adjustment_id: "901",
+    kind: "refund",
+    amount: 400,
+    currency: "USD",
+    refunded_at: "2024-06-03T00:00:00Z",
+  };
+  expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  expect((await api(seller.admin, "POST", path, { ...input, kind: "chargeback" })).status).toBe(
+    409,
   );
-  expect(archive.status).toBe(200);
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   await world.deliver({
     alert_id: "902",

@@ -143,6 +143,8 @@ export const paddleClassicOps = [
                     (h.connection_id <> ${connection} OR h.payment_id <> p.id))
                   OR (h.payment_id = p.id AND
                     (h.connection_id <> ${connection} OR h.external_order_id <> ${order}))
+                  OR (h.connection_id = ${connection} AND h.external_refund_id = ${adjustment}
+                    AND h.kind <> ${kind})
                 )
               )
               AND ${amount} <= p.amount - coalesce((
