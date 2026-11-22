@@ -44,11 +44,13 @@ function messageOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 500);
 }
 
-async function markFailed(env: Env, eventId: string, error: string, now: string) {
-  await drizzle(env.DB)
-    .update(providerEvents)
-    .set({ status: "failed", error, attempts: sql`${providerEvents.attempts} + 1`, updatedAt: now })
-    .where(and(eq(providerEvents.id, eventId), ne(providerEvents.status, "processed")));
+function failed(env: Env, eventId: string, error: string, now: string) {
+  return statement(
+    env.DB,
+    sql`UPDATE provider_events
+      SET status = 'failed', error = ${error}, attempts = attempts + 1, updated_at = ${now}
+      WHERE id = ${eventId} AND status <> 'processed'`,
+  );
 }
 
 async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unknown>) => void) {
@@ -98,8 +100,13 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     const event = parsePolarWebhook(row.event.body ?? "");
     if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
     const applied = await applyPolarEvent(ctx, row.connection, event);
+    if (!applied.followUp) {
+      const completed = applied.failure ? failed(env, eventId, applied.failure, now) : processed();
+      await env.DB.batch([...applied.statements, completed]);
+      return;
+    }
     if (applied.statements.length > 0) await env.DB.batch(applied.statements);
-    if (applied.followUp) await afterPolarOrder(ctx, row.connection, applied.followUp);
+    await afterPolarOrder(ctx, row.connection, applied.followUp);
     await processed().run();
     return;
   }
@@ -132,7 +139,7 @@ async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContex
     } catch (error) {
       const now = new Date().toISOString();
       if (error instanceof PermanentError) {
-        await markFailed(env, eventId, messageOf(error), now);
+        await failed(env, eventId, messageOf(error), now).run();
         message.ack();
         continue;
       }
