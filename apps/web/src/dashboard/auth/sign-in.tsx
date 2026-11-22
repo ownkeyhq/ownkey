@@ -40,9 +40,8 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
         else {
           const current = router.state.location;
           const [, params, match] = router.getMatchedRoutes(current.pathname);
-          if (match && match.path !== "/" && params["**"] === undefined) {
-            rememberReturnPath(current.pathname + current.searchStr);
-          }
+          const known = match && match.path !== "/" && params["**"] === undefined;
+          rememberReturnPath(known ? current.pathname + current.searchStr : null);
           await session.requestLink(email.trim());
         }
       } catch (failure) {

@@ -33,7 +33,7 @@ function toEvent(row: EventRow): z.input<typeof eventOut> {
   };
 }
 
-async function requireEvent(ctx: OpContext, event: string) {
+async function requireEvent(ctx: OpContext, event: string, withEdd: boolean) {
   const [matched] = await ctx.db
     .select({ event: providerEvents })
     .from(providerEvents)
@@ -42,7 +42,7 @@ async function requireEvent(ctx: OpContext, event: string) {
       and(
         eq(providerEvents.sellerId, ctx.auth.sellerId),
         eq(providerEvents.id, event),
-        ne(connections.provider, "edd"),
+        withEdd ? undefined : ne(connections.provider, "edd"),
       ),
     )
     .limit(1);
@@ -92,7 +92,7 @@ export const providerEventOps = [
     input: z.object({ event: id("event") }),
     output: eventOut,
     http: { method: "GET", path: "/v1/provider-events/{event}" },
-    handler: async (ctx, input) => toEvent(await requireEvent(ctx, input.event)),
+    handler: async (ctx, input) => toEvent(await requireEvent(ctx, input.event, true)),
   }),
   defineOp({
     name: "providerEvents.replay",
@@ -103,7 +103,7 @@ export const providerEventOps = [
     output: eventOut,
     http: { method: "POST", path: "/v1/provider-events/{event}/replay" },
     handler: async (ctx, input) => {
-      const row = await requireEvent(ctx, input.event);
+      const row = await requireEvent(ctx, input.event, false);
       if (row.body === null) {
         throw new Refusal("conflict", "This event's body was deleted after 90 days", 409);
       }

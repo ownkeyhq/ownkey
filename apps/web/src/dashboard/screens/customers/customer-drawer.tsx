@@ -224,7 +224,7 @@ function CustomerRecords({
   const failed = required.find((query) => !query.data && query.error);
   if (failed?.error)
     return <LoadFailure error={failed.error} retry={() => void failed.refetch()} />;
-  if (required.some((query) => !query.data)) {
+  if (required.some((query) => !query.data) || (needsEddSources && eddSources.isPending)) {
     return (
       <p role="status" className="text-muted">
         Loading {tab ?? "profile"}…

@@ -41,9 +41,10 @@ function validReturnPath(path: string) {
   return /^\/(?![/\\])/.test(path) && new URL(path, location.origin).origin === location.origin;
 }
 
-export function rememberReturnPath(path = location.pathname + location.search) {
+export function rememberReturnPath(path: string | null = location.pathname + location.search) {
   try {
-    if (validReturnPath(path)) localStorage.setItem(returnKey, path);
+    if (path !== null && validReturnPath(path)) localStorage.setItem(returnKey, path);
+    else localStorage.removeItem(returnKey);
   } catch {}
 }
 

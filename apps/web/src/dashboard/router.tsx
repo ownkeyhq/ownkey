@@ -28,7 +28,7 @@ import { Shell } from "./shell/index.tsx";
 type Search = Record<string, unknown>;
 
 function identifier(value: unknown) {
-  return typeof value === "string" && /^[\w-]+$/.test(value) ? value : undefined;
+  return typeof value === "string" && /^[\w-]{1,80}$/.test(value) ? value : undefined;
 }
 
 function oneOf<const V extends string>(value: unknown, values: readonly V[]): V | undefined {
@@ -219,7 +219,7 @@ function replaceLegacyHash() {
   const q = new URLSearchParams(query).get("q");
   const state = { ...dashboardHistory.location.state };
   if (target === "/customers") {
-    if (q !== null) params.q = q;
+    if (q !== null && params.id === undefined) params.q = q;
     if (typeof params.q !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(params.q.trim())) {
       if (typeof params.q === "string" && params.q.trim())
         state.legacyCustomerKey = params.q.trim();

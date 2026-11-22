@@ -294,7 +294,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | match queue | list, resolve |
 | emails | resend license, send sign-in link |
 | sessions | create embed session for a customer |
-| provider events | list, replay |
+| provider events | list, get, replay |
 | webhooks | endpoints CRUD, deliveries list, redeliver |
 | export | run (JSON and CSV to R2, download link) |
 | api keys | list, create, revoke |
