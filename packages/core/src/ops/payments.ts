@@ -12,6 +12,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { statement } from "../licenses/ledger";
+import { log } from "../log";
 import {
   parsePolarWebhook,
   polarSubscription,
@@ -117,7 +118,6 @@ async function finishMatch(ctx: OpContext, row: typeof matchQueue.$inferSelect, 
       subscriptionId: row.externalSubscriptionId,
     });
   }
-  return toMatch(row);
 }
 
 async function resolveMatch(ctx: OpContext, { item, license }: { item: string; license: string }) {
@@ -129,7 +129,7 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
 
   const resolvedElsewhere = "This subscription is already linked to another license";
   if (row.resolvedAt !== null) {
-    if (row.resolvedLicenseId === license) return finishMatch(ctx, row, license);
+    if (row.resolvedLicenseId === license) return toMatch(row);
     throw new Refusal("conflict", resolvedElsewhere, 409);
   }
 
@@ -189,7 +189,7 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
       status: subscriptions.status,
       cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
-      paymentMethod: subscriptions.paymentMethod,
+      paymentMethod: sql<null>`NULL`,
       provider: connections.provider,
       closesAt: connections.closesAt,
       state: connections.state,
@@ -279,7 +279,18 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
     );
   }
   if (resolved?.resolvedLicenseId === license) {
-    return updated?.meta.changes === 1 ? finishMatch(ctx, resolved, license) : toMatch(resolved);
+    if (updated?.meta.changes === 1) {
+      try {
+        await finishMatch(ctx, resolved, license);
+      } catch {
+        log("error", "match follow-up failed", {
+          connectionId,
+          subscriptionId: externalSubscriptionId,
+          itemId: item,
+        });
+      }
+    }
+    return toMatch(resolved);
   }
   throw new Refusal("conflict", resolvedElsewhere, 409);
 }
