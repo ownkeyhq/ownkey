@@ -124,7 +124,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a product's name, kind, key prefix or WordPress slug. */
+        /** Change a product's name, key prefix or installation instructions. */
         patch: operations["products.update"];
         trace?: never;
     };
@@ -1873,10 +1873,8 @@ export interface operations {
                             brand_id: string;
                             slug: string;
                             name: string;
-                            /** @enum {string} */
-                            kind: "plugin" | "theme" | "app";
                             key_prefix: string | null;
-                            wp_slug: string | null;
+                            install_instructions: string | null;
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -1913,10 +1911,8 @@ export interface operations {
                     brand: string;
                     slug: string;
                     name: string;
-                    /** @enum {string} */
-                    kind: "plugin" | "theme" | "app";
                     key_prefix?: string | null;
-                    wp_slug?: string | null;
+                    install_instructions?: string | null;
                 };
             };
         };
@@ -1932,10 +1928,8 @@ export interface operations {
                         brand_id: string;
                         slug: string;
                         name: string;
-                        /** @enum {string} */
-                        kind: "plugin" | "theme" | "app";
                         key_prefix: string | null;
-                        wp_slug: string | null;
+                        install_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -1979,10 +1973,8 @@ export interface operations {
                         brand_id: string;
                         slug: string;
                         name: string;
-                        /** @enum {string} */
-                        kind: "plugin" | "theme" | "app";
                         key_prefix: string | null;
-                        wp_slug: string | null;
+                        install_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2017,10 +2009,8 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    /** @enum {string} */
-                    kind?: "plugin" | "theme" | "app";
                     key_prefix?: string | null;
-                    wp_slug?: string | null;
+                    install_instructions?: string | null;
                 };
             };
         };
@@ -2036,10 +2026,8 @@ export interface operations {
                         brand_id: string;
                         slug: string;
                         name: string;
-                        /** @enum {string} */
-                        kind: "plugin" | "theme" | "app";
                         key_prefix: string | null;
-                        wp_slug: string | null;
+                        install_instructions: string | null;
                         created_at: string;
                         updated_at: string;
                     };

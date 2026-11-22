@@ -257,7 +257,11 @@ export const accountOps = [
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
       const rows = await ctx.db
-        .select({ license: licenses, plan: plans, product: products })
+        .select({
+          license: licenses,
+          plan: plans,
+          product: { id: products.id, name: products.name },
+        })
         .from(licenses)
         .innerJoin(plans, eq(plans.id, licenses.planId))
         .innerJoin(products, eq(products.id, licenses.productId))

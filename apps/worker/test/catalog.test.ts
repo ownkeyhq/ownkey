@@ -82,10 +82,10 @@ describe("products and plans", () => {
       brand: "ghost-kit",
       slug: "ghost-kit-pro",
       name: "Ghost Kit Pro",
-      kind: "plugin",
       key_prefix: "GK",
     });
     expect(product.status).toBe(200);
+    expect(product.body).toHaveProperty("install_instructions", null);
     const plan = await api(seller.admin, "POST", "/v1/plans", {
       product: "ghost-kit-pro",
       name: "Freelancer",
@@ -105,6 +105,43 @@ describe("products and plans", () => {
     });
   });
 
+  it("trims and clears installation instructions and ignores legacy product fields", async () => {
+    const path = "/v1/products";
+    const created = await api(seller.admin, "POST", path, {
+      brand: "ghost-kit",
+      slug: "installation-fixture",
+      name: "Installation Fixture",
+      kind: "plugin",
+      wp_slug: "legacy-fixture",
+      install_instructions: "  Unpack the ZIP.\nRestart the app.  ",
+    });
+    expect(created).toMatchObject({
+      status: 200,
+      body: { install_instructions: "Unpack the ZIP.\nRestart the app." },
+    });
+    expect(created.body).not.toHaveProperty("kind");
+    expect(created.body).not.toHaveProperty("wp_slug");
+    const product = `${path}/${created.body.id}`;
+    const before = await api(seller.read, "GET", product);
+    expect(before.body).toEqual(created.body);
+
+    const atLimit = "a".repeat(2000);
+    expect(
+      await api(seller.admin, "PATCH", product, { install_instructions: ` ${atLimit} ` }),
+    ).toMatchObject({ status: 200, body: { install_instructions: atLimit } });
+    expect(
+      await api(seller.admin, "PATCH", product, { install_instructions: `${atLimit}a` }),
+    ).toMatchObject({ status: 400 });
+    const list = await api(seller.read, "GET", path);
+    expect(list.body.products).toContainEqual(
+      expect.objectContaining({ id: created.body.id, install_instructions: atLimit }),
+    );
+
+    expect(await api(seller.admin, "PATCH", product, { install_instructions: null })).toMatchObject(
+      { status: 200, body: { install_instructions: null } },
+    );
+  });
+
   it("refuses a price without a currency and a second product on a single plan", async () => {
     const noCurrency = await api(seller.admin, "POST", "/v1/plans", {
       product: "ghost-kit-pro",
@@ -120,7 +157,6 @@ describe("products and plans", () => {
       brand: "ghost-kit",
       slug: "other",
       name: "Other",
-      kind: "plugin",
     });
     const grants = await api(seller.admin, "PUT", `/v1/plans/${planId}/grants`, {
       products: ["other"],
@@ -135,7 +171,6 @@ describe("products and plans", () => {
         brand: "pv",
         slug,
         name: slug,
-        kind: "theme",
       });
     }
     const plan = await api(seller.admin, "POST", "/v1/plans", {
@@ -261,5 +296,39 @@ describe("connections", () => {
     });
     const refused = await api(seller.admin, "DELETE", `/v1/connections/${used.body.id}`);
     expect(refused.status).toBe(409);
+  });
+});
+
+it("serves and updates products before the installation instructions migration", async () => {
+  await env.DB.prepare("ALTER TABLE products DROP COLUMN install_instructions").run();
+  const { body: brand } = await api(seller.admin, "POST", "/v1/brands", {
+    slug: "before-migration",
+    name: "Before Migration",
+  });
+  const created = await api(seller.admin, "POST", "/v1/products", {
+    brand: brand.id,
+    slug: "before-install-migration",
+    name: "Before Migration",
+  });
+  expect(created).toMatchObject({
+    status: 200,
+    body: { slug: "before-install-migration", install_instructions: null },
+  });
+  expect(
+    await api(seller.admin, "PATCH", `/v1/products/${created.body.id}`, {
+      name: "Renamed Before Migration",
+      install_instructions: null,
+    }),
+  ).toMatchObject({
+    status: 200,
+    body: { name: "Renamed Before Migration", install_instructions: null },
+  });
+  expect(await api(seller.read, "GET", "/v1/products")).toMatchObject({
+    status: 200,
+    body: {
+      products: expect.arrayContaining([
+        expect.objectContaining({ id: created.body.id, install_instructions: null }),
+      ]),
+    },
   });
 });

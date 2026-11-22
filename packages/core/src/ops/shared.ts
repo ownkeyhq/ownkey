@@ -1,4 +1,4 @@
-import { and, eq, ne, or } from "drizzle-orm";
+import { and, eq, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { brands, connectionColumns, connections, plans, products } from "../db/schema";
 import type { OpContext } from "./context";
@@ -64,17 +64,56 @@ export async function findBrand(ctx: OpContext, brandRef: string) {
   return row;
 }
 
+export const productColumns = {
+  id: products.id,
+  sellerId: products.sellerId,
+  brandId: products.brandId,
+  slug: products.slug,
+  name: products.name,
+  keyPrefix: products.keyPrefix,
+  createdAt: products.createdAt,
+  updatedAt: products.updatedAt,
+};
+
+export function isMissingProductColumn(error: unknown, column: "kind" | "install_instructions") {
+  const messages =
+    column === "kind"
+      ? ["table products has no column named kind"]
+      : ["no such column: products.install_instructions", "no such column: install_instructions"];
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    const message = cause.message
+      .replace(/^D1_ERROR: /, "")
+      .replace(/(?: at offset \d+)?(?:: SQLITE_ERROR)?$/, "");
+    if (messages.includes(message)) return true;
+  }
+  return false;
+}
+
+export async function withProductInstructions<T>(
+  query: (column: SQL<string | null>) => PromiseLike<T>,
+): Promise<T> {
+  try {
+    // SQLite can treat an unqualified missing quoted column as a string literal.
+    return await query(sql`${products}.${sql.identifier(products.installInstructions.name)}`);
+  } catch (error) {
+    if (!isMissingProductColumn(error, "install_instructions")) throw error;
+    return query(sql<null>`null`);
+  }
+}
+
 export async function findProduct(ctx: OpContext, productRef: string) {
-  const [row] = await ctx.db
-    .select()
-    .from(products)
-    .where(
-      and(
-        eq(products.sellerId, ctx.auth.sellerId),
-        or(eq(products.id, productRef), eq(products.slug, productRef)),
-      ),
-    )
-    .limit(1);
+  const [row] = await withProductInstructions((installInstructions) =>
+    ctx.db
+      .select({ ...productColumns, installInstructions })
+      .from(products)
+      .where(
+        and(
+          eq(products.sellerId, ctx.auth.sellerId),
+          or(eq(products.id, productRef), eq(products.slug, productRef)),
+        ),
+      )
+      .limit(1),
+  );
   if (!row) throw new Refusal("not_found", `No product "${productRef}"`, 404);
   return row;
 }

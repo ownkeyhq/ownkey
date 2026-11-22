@@ -43,9 +43,7 @@ export async function seedWorld(options: { personalLimit?: number | null } = {})
     brand: brand.body.id,
     slug: "lazy-blocks-pro",
     name: "Lazy Blocks Pro",
-    kind: "plugin",
     key_prefix: "LZB",
-    wp_slug: "lazy-blocks-pro",
   });
   const plan = async (name: string, limit: number | null, amount: number) =>
     (

@@ -51,7 +51,6 @@ export async function seedPolarWorld(): Promise<PolarWorld> {
       brand: brand.id,
       slug: `lazy-blocks-pro-p${worlds}`,
       name: "Lazy Blocks Pro",
-      kind: "plugin",
       key_prefix: "LZB",
     })
   ).body;

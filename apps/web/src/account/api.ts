@@ -6,7 +6,7 @@ export type License = Account["licenses"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
 export type CheckoutState = "processing" | "paid" | "unavailable";
 
-type PurchaseProduct = { name: string; kind: "plugin" | "theme" | "app" };
+type PurchaseProduct = { name: string; install_instructions: string | null };
 export type PurchaseLink = {
   product: PurchaseProduct;
   reference: string;

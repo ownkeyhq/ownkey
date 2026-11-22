@@ -151,6 +151,7 @@ export const products = sqliteTable(
     kind: text("kind", { enum: ["plugin", "theme", "app"] }).notNull(),
     keyPrefix: text("key_prefix"),
     wpSlug: text("wp_slug"),
+    installInstructions: text("install_instructions"),
   },
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );

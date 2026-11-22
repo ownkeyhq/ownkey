@@ -86,12 +86,6 @@ function Overview({ product }: { product: Output<"products.get"> }) {
         <Facts
           items={[
             ["Product ID", <Mono key="product-id">{product.id}</Mono>],
-            [
-              "Kind",
-              <span key="kind" className="capitalize">
-                {product.kind}
-              </span>,
-            ],
             ["Created", formatDate(product.created_at)],
           ]}
         />

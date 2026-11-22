@@ -184,7 +184,6 @@ describe("generic commands", () => {
       brand: "ghost-kit",
       slug: "ghost-kit-pro",
       name: "Ghost Kit Pro",
-      kind: "plugin",
     });
     const plan = await ownkey(seller.admin, [
       "plans",
@@ -381,7 +380,6 @@ describe("ownkey import lemonsqueezy", () => {
       brand: "ghost-kit",
       slug: "ghost-kit-pro",
       name: "Ghost Kit Pro",
-      kind: "plugin",
     });
     connection = (
       await createFixtureConnection(seller.admin, {

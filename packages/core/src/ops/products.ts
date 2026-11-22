@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { products } from "../db/schema";
 import { newId } from "../ids";
@@ -7,42 +7,39 @@ import {
   definedOnly,
   findBrand,
   findProduct,
+  isMissingProductColumn,
   nowIso,
+  productColumns,
   ref,
   slug,
   timestamps,
   unique,
+  withProductInstructions,
 } from "./shared";
 
-const kind = z.enum(["plugin", "theme", "app"]);
 const keyPrefix = z
   .string()
   .regex(/^[A-Z][A-Z0-9]{1,7}$/, "2 to 8 upper-case letters or digits, starting with a letter");
-const wpSlug = z
-  .string()
-  .max(100)
-  .regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/, "a WordPress plugin or theme slug");
+const installInstructionsInput = z.string().trim().max(2000).nullable().optional();
 
 const productOut = z.object({
   id: z.string(),
   brand_id: z.string(),
   slug: z.string(),
   name: z.string(),
-  kind,
   key_prefix: z.string().nullable(),
-  wp_slug: z.string().nullable(),
+  install_instructions: z.string().nullable(),
   ...timestamps,
 });
 
-function toProduct(row: typeof products.$inferSelect): z.input<typeof productOut> {
+function toProduct(row: Awaited<ReturnType<typeof findProduct>>): z.input<typeof productOut> {
   return {
     id: row.id,
     brand_id: row.brandId,
     slug: row.slug,
     name: row.name,
-    kind: row.kind,
     key_prefix: row.keyPrefix,
-    wp_slug: row.wpSlug,
+    install_instructions: row.installInstructions,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -58,16 +55,18 @@ export const productOps = [
     http: { method: "GET", path: "/v1/products" },
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
-      const rows = await ctx.db
-        .select()
-        .from(products)
-        .where(
-          and(
-            eq(products.sellerId, ctx.auth.sellerId),
-            brandId === null ? undefined : eq(products.brandId, brandId),
-          ),
-        )
-        .orderBy(asc(products.slug));
+      const rows = await withProductInstructions((installInstructions) =>
+        ctx.db
+          .select({ ...productColumns, installInstructions })
+          .from(products)
+          .where(
+            and(
+              eq(products.sellerId, ctx.auth.sellerId),
+              brandId === null ? undefined : eq(products.brandId, brandId),
+            ),
+          )
+          .orderBy(asc(products.slug)),
+      );
       return { products: rows.map(toProduct) };
     },
   }),
@@ -88,41 +87,47 @@ export const productOps = [
       brand: ref("brand"),
       slug,
       name: z.string().min(1).max(120),
-      kind,
       key_prefix: keyPrefix.nullable().optional(),
-      wp_slug: wpSlug.nullable().optional(),
+      install_instructions: installInstructionsInput,
     }),
     output: productOut,
     http: { method: "POST", path: "/v1/products" },
     handler: async (ctx, input) => {
       const brand = await findBrand(ctx, input.brand);
       const id = newId("prd");
-      await unique(
-        ctx.db.insert(products).values({
-          id,
-          sellerId: ctx.auth.sellerId,
-          brandId: brand.id,
-          slug: input.slug,
-          name: input.name,
-          kind: input.kind,
-          keyPrefix: input.key_prefix ?? null,
-          wpSlug: input.wp_slug ?? null,
-        }),
-        `A product with slug "${input.slug}" already exists`,
-      );
+      const instructions = input.install_instructions;
+      // Drizzle includes every declared column in INSERT. The database can omit wp_slug and kind.
+      const insert = (withKind: boolean) =>
+        unique(
+          ctx.db.run(sql`
+            INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
+              ${withKind ? sql`, kind` : sql``}
+              ${instructions == null ? sql`` : sql`, install_instructions`})
+            VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
+              ${input.key_prefix ?? null}
+              ${withKind ? sql`, 'app'` : sql``}
+              ${instructions == null ? sql`` : sql`, ${instructions}`})
+          `),
+          `A product with slug "${input.slug}" already exists`,
+        );
+      try {
+        await insert(true);
+      } catch (error) {
+        if (!isMissingProductColumn(error, "kind")) throw error;
+        await insert(false);
+      }
       return toProduct(await findProduct(ctx, id));
     },
   }),
   defineOp({
     name: "products.update",
-    summary: "Change a product's name, kind, key prefix or WordPress slug.",
+    summary: "Change a product's name, key prefix or installation instructions.",
     scope: "admin",
     input: z.object({
       product: ref("product"),
       name: z.string().min(1).max(120).optional(),
-      kind: kind.optional(),
       key_prefix: keyPrefix.nullable().optional(),
-      wp_slug: wpSlug.nullable().optional(),
+      install_instructions: installInstructionsInput,
     }),
     output: productOut,
     http: { method: "PATCH", path: "/v1/products/{product}" },
@@ -130,15 +135,27 @@ export const productOps = [
       const row = await findProduct(ctx, input.product);
       const set = definedOnly({
         name: input.name,
-        kind: input.kind,
         keyPrefix: input.key_prefix,
-        wpSlug: input.wp_slug,
+        installInstructions: input.install_instructions,
       });
       if (Object.keys(set).length > 0) {
-        await ctx.db
-          .update(products)
-          .set({ ...set, updatedAt: nowIso(ctx) })
-          .where(eq(products.id, row.id));
+        const updatedAt = nowIso(ctx);
+        const update = (changes: typeof set) =>
+          ctx.db
+            .update(products)
+            .set({ ...changes, updatedAt })
+            .where(eq(products.id, row.id));
+        try {
+          await update(set);
+        } catch (error) {
+          if (
+            set.installInstructions !== null ||
+            !isMissingProductColumn(error, "install_instructions")
+          ) {
+            throw error;
+          }
+          await update({ name: set.name, keyPrefix: set.keyPrefix });
+        }
       }
       return toProduct(await findProduct(ctx, row.id));
     },
