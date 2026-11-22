@@ -3,7 +3,7 @@ import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
 import { connections, historicalPaddleAdjustments, subscriptions } from "../db/schema";
 import { newId } from "../ids";
-import { statement } from "../licenses/ledger";
+import { hasPaymentReceiptColumn, statement } from "../licenses/ledger";
 import { eddLicenseRef, selectEddSources } from "../providers/edd/connection";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import {
@@ -20,6 +20,7 @@ import {
   hasOneOffOrder,
   initialOrderRef,
   oneOffOrderRef,
+  oneOffReceiptRef,
   renewalOrderRef,
   renewalPaymentRef,
 } from "../providers/paddle-classic/refs";
@@ -515,6 +516,10 @@ export const paddleClassicOps = [
                 AND r.target_id = p.id)
             ) AND NOT (${exactRef})
           )`;
+      const boundPayment = sql`SELECT id FROM (${candidate})
+        WHERE EXISTS (SELECT 1 FROM external_refs r WHERE ${exactRef})`;
+      const pendingReceipt = sql`seller_id = ${sellerId} AND connection_id = ${connectionId}
+        AND kind = ${oneOffReceiptRef} AND external_id = ${input.order_id}`;
       const [, matched] = await ctx.d1.batch<{ id: string }>([
         statement(
           ctx.d1,
@@ -524,10 +529,24 @@ export const paddleClassicOps = [
           WHERE true
           ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
         ),
-        statement(
-          ctx.d1,
-          sql`SELECT id FROM (${candidate}) WHERE EXISTS (SELECT 1 FROM external_refs r WHERE ${exactRef})`,
-        ),
+        statement(ctx.d1, boundPayment),
+        ...((await hasPaymentReceiptColumn(ctx.d1))
+          ? [
+              statement(
+                ctx.d1,
+                sql`UPDATE payments SET receipt_url = (
+                  SELECT json_extract(note, '$.url') FROM external_refs
+                  WHERE ${pendingReceipt} AND json_extract(note, '$.currency') = payments.currency
+                )
+                WHERE id = (${boundPayment}) AND receipt_url IS NULL
+                  AND EXISTS (SELECT 1 FROM external_refs WHERE ${pendingReceipt})`,
+              ),
+              statement(
+                ctx.d1,
+                sql`DELETE FROM external_refs WHERE ${pendingReceipt} AND EXISTS (${boundPayment})`,
+              ),
+            ]
+          : []),
       ]);
       const payment = matched?.results[0];
       if (!payment)

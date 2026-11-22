@@ -21,6 +21,7 @@ import {
   hasOneOffOrder,
   initialOrderRef,
   oneOffOrderRef,
+  oneOffReceiptRef,
   renewalOrderRef,
   renewalPaymentRef,
 } from "./refs";
@@ -122,21 +123,33 @@ const oneOffReceiptAlert = z.object({
 
 export async function savePaddleClassicOneOffReceipt(
   d1: D1Database,
-  { sellerId, id: connectionId }: ConnectionRow,
+  { sellerId, id: connectionId, mode }: ConnectionRow,
   fields: unknown,
 ) {
+  if (mode !== "live") return;
   const parsed = oneOffReceiptAlert.safeParse(fields);
   if (!parsed.success || !(await hasPaymentReceiptColumn(d1))) return;
   const event = parsed.data;
-  await statement(
-    d1,
-    sql`UPDATE payments SET receipt_url = ${event.receipt_url}
+  const now = new Date().toISOString();
+  const binding = sql`SELECT target_id FROM external_refs
+    WHERE seller_id = ${sellerId} AND connection_id = ${connectionId}
+      AND kind = ${oneOffOrderRef} AND external_id = ${event.order_id}`;
+  await d1.batch([
+    statement(
+      d1,
+      sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, note, created_at, updated_at)
+      SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
+        ${JSON.stringify({ currency: event.currency, url: event.receipt_url })}, ${now}, ${now}
+      WHERE NOT EXISTS (${binding})
+      ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+    ),
+    statement(
+      d1,
+      sql`UPDATE payments SET receipt_url = ${event.receipt_url}
     WHERE seller_id = ${sellerId} AND currency = ${event.currency}
-      AND receipt_url IS NULL
-      AND id = (SELECT target_id FROM external_refs
-        WHERE seller_id = ${sellerId} AND connection_id = ${connectionId}
-          AND kind = ${oneOffOrderRef} AND external_id = ${event.order_id})`,
-  ).run();
+      AND receipt_url IS NULL AND id = (${binding})`,
+    ),
+  ]);
 }
 
 function minor(total: string, tax: string, currency: string) {
