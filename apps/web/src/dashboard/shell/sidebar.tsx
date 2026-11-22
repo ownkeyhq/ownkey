@@ -1,5 +1,6 @@
 import {
   CreditCardIcon,
+  DashboardSquare01Icon,
   Key01Icon,
   PackageIcon,
   Pulse01Icon,
@@ -20,6 +21,7 @@ import { queryClient, useOp } from "../query.ts";
 import { useBrandSelection } from "./brand.ts";
 
 const nav = [
+  { to: "/overview", label: "Overview", icon: DashboardSquare01Icon },
   { to: "/customers", label: "Customers", icon: UserIcon },
   { to: "/licenses", label: "Licenses", icon: Key01Icon },
   { to: "/payments", label: "Payments", icon: CreditCardIcon },
@@ -39,7 +41,7 @@ const listLimit = 200;
 
 export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
   return (
-    <Link to="/customers" className="sb-wordmark justify-self-start" onClick={onClick}>
+    <Link to="/overview" className="sb-wordmark justify-self-start" onClick={onClick}>
       Ownkey
     </Link>
   );

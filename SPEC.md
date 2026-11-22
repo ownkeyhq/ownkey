@@ -4,7 +4,7 @@ Ownkey keeps a seller's license keys, activations, customers, orders, releases a
 
 The first seller is nK, the team building Ownkey: brands Ghost Kit, Lazy Blocks, Visual Portfolio and Priority Vision. We move our own products and files into Ownkey the way a future customer would: through the CLI, the MCP server and the Lemon Squeezy importer, never by copying files into R2 by hand.
 
-Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email or revenue analytics. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
+Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email. Its revenue view is a minimal summary: sums and a daily series per currency for a period, filterable by brand and provider, with no MRR, churn or cohorts. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
 
 The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Until then the repository is private.
 
@@ -149,6 +149,10 @@ Imports do not go through the date rule. For each imported license the importer 
 A payment that already exists by `(connection_id, external_payment_id)` never adds a period, so a webhook for a payment the import already saw changes nothing.
 
 An EDD cutover can set a verified inclusive payment coverage timestamp on the imported period. Paddle Classic and the shared ledger use that timestamp as the payment cutoff, with the period's original `created_at` as the fallback for imports without explicit coverage.
+
+A seller admin can record a verified Paddle Classic refund or confirmed chargeback against an existing live EDD payment with `connections.importPaddleClassicAdjustment`. The provider report type, adjustment ID and order ID come from independent provider evidence. The payment must belong to an existing buyer and may cover multiple licenses. The recorded pre-tax amount uses the payment currency and falls on or after the payment date and on or before its import date. Exact retries return the existing adjustment. Conflicting evidence, live refunds on the same payment, and amounts above the remaining historical balance are rejected.
+
+Historical adjustments appear in payment and refund reads. They are stored outside the live refund ledger and do not enter license settlement. The payment view caps the total of archive and live refunds at the amount originally paid before tax. An archived provider order cannot be bound to a different payment. A signed adjustment at or before the payment import date on that order requires historical reconciliation before it can be applied. After records are archived, roll back only to a release that retains the archive check for the queued alerts and their replays. Missing original payments, unverified pre-tax amounts, and unresolved disputes remain outside the archive.
 
 ### Locked renewal price
 
@@ -297,6 +301,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | emails | resend license, send sign-in link |
 | sessions | create embed session for a customer |
 | provider events | list, get, replay |
+| overview | summary (revenue per currency and new licenses for a period with a daily series and the previous period, filtered by brand and provider; valid licenses with the seller's tier; production sites; top products), attention (failed and stuck events, open match items, connections closing soon, brands without a checkout connection, connections without a webhook secret, past-due licenses) |
 | webhooks | endpoints CRUD, deliveries list, redeliver |
 | export | run (JSON and CSV to R2, download link) |
 | api keys | list, create, revoke |
@@ -523,7 +528,7 @@ valid purchase email link through All purchases.
 
 ## 14. Seller dashboard
 
-First version: search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
+First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
 
 The dashboard calls operations through `POST /app/ops/{op}` on the app origin, with the session cookie and an `Origin` equal to the app origin. Operations that take a file (`releases.addAsset`, `imports.edd.upload`) go through `POST /app/uploads/{op}` instead, with the same session and origin rules, an owner or admin session, the file as an `application/octet-stream` body and the other input as query parameters. The REST route's limits apply: a `Content-Length` is required and a file is at most 100 MB, and the EDD envelope keeps its own 10 MiB limit. Publishing a release with files creates it on `beta`, uploads every file, then moves it to the chosen channel, so update checks see it only once all its files are stored.
 
@@ -543,6 +548,9 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 
 * Cron: re-enqueue `pending` provider events (every 10 minutes), Lemon Squeezy reconciliation (daily, until 2027-03-31), D1 export to R2 (daily), usage count (daily), renewal reminders (daily), deletion of event bodies older than 90 days.
 * Logs: Workers invocation logs are turned off, because they record request URLs and a URL can carry a download token. The Worker writes its own structured logs with keys, tokens and secrets removed. Processing errors go to `provider_events.error`.
+* Operator alerts (OWNKEY-193): the ten-minute Cron checks failed provider events, provider and email dead-letter queues, and aggregate Worker runtime errors. It alerts on at least five runtime errors and an error rate of at least 5% in the 30-minute window ending five minutes before the Cron tick. DLQ consumers record arrivals so the Cron can detect a queue that has already drained.
+* All alert checks and DLQ observations stay off until the environment has both queue bindings, the Worker name, a valid sender and operator inbox, the owning Cloudflare account ID and a dedicated read-only Account Analytics token. Production CI supplies the inbox, account ID and token as Worker secrets. Staging uses its own Worker secrets. Invocation logs and Logpush stay off.
+* Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. The Cron retries failed sends and looks back at most 24 hours for failed provider events and DLQ arrivals. These internal alerts use the Cron and R2 for delivery state. Section 12 covers seller and customer email.
 * Secrets: `wrangler secret`; the key that encrypts connection credentials lives apart from D1.
 * Full export of a seller's data to JSON and CSV with a documented schema.
 

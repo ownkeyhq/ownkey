@@ -44,6 +44,9 @@ jobs:
         run: scripts/deploy.sh production
         env:
           EDD_LEGACY_ENABLED: ${{ vars.EDD_LEGACY_ENABLED }}
+          ALERTS_EMAIL_TO: ${{ secrets.ALERTS_EMAIL_TO }}
+          ALERTS_CF_ANALYTICS_TOKEN: ${{ secrets.ALERTS_CF_ANALYTICS_TOKEN }}
+          D1_BACKUP_API_TOKEN: ${{ secrets.D1_BACKUP_API_TOKEN }}
           BRAND_EMAIL_SENDERS: ${{ secrets.BRAND_EMAIL_SENDERS }}
           TRUSTED_PROXY_KEY_SHA256: ${{ secrets.TRUSTED_PROXY_KEY_SHA256 }}
           EDD_LEGACY_PROXY_KEY_SHA256: ${{ secrets.EDD_LEGACY_PROXY_KEY_SHA256 }}

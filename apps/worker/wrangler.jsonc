@@ -34,11 +34,14 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "staging",
+        "ALERTS_CF_WORKER_NAME": "ownkey-staging",
         "COMMIT_SHA": "unknown",
         "API_ORIGIN": "https://api-staging.ownkey.dev",
         "APP_ORIGIN": "https://app-staging.ownkey.dev",
         "EMAIL_FROM": "noreply@ownkey.dev",
-        "SELLER_SIGNUP_ENABLED": "false"
+        "SELLER_SIGNUP_ENABLED": "false",
+        "D1_BACKUP_MODE": "off",
+        "D1_BACKUP_DATABASE_ID": "01ed0f49-bf14-4481-9a14-26939c8ad8a5"
       },
       "secrets": {
         "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
@@ -55,6 +58,10 @@
         {
           "binding": "FILES",
           "bucket_name": "ownkey-staging"
+        },
+        {
+          "binding": "D1_BACKUPS",
+          "bucket_name": "ownkey-backups-staging"
         }
       ],
       "queues": {
@@ -66,6 +73,14 @@
           {
             "binding": "EMAIL_QUEUE",
             "queue": "ownkey-email-staging"
+          },
+          {
+            "binding": "ALERTS_PROVIDER_DLQ",
+            "queue": "ownkey-events-dlq-staging"
+          },
+          {
+            "binding": "ALERTS_EMAIL_DLQ",
+            "queue": "ownkey-email-dlq-staging"
           }
         ],
         "consumers": [
@@ -138,6 +153,15 @@
             "period": 60
           }
         }
+      ],
+      "version_metadata": { "binding": "D1_BACKUP_VERSION" },
+      "workflows": [
+        {
+          "binding": "D1_BACKUP_WORKFLOW",
+          "name": "ownkey-d1-backup-staging",
+          "class_name": "D1BackupWorkflow",
+          "concurrency": { "limit": 1 }
+        }
       ]
     },
     "production": {
@@ -164,11 +188,14 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "production",
+        "ALERTS_CF_WORKER_NAME": "ownkey-production",
         "COMMIT_SHA": "unknown",
         "API_ORIGIN": "https://api.ownkey.dev",
         "APP_ORIGIN": "https://app.ownkey.dev",
         "EMAIL_FROM": "noreply@ownkey.dev",
-        "SELLER_SIGNUP_ENABLED": "false"
+        "SELLER_SIGNUP_ENABLED": "false",
+        "D1_BACKUP_MODE": "off",
+        "D1_BACKUP_DATABASE_ID": "cc366d25-4f68-49fc-9732-b4785b65717b"
       },
       "secrets": {
         "required": ["CREDENTIALS_KEY", "DOWNLOAD_HMAC_KEY"]
@@ -185,6 +212,10 @@
         {
           "binding": "FILES",
           "bucket_name": "ownkey-production"
+        },
+        {
+          "binding": "D1_BACKUPS",
+          "bucket_name": "ownkey-backups-production"
         }
       ],
       "queues": {
@@ -196,6 +227,14 @@
           {
             "binding": "EMAIL_QUEUE",
             "queue": "ownkey-email-production"
+          },
+          {
+            "binding": "ALERTS_PROVIDER_DLQ",
+            "queue": "ownkey-events-dlq-production"
+          },
+          {
+            "binding": "ALERTS_EMAIL_DLQ",
+            "queue": "ownkey-email-dlq-production"
           }
         ],
         "consumers": [
@@ -267,6 +306,15 @@
             "limit": 1200,
             "period": 60
           }
+        }
+      ],
+      "version_metadata": { "binding": "D1_BACKUP_VERSION" },
+      "workflows": [
+        {
+          "binding": "D1_BACKUP_WORKFLOW",
+          "name": "ownkey-d1-backup-production",
+          "class_name": "D1BackupWorkflow",
+          "concurrency": { "limit": 1 }
         }
       ]
     }

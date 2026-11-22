@@ -1,0 +1,306 @@
+import { log } from "@ownkey/core";
+import { providerEvents } from "@ownkey/core/db/schema";
+import { and, count, eq, gte, lt } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+import { type BackupEnv, backupEnabled, backupId } from "./backup";
+
+type DeadLetter = "provider_dlq" | "email_dlq";
+type ObservedSignal = DeadLetter | "d1_backup_failed";
+type Alert = ObservedSignal | "provider_events_failed" | "worker_errors";
+
+type AlertEnv = Pick<
+  Env,
+  "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES" | "D1_BACKUP_VERSION"
+> & {
+  ALERTS_EMAIL_TO?: string;
+  ALERTS_PROVIDER_DLQ?: Pick<Queue, "metrics">;
+  ALERTS_EMAIL_DLQ?: Pick<Queue, "metrics">;
+  ALERTS_CF_ACCOUNT_ID?: string;
+  ALERTS_CF_WORKER_NAME?: string;
+  ALERTS_CF_ANALYTICS_TOKEN?: string;
+};
+
+const minute = 60_000;
+// Cloudflare Cron Trigger changes can take up to 15 minutes to propagate.
+const cronGrace = 15 * minute;
+const cooldown = 60 * minute;
+const lookback = 24 * cooldown;
+const prefix = "ops/alerts/";
+const expectedBackupKey = `${prefix}expected/d1_backup_failed`;
+const settings = z.object({
+  to: z.email(),
+  from: z.email(),
+  environment: z.enum(["staging", "production"]),
+  accountTag: z.string().regex(/^[a-f0-9]{32}$/i),
+  scriptName: z.string().trim().min(1),
+  token: z.string().trim().min(1),
+});
+type AlertSettings = z.infer<typeof settings>;
+
+function alertConfiguration(env: AlertEnv) {
+  const {
+    ALERTS_EMAIL_TO: to,
+    ALERTS_CF_ACCOUNT_ID: accountTag,
+    ALERTS_CF_WORKER_NAME: scriptName,
+    ALERTS_CF_ANALYTICS_TOKEN: token,
+    ALERTS_PROVIDER_DLQ: providerDlq,
+    ALERTS_EMAIL_DLQ: emailDlq,
+  } = env;
+  if (!to || !providerDlq || !emailDlq) return;
+  const result = settings.safeParse({
+    to,
+    from: env.EMAIL_FROM,
+    environment: env.ENVIRONMENT,
+    accountTag,
+    scriptName,
+    token,
+  });
+  if (result.success) return { ...result.data, providerDlq, emailDlq };
+}
+
+const checkpoint = z.object({
+  sentThrough: z.int().nonnegative(),
+  leaseUntil: z.int().nonnegative(),
+});
+type Checkpoint = z.infer<typeof checkpoint>;
+
+const metric = z.number().nonnegative();
+const analytics = z.object({
+  errors: z.array(z.unknown()).max(0).nullish(),
+  data: z.object({
+    viewer: z.object({
+      accounts: z.tuple([
+        z.object({
+          workersInvocationsAdaptive: z
+            .array(z.object({ sum: z.object({ requests: metric, errors: metric }) }))
+            .max(1),
+        }),
+      ]),
+    }),
+  }),
+});
+
+const workerMetricsQuery = `query WorkerErrors(
+  $accountTag: string!, $scriptName: string!, $start: Time!, $end: Time!
+) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      workersInvocationsAdaptive(
+        limit: 1
+        filter: { scriptName: $scriptName, datetime_geq: $start, datetime_leq: $end }
+      ) { sum { requests errors } }
+    }
+  }
+}`;
+
+async function workerErrors(
+  { accountTag, scriptName, token }: AlertSettings,
+  tick: number,
+): Promise<string | null> {
+  const end = tick - 5 * minute;
+  const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    redirect: "error",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      query: workerMetricsQuery,
+      variables: {
+        accountTag,
+        scriptName,
+        start: new Date(end - 30 * minute).toISOString(),
+        end: new Date(end).toISOString(),
+      },
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("Analytics request failed");
+  const { data } = analytics.parse(await response.json());
+  const totals = data.viewer.accounts[0].workersInvocationsAdaptive[0]?.sum;
+  if (!totals) return null;
+  const { errors, requests } = totals;
+  if (errors > requests) throw new Error("Invalid invocation totals");
+  return errors >= 5 && errors * 20 >= requests
+    ? `Cloudflare reported ${errors} Worker runtime errors across ${requests} invocations in 30 minutes.`
+    : null;
+}
+
+async function failedEvents(db: D1Database, since: number, tick: number): Promise<string | null> {
+  const [row] = await drizzle(db)
+    .select({ total: count() })
+    .from(providerEvents)
+    .where(
+      and(
+        eq(providerEvents.status, "failed"),
+        gte(providerEvents.updatedAt, new Date(since).toISOString()),
+        lt(providerEvents.updatedAt, new Date(tick).toISOString()),
+      ),
+    );
+  return row?.total
+    ? `Found ${row.total} failed provider ${row.total === 1 ? "event" : "events"}. Review Events in Ownkey.`
+    : null;
+}
+
+export async function observeOperationalSignal(
+  env: AlertEnv,
+  source: ObservedSignal,
+): Promise<void> {
+  if (!alertConfiguration(env)) return;
+  try {
+    await env.FILES.put(`${prefix}observed/${source}`, "");
+  } catch {
+    log("error", "operational_alert_observation_failed", { source });
+  }
+}
+
+async function backupFailed(
+  env: AlertEnv & BackupEnv,
+  since: number,
+  tick: number,
+  today: Date,
+): Promise<string | null> {
+  const text = "The daily D1 backup failed. Review the backup Workflow and private R2 bucket.";
+  const observation = await env.FILES.head(`${prefix}observed/d1_backup_failed`);
+  const seen = observation?.uploaded.getTime();
+  if (seen !== undefined && seen >= since && seen < tick) return text;
+
+  const scheduled = new Date(today);
+  if (scheduled.getTime() >= tick) scheduled.setUTCDate(scheduled.getUTCDate() - 1);
+  const scheduledTime = scheduled.getTime();
+  if (scheduledTime < since) return null;
+
+  try {
+    const instance = await env.D1_BACKUP_WORKFLOW.get(
+      backupId(scheduled.toISOString().slice(0, 10)),
+    );
+    const { status } = await instance.status();
+    return status === "errored" || status === "terminated" ? text : null;
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes("instance.not_found")) throw error;
+    if (scheduledTime + cronGrace > tick) return null;
+    const uploaded = Date.parse(env.D1_BACKUP_VERSION.timestamp);
+    if (uploaded + cronGrace <= scheduledTime) return text;
+    const expected = await env.FILES.get(expectedBackupKey);
+    return (await expected?.text()) === scheduled.toISOString() ? text : null;
+  }
+}
+
+async function rememberExpectedBackup(env: AlertEnv, tick: number, today: Date): Promise<void> {
+  const scheduled = today.getTime();
+  const uploaded = Date.parse(env.D1_BACKUP_VERSION.timestamp);
+  if (!(tick >= scheduled - cronGrace && tick < scheduled && uploaded + cronGrace <= scheduled)) {
+    return;
+  }
+  try {
+    await env.FILES.put(expectedBackupKey, today.toISOString());
+  } catch {
+    log("error", "operational_alert_observation_failed", { source: "d1_backup_failed" });
+  }
+}
+
+async function deadLetters(
+  env: AlertEnv,
+  source: DeadLetter,
+  binding: Pick<Queue, "metrics">,
+  since: number,
+  tick: number,
+): Promise<string | null> {
+  const [observation, metrics] = await Promise.allSettled([
+    env.FILES.head(`${prefix}observed/${source}`),
+    binding.metrics(),
+  ]);
+  if (observation.status === "rejected" || metrics.status === "rejected") {
+    log("error", "operational_alert_dlq_check_failed", { source });
+  }
+  const seen =
+    observation.status === "fulfilled" ? observation.value?.uploaded.getTime() : undefined;
+  const backlog = metrics.status === "fulfilled" ? metrics.value.backlogCount : undefined;
+  const recentlyObserved = seen !== undefined && seen >= since && seen < tick;
+  if (!recentlyObserved && !(backlog !== undefined && backlog > 0)) return null;
+  const queue = source === "provider_dlq" ? "provider event" : "email";
+  return `The ${queue} dead-letter queue contains or recently received messages. Review Queues in Cloudflare.`;
+}
+
+function writeCheckpoint(bucket: R2Bucket, key: string, state: Checkpoint, etag?: string) {
+  return bucket.put(key, JSON.stringify({ ...state, revision: crypto.randomUUID() }), {
+    onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" },
+  });
+}
+
+async function alert(
+  env: AlertEnv,
+  { to, from, environment }: AlertSettings,
+  source: Alert,
+  tick: number,
+  now: number,
+  sample: (since: number) => Promise<string | null>,
+) {
+  try {
+    const key = `${prefix}checkpoint/${source}`;
+    const stored = await env.FILES.get(key);
+    const state = stored
+      ? checkpoint.parse(await stored.json())
+      : { sentThrough: 0, leaseUntil: 0 };
+    if (state.leaseUntil > now || (state.sentThrough && tick < state.sentThrough + cooldown))
+      return;
+
+    const text = await sample(Math.max(state.sentThrough, tick - lookback));
+    if (text === null) return;
+    // Cron invocations have a 15-minute wall time limit, shorter than the lease.
+    const claim = await writeCheckpoint(
+      env.FILES,
+      key,
+      { sentThrough: state.sentThrough, leaseUntil: now + cooldown },
+      stored?.etag,
+    );
+    if (!claim) return;
+
+    try {
+      log("warn", "operational_alert", { source, text });
+      await env.EMAIL.send({
+        to,
+        from,
+        subject: `Ownkey ${environment} alert`,
+        text,
+      });
+    } catch {
+      log("error", "operational_alert_delivery_failed", { source });
+      await writeCheckpoint(env.FILES, key, { ...state, leaseUntil: 0 }, claim.etag);
+      return;
+    }
+    await writeCheckpoint(env.FILES, key, { sentThrough: tick, leaseUntil: 0 }, claim.etag);
+  } catch {
+    log("error", "operational_alert_check_failed", { source });
+  }
+}
+
+export async function checkOperationalAlerts(
+  env: AlertEnv & BackupEnv,
+  tick: number,
+  now = Date.now(),
+) {
+  const config = alertConfiguration(env);
+  if (!config) return;
+  const backupToday = new Date(tick);
+  backupToday.setUTCHours(3, 5, 0, 0);
+  await Promise.all([
+    alert(env, config, "provider_events_failed", tick, now, (since) =>
+      failedEvents(env.DB, since, tick),
+    ),
+    alert(env, config, "provider_dlq", tick, now, (since) =>
+      deadLetters(env, "provider_dlq", config.providerDlq, since, tick),
+    ),
+    alert(env, config, "email_dlq", tick, now, (since) =>
+      deadLetters(env, "email_dlq", config.emailDlq, since, tick),
+    ),
+    alert(env, config, "worker_errors", tick, now, () => workerErrors(config, tick)),
+    ...(backupEnabled(env)
+      ? [
+          rememberExpectedBackup(env, tick, backupToday),
+          alert(env, config, "d1_backup_failed", tick, now, (since) =>
+            backupFailed(env, since, tick, backupToday),
+          ),
+        ]
+      : []),
+  ]);
+}

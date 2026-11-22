@@ -33,6 +33,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+function countRateLimitedRequests(binding: RateLimit, limit: number) {
+  const counts = new Map<string, number>();
+  return vi.spyOn(binding, "limit").mockImplementation(async ({ key }) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return { success: count <= limit };
+  });
+}
+
 async function request(
   path: string,
   body?: string,
@@ -189,6 +198,7 @@ describe("rule-17: seller signup links", () => {
   });
 
   it("gives the same response for existing users and cannot add a trial to a user created after a link was sent", async () => {
+    countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 3);
     const email = "already-a-member@example.test";
     const { code } = await linkFor(email);
     const sellerId = newId("sel");
@@ -346,8 +356,8 @@ describe("seller signup failure paths", () => {
   });
 
   it("limits link requests independently by connection IP and canonical email", async () => {
-    const ipLimit = vi.spyOn(env.SIGNUP_IP_LIMIT, "limit");
-    const emailLimit = vi.spyOn(env.SIGNUP_EMAIL_LIMIT, "limit");
+    const ipLimit = countRateLimitedRequests(env.SIGNUP_IP_LIMIT, 10);
+    const emailLimit = countRateLimitedRequests(env.SIGNUP_EMAIL_LIMIT, 3);
     vi.spyOn(env.PUBLIC_IP_LIMIT, "limit").mockResolvedValue({ success: false });
     vi.spyOn(env.PUBLIC_KEY_LIMIT, "limit").mockResolvedValue({ success: false });
     const send = (ip: string, email: string) =>

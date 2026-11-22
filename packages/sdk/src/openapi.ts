@@ -283,6 +283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/paddle-classic/historical-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a verified historical Paddle Classic adjustment without changing license access. */
+        post: operations["connections.importPaddleClassicAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/paddle-classic/subscriptions": {
         parameters: {
             query?: never;
@@ -1163,6 +1180,40 @@ export interface paths {
         put?: never;
         /** Link a match queue item's provider subscription to any license of the seller and mark the item resolved. Candidates are only suggestions. Repeating the same call returns the same item. */
         post: operations["matchQueue.resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summarize revenue, new and valid licenses, production sites, and top products. */
+        get: operations["overview.summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/overview/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List and count the items that need the seller's attention. */
+        get: operations["overview.attention"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2772,6 +2823,63 @@ export interface operations {
                         /** @constant */
                         deleted: true;
                         id: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.importPaddleClassicAdjustment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description payment id */
+                    payment: string;
+                    edd_order_id: string;
+                    order_id: string;
+                    adjustment_id: string;
+                    /** @enum {string} */
+                    kind: "refund" | "chargeback";
+                    /** @description Verified pre-tax amount in minor units */
+                    amount: number;
+                    tax_amount?: number;
+                    currency: string;
+                    /** Format: date-time */
+                    refunded_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description refund id */
+                        adjustment: string;
                     };
                 };
             };
@@ -4888,6 +4996,11 @@ export interface operations {
                             interval: ("month" | "year") | null;
                             interval_count: number | null;
                             voided_at: string | null;
+                            /**
+                             * @description What created the period: an import, a recorded payment, or a person
+                             * @enum {string}
+                             */
+                            origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -5068,6 +5181,11 @@ export interface operations {
                             interval: ("month" | "year") | null;
                             interval_count: number | null;
                             voided_at: string | null;
+                            /**
+                             * @description What created the period: an import, a recorded payment, or a person
+                             * @enum {string}
+                             */
+                            origin: "payment" | "manual" | "edd_import" | "lemonsqueezy_import";
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -6027,6 +6145,146 @@ export interface operations {
                         resolved_at: string | null;
                         created_at: string;
                         updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "overview.summary": {
+        parameters: {
+            query?: {
+                period?: "7d" | "30d" | "90d" | "12m";
+                brand?: string;
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        period: "7d" | "30d" | "90d" | "12m";
+                        /** Format: date-time */
+                        from: string;
+                        /** Format: date-time */
+                        to: string;
+                        /** Format: date-time */
+                        previous_from: string;
+                        /** Format: date-time */
+                        previous_to: string;
+                        revenue: {
+                            currency: string;
+                            amount: number;
+                            previous_amount: number;
+                            daily: {
+                                /** Format: date */
+                                date: string;
+                                amount: number;
+                            }[];
+                        }[];
+                        new_licenses: {
+                            count: number;
+                            previous_count: number;
+                            daily: {
+                                /** Format: date */
+                                date: string;
+                                count: number;
+                            }[];
+                        };
+                        valid_licenses: {
+                            count: number;
+                            at_period_start: number | null;
+                            seller_count: number;
+                            /** @enum {string} */
+                            tier: "start" | "grow" | "pro" | "scale" | "above_scale";
+                        };
+                        production_sites: number;
+                        top_products: {
+                            product_id: string;
+                            name: string;
+                            currency: string | null;
+                            amount: number;
+                            new_licenses: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "overview.attention": {
+        parameters: {
+            query?: {
+                brand?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        failed_events: number;
+                        pending_events: number;
+                        open_matches: number;
+                        closing_connections: {
+                            id: string;
+                            provider: string;
+                            brand_id: string;
+                            /** Format: date-time */
+                            closes_at: string;
+                        }[];
+                        brands_without_checkout: {
+                            id: string;
+                            name: string;
+                        }[];
+                        connections_without_secret: {
+                            id: string;
+                            provider: string;
+                            brand_id: string;
+                        }[];
+                        past_due_licenses: number;
                     };
                 };
             };

@@ -2,14 +2,24 @@ import { describe, expect, it } from "vitest";
 import raw from "../wrangler.jsonc?raw";
 
 type Block = Record<string, unknown> & {
+  name?: string;
   d1_databases?: Array<Record<string, unknown>>;
   ratelimits?: Array<Record<string, unknown>>;
+  vars?: Record<string, string>;
+  secrets?: { required: string[] };
+  queues?: {
+    producers: Array<{ binding: string; queue: string }>;
+    consumers: Array<{ queue: string; dead_letter_queue?: string }>;
+  };
 };
 const config = JSON.parse(raw) as Block & { env: Record<string, Block> };
 
 function withoutDatabaseIds(block: Block): Record<string, unknown> {
   return {
     ...block,
+    vars: Object.fromEntries(
+      Object.entries(block.vars ?? {}).filter(([name]) => name !== "D1_BACKUP_DATABASE_ID"),
+    ),
     d1_databases: block.d1_databases?.map(({ database_id: _, ...rest }) => rest),
     ratelimits: block.ratelimits?.map(({ namespace_id: _, ...rest }) => rest),
   };
@@ -39,6 +49,58 @@ describe("wrangler config", () => {
       .replaceAll("app-staging.", "app.")
       .replaceAll("staging", "production");
     expect(withoutDatabaseIds(config.env.production as Block)).toEqual(JSON.parse(staging));
+  });
+
+  it.each(["staging", "production"])("ships dormant backup wiring for %s", (env) => {
+    const block = config.env[env] as Block;
+    expect(block.vars?.D1_BACKUP_MODE).toBe("off");
+    expect(block.vars?.D1_BACKUP_DATABASE_ID).toBe(
+      block.d1_databases?.find(({ binding }) => binding === "DB")?.database_id,
+    );
+    expect(block.triggers).toEqual({ crons: ["*/10 * * * *"] });
+    expect(block.version_metadata).toEqual({ binding: "D1_BACKUP_VERSION" });
+    expect(block.r2_buckets).toContainEqual({
+      binding: "D1_BACKUPS",
+      bucket_name: `ownkey-backups-${env}`,
+    });
+    expect(block.workflows).toEqual([
+      {
+        binding: "D1_BACKUP_WORKFLOW",
+        name: `ownkey-d1-backup-${env}`,
+        class_name: "D1BackupWorkflow",
+        concurrency: { limit: 1 },
+      },
+    ]);
+  });
+
+  it.each(["staging", "production"])(
+    "wires alerts to the Worker and existing DLQs in %s",
+    (env) => {
+      const block = config.env[env];
+      expect(block?.vars?.ALERTS_CF_WORKER_NAME).toBe(block?.name ?? `${config.name}-${env}`);
+      const queues = block?.queues;
+      for (const [binding, source] of [
+        ["ALERTS_PROVIDER_DLQ", "events"],
+        ["ALERTS_EMAIL_DLQ", "email"],
+      ]) {
+        const queue = `ownkey-${source}-dlq-${env}`;
+        expect(queues?.producers.filter((producer) => producer.binding === binding)).toEqual([
+          { binding, queue },
+        ]);
+        expect(
+          queues?.consumers.find((consumer) => consumer.queue === `ownkey-${source}-${env}`),
+        ).toMatchObject({ dead_letter_queue: queue });
+        expect(queues?.consumers).toContainEqual({ queue });
+      }
+    },
+  );
+
+  it.each(["staging", "production"])("allows dormant alert deployment in %s", (env) => {
+    const { vars, secrets } = config.env[env] as Block;
+    const deployConfig = [...Object.keys(vars ?? {}), ...(secrets?.required ?? [])];
+    for (const name of ["ALERTS_EMAIL_TO", "ALERTS_CF_ACCOUNT_ID", "ALERTS_CF_ANALYTICS_TOKEN"]) {
+      expect(deployConfig).not.toContain(name);
+    }
   });
 
   it("gives every rate limiter its own namespace, so staging traffic never counts in production", () => {

@@ -22,7 +22,9 @@ import {
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
+import { backupCron, scheduleBackup } from "./backup";
 import { mailOf, signupEnabled } from "./context";
 
 type EventMessage = { eventId: string };
@@ -70,19 +72,23 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
   if (row.connection.provider === "paddle_classic") {
     const event = parsePaddleClassicAlert(JSON.parse(row.event.body ?? "null"));
     if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
-    const { statements, renewalPersisted } = await applyPaddleClassicAlert(
+    const { statements, renewalPersisted, adjustmentAllowed } = await applyPaddleClassicAlert(
       ctx,
       row.connection,
       event,
     );
-    const results = await env.DB.batch([...statements, processed(renewalPersisted)]);
-    if (renewalPersisted && !results.at(-1)?.meta.changes) {
+    const completed = adjustmentAllowed ?? renewalPersisted;
+    const results = await env.DB.batch([...statements, processed(completed)]);
+    if (completed && !results.at(-1)?.meta.changes) {
       const [current] = await db
         .select({ status: providerEvents.status })
         .from(providerEvents)
         .where(eq(providerEvents.id, eventId))
         .limit(1);
       if (current?.status !== "processed") {
+        if (adjustmentAllowed) {
+          throw new PermanentError("Paddle Classic adjustment needs historical reconciliation");
+        }
         throw new Error("Paddle Classic renewal is waiting for its payment to be recorded");
       }
     }
@@ -242,6 +248,15 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
   };
   const consume = consumers[batch.queue];
   if (consume === undefined) throw new Error(`no consumer for queue ${batch.queue}`);
+  const deadLetter =
+    consume === consumeDeadEvents
+      ? "provider_dlq"
+      : consume === consumeDeadEmails
+        ? "email_dlq"
+        : null;
+  if (deadLetter && batch.messages.length > 0) {
+    ctx.waitUntil(observeOperationalSignal(env, deadLetter));
+  }
   await consume(batch, env, ctx);
 }
 
@@ -282,14 +297,25 @@ async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
 }
 
 export async function scheduled(
-  _controller: ScheduledController,
+  controller: ScheduledController,
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
-  const results = await Promise.allSettled([
+  if (controller.cron === backupCron) {
+    try {
+      await scheduleBackup(controller, env);
+    } catch (error) {
+      await observeOperationalSignal(env, "d1_backup_failed");
+      throw error;
+    }
+    return;
+  }
+  const [alerts, ...results] = await Promise.allSettled([
+    checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);
+  if (alerts.status === "rejected") log("error", "operational_alert_job_failed");
   for (const result of results) {
     if (result.status === "rejected") throw result.reason;
   }

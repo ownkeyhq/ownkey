@@ -19,6 +19,7 @@ const users = [
   [fullSeller, "admin", "admin@example.test"],
   [fullSeller, "support", "support@example.test"],
   [emptySeller, "owner", "new@example.test"],
+  [emptySeller, "support", "newsupport@example.test"],
 ];
 
 function userId(email) {
@@ -38,6 +39,14 @@ function insert(table, row, upsert = true) {
   const updates = columns.slice(1).map((column) => `${column} = excluded.${column}`);
   const conflict = upsert ? ` ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}` : "";
   return `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${values.join(", ")})${conflict};`;
+}
+
+function addMonths(iso, months) {
+  const date = new Date(iso);
+  const day = date.getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() + months + 1, 0);
+  date.setUTCDate(Math.min(day, date.getUTCDate()));
+  return date.toISOString();
 }
 
 function fixtures() {
@@ -71,6 +80,7 @@ function fixtures() {
 
   const polar = "con_verifypolar";
   const paddle = "con_verifypaddle";
+  const legacyPaddle = "con_verifyovpaddle";
   const lemon = "con_verifylemon";
   const edd = "con_verifyedd";
   for (const [id, brand_id, provider, mode, state, external_store_id, tax_behavior] of [
@@ -98,6 +108,14 @@ function fixtures() {
       closes_at: state === "legacy" ? day(90) : null,
     });
   }
+  owned("connections", legacyPaddle, {
+    brand_id: mainBrand,
+    provider: "paddle_classic",
+    mode: "live",
+    state: "legacy",
+    external_store_id: "1003",
+    credentials: "verify fixture",
+  });
   owned("connections", edd, {
     brand_id: mainBrand,
     provider: "edd",
@@ -488,6 +506,210 @@ function fixtures() {
       tax_behavior: "exclusive",
     });
   }
+
+  const serial = (number) => String(number).padStart(2, "0");
+  const polarId = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+  const overviewCustomers = Array.from({ length: 6 }, (_, index) => {
+    const id = `cus_verifyov${serial(index + 1)}`;
+    owned("customers", id, { email: `overview${index + 1}@example.test` });
+    owned("customer_accounts", `cac_verifyov${serial(index + 1)}`, {
+      customer_id: id,
+      connection_id: polar,
+      external_customer_id: polarId(100 + index),
+    });
+    return id;
+  });
+  const annualOrders = [
+    [89, 64],
+    [81, 53],
+    [75, 41],
+    [68, 29],
+    [63, 25],
+    [58, 22],
+    [52, 19],
+    [45, 17],
+    [39, 15],
+    [33, 11],
+    [27, 8],
+    [21, 4],
+    [17],
+    [12],
+    [7],
+    [3],
+  ];
+  const monthlyOrders = [
+    [87, 62, 37, 12],
+    [83, 58, 33, 8],
+    [80, 55, 30, 5],
+  ];
+  let renewalNumber = annualOrders.length + monthlyOrders.length;
+  for (const [index, orders] of [...annualOrders, ...monthlyOrders].entries()) {
+    const monthly = index >= annualOrders.length;
+    const suffix = serial(index + 1);
+    const license_id = monthly ? `lic_verifyov${suffix}` : `lic_verifyovannual${suffix}`;
+    const customer_id = overviewCustomers[index % overviewCustomers.length];
+    const key = `VERIFY-OV-${suffix}`;
+    const plan_id = monthly ? blocksPlan : bundlePlan;
+    const interval = monthly ? "month" : "year";
+    const currency = monthly ? "EUR" : "USD";
+    const renewalAmount = monthly ? 1500 : 9900;
+    const createdAt = day(-orders[0]);
+    const eddOrderId = String(800 + index);
+    const eddLicenseId = String(900 + index);
+    const initialOrderId = monthly ? `ov-initial-${suffix}` : polarId(201 + index);
+    const externalSubscriptionId = String(2600 + index);
+    let paidUntil = createdAt;
+    const periods = orders.map((daysAgo) => {
+      const paidAt = day(-daysAgo);
+      const startsAt = new Date(Math.max(Date.parse(paidAt), Date.parse(paidUntil))).toISOString();
+      paidUntil = addMonths(startsAt, monthly ? 1 : 12);
+      return { paidAt, startsAt, endsAt: paidUntil };
+    });
+    owned(
+      "licenses",
+      license_id,
+      {
+        customer_id,
+        product_id: monthly ? blocks : product,
+        plan_id,
+        key,
+        key_normalized: key,
+        activation_limit: monthly ? 3 : 50,
+        locked_renewal_amount: renewalAmount,
+        locked_renewal_currency: currency,
+        source: monthly ? "edd" : "polar",
+        external_license_id: monthly ? eddLicenseId : null,
+        external_order_id: monthly ? null : initialOrderId,
+        paid_until: paidUntil,
+        updated_at: periods.at(-1).paidAt,
+      },
+      createdAt,
+    );
+
+    if (monthly) {
+      owned(
+        "subscriptions",
+        `sub_verifyov${suffix}`,
+        {
+          license_id,
+          connection_id: legacyPaddle,
+          external_subscription_id: externalSubscriptionId,
+          external_order_id: initialOrderId,
+          status: "active",
+          amount: renewalAmount,
+          currency,
+          current_period_end: paidUntil,
+          provider_updated_at: periods.at(-1).paidAt,
+          updated_at: periods.at(-1).paidAt,
+        },
+        createdAt,
+      );
+      for (const [refSuffix, kind, connection_id, external_id, target_id] of [
+        ["license", "edd-license", edd, eddLicenseId, license_id],
+        ["order", "edd-order-license", edd, `${eddOrderId}:${eddLicenseId}`, license_id],
+        [
+          "classic",
+          "paddle-classic-initial-payment",
+          legacyPaddle,
+          initialOrderId,
+          `pay_verifyov${suffix}`,
+        ],
+      ]) {
+        owned(
+          "external_refs",
+          `xrf_verifyov${suffix}${refSuffix}`,
+          {
+            connection_id,
+            kind,
+            external_id,
+            target_id,
+          },
+          createdAt,
+        );
+      }
+    }
+
+    for (const [orderIndex, { paidAt, startsAt, endsAt }] of periods.entries()) {
+      const isNew = orderIndex === 0;
+      const paymentNumber = isNew ? index + 1 : ++renewalNumber;
+      const paymentSuffix = serial(paymentNumber);
+      const paymentId = `pay_verifyov${paymentSuffix}`;
+      const imported = monthly && isNew;
+      const connection_id = imported ? edd : monthly ? legacyPaddle : polar;
+      const amount = isNew ? (monthly ? 1900 : 12900) : renewalAmount;
+      const feeAmount = Math.round(amount * 0.04) + 30;
+      const checkoutId = !monthly && !isNew ? `chk_verifyov${paymentSuffix}` : null;
+      if (checkoutId) {
+        owned(
+          "checkouts",
+          checkoutId,
+          {
+            brand_id: mainBrand,
+            connection_id,
+            customer_id,
+            license_id,
+            plan_id,
+            kind: "renewal",
+            amount,
+            currency,
+            status: "paid",
+            external_checkout_id: polarId(300 + paymentNumber),
+            url: `https://checkout.example.test/renewal/${paymentSuffix}`,
+            expires_at: new Date(Date.parse(paidAt) + dayMs).toISOString(),
+          },
+          paidAt,
+        );
+      }
+      const externalOrderId = imported
+        ? eddOrderId
+        : monthly
+          ? `ov-renewal-${paymentSuffix}`
+          : polarId(200 + paymentNumber);
+      owned(
+        "payments",
+        paymentId,
+        {
+          customer_id,
+          license_id,
+          connection_id,
+          checkout_id: checkoutId,
+          kind: isNew ? "new" : "renewal",
+          amount,
+          currency,
+          paid_at: paidAt,
+          imported_at: imported ? paidAt : null,
+          tax_amount: imported ? null : paymentNumber % 3 === 1 ? Math.round(amount * 0.19) : 0,
+          fee_amount: imported ? null : feeAmount,
+          net_amount: imported ? null : amount - feeAmount,
+          external_payment_id: imported
+            ? `edd-order:${eddOrderId}`
+            : monthly
+              ? String(2700 + paymentNumber)
+              : externalOrderId,
+          external_order_id: externalOrderId,
+          external_subscription_id: monthly && !imported ? externalSubscriptionId : null,
+        },
+        paidAt,
+      );
+      owned(
+        "license_periods",
+        `per_verifyov${paymentSuffix}`,
+        {
+          license_id,
+          payment_id: imported ? null : paymentId,
+          starts_at: startsAt,
+          ends_at: endsAt,
+          interval: imported ? null : interval,
+          interval_count: imported ? null : 1,
+        },
+        paidAt,
+      );
+    }
+  }
+  rows.push(
+    `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND id = 'con_verifyworkshoppaddle';`,
+  );
+
   for (const [id, license_id, payment_id, starts_at, ends_at, interval] of [
     ["per_verifyannual", license, "pay_verifyannual", day(-35), day(330), "year"],
     ["per_verifymonthly", "lic_verify02", "pay_verifymonthly", day(-20), day(10), "month"],
@@ -679,5 +901,7 @@ export const readOps = [
   ["payments.listByCustomerWithMoney", { customer }],
   ["payments.list", {}],
   ["payments.get", { payment: "pay_verifychargeback" }],
+  ["overview.summary", { period: "30d" }],
+  ["overview.attention", {}],
   ["connections.listPriceWarnings", {}],
 ];
