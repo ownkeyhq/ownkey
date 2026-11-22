@@ -668,7 +668,8 @@ async function subscriptionMigrated(
   event: PolarWebhook,
   sub: PolarSubscription,
 ): Promise<Statement[]> {
-  const provider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const normalizedProvider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const provider = normalizedProvider === "paddleclassic" ? "paddle_classic" : normalizedProvider;
   const fromId = event.provider_subscription_id ?? "";
   const { results } = await ctx.d1
     .prepare(

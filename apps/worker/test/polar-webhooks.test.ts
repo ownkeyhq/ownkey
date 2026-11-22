@@ -1576,8 +1576,10 @@ describe("matchQueue.resolve", () => {
       ]);
     },
   );
+});
 
-  it("matches Paddle Classic in the event to a paddle_classic connection", async () => {
+describe("subscription.migrated", () => {
+  it("automatically matches Paddle Classic to a paddle_classic connection", async () => {
     const { licenseId } = await importedLicense(3900);
     const connectionId = "con_matchpaddle";
     const previousId = await lsSubscription(licenseId, "active", false);
@@ -1590,12 +1592,28 @@ describe("matchQueue.resolve", () => {
       ).bind(connectionId, world.lsConnection, previousId),
     ]);
     const [old] = await rows("SELECT id FROM subscriptions WHERE connection_id = ?", connectionId);
-    const { sub, path } = await queueMatch("Paddle Classic", previousId);
-
-    expect((await api(world.seller.admin, "POST", path, { license: licenseId })).status).toBe(200);
-    expect(await findSubscription(sub.id)).toMatchObject([
-      { license_id: licenseId, migrated_from_id: old.id },
-    ]);
+    const sub = subscription(ids().sub, {});
+    await deliverPolar(
+      world.connection,
+      event("subscription.migrated", sub, {
+        provider: "Paddle Classic",
+        provider_subscription_id: previousId,
+      }),
+    );
+    expect(
+      await rows(
+        "SELECT reason FROM match_queue WHERE connection_id = ? AND external_subscription_id = ?",
+        world.connection,
+        sub.id,
+      ),
+    ).toEqual([]);
+    expect(
+      await rows(
+        "SELECT license_id, migrated_from_id FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+        world.connection,
+        sub.id,
+      ),
+    ).toEqual([{ license_id: licenseId, migrated_from_id: old.id }]);
   });
 });
 
