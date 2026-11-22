@@ -52,6 +52,7 @@ export {
   applyPaddleClassicAlert,
   isUnrelatedPaddleClassicAlert,
   parsePaddleClassicAlert,
+  savePaddleClassicOneOffReceipt,
 } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { PermanentError } from "./providers/plan-changes";

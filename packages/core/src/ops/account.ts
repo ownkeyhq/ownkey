@@ -37,10 +37,13 @@ import { downloadLinkSeconds } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
+import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
-import { customerPortalUrl } from "../providers/polar/adapter";
+import { classicSubscriptionId } from "../providers/paddle-classic/events";
+import { customerPortalUrl, orderReceipt } from "../providers/polar/adapter";
+import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
-import { lemonSqueezyFor, polarFor } from "./connections";
+import { lemonSqueezyFor, paddleClassicReceiptFor, polarFor } from "./connections";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -84,6 +87,8 @@ const accountPaymentOut = z.object({
   currency: z.string(),
   provider: z.string(),
   refunded_amount: z.int(),
+  receipt: z.enum(["stored", "on_request"]).nullable(),
+  receipt_url: receiptUrl.optional(),
 });
 
 const accountLicenseOut = z.object({
@@ -196,11 +201,33 @@ function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveS
 
 const machineActivation = eq(activations.kind, "machine");
 
+function receiptOf(payment: {
+  url: string | null;
+  provider: string;
+  state: string;
+  externalPaymentId: string;
+  externalSubscriptionId: string | null;
+  kind: typeof payments.$inferSelect.kind;
+}) {
+  const stored = receiptUrl.safeParse(payment.url);
+  if (stored.success) return { kind: "stored", url: stored.data } as const;
+  if (payment.state === "closed") return null;
+  if (payment.provider === "polar")
+    return { kind: "polar", order: payment.externalPaymentId } as const;
+  if (payment.provider !== "paddle_classic" || payment.kind !== "renewal") return null;
+  const subscription = classicSubscriptionId.safeParse(payment.externalSubscriptionId);
+  const renewal = classicSubscriptionId.safeParse(payment.externalPaymentId);
+  return subscription.success && renewal.success
+    ? ({ kind: "paddle", subscription: subscription.data, payment: renewal.data } as const)
+    : null;
+}
+
 function customerPayments(
   ctx: OpContext,
   owner: string,
   licenseIds: string[],
   historyAvailable: boolean,
+  receiptColumn: boolean,
 ) {
   const archived = historyAvailable
     ? sql`coalesce((SELECT sum(${historicalPaddleAdjustments.amount})
@@ -218,6 +245,12 @@ function customerPayments(
       amount: payments.amount,
       currency: payments.currency,
       provider: connections.provider,
+      receiptData: {
+        url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
+        state: connections.state,
+        externalPaymentId: payments.externalPaymentId,
+        externalSubscriptionId: payments.externalSubscriptionId,
+      },
       refunded_amount: sql<number>`min(${payments.amount},
         coalesce((SELECT sum(${refunds.amount})
           FROM ${refunds}
@@ -228,7 +261,10 @@ function customerPayments(
       )`.mapWith(Number),
     })
     .from(payments)
-    .innerJoin(connections, eq(connections.id, payments.connectionId))
+    .innerJoin(
+      connections,
+      and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
+    )
     .where(
       and(
         eq(payments.sellerId, ctx.auth.sellerId),
@@ -373,6 +409,9 @@ export const accountOps = [
               SELECT 1 FROM sqlite_master
               WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
             )`.mapWith(Boolean),
+            receiptColumn: sql<boolean>`exists (
+              SELECT 1 FROM pragma_table_info('payments') WHERE name = 'receipt_url'
+            )`.mapWith(Boolean),
             product: {
               id: products.id,
               name: products.name,
@@ -425,7 +464,7 @@ export const accountOps = [
           .from(activations)
           .where(and(active, machineActivation))
           .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
-        customerPayments(ctx, customer.id, ids, first.historyAvailable),
+        customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
       ]);
       const now = ctx.now();
       const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
@@ -484,7 +523,23 @@ export const accountOps = [
             })),
           payments: paymentHistory
             .filter((payment) => payment.licenseId === license.id)
-            .map(({ licenseId: _, ...payment }) => payment),
+            .map(({ licenseId: _, receiptData, ...payment }) => {
+              const receipt = receiptOf({
+                ...receiptData,
+                kind: payment.kind,
+                provider: payment.provider,
+              });
+              return {
+                ...payment,
+                receipt:
+                  receipt === null
+                    ? null
+                    : receipt.kind === "stored"
+                      ? ("stored" as const)
+                      : ("on_request" as const),
+                ...(receipt?.kind === "stored" ? { receipt_url: receipt.url } : {}),
+              };
+            }),
           disabled_reason: license.disabledReason,
           renewal_price:
             renewalAmount === null || renewalCurrency === null
@@ -515,6 +570,79 @@ export const accountOps = [
         });
       }
       return { customer: buyer, licenses: out };
+    },
+  }),
+  defineOp({
+    name: "account.receiptLink",
+    summary: "Get a receipt link for a payment belonging to the signed-in customer.",
+    scope: "customer",
+    input: z.object({ payment: id("payment") }),
+    output: z.object({ url: receiptUrl }),
+    http: { method: "POST", path: "/v1/account/payments/{payment}/receipt-link" },
+    handler: async (ctx, input) => {
+      const owner = customerId(ctx);
+      const receiptColumn = await hasPaymentReceiptColumn(ctx.d1);
+      const [row] = await ctx.db
+        .select({
+          url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
+          kind: payments.kind,
+          externalPaymentId: payments.externalPaymentId,
+          externalSubscriptionId: payments.externalSubscriptionId,
+          connection: connectionColumns,
+        })
+        .from(payments)
+        .innerJoin(
+          licenses,
+          and(
+            eq(licenses.id, payments.licenseId),
+            eq(licenses.sellerId, payments.sellerId),
+            eq(licenses.customerId, owner),
+          ),
+        )
+        .innerJoin(products, eq(products.id, licenses.productId))
+        .innerJoin(
+          connections,
+          and(
+            eq(connections.id, payments.connectionId),
+            eq(connections.sellerId, payments.sellerId),
+          ),
+        )
+        .where(
+          and(
+            eq(payments.id, input.payment),
+            eq(payments.sellerId, ctx.auth.sellerId),
+            eq(payments.customerId, owner),
+            ctx.auth.customerBrandId === undefined
+              ? undefined
+              : eq(products.brandId, ctx.auth.customerBrandId),
+          ),
+        )
+        .limit(1);
+      const unavailable = () =>
+        new Refusal("not_found", "No receipt is available for this payment", 404);
+      if (!row) throw unavailable();
+      const receipt = receiptOf({ ...row, ...row.connection });
+      if (receipt === null) throw unavailable();
+      if (receipt.kind === "stored") return { url: receipt.url };
+      if (receipt.kind === "paddle") {
+        const link = await paddleClassicReceiptFor(
+          ctx,
+          row.connection,
+          receipt.subscription,
+          receipt.payment,
+        );
+        if (link === null) throw unavailable();
+        return link;
+      }
+      const link = await orderReceipt(await polarFor(ctx, row.connection), receipt.order);
+      if (link === null) {
+        throw new Refusal(
+          "receipt_pending",
+          "The receipt is being prepared. Try again in a minute.",
+          409,
+        );
+      }
+      return link;
     },
   }),
   defineOp({

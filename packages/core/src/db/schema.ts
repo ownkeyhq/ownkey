@@ -309,6 +309,7 @@ export const payments = sqliteTable(
     feeAmount: integer("fee_amount"),
     netAmount: integer("net_amount"),
     taxBehavior: text("tax_behavior", { enum: ["exclusive", "inclusive"] }),
+    receiptUrl: text("receipt_url"),
     paidAt: text("paid_at").notNull(),
     importedAt: text("imported_at"),
   },

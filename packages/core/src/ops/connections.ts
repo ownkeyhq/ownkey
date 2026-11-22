@@ -9,6 +9,7 @@ import {
 } from "../db/schema";
 import { newId } from "../ids";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
+import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
 import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
 import { Polar } from "../providers/polar/client";
 import type { OpContext } from "./context";
@@ -101,6 +102,21 @@ export async function polarFor(ctx: OpContext, row: ConnectionRow): Promise<Pola
     throw new Refusal("invalid_input", `Connection ${row.id} is not a Polar connection`, 400);
   }
   return new Polar((await connectionCredentials(ctx, row)).api_key, row.mode, ctx.fetch);
+}
+
+export async function paddleClassicReceiptFor(
+  ctx: OpContext,
+  row: ConnectionRow,
+  subscription: string,
+  payment: string,
+) {
+  return classicPaymentReceipt(
+    ctx.fetch,
+    row,
+    (await connectionCredentials(ctx, row)).api_key,
+    subscription,
+    payment,
+  );
 }
 
 const paddlePublicKey = z.string().min(1).max(8000);

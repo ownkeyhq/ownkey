@@ -1,5 +1,8 @@
+import { z } from "zod";
 import type { connections } from "../../db/schema";
 import { log } from "../../log";
+import { Refusal } from "../../ops/registry";
+import { receiptUrl } from "../receipt-url";
 import type { Polar } from "./client";
 import { checkoutOffersMetadataKey, type PolarSubscription, polarSubscription } from "./events";
 
@@ -114,4 +117,40 @@ export async function customerPortalUrl(
     },
   );
   return out.customer_portal_url;
+}
+
+const receiptLink = z.object({ url: receiptUrl });
+
+async function readReceiptLink(response: Response) {
+  if (response.ok) {
+    const link = receiptLink.safeParse(await response.json().catch(() => null));
+    if (link.success) return link.data;
+  }
+  throw new Refusal("provider_error", "Polar could not provide a receipt. Try again.", 502);
+}
+
+export async function orderReceipt(polar: Polar, orderId: string) {
+  const order = `/v1/orders/${encodeURIComponent(orderId)}`;
+  const signal = AbortSignal.timeout(8000);
+  const receipt = await polar.requestResponse(
+    "GET",
+    `${order}/receipt`,
+    undefined,
+    signal,
+    "2026-10",
+  );
+  if (receipt.status === 202) return null;
+  if (receipt.status !== 404) return readReceiptLink(receipt);
+
+  // Orders without an allocated receipt number can still have a Polar invoice.
+  await receipt.body?.cancel();
+  const invoice = await polar.requestResponse("GET", `${order}/invoice`, undefined, signal);
+  if (invoice.status !== 404) return readReceiptLink(invoice);
+  await invoice.body?.cancel();
+  const generation = await polar.requestResponse("POST", `${order}/invoice`, undefined, signal);
+  if (generation.ok) return null;
+  if ([404, 409, 422].includes(generation.status)) {
+    throw new Refusal("not_found", "No receipt is available for this payment", 404);
+  }
+  throw new Refusal("provider_error", "Polar could not provide a receipt. Try again.", 502);
 }

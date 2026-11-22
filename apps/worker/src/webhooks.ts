@@ -7,6 +7,7 @@ import {
   parsePaddleClassicAlert,
   parsePolarWebhook,
   parseWebhook,
+  savePaddleClassicOneOffReceipt,
   verifySignature,
   verifyStandardWebhook,
   webhookSecretOf,
@@ -172,7 +173,10 @@ export async function paddleClassicWebhook(c: Context<AppEnv>) {
   if (!fields) return refuse(c, 401, "invalid_signature", "The signature does not match");
   const event = parsePaddleClassicAlert(fields);
   if (!event) {
-    if (isUnrelatedPaddleClassicAlert(fields)) return c.json({ ok: true });
+    if (isUnrelatedPaddleClassicAlert(fields)) {
+      await savePaddleClassicOneOffReceipt(c.env.DB, connection, fields);
+      return c.json({ ok: true });
+    }
     return refuse(c, 400, "invalid_body", "Invalid Paddle Classic alert");
   }
   return recordEvent(c, connection, event.alert_id, event.alert_name, JSON.stringify(event));
