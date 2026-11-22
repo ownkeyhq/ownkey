@@ -71,9 +71,11 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, bu
   useLayoutEffect(() => {
     if (view) {
       const target =
+        form.current?.querySelector<HTMLElement>("[data-autofocus]") ??
         form.current?.querySelector<HTMLElement>(
-          "[data-autofocus], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)",
-        ) ?? panel.current;
+          "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)",
+        ) ??
+        panel.current;
       target?.focus({ preventScroll: true });
     } else if (formOpener.current) {
       const target = formOpener.current.isConnected ? formOpener.current : panel.current;
