@@ -670,7 +670,7 @@ async function subscriptionMigrated(
             ${licensesFound.length === 0 ? "no_match" : "several_matches"},
             ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
           WHERE NOT EXISTS (SELECT 1 FROM match_queue WHERE connection_id = ${s.connectionId}
-            AND external_subscription_id = ${sub.id} AND resolved_at IS NULL)`,
+            AND external_subscription_id = ${sub.id})`,
       ),
     ];
   }

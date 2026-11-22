@@ -1218,7 +1218,9 @@ describe("matchQueue.resolve", () => {
   it("links a later subscription snapshot and its unassigned payment, settling the chosen license", async () => {
     const { sub, migrated, path } = await queueMatch();
     const { licenseId, customerId } = await importedLicense(3900);
-    await deliverPolar(world.connection, event("subscription.updated", { ...sub, amount: 5900 }));
+    const updated = { ...sub, amount: 5900 };
+    providers.subs.set(sub.id, updated);
+    await deliverPolar(world.connection, event("subscription.updated", updated));
     const [snapshot] = await findSubscription(sub.id);
     expect(snapshot).toMatchObject({ license_id: null, amount: 5900 });
     await env.DB.prepare(
@@ -1245,6 +1247,75 @@ describe("matchQueue.resolve", () => {
     expect(
       await rows("SELECT ends_at FROM license_periods WHERE payment_id = ?", paymentId),
     ).toEqual([{ ends_at: "2027-12-20T00:00:00.000Z" }]);
+  });
+
+  it("moves the next Polar charge after linking a renewal paid while the match was open", async () => {
+    const { sub, path } = await queueMatch();
+    const { licenseId } = await importedLicense(3900);
+    const id = ids();
+    providers.subs.set(sub.id, sub);
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(id.order, {
+          reason: "subscription_cycle",
+          subscription: sub,
+          email: id.email,
+          customerId: id.order,
+          createdAt: "2026-12-20T00:00:00Z",
+        }),
+      ),
+    );
+    const paymentLicense = () =>
+      rows("SELECT license_id FROM payments WHERE external_payment_id = ?", id.order);
+    expect(await paymentLicense()).toEqual([{ license_id: null }]);
+    expect(providers.calls).toEqual([]);
+
+    const resolved = await api(world.seller.admin, "POST", path, { license: licenseId });
+    expect(resolved.status, resolved.text).toBe(200);
+    expect(await paymentLicense()).toEqual([{ license_id: licenseId }]);
+    const paidUntil = "2027-12-20T00:00:00.000Z";
+    expect(await rows("SELECT paid_until FROM licenses WHERE id = ?", licenseId)).toEqual([
+      { paid_until: paidUntil },
+    ]);
+    expect(providers.calls).toEqual([
+      {
+        method: "PATCH",
+        path: `sandbox-api.polar.sh/v1/subscriptions/${sub.id}`,
+        body: { current_billing_period_end: paidUntil },
+      },
+    ]);
+
+    providers.calls.length = 0;
+    const repeated = await api(world.seller.admin, "POST", path, { license: licenseId });
+    expect(repeated.status, repeated.text).toBe(200);
+    expect(repeated.body).toEqual(resolved.body);
+    expect(providers.calls).toEqual([]);
+  });
+
+  it("rule-18: replaying a migrated event leaves its resolved item closed", async () => {
+    const { sub, migrated, item, path } = await queueMatch();
+    const { licenseId } = await importedLicense(3900);
+    const resolved = await api(world.seller.admin, "POST", path, { license: licenseId });
+    expect(resolved.status, resolved.text).toBe(200);
+    const [{ id: eventId }] = await rows(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+      world.connection,
+      migrated.id,
+    );
+    const replay = await api(world.seller.admin, "POST", `/v1/provider-events/${eventId}/replay`);
+    expect(replay.status, replay.text).toBe(200);
+    expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
+    expect(
+      await rows(
+        "SELECT id, resolved_license_id, resolved_at FROM match_queue WHERE connection_id = ? AND external_subscription_id = ?",
+        world.connection,
+        sub.id,
+      ),
+    ).toEqual([
+      { id: item, resolved_license_id: licenseId, resolved_at: resolved.body.resolved_at },
+    ]);
   });
 
   it("returns the same item on repeat without writing a subscription or changing its timestamp", async () => {
@@ -1302,26 +1373,60 @@ describe("matchQueue.resolve", () => {
     ]);
   });
 
-  it.each(["active", "past_due", "paused"])(
-    "rule-10: refuses a license with another %s subscription that will charge",
-    async (status) => {
+  it.each([
+    {
+      status: "active",
+      cancel: false,
+      message:
+        "This license already has a subscription that will charge again. Cancel it first or pick another license",
+    },
+    {
+      status: "past_due",
+      cancel: true,
+      message:
+        "The provider is still retrying a payment on this license. Settle that subscription first or pick another license",
+    },
+    {
+      status: "paused",
+      cancel: true,
+      message:
+        "A paused subscription on this license can still resume. Cancel it first or pick another license",
+    },
+  ])(
+    "rule-10: refuses another $status subscription with cancel_at_period_end=$cancel",
+    async ({ status, cancel, message }) => {
       const { sub, item, path } = await queueMatch();
       const { licenseId } = await importedLicense(3900);
-      await lsSubscription(licenseId, status, false);
+      await lsSubscription(licenseId, status, cancel);
 
       const refused = await api(world.seller.admin, "POST", path, { license: licenseId });
       expect(refused.status).toBe(409);
-      expect(refused.body.error).toMatchObject({
-        code: "conflict",
-        message:
-          "This license already has a subscription that will charge again. Cancel it first or pick another license",
-      });
+      expect(refused.body.error).toMatchObject({ code: "conflict", message });
       expect(await findSubscription(sub.id)).toEqual([]);
       expect(await rows("SELECT resolved_at FROM match_queue WHERE id = ?", item)).toEqual([
         { resolved_at: null },
       ]);
     },
   );
+
+  it("rule-10: resolves when the other subscription's connection closes before its next charge", async () => {
+    const { sub, path } = await queueMatch();
+    const { licenseId } = await importedLicense(3900);
+    await lsSubscription(licenseId, "active", false, "2027-05-01T00:00:00.000Z");
+    const statePath = `/v1/connections/${world.lsConnection}/state`;
+    try {
+      const legacy = await api(world.seller.admin, "PUT", statePath, {
+        state: "legacy",
+        closes_at: "2027-03-31T00:00:00.000Z",
+      });
+      expect(legacy.status, legacy.text).toBe(200);
+      const resolved = await api(world.seller.admin, "POST", path, { license: licenseId });
+      expect(resolved.status, resolved.text).toBe(200);
+      expect(await findSubscription(sub.id)).toMatchObject([{ license_id: licenseId }]);
+    } finally {
+      await api(world.seller.admin, "PUT", statePath, { state: "active", closes_at: null });
+    }
+  });
 
   it("rule-10: resolves only one of two simultaneous charging subscriptions for the same license", async () => {
     const matches = [await queueMatch(), await queueMatch()] as const;
