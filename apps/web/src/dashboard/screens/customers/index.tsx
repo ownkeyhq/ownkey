@@ -69,10 +69,7 @@ export function Customers() {
   const urlQuery =
     !input.fromLegacy &&
     lookup.results?.length &&
-    lookup.results.every(
-      ({ license_id, matched }) =>
-        license_id === null && (matched === "email" || matched === "name"),
-    )
+    lookup.results.every(({ matched }) => matched === "email" || matched === "name")
       ? query
       : undefined;
 
@@ -82,7 +79,7 @@ export function Customers() {
       void navigate({
         to: "/licenses",
         search: { id: wholeLicense },
-        replace: input.fromLegacy,
+        replace: input.fromLegacy || query === q,
       });
     } else if (legacy !== undefined || urlQuery !== q) {
       setInput((previous) => ({ ...previous, nextSource: urlQuery ?? "" }));
@@ -103,6 +100,7 @@ export function Customers() {
     lookup.searching,
     navigate,
     q,
+    query,
     urlQuery,
     wholeLicense,
   ]);
