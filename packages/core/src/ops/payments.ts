@@ -189,7 +189,9 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
       status: subscriptions.status,
       cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
-      paymentMethod: sql<null>`NULL`,
+      paymentMethod: sql<
+        string | null
+      >`CASE WHEN ${connections.state} = 'closed' THEN ${subscriptions.paymentMethod} END`,
       provider: connections.provider,
       closesAt: connections.closesAt,
       state: connections.state,
@@ -282,12 +284,8 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
     if (updated?.meta.changes === 1) {
       try {
         await finishMatch(ctx, resolved, license);
-      } catch {
-        log("error", "match follow-up failed", {
-          connectionId,
-          subscriptionId: externalSubscriptionId,
-          itemId: item,
-        });
+      } catch (error) {
+        log("error", "match follow-up failed", { connectionId, itemId: item, error });
       }
     }
     return toMatch(resolved);

@@ -1491,6 +1491,30 @@ describe("matchQueue.resolve", () => {
     }
   });
 
+  it("rule-10: a PayPal subscription left past due on a closed connection does not block the link", async () => {
+    const { sub, path } = await queueMatch();
+    const { licenseId } = await importedLicense(3900);
+    const other = await lsSubscription(licenseId, "past_due", false, "2026-01-20T00:00:00.000Z");
+    await env.DB.prepare(
+      "UPDATE subscriptions SET payment_method = 'paypal' WHERE connection_id = ? AND external_subscription_id = ?",
+    )
+      .bind(world.lsConnection, other)
+      .run();
+    const statePath = `/v1/connections/${world.lsConnection}/state`;
+    try {
+      const closed = await api(world.seller.admin, "PUT", statePath, {
+        state: "closed",
+        closes_at: "2026-01-31T00:00:00.000Z",
+      });
+      expect(closed.status, closed.text).toBe(200);
+      const resolved = await api(world.seller.admin, "POST", path, { license: licenseId });
+      expect(resolved.status, resolved.text).toBe(200);
+      expect(await findSubscription(sub.id)).toMatchObject([{ license_id: licenseId }]);
+    } finally {
+      await api(world.seller.admin, "PUT", statePath, { state: "active", closes_at: null });
+    }
+  });
+
   it("rule-10: resolves only one of two simultaneous charging subscriptions for the same license", async () => {
     const matches = [await queueMatch(), await queueMatch()] as const;
     const { licenseId } = await importedLicense(3900);
