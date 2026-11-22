@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Read one provider event with `providerEvents.get`.
+- Link a match queue item to a license with `matchQueue.resolve`.
 
 ## 0.1.0
 
