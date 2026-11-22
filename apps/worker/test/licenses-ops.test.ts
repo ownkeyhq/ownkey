@@ -594,7 +594,9 @@ describe("customers, payments and the match queue", () => {
     ]);
     expect(await activity(1)).toEqual([["cus_renewed", active]]);
     expect(await activity(1, ["cus_renewed", active])).toEqual([["cus_registered", active]]);
-    expect(await activity(1, ["cus_registered", active])).toEqual([["cus_imported", early]]);
+    for (const cursorDate of [active, "2026-02-01T00:00:00Z", "2026-02-01T00:00:00.000000Z"]) {
+      expect(await activity(1, ["cus_registered", cursorDate])).toEqual([["cus_imported", early]]);
+    }
     expect(await activity(1, ["cus_imported", early])).toEqual([]);
     expect(await activity(50, ["cus_foreign", late])).toEqual([]);
     expect(await activity(50, ["cus_missing", late])).toEqual([]);

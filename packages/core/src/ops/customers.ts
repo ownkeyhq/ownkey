@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
+import { isoOf } from "../licenses/dates";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
@@ -54,6 +55,7 @@ export const customerOps = [
       .object({
         before: id("customer").optional().describe("id of the last customer of the previous page"),
         before_activity_at: isoTime
+          .transform(isoOf)
           .optional()
           .describe("When paging with sort=activity, the activity_at of the last customer."),
         limit: z.int().min(1).max(200).default(50),
