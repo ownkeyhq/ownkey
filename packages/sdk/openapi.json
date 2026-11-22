@@ -13422,6 +13422,145 @@
         }
       }
     },
+    "/v1/match-queue/{item}/resolve": {
+      "post": {
+        "operationId": "matchQueue.resolve",
+        "summary": "Link a match queue item's provider subscription to any license of the seller and mark the item resolved. Candidates are only suggestions. Repeating the same call returns the same item.",
+        "tags": [
+          "matchQueue"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "match item id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "license": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "license id"
+                  }
+                },
+                "required": [
+                  "license"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "connection_id": {
+                      "type": "string"
+                    },
+                    "external_subscription_id": {
+                      "type": "string"
+                    },
+                    "payload": {},
+                    "reason": {
+                      "type": "string"
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "ids of licenses that could be the match"
+                    },
+                    "resolved_license_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "resolved_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "connection_id",
+                    "external_subscription_id",
+                    "payload",
+                    "reason",
+                    "candidates",
+                    "resolved_license_id",
+                    "resolved_at",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/licenses/{license}/renewal-checkout": {
       "post": {
         "operationId": "checkouts.createRenewal",

@@ -518,17 +518,119 @@
         "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"New subscription ID\"",
         "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"verify-migration-one\"",
         "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"•••• O-01\"",
-        "role=dialog[name=/^Unmatched subscription\\.?$/] >> li:has-text(\"•••• O-01\") >> text=\"Buyer 01\"",
-        "role=dialog[name=/^Unmatched subscription\\.?$/] >> text=\"Publisher Annual\""
+        "role=dialog[name=/^Unmatched subscription\\.?$/] >> li:has-text(\"Buyer 01\"):has-text(\"Paid until\") >> text=\"Publisher Bundle · Publisher Annual\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/match-licenses.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
         "packages/core/src/ops/payments.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/ops/customers.ts"
       ]
+    },
+    {
+      "id": "match-resolve",
+      "title": "Link a subscription to a candidate license",
+      "path": "/match-queue",
+      "route": "/match-queue",
+      "url": "^/match-queue\\?id=mtq_verifyopen1$",
+      "steps": [
+        {
+          "click": "role=button[name=/^verify-migration-one/]"
+        },
+        {
+          "click": "li:has-text(\"Publisher Bundle · Publisher Annual\") >> role=button[name=\"Link to this license\"s]"
+        },
+        {
+          "wait": "role=alertdialog[name=\"Link this subscription?\"s]"
+        },
+        {
+          "key": "Escape"
+        },
+        {
+          "hidden": "role=alertdialog[name=\"Link this subscription?\"s]"
+        },
+        {
+          "click": "li:has-text(\"Publisher Bundle · Publisher Annual\") >> role=button[name=\"Link to this license\"s]"
+        },
+        {
+          "click": "role=alertdialog[name=\"Link this subscription?\"s] >> role=button[name=\"Link to license\"s]"
+        },
+        {
+          "hidden": "role=alertdialog[name=\"Link this subscription?\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=\"Matched subscription.\"s] >> role=heading[name=\"Linked license\"s]",
+        "role=dialog[name=\"Matched subscription.\"s] >> a[href=\"/customers?id=cus_verify01\"]:has-text(\"Open customer\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/match-licenses.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/providers/polar/events.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "match-resolve-support",
+      "title": "Support can find licenses and sees disabled Link buttons",
+      "path": "/match-queue?id=mtq_verifyopen2",
+      "route": "/match-queue",
+      "url": "^/match-queue\\?id=mtq_verifyopen2$",
+      "steps": [
+        {
+          "fill": "role=textbox[name=\"License key or customer email\"s]",
+          "value": "buyer@example.test"
+        },
+        {
+          "press": "role=textbox[name=\"License key or customer email\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": [
+        "li:has-text(\"Publisher Bundle · Publisher Annual\") >> button[disabled][title=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")",
+        "li:has-text(\"Layout Blocks · Blocks Monthly\") >> button[disabled][title=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/match-licenses.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "role": "support"
+    },
+    {
+      "id": "match-find",
+      "title": "Find another license by key",
+      "path": "/match-queue?id=mtq_verifyopen2",
+      "route": "/match-queue",
+      "url": "^/match-queue\\?id=mtq_verifyopen2$",
+      "steps": [
+        {
+          "fill": "role=textbox[name=\"License key or customer email\"s]",
+          "value": "VERIFY-DEMO-01"
+        },
+        {
+          "press": "role=textbox[name=\"License key or customer email\"s]",
+          "value": "Enter"
+        }
+      ],
+      "proof": "li:has-text(\"Publisher Bundle · Publisher Annual\"):has-text(\"•••• O-01\") >> button:enabled:has-text(\"Link to this license\")",
+      "code": [
+        "apps/web/src/dashboard/screens/activity/match-queue.tsx",
+        "apps/web/src/dashboard/screens/activity/match-licenses.tsx",
+        "packages/core/src/ops/payments.ts",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/customers.ts"
+      ],
+      "role": "owner"
     },
     {
       "id": "match-queue-empty",

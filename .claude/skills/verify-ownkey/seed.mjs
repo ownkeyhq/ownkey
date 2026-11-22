@@ -320,7 +320,7 @@ function fixtures() {
     deactivated_at: null,
   });
   for (const [id, license_id, connection_id, status, amount, currency, current_period_end] of [
-    ["sub_verifyactive", license, polar, "active", 9900, "USD", day(330)],
+    ["sub_verifyactive", license, lemon, "active", 9900, "USD", day(330)],
     ["sub_verifypastdue", "lic_verify03", paddle, "past_due", 1500, "EUR", day(-2)],
   ]) {
     owned("subscriptions", id, {
@@ -330,9 +330,22 @@ function fixtures() {
       amount,
       currency,
       current_period_end,
-      external_subscription_id: id,
+      external_subscription_id: id === "sub_verifyactive" ? "verify-previous-subscription" : id,
     });
   }
+  rows.push(
+    `DELETE FROM subscriptions WHERE seller_id = ${quote(fullSeller)} AND connection_id = ${quote(polar)} AND external_subscription_id = 'verify-migration-one';`,
+  );
+  owned("subscriptions", "sub_verifymigrationtwo", {
+    license_id: null,
+    connection_id: polar,
+    external_subscription_id: "verify-migration-two",
+    migrated_from_id: null,
+    status: "active",
+    amount: 9900,
+    currency: "USD",
+    current_period_end: day(330),
+  });
 
   for (const [
     id,
@@ -449,6 +462,30 @@ function fixtures() {
       ),
     });
   }
+  owned("provider_events", "evt_verifymigrated", {
+    connection_id: polar,
+    external_event_id: "evt_verifymigrated",
+    type: "subscription.migrated",
+    status: "processed",
+    received_at: day(-5),
+    attempts: 1,
+    processed_at: day(-5),
+    body: {
+      type: "subscription.migrated",
+      provider: "Lemon Squeezy",
+      provider_subscription_id: "verify-previous-subscription",
+      data: {
+        id: "verify-migration-one",
+        status: "active",
+        amount: 9900,
+        currency: "usd",
+        current_period_end: day(330),
+        cancel_at_period_end: false,
+        created_at: day(-5),
+        product_id: `verify-${bundlePlan}`,
+      },
+    },
+  });
   for (const [id, external_subscription_id, resolved_license_id, reason, candidates] of [
     ["mtq_verifyopen1", "verify-migration-one", null, "several_matches", [license, "lic_verify02"]],
     ["mtq_verifyopen2", "verify-migration-two", null, "no_match", []],
