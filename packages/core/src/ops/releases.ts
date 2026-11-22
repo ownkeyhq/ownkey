@@ -579,7 +579,7 @@ export const releaseOps = [
     summary:
       "Move a release to stable once all expected files are confirmed. Create the release on beta before starting transfers.",
     scope: "admin",
-    input: z.object({ release: id("release"), assets: z.array(id("asset")).min(1).max(100) }),
+    input: z.object({ release: id("release"), assets: z.array(id("asset")).min(1) }),
     output: releaseOut,
     http: { method: "POST", path: "/v1/releases/{release}/publish" },
     handler: async (ctx, { release: releaseId, assets }) => {
@@ -591,7 +591,6 @@ export const releaseOps = [
           and(
             eq(releases.id, release.id),
             isNull(releases.yankedAt),
-            await noPendingDirectUploads(ctx, release.id),
             sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(assets)}) expected
             WHERE NOT EXISTS (SELECT 1 FROM release_assets
               WHERE release_id = ${release.id} AND seller_id = ${ctx.auth.sellerId} AND id = expected.value))`,

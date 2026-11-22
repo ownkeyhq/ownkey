@@ -85,6 +85,15 @@ export async function prepareDirectUpload(
   return withQuotaFileWrite(ctx, async () => {
     const metadata = JSON.stringify(file);
     let row = await reservation(ctx, id);
+    if (
+      row?.active &&
+      row.direct_upload === metadata &&
+      row.size === size &&
+      (await ctx.files.head(row.r2_key))?.size === 0
+    ) {
+      await abandonStorage(ctx, id, row.r2_key);
+      row = await reservation(ctx, id);
+    }
     if (!row) {
       if (await committed(id)) return { asset_id: id, transfer: null };
       await validate();

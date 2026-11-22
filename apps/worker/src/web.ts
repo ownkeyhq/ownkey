@@ -143,7 +143,11 @@ const dashboard = async (c: Context<AppEnv>) => {
   return page(
     c,
     "/dashboard.html",
-    { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
+    {
+      api_origin: c.env.API_ORIGIN,
+      signup_enabled: enabled,
+      direct_upload_enabled: directUploadHost(c.env) !== null,
+    },
     "'none'",
   );
 };

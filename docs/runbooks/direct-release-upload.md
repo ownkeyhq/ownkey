@@ -12,14 +12,16 @@ with the same UUID and metadata. Send bytes to R2 separately from the API or MCP
 412 on an identical retry means an object is present. Call `releases.confirmUpload` to validate
 it. Confirmation reads the private object and checks its exact size and full SHA-256 against
 the original intent. Keep the returned asset IDs and pass them to `releases.publish` when all
-expected files have been confirmed. Upload the shared file before any file that replaces it.
+expected files have been confirmed. Only include files selected for publication. Upload the
+shared file before any file that replaces it.
 
 The dashboard and `ownkey releases push` use direct transfer above 100 MB. The hosted plan
 sets the file and storage limits. The dashboard can cancel a transfer and retry it with the
 same file and settings. A grant accepts new PUTs for 30 minutes. The reservation lasts for
 24 hours so a PUT that has started can finish on a slow connection. Prepare again with the same
-UUID to refresh the grant while the reservation is active. Use `releases.cancelUpload` with the
-UUID to abandon an upload. A size or checksum mismatch fences the rejected object before
+UUID to refresh the grant while the reservation is active. The dashboard and CLI derive the
+same request ID when the seller retries the same file, release and settings. Use
+`releases.cancelUpload` with that UUID to abandon an upload. A size or checksum mismatch fences the rejected object before
 reclaiming its reservation.
 
 ## Enable staging

@@ -74,7 +74,14 @@ it("reserves one object for a repeated request and publishes only after all expe
   expect((await prepare({ request_id, sha256 })).body).toEqual({ asset_id: asset, transfer: null });
   expect((await latest()).body.release).toBeNull();
   expect((await publish([asset, "ast_missing"])).status).toBe(409);
+  const discardedRequest = crypto.randomUUID();
+  const discarded = await prepare({ request_id: discardedRequest, filename: "discarded.zip" });
+  expect(discarded.status).toBe(200);
   expect((await publish([asset])).body.channel).toBe("stable");
+  expect(
+    (await api(seller.admin, "POST", `${path}/cancel-upload`, { request_id: discardedRequest }))
+      .status,
+  ).toBe(200);
   expect((await latest()).body.asset.sha256).toBe(sha256);
   const finalUsage = await api(seller.read, "GET", "/v1/storage/usage");
   expect(finalUsage.body).toMatchObject({ committed_bytes: contents.length, reserved_bytes: 0 });
@@ -190,4 +197,23 @@ it("cancels an owned grant during pause without changing a confirmed file", asyn
     await env.FILES.put(abandonedKey, contents, { onlyIf: { etagDoesNotMatch: "*" } }),
   ).toBeNull();
   expect((await api(seller.read, "GET", "/v1/storage/usage")).body.reserved_bytes).toBe(0);
+  await env.FILES.delete("_ops/release-file-writes/paused");
+});
+
+it("retries a reservation whose ambiguous admission was fenced", async () => {
+  const { prepare, confirm } = await setup();
+  const request_id = crypto.randomUUID();
+  const first = await prepare({ request_id });
+  expect(first.status).toBe(200);
+  const fenced = objectKey(first.body.transfer.url);
+  await env.FILES.put(fenced, "");
+
+  const retry = await prepare({ request_id });
+  expect(retry.status).toBe(200);
+  expect(retry.body.asset_id).toBe(first.body.asset_id);
+  const available = objectKey(retry.body.transfer.url);
+  expect(available !== fenced).toBe(true);
+  expect(await env.FILES.put(fenced, contents, { onlyIf: { etagDoesNotMatch: "*" } })).toBeNull();
+  await env.FILES.put(available, contents);
+  expect((await confirm(retry.body.asset_id)).body.sha256).toBe(sha256);
 });

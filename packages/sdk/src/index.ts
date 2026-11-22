@@ -12,5 +12,6 @@ export {
   operations,
   putReleaseFile,
   releaseTransferUrl,
+  releaseUploadRequestId,
   type Upload,
 } from "./client.ts";

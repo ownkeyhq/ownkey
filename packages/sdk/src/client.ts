@@ -229,3 +229,14 @@ export async function putReleaseFile(
   if (!response.ok && response.status !== 412)
     throw new OwnkeyError(response.status, "transfer_failed", "R2 refused the file transfer");
 }
+
+export async function releaseUploadRequestId(input: object): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(input)),
+  );
+  const hex = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}

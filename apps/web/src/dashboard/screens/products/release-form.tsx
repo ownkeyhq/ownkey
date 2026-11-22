@@ -1,7 +1,8 @@
-import { releaseTransferUrl } from "@ownkey/sdk";
+import { releaseTransferUrl, releaseUploadRequestId } from "@ownkey/sdk";
 import { useBlocker } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
+import { readConfig } from "../../../shared/config.ts";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import { type Output, op, upload } from "../../api.ts";
 import {
@@ -92,26 +93,28 @@ async function sendFile(
   release: UploadRelease,
   file: QueuedFile,
   replaces: string | undefined,
-  requests: Map<string, string>,
   signal: AbortSignal,
   onProgress: (loaded: number) => void,
 ) {
   const input = {
     release: release.id,
     filename: file.name,
-    ...(file.planIds ? { plan_ids: file.planIds } : {}),
+    ...(file.planIds ? { plan_ids: [...file.planIds].sort() } : {}),
     ...(replaces ? { replaces } : {}),
   };
   const direct = file.file.size > 100_000_000;
-  const key = JSON.stringify([file.id, input]);
-  const requestId = direct ? (requests.get(key) ?? crypto.randomUUID()) : null;
+  let requestId: string | undefined;
   try {
-    if (requestId) {
-      requests.set(key, requestId);
-      const { asset_id, transfer } = await op("releases.prepareUpload", {
+    if (direct) {
+      const intent = {
         ...input,
         size: file.file.size,
         sha256: await fileSha256(file.file, signal),
+      };
+      requestId = await releaseUploadRequestId(intent);
+      signal.throwIfAborted();
+      const { asset_id, transfer } = await op("releases.prepareUpload", {
+        ...intent,
         request_id: requestId,
       });
       if (transfer) await transferFile(transfer, file.file, signal, onProgress);
@@ -121,7 +124,7 @@ async function sendFile(
       await upload("releases.addAsset", input, file.file, { signal, onProgress });
     }
   } catch (error) {
-    if (requestId && signal.aborted) {
+    if (requestId) {
       await op("releases.cancelUpload", { release: release.id, request_id: requestId }).catch(
         handleError,
       );
@@ -196,7 +199,6 @@ export function ReleaseForm({
   const [loaded, setLoaded] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const fileId = useRef(0);
-  const requests = useRef(new Map<string, string>());
   const active = useRef<AbortController | null>(null);
   const unconfirmedVersions = useRef(new Set<string>());
   const needsRefresh = useRef(false);
@@ -230,7 +232,13 @@ export function ReleaseForm({
     disabled: !canCancelUpload,
   });
   const targets = replacementTargets(files, assets);
-  const fileErrors = validateUploadFiles(files, assets, new Set(plans.map(({ id }) => id)));
+  const directUploadEnabled = readConfig().direct_upload_enabled === true;
+  const fileErrors = validateUploadFiles(
+    files,
+    assets,
+    new Set(plans.map(({ id }) => id)),
+    directUploadEnabled,
+  );
   const needsPlans = files.some(({ status }) => status.state !== "uploaded") && !plansQuery.data;
   const desiredChannel = existing ? undefined : channel;
   const next = nextUploadStep(queue, desiredChannel);
@@ -363,7 +371,6 @@ export function ReleaseForm({
                 step.release,
                 file,
                 targets.get(file.replacement),
-                requests.current,
                 signal,
                 setLoaded,
               );
@@ -396,7 +403,7 @@ export function ReleaseForm({
           case "move": {
             update({ ...current, phase: "moving" });
             let moved: Release;
-            if (current.files.some(({ file }) => file.size > 100_000_000)) {
+            if (directUploadEnabled && current.files.length > 0) {
               const { releases } = await op("releases.list", { product });
               signal.throwIfAborted();
               const stored = releases.find(({ id }) => id === step.release.id)?.assets ?? [];
