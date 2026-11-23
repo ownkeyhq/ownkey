@@ -107,10 +107,14 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
 
 export async function rateLimit(
   env: Env,
-  bucket: Parameters<OpContext["rateLimit"]>[0] | Parameters<SignupContext["rateLimit"]>[0],
+  bucket:
+    | Parameters<OpContext["rateLimit"]>[0]
+    | Parameters<SignupContext["rateLimit"]>[0]
+    | "download",
   key: string,
 ): Promise<boolean> {
   const limiter = {
+    download: env.DOWNLOAD_LIMIT,
     ip: env.PUBLIC_IP_LIMIT,
     key: env.PUBLIC_KEY_LIMIT,
     proxy: env.PUBLIC_PROXY_LIMIT,
@@ -154,7 +158,7 @@ function canonicalIp(address: string): string | null {
   return [high >> 8, high & 255, low >> 8, low & 255].join(".");
 }
 
-function connectionIp(c: Context<AppEnv>): string | null {
+export function connectionIp(c: Context<AppEnv>): string | null {
   const ip = c.req.header("cf-connecting-ip");
   return ip === undefined ? null : (canonicalIp(ip) ?? ip);
 }
