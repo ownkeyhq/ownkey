@@ -24,6 +24,13 @@ same request ID when the seller retries the same file, release and settings. Use
 `releases.cancelUpload` with that UUID to abandon an upload. A size or checksum mismatch fences the rejected object before
 reclaiming its reservation.
 
+## Verification CPU
+
+An R2 stream of 5,000,000,000 bytes took 59,147 ms of CPU and 69,028 ms of wall time to verify
+with the Worker SHA-256 path. The default 30,000 ms CPU budget rejected the same checksum
+request with Cloudflare error 1102. Staging and production allow up to 120,000 ms of CPU per
+invocation for full-file confirmation and normal request overhead.
+
 ## Enable staging
 
 1. Use a private bucket with a staging-only R2 Object Read & Write token scoped to
