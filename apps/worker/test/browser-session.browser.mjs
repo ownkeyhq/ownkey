@@ -212,10 +212,14 @@ async function fixture() {
     const optIn = url.pathname === "/legacy/" ? "" : ' data-browser-session="1"';
     const sessionPath =
       url.origin === staging ? ` data-browser-session-path="${sessionRoute}"` : "";
+    const base = url.searchParams.has("foreign-base") ? `<base href="${apiOrigin}/">` : "";
     response
-      .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+      .writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "no-referrer",
+      })
       .end(
-        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}${sessionPath}></script>`,
+        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">${base}<ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}${sessionPath}></script>`,
       );
   }
 
@@ -359,7 +363,7 @@ async function signedOut(page) {
 }
 
 async function signInLink(page, world) {
-  await account(page).getByRole("textbox", { name: "Email" }).fill(email);
+  await account(page).getByRole("textbox", { name: "Purchase email" }).fill(email);
   await account(page).getByRole("button", { name: "Email me a sign-in link" }).click();
   await account(page).getByRole("heading", { name: "Check your email" }).waitFor();
   return world.latestLink();
@@ -600,7 +604,21 @@ async function verifySignInDiagnostics(engine, world) {
   try {
     const a = await browser.newPage({ ignoreHTTPSErrors: true });
     a.setDefaultTimeout(10_000);
-    await a.goto(`${world.shop}/account/`);
+    const storefrontSession = `${world.shop}${route}`;
+    for (const suffix of ["", "?foreign-base"]) {
+      const checking = a.waitForResponse(
+        (response) =>
+          response.url() === storefrontSession &&
+          response.request().postDataJSON()?.operation === "browserSession.status",
+      );
+      await a.goto(`${world.shop}/account/${suffix}`);
+      const response = await checking;
+      assert.equal(await response.request().headerValue("origin"), world.shop);
+      assert.equal(await response.request().headerValue("referer"), null);
+      assert.equal(response.status(), 401);
+      assert.equal((await response.json()).error.code, "invalid_session");
+    }
+    process.stdout.write(`${engine}: no-referrer storefront proxy keeps its origin and path\n`);
     await account(a).getByRole("textbox", { name: "Purchase email" }).waitFor();
     const report = (transport = "storefront") =>
       a.waitForResponse(
@@ -608,7 +626,6 @@ async function verifySignInDiagnostics(engine, world) {
           new URL(response.url()).pathname === "/app/account/sign-in-diagnostics" &&
           response.request().postDataJSON()?.transport === transport,
       );
-    const storefrontSession = `${world.shop}${route}`;
     const mockExchange = (handle) =>
       a.route(storefrontSession, (request) =>
         request.request().postDataJSON()?.operation === "browserSession.exchange"
@@ -687,6 +704,14 @@ async function verifySignInDiagnostics(engine, world) {
     process.stdout.write(
       `${engine}: sign-in diagnostics for empty code, network, invalid responses and fallback passed\n`,
     );
+
+    const buyer = await browser.newPage({ ignoreHTTPSErrors: true });
+    await buyer.goto(`${world.shop}/account/`);
+    await buyer.goto(await signInLink(buyer, world));
+    await account(buyer).getByRole("button", { name: "Your account" }).waitFor();
+    await buyerCookie(buyer.context(), world.shop);
+    process.stdout.write(`${engine}: storefront email link established a buyer session\n`);
+    await buyer.close();
   } finally {
     await browser.close();
   }

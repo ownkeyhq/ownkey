@@ -504,6 +504,9 @@ existing permissions for the Ownkey script and frame. Bypass page caching when r
 opt-in markup. The script needs Web Locks and BroadcastChannel for first-party mode and uses
 the ordinary inline flow where these APIs are unavailable.
 
+The embed resolves the proxy path against the storefront's origin and uses Fetch mode
+`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`.
+
 The store serves only `POST /ownkey/session` without query parameters. If the storefront
 requires a trailing slash, serve `POST /ownkey/session/` and put
 `data-browser-session-path="/ownkey/session/"` on the inline script on both pages. Require
@@ -577,13 +580,14 @@ Run the Worker and browser checks from the repository root:
 ```sh
 pnpm --filter @ownkey/web build
 pnpm --filter @ownkey/worker exec vitest run test/browser-session.test.ts test/account.test.ts test/purchase-delivery.test.ts
+pnpm exec tsx apps/worker/test/browser-session.browser.mjs --diagnostics-only firefox webkit chromium
 pnpm exec tsx apps/worker/test/browser-session.browser.mjs chromium webkit
 ```
 
 The browser test uses the Playwright installation at
 `~/.cache/ownkey-verify/node_modules/playwright-core` or the directory in
-`OWNKEY_PLAYWRIGHT`. Install its Chromium and WebKit browsers before running it. It uses a
-local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
+`OWNKEY_PLAYWRIGHT`. Install its Firefox, WebKit and Chromium browsers before running the
+checks. The harness uses a local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
 the store route without a cookie and expect HTTP 401 `invalid_session`, `Cache-Control: no-store`
 and no `Set-Cookie`. Verify both pages after reload and browser restart, use a test buyer on
 staging before production, confirm a second tab loses access after sign-out, and follow a
