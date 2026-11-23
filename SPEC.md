@@ -554,6 +554,14 @@ environment. Existing inline email codes can still exchange through the in-memor
 Public checkout status, purchase proofs and seller-supplied overlay tokens retain their
 existing paths.
 
+The Worker records failed sign-in exchanges in Analytics Engine with a random attempt ID,
+transport, HTTP status and an allowlisted error code. Storefront exchange errors include the
+attempt ID as `sign_in_attempt` so the proxy can relay it. Hosted exchange errors carry it in the
+`X-Ownkey-Sign-In-Attempt` header. The account page reports the failure category and status
+with that ID when available. A failure without a reply gets a separate random ID. Reports omit
+email addresses, URLs, sign-in codes, cookies and request bodies. Reports are best effort.
+See the [sign-in diagnostics runbook](docs/runbooks/sign-in-diagnostics.md).
+
 The gateway sets `__Host-ownkey-buyer=<opaque>; Path=/; HttpOnly; Secure; SameSite=Strict;
 Max-Age=2592000` on exchange and authenticated activity. The browser stores it on the storefront
 host. Ownkey stores its digest bound to the issuing brand, storefront origin and API

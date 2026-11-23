@@ -18,6 +18,7 @@ import { type Brand, onParentMessage, type Page } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { PurchaseView } from "./PurchaseView.tsx";
+import { reportSignInFailure, type SignInTransport } from "./sign-in-diagnostics.ts";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
 type Session =
@@ -121,8 +122,10 @@ export function App({ page }: { page: Page }) {
       const attempt = ++generation.current;
       setLogout("idle");
       setSession((current) => (current.kind === "signedIn" ? current : { kind: "exchanging" }));
+      let transport: SignInTransport = "bearer";
       const signIn = async (): Promise<AccountAccess> => {
         if (browserOrigin !== null) {
+          transport = "storefront";
           try {
             const sessionId = await api.exchangeBrowser(browserOrigin, code);
             return { kind: "browser", parentOrigin: browserOrigin, sessionId };
@@ -137,6 +140,7 @@ export function App({ page }: { page: Page }) {
             }
           }
         }
+        transport = "bearer";
         return { kind: "bearer", token: (await api.createSession(code)).token };
       };
       signIn().then(
@@ -147,6 +151,7 @@ export function App({ page }: { page: Page }) {
           settleIntent();
         },
         (error: unknown) => {
+          void reportSignInFailure(transport, code === "", error).catch(() => {});
           if (attempt !== generation.current) return;
           setSession((current) =>
             current.kind === "signedIn"

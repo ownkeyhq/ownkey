@@ -595,13 +595,71 @@ async function verify(engine, world) {
   }
 }
 
+async function verifySignInDiagnostics(engine, world) {
+  const browser = await playwright[engine].launch();
+  try {
+    const a = await browser.newPage({ ignoreHTTPSErrors: true });
+    a.setDefaultTimeout(10_000);
+    await a.goto(`${world.shop}/account/`);
+    await account(a).getByRole("textbox", { name: "Purchase email" }).waitFor();
+    const report = () =>
+      a.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/app/account/sign-in-diagnostics",
+      );
+    const emptyExchange = a.waitForResponse(
+      (response) =>
+        response.url() === `${world.shop}${route}` &&
+        response.request().postDataJSON()?.operation === "browserSession.exchange",
+    );
+    const emptyReport = report();
+    await a.goto(`${world.shop}/account/#ownkey_code=`);
+    const exchange = await emptyExchange;
+    assert.equal(exchange.status(), 400);
+    const empty = await emptyReport;
+    assert.equal(empty.status(), 204);
+    assert.deepEqual(empty.request().postDataJSON(), {
+      attempt: (await exchange.json()).sign_in_attempt,
+      transport: "storefront",
+      failure: "empty_code",
+      status: 400,
+    });
+
+    await a.route(`${world.shop}${route}`, (request) =>
+      request.request().postDataJSON()?.operation === "browserSession.exchange"
+        ? request.abort()
+        : request.continue(),
+    );
+    const interruptedReport = report();
+    await a.goto(`${world.shop}/account/#ownkey_code=okc_${"0".repeat(32)}`);
+    const interrupted = await interruptedReport;
+    assert.equal(interrupted.status(), 204);
+    const { attempt, ...reportData } = interrupted.request().postDataJSON();
+    assert.match(attempt, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(reportData, {
+      transport: "storefront",
+      failure: "network",
+      status: null,
+    });
+    await account(a)
+      .getByText("Something went wrong while signing you in.", { exact: false })
+      .waitFor();
+    process.stdout.write(
+      `${engine}: sign-in diagnostics for empty code and blocked exchange passed\n`,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
   const world = await fixture();
-  for (const engine of process.argv.slice(2).length
-    ? process.argv.slice(2)
-    : ["chromium", "webkit"]) {
+  const args = process.argv.slice(2);
+  const diagnosticsOnly = args.includes("--diagnostics-only");
+  const engines = args.filter((arg) => arg !== "--diagnostics-only");
+  for (const engine of engines.length ? engines : ["chromium", "webkit"]) {
     await world.reset();
-    await verify(engine, world);
+    await verifySignInDiagnostics(engine, world);
+    if (!diagnosticsOnly) await verify(engine, world);
   }
 } finally {
   for (const close of cleanup.reverse()) await close();

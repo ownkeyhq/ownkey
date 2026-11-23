@@ -7,6 +7,7 @@ import {
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, publicOpContext, refusal } from "./context";
+import { diagnoseSignInExchange } from "./sign-in-diagnostics";
 
 const cookieName = "__Host-ownkey-buyer";
 
@@ -34,6 +35,7 @@ export function mountBrowserSession(app: Hono<AppEnv>): void {
         onError: (c) =>
           refusal(c, new Refusal("too_large", "Browser session request is too large", 413)),
       }),
+      ...(route === path ? [diagnoseSignInExchange("storefront")] : []),
       async (c) => {
         if (new URL(c.req.url).host !== new URL(c.env.API_ORIGIN).host) {
           return refusal(c, new Refusal("not_found", "Not found", 404));
