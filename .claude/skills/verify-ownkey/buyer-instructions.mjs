@@ -48,6 +48,11 @@ async function checkSteps(view) {
       hasText: "Unpack the archive.",
     })
     .waitFor();
+  await view
+    .locator(
+      String.raw`ul li a[href="https://example.test/guide"][title='Setup & &copy; "guide" \\ manual']`,
+    )
+    .waitFor();
   await view.getByText("Paste the key.", { exact: true }).waitFor();
 }
 

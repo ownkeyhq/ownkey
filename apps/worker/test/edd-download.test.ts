@@ -22,7 +22,10 @@ function redeem(grant = token, method = "GET") {
 }
 
 async function expectRefused(grant = token) {
-  const get = await redeem(grant);
+  const get = await SELF.fetch(`${origin}/download/edd/${grant}`, {
+    headers: { range: "bytes=0-0" },
+  });
+  expect(get.headers.has("content-range")).toBe(false);
   expect(get.status).toBe(403);
   expect(get.headers.get("cache-control")).toBe("private, no-store");
   expect(await get.json()).toEqual({
@@ -120,6 +123,15 @@ it("serves repeated GET and HEAD after the standard download link expires", asyn
     );
   }
   expect((await SELF.fetch(`${origin}/download/${token}`)).status).toBe(403);
+});
+
+it("serves an EDD range while the site's activation is valid", async () => {
+  const result = await SELF.fetch(`${origin}/download/edd/${token}`, {
+    headers: { range: "bytes=0-8" },
+  });
+  expect(result.status).toBe(206);
+  expect(result.headers.get("content-range")).toBe(`bytes 0-8/${zip.length}`);
+  expect(new TextDecoder().decode(await result.arrayBuffer())).toBe("synthetic");
 });
 
 it.each(["missing", "otherlicense", "otherproduct", "otherseller", "machine"])(

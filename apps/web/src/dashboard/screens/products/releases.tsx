@@ -19,7 +19,7 @@ import {
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
-import { formatBytes } from "./format-bytes.ts";
+import { formatReleaseSize } from "./format-bytes.ts";
 import { ReleaseForm } from "./release-form.tsx";
 
 type Release = Output<"releases.list">["releases"][number];
@@ -138,7 +138,7 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
             <li key={asset.id} className="py-2">
               <Mono>{asset.filename}</Mono>
               <div className="text-[13px] text-muted">
-                {formatBytes(asset.size)}
+                {formatReleaseSize(asset.size)}
                 {asset.plan_ids ? (
                   <>
                     {" "}

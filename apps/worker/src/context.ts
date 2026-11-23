@@ -20,6 +20,7 @@ type WorkerBindings = Env & {
   EDD_LEGACY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_ENABLED?: string;
   BRAND_EMAIL_SENDERS?: string;
+  R2_DIRECT_UPLOAD_SIGNER?: string;
 };
 
 export type AppEnv = {
@@ -66,9 +67,26 @@ export function mailOf(env: WorkerBindings) {
   };
 }
 
+const uploadSigner = z.object({
+  account: z.string().regex(/^[a-f0-9]{32}$/),
+  bucket: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  accessKeyId: z.string().regex(/^[a-f0-9]{32}$/),
+  secretAccessKey: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export function directUploadSigner(env: WorkerBindings) {
+  try {
+    return uploadSigner.safeParse(JSON.parse(env.R2_DIRECT_UPLOAD_SIGNER ?? "null")).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
+  const directUpload = directUploadSigner(c.env);
   return {
     db: drizzle(c.env.DB),
+    ...(directUpload ? { directUpload } : {}),
     d1: c.env.DB,
     files: c.env.FILES,
     auth,
@@ -89,10 +107,14 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
 
 export async function rateLimit(
   env: Env,
-  bucket: Parameters<OpContext["rateLimit"]>[0] | Parameters<SignupContext["rateLimit"]>[0],
+  bucket:
+    | Parameters<OpContext["rateLimit"]>[0]
+    | Parameters<SignupContext["rateLimit"]>[0]
+    | "download",
   key: string,
 ): Promise<boolean> {
   const limiter = {
+    download: env.DOWNLOAD_LIMIT,
     ip: env.PUBLIC_IP_LIMIT,
     key: env.PUBLIC_KEY_LIMIT,
     proxy: env.PUBLIC_PROXY_LIMIT,
@@ -136,7 +158,7 @@ function canonicalIp(address: string): string | null {
   return [high >> 8, high & 255, low >> 8, low & 255].join(".");
 }
 
-function connectionIp(c: Context<AppEnv>): string | null {
+export function connectionIp(c: Context<AppEnv>): string | null {
   const ip = c.req.header("cf-connecting-ip");
   return ip === undefined ? null : (canonicalIp(ip) ?? ip);
 }

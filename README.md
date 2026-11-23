@@ -12,12 +12,20 @@ packages/sdk     openapi.json dumped from the operation registry, its types, a f
 packages/cli     the ownkey command line, built from the SDK's operation list
 ```
 
+## Seller documentation
+
+[Connect to MCP and publish a release](docs/seller-mcp.md).
+
 ## Develop
 
 ```sh
 pnpm install
 pnpm check            # lint, typecheck, tests (Vitest in the Workers runtime)
 ```
+
+Run `pnpm ci:local` from a committed worktree before opening or updating a pull request. It also
+checks the deployment scripts, npm packages, and generated files. GitHub Actions runs the same
+checks on pushes to `main` before production deployment.
 
 After a change to `packages/core/src/db/schema.ts`, generate the next migration and commit it:
 

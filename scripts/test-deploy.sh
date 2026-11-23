@@ -11,7 +11,7 @@ export GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-account
 unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
 unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
-unset D1_BACKUP_API_TOKEN
+unset D1_BACKUP_API_TOKEN R2_DIRECT_UPLOAD_SIGNER
 export EDD_LEGACY_PROXY_KEY="$(printf 'ok_live_%032d' 0)"
 export EDD_LEGACY_PRODUCTS='{"101":"prd_exampleone","102":"prd_exampletwo","103":"prd_examplethree"}'
 
@@ -75,7 +75,7 @@ case "${0##*/} $*" in
     else
       secrets_file=${9:-}
     fi
-    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ]; then
+    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ] || [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
       expected+=" --secrets-file $secrets_file"
       node -e 'const s = require("node:fs").statSync(process.argv[1]); if ((s.mode & 0o777) !== 0o600) process.exit(1)' "$secrets_file"
       if [ "${EXPECT_BACKUP:-}" = true ]; then
@@ -89,6 +89,12 @@ case "${0##*/} $*" in
         jq -e --arg hash "$TRUSTED_PROXY_KEY_SHA256" '
           .BRAND_EMAIL_SENDERS == "{}" and .TRUSTED_PROXY_KEY_SHA256 == $hash
         ' "$secrets_file" >/dev/null
+      fi
+      if [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
+        jq -e --arg signer "$R2_DIRECT_UPLOAD_SIGNER" \
+          '(.R2_DIRECT_UPLOAD_SIGNER | fromjson) == ($signer | fromjson)' "$secrets_file" >/dev/null
+      else
+        jq -e 'has("R2_DIRECT_UPLOAD_SIGNER") | not' "$secrets_file" >/dev/null
       fi
       if [ "${EXPECT_ALERTS:-}" = true ]; then
         jq -e --arg inbox "$ALERTS_EMAIL_TO" --arg token "$ALERTS_CF_ANALYTICS_TOKEN" \
@@ -117,7 +123,7 @@ check() {
   local actual=0
   "$@" > "$temp/output" 2>&1 || actual=$?
   if [ "$actual" != "$status" ] || [ "$(paste -sd ' ' "$TRACE")" != "$expected_trace" ] ||
-    grep -Eq 'ok_live_|prd_example|synthetic private diagnostic|synthetic-backup-token' "$temp/output" ||
+    grep -Eq 'ok_live_|prd_example|synthetic private diagnostic|synthetic-backup-token|1{64}' "$temp/output" ||
     find "$temp" -name secrets.json -print | grep -q .; then
     printf 'FAIL %s (exit %s, expected %s, trace %s)\n' "$label" "$actual" "$status" "$(paste -sd ' ' "$TRACE")" >&2
     exit 1
@@ -178,3 +184,18 @@ check 'API ignores the backup secret in staging' 0 'build migrate deploy' env \
   DEPLOY_ENV=staging EXPECTED_FLAG= D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh staging
 check 'API rejects an invalid backup account before deployment' 1 '' env \
   EXPECTED_FLAG=false D1_BACKUP_API_TOKEN=synthetic-backup-token scripts/deploy.sh production
+
+grep -Fq 'R2_DIRECT_UPLOAD_SIGNER: ${{ secrets.R2_DIRECT_UPLOAD_SIGNER }}' .github/workflows/deploy.yml
+signer_account=$(printf '%032d' 7)
+staging_signer=$(jq -cn --arg account "$signer_account" --arg key "$(printf '%032d' 8)" \
+  --arg secret "$(printf '1%.0s' {1..64})" \
+  '{account:$account,bucket:"ownkey-staging",accessKeyId:$key,secretAccessKey:$secret}')
+production_signer=$(jq -c '.bucket = "ownkey-production"' <<< "$staging_signer")
+check 'API deploys the production upload signer with the Worker' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false EXPECT_UPLOAD_SIGNER=true CLOUDFLARE_ACCOUNT_ID="$signer_account" \
+  R2_DIRECT_UPLOAD_SIGNER="$production_signer" scripts/deploy.sh production
+check 'API rejects the staging upload signer for production' 1 '' env \
+  EXPECTED_FLAG=false CLOUDFLARE_ACCOUNT_ID="$signer_account" \
+  R2_DIRECT_UPLOAD_SIGNER="$staging_signer" scripts/deploy.sh production
+check 'API ignores an empty upload signer' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false R2_DIRECT_UPLOAD_SIGNER=' ' scripts/deploy.sh production

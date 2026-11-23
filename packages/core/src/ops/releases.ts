@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNull } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { planGrants, plans, releaseAssets, releases } from "../db/schema";
 import { checkDownload } from "../downloads/access";
@@ -11,10 +11,17 @@ import {
   chooseTargetAsset,
   visibleTo,
 } from "../releases/choose";
+import {
+  cancelDirectUpload,
+  confirmDirectUpload,
+  noPendingDirectUploads,
+  prepareDirectUpload,
+} from "../releases/direct";
+import { storageUsage, withQuotaFileWrite } from "../releases/quota";
 import { compareVersions, isVersion } from "../releases/semver";
-import { putOnce, storedSha256 } from "../releases/store";
+import { type NewAsset, storeAsset } from "../releases/store";
 import type { Db, OpContext } from "./context";
-import { defineOp, Refusal, type Upload } from "./registry";
+import { defineOp, Refusal } from "./registry";
 import { chunks, findProduct, id, isoTime, nowIso, ref, timestamps, unique } from "./shared";
 
 const channel = z.enum(["stable", "beta"]);
@@ -307,47 +314,50 @@ async function checkPlans(ctx: OpContext, productId: string, planIds: string[]):
   }
 }
 
-export function contentTypeOf(name: string): string {
-  return name.toLowerCase().endsWith(".zip") ? "application/zip" : "application/octet-stream";
+async function checkAssetSettings(
+  ctx: OpContext,
+  release: ReleaseRow,
+  planIds: string[] | undefined,
+  replaces: string | undefined,
+) {
+  if (planIds) await checkPlans(ctx, release.productId, planIds);
+  if (replaces === undefined) return;
+  const [shared] = await ctx.db
+    .select({ planIds: releaseAssets.planIds })
+    .from(releaseAssets)
+    .where(and(eq(releaseAssets.releaseId, release.id), eq(releaseAssets.filename, replaces)));
+  if (!planIds || !shared || shared.planIds !== null) {
+    throw new Refusal(
+      "invalid_input",
+      "replaces: name a shared file of this release, and give plan_ids",
+      400,
+    );
+  }
 }
 
-interface NewAsset {
-  release: ReleaseRow;
-  filename: string;
-  planIds: string[] | null;
-  replaces: string | null;
-  upload: Upload;
+const assetInput = z.object({
+  release: id("release"),
+  filename,
+  plan_ids: z.array(id("plan")).min(1).max(50).optional(),
+  replaces: filename.optional(),
+});
+
+async function directAsset(ctx: OpContext, releaseId: string, assetId: string) {
+  const [asset] = await ctx.db
+    .select()
+    .from(releaseAssets)
+    .where(
+      and(
+        eq(releaseAssets.id, assetId),
+        eq(releaseAssets.releaseId, releaseId),
+        eq(releaseAssets.sellerId, ctx.auth.sellerId),
+      ),
+    );
+  return asset?.r2Key.startsWith(`${ctx.auth.sellerId}/direct-assets/`) ? asset : undefined;
 }
 
 export async function addAsset(ctx: OpContext, asset: NewAsset): Promise<AssetRow> {
-  const r2Key = `${ctx.auth.sellerId}/${asset.release.productId}/${asset.release.version}/${asset.filename}`;
-  const [existing] = await ctx.db
-    .select({ id: releaseAssets.id })
-    .from(releaseAssets)
-    .where(eq(releaseAssets.r2Key, r2Key));
-  if (existing) {
-    await asset.upload.stream.cancel().catch(() => {});
-    throw new Refusal("conflict", `This release already has ${asset.filename}`, 409);
-  }
-  const stored = await putOnce(ctx.files, r2Key, asset.upload, contentTypeOf(asset.filename));
-  if (!stored.written && (await storedSha256(ctx.files, r2Key)) !== stored.sha256) {
-    throw new Refusal("conflict", `Other bytes are stored at ${r2Key}`, 409);
-  }
-  const assetId = newId("ast");
-  await unique(
-    ctx.db.insert(releaseAssets).values({
-      id: assetId,
-      sellerId: ctx.auth.sellerId,
-      releaseId: asset.release.id,
-      filename: asset.filename,
-      r2Key,
-      sha256: stored.sha256,
-      size: stored.size,
-      planIds: asset.planIds,
-      replaces: asset.replaces,
-    }),
-    `This release already has ${asset.filename}`,
-  );
+  const assetId = await withQuotaFileWrite(ctx, () => storeAsset(ctx, asset));
   await purgeLatest(ctx, asset.release.productId);
   const [row] = await ctx.db.select().from(releaseAssets).where(eq(releaseAssets.id, assetId));
   if (!row) throw new Error("asset vanished after insert");
@@ -379,7 +389,25 @@ export async function createRelease(
   return releaseId;
 }
 
+const usageBytes = z.number().int().nonnegative();
+const byteTotals = z.object({ committed_bytes: usageBytes, reserved_bytes: usageBytes });
+
 export const releaseOps = [
+  defineOp({
+    name: "releases.storageUsage",
+    summary: "Read storage usage and plan limits for the current seller and their products.",
+    scope: "read",
+    input: z.strictObject({}),
+    output: byteTotals.extend({
+      tier: z.enum(["operator_managed", "trial", "start", "grow", "pro", "scale", "inactive"]),
+      file_limit_bytes: usageBytes.nullable(),
+      storage_limit_bytes: usageBytes.nullable(),
+      available_bytes: usageBytes.nullable(),
+      products: z.array(byteTotals.extend({ product_id: z.string() })),
+    }),
+    http: { method: "GET", path: "/v1/storage/usage" },
+    handler: storageUsage,
+  }),
   defineOp({
     name: "releases.create",
     summary: "Create a release (one version of a product). Add its files with releases.addAsset.",
@@ -410,35 +438,12 @@ export const releaseOps = [
       "Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update.",
     scope: "admin",
     upload: true,
-    input: z.object({
-      release: id("release"),
-      filename,
-      plan_ids: z.array(id("plan")).min(1).max(50).optional(),
-      replaces: filename.optional(),
-    }),
+    input: assetInput,
     output: assetOut,
     http: { method: "POST", path: "/v1/releases/{release}/assets" },
     handler: async (ctx, input, upload) => {
       const release = await findRelease(ctx, input.release);
-      if (input.plan_ids) await checkPlans(ctx, release.productId, input.plan_ids);
-      if (input.replaces !== undefined) {
-        const [shared] = await ctx.db
-          .select({ planIds: releaseAssets.planIds })
-          .from(releaseAssets)
-          .where(
-            and(
-              eq(releaseAssets.releaseId, release.id),
-              eq(releaseAssets.filename, input.replaces),
-            ),
-          );
-        if (!input.plan_ids || !shared || shared.planIds !== null) {
-          throw new Refusal(
-            "invalid_input",
-            "replaces: name a shared file of this release, and give plan_ids",
-            400,
-          );
-        }
-      }
+      await checkAssetSettings(ctx, release, input.plan_ids, input.replaces);
       if (upload === null || upload.length === 0) {
         throw new Refusal("invalid_input", "The file is empty", 400);
       }
@@ -451,6 +456,155 @@ export const releaseOps = [
           upload,
         }),
       );
+    },
+  }),
+  defineOp({
+    name: "releases.prepareUpload",
+    summary:
+      "Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id.",
+    scope: "admin",
+    input: assetInput.extend({
+      request_id: z.uuid(),
+      size: z.int().min(1).max(5_000_000_000),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
+    output: z.object({
+      asset_id: id("asset"),
+      transfer: z
+        .object({
+          url: z.url(),
+          headers: z.object({ "content-type": z.string(), "if-none-match": z.literal("*") }),
+          expires_at: isoTime,
+        })
+        .nullable(),
+    }),
+    http: { method: "POST", path: "/v1/releases/{release}/prepare-upload" },
+    handler: async (ctx, input) => {
+      const release = await findRelease(ctx, input.release);
+      const planIds = input.plan_ids ? [...new Set(input.plan_ids)].sort() : null;
+      const replaces = input.replaces ?? null;
+      const file = {
+        releaseId: release.id,
+        filename: input.filename,
+        planIds,
+        replaces,
+        sha256: input.sha256,
+      };
+      return prepareDirectUpload(
+        ctx,
+        release.productId,
+        input.request_id,
+        input.size,
+        file,
+        async (assetId) => {
+          const stored = await directAsset(ctx, release.id, assetId);
+          if (stored) {
+            if (
+              stored.filename === file.filename &&
+              stored.size === input.size &&
+              file.sha256 === stored.sha256 &&
+              JSON.stringify(stored.planIds) === JSON.stringify(planIds) &&
+              stored.replaces === replaces
+            )
+              return true;
+            throw new Refusal(
+              "conflict",
+              "This upload is already confirmed with different file details",
+              409,
+            );
+          }
+          return false;
+        },
+        async () => {
+          await checkAssetSettings(ctx, release, input.plan_ids, input.replaces);
+          const [existing] = await ctx.db
+            .select({ id: releaseAssets.id })
+            .from(releaseAssets)
+            .where(
+              and(
+                eq(releaseAssets.releaseId, release.id),
+                eq(releaseAssets.filename, input.filename),
+              ),
+            );
+          const legacyKey = `${ctx.auth.sellerId}/${release.productId}/${release.version}/${input.filename}`;
+          if (existing || (await ctx.files.head(legacyKey)))
+            throw new Refusal("conflict", "This release already has a file with this name", 409);
+        },
+      );
+    },
+  }),
+  defineOp({
+    name: "releases.confirmUpload",
+    summary:
+      "Verify the complete R2 file and register its immutable SHA-256. Safe to retry after a lost response.",
+    scope: "admin",
+    input: z.object({ release: id("release"), asset: id("asset") }),
+    output: assetOut,
+    http: { method: "POST", path: "/v1/releases/{release}/confirm-upload" },
+    handler: async (ctx, { release: releaseId, asset: assetId }) => {
+      const release = await findRelease(ctx, releaseId);
+      let asset = await directAsset(ctx, releaseId, assetId);
+      if (!asset) {
+        try {
+          await confirmDirectUpload(ctx, assetId, releaseId, async ({ planIds, replaces }) => {
+            await checkAssetSettings(ctx, release, planIds ?? undefined, replaces ?? undefined);
+          });
+        } catch (error) {
+          asset = await directAsset(ctx, releaseId, assetId);
+          if (!asset) throw error;
+        }
+        asset ??= await directAsset(ctx, releaseId, assetId);
+      }
+      if (!asset) throw new Error("Asset missing after confirmation");
+      await purgeLatest(ctx, release.productId);
+      return toAsset(asset);
+    },
+  }),
+  defineOp({
+    name: "releases.cancelUpload",
+    summary:
+      "Cancel a prepared transfer by its request ID and reclaim its reservation. A confirmed file stays registered.",
+    scope: "admin",
+    input: z.object({ release: id("release"), request_id: z.uuid() }),
+    output: z.object({ ok: z.literal(true) }),
+    http: { method: "POST", path: "/v1/releases/{release}/cancel-upload" },
+    handler: async (ctx, { release, request_id }) => {
+      await findRelease(ctx, release);
+      await cancelDirectUpload(ctx, release, request_id);
+      return { ok: true as const };
+    },
+  }),
+  defineOp({
+    name: "releases.publish",
+    summary:
+      "Move a release to stable once all expected files are confirmed. Create the release on beta before starting transfers.",
+    scope: "admin",
+    input: z.object({ release: id("release"), assets: z.array(id("asset")).min(1) }),
+    output: releaseOut,
+    http: { method: "POST", path: "/v1/releases/{release}/publish" },
+    handler: async (ctx, { release: releaseId, assets }) => {
+      const release = await findRelease(ctx, releaseId);
+      const [published] = await ctx.db
+        .update(releases)
+        .set({ channel: "stable", updatedAt: nowIso(ctx) })
+        .where(
+          and(
+            eq(releases.id, release.id),
+            isNull(releases.yankedAt),
+            sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(assets)}) expected
+            WHERE NOT EXISTS (SELECT 1 FROM release_assets
+              WHERE release_id = ${release.id} AND seller_id = ${ctx.auth.sellerId} AND id = expected.value))`,
+          ),
+        )
+        .returning({ id: releases.id });
+      if (!published)
+        throw new Refusal(
+          "conflict",
+          "Every expected file must be confirmed before publishing",
+          409,
+        );
+      await purgeLatest(ctx, release.productId);
+      return loadRelease(ctx, release.id);
     },
   }),
   defineOp({
@@ -492,10 +646,18 @@ export const releaseOps = [
     http: { method: "PUT", path: "/v1/releases/{release}/channel" },
     handler: async (ctx, input) => {
       const row = await findRelease(ctx, input.release);
-      await ctx.db
+      const [updated] = await ctx.db
         .update(releases)
         .set({ channel: input.channel, updatedAt: nowIso(ctx) })
-        .where(eq(releases.id, row.id));
+        .where(
+          and(
+            eq(releases.id, row.id),
+            input.channel === "stable" ? await noPendingDirectUploads(ctx, row.id) : undefined,
+          ),
+        )
+        .returning({ id: releases.id });
+      if (!updated)
+        throw new Refusal("conflict", "Confirm pending uploads before moving to stable", 409);
       await purgeLatest(ctx, row.productId);
       return loadRelease(ctx, row.id);
     },

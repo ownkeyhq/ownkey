@@ -65,6 +65,8 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
     const handle = async (c: Context<AppEnv>) => {
       try {
+        if (op.name === "reminders.stop" || op.name === "releases.prepareUpload")
+          c.header("Cache-Control", "no-store");
         if (which === "customer") {
           c.header("Cache-Control", "no-store");
           const refused = await customerAuth(c);
@@ -84,6 +86,9 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
           upload,
         );
         if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+        if (op.name === "reminders.stop" && c.req.header("Sec-Fetch-Mode") === "navigate") {
+          return c.text((result.data as { message: string }).message);
+        }
         return c.json(result.data as object, 200);
       } catch (error) {
         if (error instanceof Refusal) return refusal(c, error);

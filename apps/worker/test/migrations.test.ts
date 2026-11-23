@@ -19,7 +19,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(34);
+    expect(schemaTables).toHaveLength(35);
   });
 
   it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
@@ -117,5 +117,30 @@ describe("migrations", () => {
         .prepare("SELECT install_instructions FROM products WHERE id = 'prd_install'")
         .first("install_instructions"),
     ).toBe("Open your site's theme settings, upload the ZIP, and activate the theme.");
+  });
+  it("preserves existing release storage keys and sizes across the reservation migration", async () => {
+    const db = env.TEST_MIGRATION_DB;
+    const index = env.TEST_MIGRATIONS.findIndex((migration) => migration.name.startsWith("0023_"));
+    expect(index).toBeGreaterThan(0);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+    await db.batch([
+      db.prepare("INSERT INTO sellers (id, name) VALUES ('sel_storage', 'Fixture')"),
+      db.prepare(
+        "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_storage', 'sel_storage', 'fixture', 'Fixture')",
+      ),
+      db.prepare(
+        "INSERT INTO products (id, seller_id, brand_id, slug, name) VALUES ('prd_storage', 'sel_storage', 'brd_storage', 'fixture', 'Fixture')",
+      ),
+      db.prepare(
+        "INSERT INTO releases (id, seller_id, product_id, version, released_at) VALUES ('rel_storage', 'sel_storage', 'prd_storage', '1.0.0', '2000-01-01T00:00:00.000Z')",
+      ),
+      db.prepare(
+        "INSERT INTO release_assets (id, seller_id, release_id, filename, r2_key, sha256, size) VALUES ('ast_storage', 'sel_storage', 'rel_storage', 'old.zip', 'fixture/old.zip', 'synthetic', 9)",
+      ),
+    ]);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index, index + 1));
+    expect(
+      await db.prepare("SELECT r2_key, size FROM release_assets WHERE id = 'ast_storage'").first(),
+    ).toEqual({ r2_key: "fixture/old.zip", size: 9 });
   });
 });
