@@ -3,6 +3,7 @@ import { count } from "../../../kit/index.ts";
 import { useOp } from "../../../query.ts";
 
 export type ImportRun = Output<"imports.status">["runs"][number];
+export type ImportPhase = NonNullable<Output<"imports.status">["phases"]>[number];
 
 const parts = [
   {
@@ -20,8 +21,6 @@ const parts = [
     counts: [
       ["files_imported", "file"],
       ["files_failed", "failed", "failed"],
-      ["files_unplaced", "not placed", "not placed"],
-      ["files_skipped_draft", "draft skipped", "drafts skipped"],
     ],
   },
   { key: "customers", label: "Customers", counts: [["customers_seen", "customer"]] },
@@ -63,27 +62,46 @@ export function orderRuns(runs: readonly ImportRun[]) {
   );
 }
 
-export function importProgress(runs: readonly ImportRun[]) {
-  const ordered = orderRuns(runs);
-  const rows = parts.map((part) => ({
-    ...part,
-    run: ordered.find((run) => run.part === part.key),
-  }));
-  const next = rows.find(({ run }) => run?.status !== "done");
-  const finishedAt = !next
-    ? rows
-        .flatMap(({ run }) => run?.finished_at ?? [])
-        .sort()
-        .at(-1)
-    : undefined;
+export function importProgress(phases: readonly ImportPhase[]) {
+  const rows = phases.map((phase) => ({ ...phase, label: partLabel(phase.part) }));
+  const selected = rows.filter(({ status }) => status !== "not_selected" && status !== "skipped");
+  const failed = selected.find(({ status }) => status === "failed");
+  const stalled = selected.find(({ status }) => status === "stalled");
+  const next = failed ?? stalled ?? selected.find(({ status }) => status !== "done");
   return {
     rows,
+    selected,
     next,
-    failed: rows.find(({ run }) => run?.status === "failed"),
-    finishedAt,
-    done: rows.filter(({ run }) => run?.status === "done").length,
-    filesFailed: rows.find(({ key }) => key === "files")?.run?.counts.files_failed ?? 0,
+    failed,
+    stalled,
+    finishedAt: !next
+      ? selected
+          .flatMap(({ run }) => run?.finished_at ?? [])
+          .sort()
+          .at(-1)
+      : undefined,
+    done: selected.filter(({ status }) => status === "done").length,
+    filesSkipped: rows.find(({ part }) => part === "files")?.status === "skipped",
   };
+}
+
+export function skippedFiles(run: ImportRun) {
+  return (
+    (run.counts.files_unplaced ?? 0) +
+    (run.counts.files_skipped_draft ?? 0) +
+    (run.counts.files_skipped_bundle ?? 0)
+  );
+}
+
+export function failureReason(phase: ImportPhase) {
+  switch (phase.failure) {
+    case "unauthorized":
+      return "Lemon Squeezy rejected the API key. Update it in Connections, then continue.";
+    case "provider":
+      return "Lemon Squeezy couldn't be reached.";
+    default:
+      return `Something went wrong on our side. If it fails again, contact support with import ID ${phase.run?.id}.`;
+  }
 }
 
 export function partLabel(part: string) {
@@ -93,10 +111,11 @@ export function partLabel(part: string) {
 export function countsSummary(run: ImportRun) {
   const counters: readonly (readonly [string, string, string?])[] =
     parts.find(({ key }) => key === run.part)?.counts ?? [];
-  return counters
-    .flatMap(([key, singular, plural]) => {
-      const value = run.counts[key];
-      return value ? count(value, singular, plural) : [];
-    })
-    .join(", ");
+  const values = counters.flatMap(([key, singular, plural]) => {
+    const value = run.counts[key];
+    return value ? count(value, singular, plural) : [];
+  });
+  const skipped = run.part === "files" ? skippedFiles(run) : 0;
+  if (skipped) values.push(`${skipped.toLocaleString("en")} skipped`);
+  return values.join(", ");
 }

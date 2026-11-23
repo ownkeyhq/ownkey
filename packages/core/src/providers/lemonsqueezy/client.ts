@@ -26,6 +26,21 @@ const subscriptionLinkResponse = z.object({
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 
+export class LemonSqueezyRateLimited extends Refusal {
+  constructor(
+    readonly headers: Headers,
+    message: string,
+  ) {
+    super("provider_error", message, 502);
+  }
+
+  seconds(): number {
+    const header = this.headers.get("retry-after");
+    const after = header === null ? Number.NaN : Number(header);
+    return Number.isFinite(after) && after >= 0 ? Math.min(Math.ceil(after), 3600) : 60;
+  }
+}
+
 export class LemonSqueezy {
   constructor(
     private readonly apiKey: string,
@@ -54,6 +69,12 @@ export class LemonSqueezy {
       }
       if (res.status === 401) {
         throw new Refusal("provider_unauthorized", "Lemon Squeezy refused the API key", 502);
+      }
+      if (res.status === 429) {
+        throw new LemonSqueezyRateLimited(
+          res.headers,
+          `Lemon Squeezy answered 429 for ${path.split("?")[0]}`,
+        );
       }
       throw new Refusal(
         "provider_error",

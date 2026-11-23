@@ -8025,6 +8025,16 @@
                     "done": {
                       "type": "boolean"
                     },
+                    "progress": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "advanced",
+                        "waiting",
+                        "stalled"
+                      ],
+                      "description": "whether to continue, wait for the provider, or stop because the part did not advance"
+                    },
                     "wait_seconds": {
                       "anyOf": [
                         {
@@ -8098,6 +8108,7 @@
                   },
                   "required": [
                     "done",
+                    "progress",
                     "wait_seconds",
                     "runs"
                   ],
@@ -8221,6 +8232,127 @@
                           "error",
                           "started_at",
                           "finished_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "phases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "part": {
+                            "type": "string",
+                            "enum": [
+                              "catalog",
+                              "files",
+                              "customers",
+                              "payments",
+                              "subscriptions",
+                              "licenses"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "skipped",
+                              "not_selected",
+                              "not_started",
+                              "paused",
+                              "stalled",
+                              "failed"
+                            ]
+                          },
+                          "run": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "connection_id": {
+                                    "type": "string"
+                                  },
+                                  "part": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  },
+                                  "counts": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "report": {},
+                                  "error": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "started_at": {
+                                    "type": "string"
+                                  },
+                                  "finished_at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "connection_id",
+                                  "part",
+                                  "status",
+                                  "counts",
+                                  "report",
+                                  "error",
+                                  "started_at",
+                                  "finished_at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "last_progress_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "unauthorized",
+                                  "provider",
+                                  "internal"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "part",
+                          "status",
+                          "run",
+                          "last_progress_at",
+                          "failure"
                         ],
                         "additionalProperties": false
                       }

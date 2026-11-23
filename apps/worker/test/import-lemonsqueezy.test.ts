@@ -181,6 +181,100 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts catalog and files", () => {
+  it("finishes an old five-part import without manufacturing a Files run", async () => {
+    const selected = ["catalog", "customers", "payments", "subscriptions", "licenses"];
+    const at = "2026-01-01T00:00:00.000Z";
+    const insert = env.DB.prepare(
+      `INSERT INTO import_runs (id, seller_id, connection_id, source, part, status, started_at, finished_at, error)
+       VALUES (?, ?, ?, 'lemonsqueezy', ?, ?, ?, ?, ?)`,
+    );
+    await env.DB.batch(
+      selected.map((part) =>
+        insert.bind(`imp_old_${part}`, seller.sellerId, ghostKit, part, "done", at, at, null),
+      ),
+    );
+    const status = () => api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    const initial = await status();
+    expect(initial.body.phases.map(({ part, status }: Json) => [part, status])).toEqual([
+      ["catalog", "done"],
+      ["files", "skipped"],
+      ["customers", "done"],
+      ["payments", "done"],
+      ["subscriptions", "done"],
+      ["licenses", "done"],
+    ]);
+    expect(initial.body.phases[1].run).toBeNull();
+    const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: ghostKit,
+      parts: selected,
+    });
+    expect(res.body).toMatchObject({ done: true, progress: "done" });
+    expect(res.body.runs.map((row: Json) => row.part)).toEqual(selected);
+    expect(await count("import_runs")).toBe(5);
+    expect(fake.downloads).toEqual([]);
+
+    await insert
+      .bind(
+        "imp_old_files",
+        seller.sellerId,
+        ghostKit,
+        "files",
+        "failed",
+        at,
+        at,
+        "Lemon Squeezy refused the API key",
+      )
+      .run();
+    expect((await status()).body.phases[1]).toMatchObject({
+      part: "files",
+      status: "failed",
+      failure: "unauthorized",
+    });
+  });
+
+  it("keeps unselected parts and selected parts awaiting work distinct", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("{}", { status: 401 }),
+    );
+    const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: ghostKit,
+      parts: ["catalog", "payments"],
+    });
+    expect(res.status).toBe(502);
+    const read = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(read.body.phases.map(({ part, status }: Json) => [part, status])).toEqual([
+      ["catalog", "failed"],
+      ["files", "not_selected"],
+      ["customers", "not_selected"],
+      ["payments", "not_started"],
+      ["subscriptions", "not_selected"],
+      ["licenses", "not_selected"],
+    ]);
+  });
+
+  it("keeps the Files omission visible after a narrower import request fails", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("{}", { status: 401 }),
+    );
+    const run = (parts: string[]) =>
+      api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", { connection: ghostKit, parts });
+    expect(
+      (await run(["catalog", "customers", "payments", "subscriptions", "licenses"])).status,
+    ).toBe(502);
+    expect((await run(["payments", "subscriptions"])).status).toBe(502);
+    const { body } = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(body.phases.map(({ status }: Json) => status)).toEqual([
+      "failed",
+      "skipped",
+      "not_selected",
+      "failed",
+      "not_started",
+      "not_selected",
+    ]);
+  });
+
   it("refuses mixed imports before opening runs and allows imports without files", async () => {
     const marker = "_ops/release-file-writes/paused";
     const fence = "_ops/release-file-writes/quota-required";
@@ -496,6 +590,8 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       "300003",
       "300005",
     ]);
+    const before = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(before.body.phases[1]).toMatchObject({ status: "failed", run: { status: "done" } });
     const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body;
     await env.FILES.put(
       `${seller.sellerId}/${product.id}/3.8.1/ghostkit-pro.zip`,
@@ -506,6 +602,8 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     const second = await runUntilDone(ghostKit);
     expect(second.runs[1].counts).toMatchObject({ files_imported: 3, assets_created: 1 });
     expect(second.runs[1].report.failed).toEqual([]);
+    const after = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(after.body.phases[1]).toMatchObject({ status: "done" });
     expect(fake.downloads.sort()).toEqual(["300001", "300003", "300005"]);
     expect((await releasesOf("ghost-kit-pro")).map((r) => r.assets.length)).toEqual([1, 1]);
   });

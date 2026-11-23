@@ -1,18 +1,10 @@
 import { formatDate, formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
-import {
-  count,
-  Facts,
-  Mono,
-  Rows,
-  Section,
-  ShowMore,
-  Status,
-  Table,
-  Truncate,
-} from "../../../kit/index.ts";
+import { count, Facts, Mono, Rows, Section, ShowMore, Status, Table } from "../../../kit/index.ts";
 import {
   countsSummary,
+  failureReason,
+  type ImportPhase,
   type ImportRun,
   type importProgress,
   orderRuns,
@@ -44,17 +36,23 @@ function muted(text: string) {
   return <span className="text-muted">{text}</span>;
 }
 
-function RunStatus({
-  run,
-  importing = false,
-}: {
-  run: ImportRun | undefined;
-  importing?: boolean;
-}) {
-  if (importing) return <Status tone="info">Importing</Status>;
-  if (run?.status === "failed") return <Status tone="danger">Failed</Status>;
-  if (run?.status === "running") return <Status tone="warn">Paused</Status>;
-  return run?.status === "done" ? muted("Done") : null;
+function PhaseStatus({ status, importing }: { status: ImportPhase["status"]; importing: boolean }) {
+  switch (status) {
+    case "failed":
+      return <Status tone="danger">Failed</Status>;
+    case "stalled":
+      return <Status tone="warn">Stalled</Status>;
+    case "paused":
+      return importing ? muted("Running") : <Status tone="warn">Paused</Status>;
+    case "not_started":
+      return muted(importing ? "Running" : "Not started");
+    case "not_selected":
+      return muted("Not selected");
+    case "skipped":
+      return muted("Skipped");
+    case "done":
+      return muted("Done");
+  }
 }
 
 function FileIssues({ items }: { items: FileIssue[] | undefined }) {
@@ -65,7 +63,9 @@ function FileIssues({ items }: { items: FileIssue[] | undefined }) {
         <ul className="mt-1 text-[13px] text-muted wrap-anywhere">
           {visible.map((item) => (
             <li key={item.ls_file_id}>
-              {item.name}: {"error" in item ? item.error : item.reason}
+              {"error" in item
+                ? `${item.name}: ${item.error}`
+                : `Skipped ${item.name}. ${item.reason === "no version and no stored file with its sha256" ? "It has no version, and no stored file matches its checksum." : item.reason}`}
             </li>
           ))}
         </ul>
@@ -81,7 +81,14 @@ export function ProgressRows({
   progress: ReturnType<typeof importProgress>;
   looping: boolean;
 }) {
-  const { rows, done, next } = progress;
+  const { rows, done, next, selected } = progress;
+  const total = selected.length || rows.length;
+  const noResult = (
+    <span className="text-muted">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">No result</span>
+    </span>
+  );
   return (
     <div className="mt-4">
       <div
@@ -89,32 +96,33 @@ export function ProgressRows({
         aria-label="Import progress"
         aria-valuenow={done}
         aria-valuemin={0}
-        aria-valuemax={rows.length}
+        aria-valuemax={total}
         className="mb-2 h-1 rounded-full bg-border"
       >
         <div
           className="h-1 rounded-full bg-fg"
-          style={{ width: `${(done / rows.length) * 100}%` }}
+          style={{ width: `${total ? (done / total) * 100 : 0}%` }}
         />
       </div>
       <Rows
         items={rows.map((row) => {
-          const { label, key, run } = row;
+          const { label, part, run, status } = row;
           const files =
-            key === "files" ? (run?.report as FileReport | null | undefined) : undefined;
+            part === "files" ? (run?.report as FileReport | null | undefined) : undefined;
           return {
             label,
             value: (
               <>
-                {run ? countsSummary(run) || muted("Nothing yet") : muted("Not started")}
-                {run?.error && (
-                  <p className="ok-error mt-1 text-[13px] wrap-anywhere">{run.error}</p>
+                {status === "failed" ? (
+                  <p className="ok-error text-[13px] wrap-anywhere">{failureReason(row)}</p>
+                ) : (
+                  (run && countsSummary(run)) || noResult
                 )}
                 <FileIssues items={files?.failed} />
                 <FileIssues items={files?.unplaced} />
               </>
             ),
-            action: <RunStatus run={run} importing={looping && next?.key === key} />,
+            action: <PhaseStatus status={status} importing={looping && next?.part === part} />,
           };
         })}
       />
@@ -221,41 +229,65 @@ export function History({ runs }: { runs: readonly ImportRun[] }) {
     <Section title="History">
       <ShowMore items={orderRuns(runs)} limit={10}>
         {(visible) => (
-          <Table
-            head={[
-              { key: "started", label: "Started", className: "max-[760px]:pr-2" },
-              { key: "part", label: "Part", className: "max-[760px]:pr-2" },
-              { key: "result", label: "Result", wide: true, className: "w-full" },
-            ]}
-            rows={visible.map((run) => {
-              const result = run.error ?? countsSummary(run);
-              const status =
-                run.status === "failed" ? (
-                  <Status key="failed" tone="danger">
-                    Failed
-                  </Status>
-                ) : run.status === "running" ? (
-                  <Status key="paused" tone="warn">
-                    Paused
-                  </Status>
-                ) : null;
-              return {
-                key: run.id,
-                cells: [
-                  <span key="started" title={formatDateTime(run.started_at)}>
-                    {formatDate(run.started_at)}
-                  </span>,
-                  partLabel(run.part),
-                  <span key="result" className="flex min-w-0 items-baseline gap-2">
-                    {status}
-                    {result ? <Truncate>{result}</Truncate> : muted("Nothing yet")}
-                  </span>,
-                ],
-              };
-            })}
-          />
+          <>
+            <div className="max-[760px]:hidden">
+              <Table
+                head={[
+                  { key: "started", label: "Started" },
+                  { key: "part", label: "Part" },
+                  { key: "result", label: "Result", wide: true, className: "w-full" },
+                ]}
+                rows={visible.map((run) => ({
+                  key: run.id,
+                  cells: [
+                    <time
+                      key="started"
+                      dateTime={run.started_at}
+                      title={formatDateTime(run.started_at)}
+                    >
+                      {formatDate(run.started_at)}
+                    </time>,
+                    partLabel(run.part),
+                    <HistoryResult key="result" run={run} />,
+                  ],
+                }))}
+              />
+            </div>
+            <ul className="divide-y divide-border min-[761px]:hidden">
+              {visible.map((run) => (
+                <li className="py-(--row-pad)" key={run.id}>
+                  <p>
+                    <time dateTime={run.started_at}>{formatDate(run.started_at)}</time>
+                    {" · "}
+                    {partLabel(run.part)}
+                  </p>
+                  <HistoryResult run={run} />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </ShowMore>
     </Section>
+  );
+}
+
+function HistoryResult({ run }: { run: ImportRun }) {
+  const report = run.report as { stalled?: true; pending?: true } | null;
+  const status =
+    run.status === "failed" || (run.status === "done" && (run.counts.files_failed ?? 0) > 0) ? (
+      <Status tone="danger">Failed</Status>
+    ) : report?.stalled ? (
+      <Status tone="warn">Stalled</Status>
+    ) : report?.pending ? (
+      muted("Not started")
+    ) : run.status === "running" ? (
+      <Status tone="warn">Paused</Status>
+    ) : null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      {status}
+      <span className="min-w-0 wrap-anywhere">{run.error ?? (countsSummary(run) || "—")}</span>
+    </span>
   );
 }

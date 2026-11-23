@@ -4145,6 +4145,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         done: boolean;
+                        /**
+                         * @description whether to continue, wait for the provider, or stop because the part did not advance
+                         * @enum {string}
+                         */
+                        progress: "done" | "advanced" | "waiting" | "stalled";
                         /** @description when set, the provider asked to wait this long before the next call */
                         wait_seconds: number | null;
                         runs: {
@@ -4209,6 +4214,27 @@ export interface operations {
                             error: string | null;
                             started_at: string;
                             finished_at: string | null;
+                        }[];
+                        phases?: {
+                            /** @enum {string} */
+                            part: "catalog" | "files" | "customers" | "payments" | "subscriptions" | "licenses";
+                            /** @enum {string} */
+                            status: "done" | "skipped" | "not_selected" | "not_started" | "paused" | "stalled" | "failed";
+                            run: {
+                                id: string;
+                                connection_id: string;
+                                part: string;
+                                status: string;
+                                counts: {
+                                    [key: string]: number;
+                                };
+                                report: unknown;
+                                error: string | null;
+                                started_at: string;
+                                finished_at: string | null;
+                            } | null;
+                            last_progress_at: string | null;
+                            failure: ("unauthorized" | "provider" | "internal") | null;
                         }[];
                     };
                 };
