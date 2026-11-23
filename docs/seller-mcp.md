@@ -117,24 +117,25 @@ file at 5 GB.
 
 ## Publish verified files
 
-Use an Admin key for steps 1 through 5. Run the transfer in trusted local code or use the
-checkout CLI below. The prepare response includes a short-lived R2 credential. Keep the
-response within the transfer process and out of model context, terminal output, logs, and
-error reports.
+Run steps 1 through 5 in a trusted local release program with an Admin key, or use the
+checkout CLI below. Reserve the prepare call for that program. Agent sessions and interactive
+`mcporter call` commands expose the prepare response, which contains a short-lived R2
+credential. Pass it directly to the upload code in the same process and keep it out of chats,
+terminal output, logs, and error reports.
 
 1. Call `releases_create` with `product` (ID or slug), `version`, and `channel: "beta"`.
    Save the returned release `id`. Use a new version for each stable release.
 2. For each file, compute its byte length and full SHA-256 locally. Call
    `releases_prepareUpload` with `release`, `filename`, a caller-generated UUID
    `request_id`, `size` in bytes, and `sha256` as 64 lowercase hex characters. Optional
-   `plan_ids` restricts the file to those plans. Optional `replaces` names the shared file
-   this plan-specific build replaces. Confirm the shared file first.
+   `plan_ids` restricts the file to those plans. To replace a shared file for those plans,
+   supply both `plan_ids` and `replaces`, the filename of a confirmed shared file on this release.
 3. If `transfer` is present, PUT the raw file directly to `transfer.url` with the returned
    `content-type` and `if-none-match` headers and the exact signed `Content-Length`.
-   Keep the Ownkey Bearer header on Ownkey requests only. The grant expires after
-   30 minutes at `transfer.expires_at`. To refresh it during the 24-hour reservation, prepare
-   again with the same UUID and file metadata. If a retry PUT returns 412, proceed to confirmation so Ownkey can
-   check the existing object. If `transfer` is null, proceed directly to confirmation.
+   Keep the Ownkey Bearer header on Ownkey requests only. The grant lasts up to
+   30 minutes. Use `transfer.expires_at` as the deadline. Preparing again with the same UUID
+   and file metadata can refresh the grant within the original 24-hour reservation. If a
+   retry PUT returns 412 or `transfer` is null, proceed to confirmation.
 4. Call `releases_confirmUpload` with `release` and `asset` set to the returned
    `asset_id`. Ownkey verifies the exact byte length and full SHA-256 before registering
    the immutable file. Check the returned `size` and `sha256` against the local file.
@@ -183,7 +184,8 @@ becomes `releases_prepareUpload`. Read only keys see read and public tools. Admi
 see seller admin tools.
 
 The [live OpenAPI contract](https://api.ownkey.dev/openapi.json) describes the REST routes and
-fields. Seller MCP leaves out buyer-account operations and the registered proxy's
-`licenses.eddLegacy`. EDD snapshot uploads and cutover writes use REST, with the CLI also
-supporting snapshot uploads. MCP can reserve an EDD job and use its ID to check status,
-preflight, and continue. MCP's `apiKeys_create` accepts `read` and `admin` scopes.
+fields. Seller MCP omits operations that require an authenticated buyer session and the
+registered proxy's `licenses.eddLegacy`. Public buyer sign-in operations and admin operations
+for sending sign-in links or creating embed sessions remain available to their respective scopes.
+EDD snapshot uploads and cutover writes use REST. The CLI also supports snapshot uploads.
+MCP can reserve an EDD job and use its ID to check status, preflight, and continue. MCP's `apiKeys_create` accepts `read` and `admin` scopes.
