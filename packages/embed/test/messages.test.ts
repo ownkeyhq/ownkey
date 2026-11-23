@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   allowedParent,
   frameSrc,
+  prepareCheckoutReturn,
   readFrameMessage,
   readParentMessage,
   takeAccountFragment,
@@ -194,5 +195,52 @@ describe("rule-15: purchase delivery uses the same exact frame and parent bounda
       null,
       null,
     ]);
+  });
+});
+
+describe("verified purchase conversion messages", () => {
+  const reference = "chk_0123456789abcdefghjk";
+
+  it("removes checkout context from the storefront and keeps it in the registered frame on reload", () => {
+    const current = `${site}/purchase/?checkout=${reference}&tab=downloads#help`;
+    const prepared = prepareCheckoutReturn(current, null);
+    expect(prepared).toEqual({
+      reference,
+      publicUrl: `${site}/purchase/?tab=downloads#help`,
+      frameReturn: `${site}/purchase/?tab=downloads&checkout=${reference}`,
+    });
+    expect(prepareCheckoutReturn(prepared.publicUrl, reference)).toEqual(prepared);
+    const frame = new URL(
+      frameSrc(ownkey, "lazy-blocks", site, prepared.frameReturn, false, true, true),
+    );
+    expect(frame.searchParams.get("purchase_events")).toBe("1");
+    expect(frame.searchParams.get("return")).toBe(prepared.frameReturn);
+  });
+
+  it("drops ambiguous and invalid input without reviving an old history reference", () => {
+    for (const invalid of ["other", `${reference}&checkout=${reference}`]) {
+      expect(prepareCheckoutReturn(`${site}/purchase/?checkout=${invalid}`, reference)).toEqual({
+        reference: null,
+        publicUrl: `${site}/purchase/`,
+        frameReturn: `${site}/purchase/`,
+      });
+    }
+  });
+
+  it("only parses a valid checkout signal from the expected frame and origin", () => {
+    const signal = { type: "ownkey:purchase-completed", reference };
+    expect(
+      readFrameMessage({ origin: ownkey, source: frameWindow, data: signal }, ownkey, frameWindow),
+    ).toEqual({
+      type: "purchase-completed",
+      reference,
+    });
+    for (const message of [
+      { origin: site, source: frameWindow, data: signal },
+      { origin: ownkey, source: otherWindow, data: signal },
+      { origin: ownkey, source: frameWindow, data: { ...signal, reference: "unrelated" } },
+    ]) {
+      expect(readFrameMessage(message, ownkey, frameWindow)).toBeNull();
+    }
   });
 });

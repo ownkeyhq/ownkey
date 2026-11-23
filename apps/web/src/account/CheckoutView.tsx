@@ -14,31 +14,53 @@ const content: Record<State, [string, string]> = {
 export function CheckoutView({
   brand,
   reference,
+  conversionOrigin,
   accountUrl,
   supportUrl,
 }: {
   brand: string;
   reference: string | null;
+  conversionOrigin: string | null;
   accountUrl: string | null;
   supportUrl: string | null;
 }) {
   const [state, setState] = useState<State>(reference === null ? "unavailable" : "checking");
 
+  const [retryUntil, setRetryUntil] = useState<number | null>(null);
   useEffect(() => {
-    if (state !== "checking" || reference === null) return;
+    if (reference === null) return;
     let active = true;
-    api.checkoutStatus(brand, reference).then(
-      (result) => {
-        if (active) setState(result);
-      },
-      () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = retryUntil ?? performance.now() + 30_000;
+
+    async function check(checkout: string) {
+      try {
+        const result = await api.checkoutStatus(brand, checkout, conversionOrigin !== null);
+        if (!active) return;
+        setState(result.state);
+        if (conversionOrigin !== null && result.purchaseCompleted) {
+          window.parent.postMessage(
+            { type: "ownkey:purchase-completed", reference: checkout },
+            conversionOrigin,
+          );
+        } else if (
+          conversionOrigin !== null &&
+          result.state === "processing" &&
+          performance.now() + 2_000 < deadline
+        ) {
+          timer = setTimeout(() => void check(checkout), 2_000);
+        }
+      } catch {
         if (active) setState("failed");
-      },
-    );
+      }
+    }
+
+    void check(reference);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [brand, reference, state]);
+  }, [brand, reference, conversionOrigin, retryUntil]);
 
   const [title, detail] = content[state];
   return (
@@ -59,7 +81,10 @@ export function CheckoutView({
             type="button"
             className="btn"
             aria-disabled={state === "checking"}
-            onClick={() => setState("checking")}
+            onClick={() => {
+              setState("checking");
+              setRetryUntil(performance.now() + 30_000);
+            }}
           >
             Check again
           </button>
