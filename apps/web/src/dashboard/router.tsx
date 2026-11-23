@@ -29,6 +29,7 @@ import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
 import { Imports } from "./screens/settings/imports/index.tsx";
+import { Usage } from "./screens/settings/usage.tsx";
 import { Shell } from "./shell/index.tsx";
 
 type Search = Record<string, unknown>;
@@ -280,6 +281,11 @@ const apiKeysRoute = createRoute({
   validateSearch: drawerSearch,
   component: ApiKeys,
 });
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/usage",
+  component: Usage,
+});
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/signup" });
 const signupConfirmRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -339,6 +345,7 @@ export const router = createRouter({
     connectionsRoute,
     importsRoute,
     apiKeysRoute,
+    usageRoute,
     signupRoute,
     signupConfirmRoute,
   ]),

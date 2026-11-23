@@ -1,5 +1,9 @@
-export function formatBytes(bytes: number) {
+export function formatBytes(bytes: number, base: 1000 | 1024 = 1024) {
   const units = ["B", "KB", "MB", "GB", "TB"] as const;
-  const index = bytes < 1024 ? 0 : Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
-  return `${(bytes / 1024 ** index).toLocaleString("en", { maximumFractionDigits: 1 })} ${units[index]}`;
+  const index = bytes < base ? 0 : units.findLastIndex((_, position) => bytes >= base ** position);
+  return `${(bytes / base ** index).toLocaleString("en", { maximumFractionDigits: 1 })} ${units[index]}`;
+}
+
+export function formatReleaseSize(bytes: number) {
+  return formatBytes(bytes, bytes >= 1_000_000_000 ? 1000 : 1024);
 }
