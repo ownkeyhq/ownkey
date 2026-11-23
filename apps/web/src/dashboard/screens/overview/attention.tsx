@@ -4,6 +4,7 @@ import type { Output } from "../../api.ts";
 import { count, providerName, Section } from "../../kit/index.ts";
 import { rowPress } from "../../kit/table.tsx";
 import type { ActivityConnection } from "../activity/connections.tsx";
+import { lemonLegacyDate } from "../settings/imports/lemon-connection.tsx";
 
 type AttentionResult = Output<"overview.attention">;
 type AttentionItem = {
@@ -28,6 +29,7 @@ const fullDate = new Intl.DateTimeFormat("en-GB", {
 export function attentionItems(
   data: AttentionResult,
   connections: ReadonlyMap<string, ActivityConnection> | undefined,
+  brandId?: string,
 ) {
   const items: AttentionItem[] = [];
   const {
@@ -95,6 +97,21 @@ export function attentionItems(
         link: { to: "/settings/connections" },
       });
     }
+  }
+
+  for (const connection of connections?.values() ?? []) {
+    if (
+      connection.provider !== "lemonsqueezy" ||
+      connection.state !== "active" ||
+      (brandId && connection.brand_id !== brandId)
+    )
+      continue;
+    items.push({
+      id: `legacy-${connection.id}`,
+      text: `${connection.label} needs to be switched to legacy mode by ${lemonLegacyDate}.`,
+      action: "Open connection",
+      link: { to: "/settings/connections", search: { id: connection.id } },
+    });
   }
 
   for (const { id, name } of data.brands_without_checkout) {

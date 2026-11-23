@@ -85,6 +85,7 @@ function fixtures() {
   const paddle = "con_verifypaddle";
   const legacyPaddle = "con_verifyovpaddle";
   const lemon = "con_verifylemon";
+  const omittedFilesStore = "con_verifyomittedfiles";
   const edd = "con_verifyedd";
   rows.push(
     `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(mainBrand)} AND provider = 'lemonsqueezy' AND mode = 'live' AND external_store_id = '1004';`,
@@ -102,6 +103,7 @@ function fixtures() {
     ],
     [paddle, mainBrand, "paddle_classic", "sandbox", "active", "1001", null],
     [lemon, plainBrand, "lemonsqueezy", "live", "legacy", "1002", null],
+    [omittedFilesStore, plainBrand, "lemonsqueezy", "sandbox", "active", "1005", null],
   ]) {
     owned("connections", id, {
       brand_id,
@@ -198,6 +200,22 @@ function fixtures() {
         error: error ?? null,
       },
       started_at,
+    );
+  }
+  for (const part of ["catalog", "customers", "payments", "subscriptions", "licenses"]) {
+    const at = day(-5);
+    owned(
+      "import_runs",
+      `imp_verifyomittedfiles_${part}`,
+      {
+        connection_id: omittedFilesStore,
+        source: "lemonsqueezy",
+        part,
+        status: "done",
+        started_at: at,
+        finished_at: at,
+      },
+      at,
     );
   }
   rows.push(

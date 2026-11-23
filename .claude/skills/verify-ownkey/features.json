@@ -264,7 +264,9 @@
       "route": "/overview",
       "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
       "steps": [
-        { "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]" }
+        {
+          "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
+        }
       ],
       "proof": [
         "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
@@ -297,7 +299,9 @@
       "route": "/overview",
       "url": "^/events\\?status=failed$",
       "steps": [
-        { "wait": "role=heading[name=\"Needs attention\"s]" },
+        {
+          "wait": "role=heading[name=\"Needs attention\"s]"
+        },
         {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
@@ -349,7 +353,8 @@
       "proof": [
         "role=heading[name=/^Imports/]",
         "role=row >> text=\"Paused at Payments\"",
-        "section:has(h2:text-is(\"Lemon Squeezy\")) >> role=row >> text=\"Verification Workshop\""
+        "section:has(h2:text-is(\"Lemon Squeezy\")) >> tr:has-text(\"Paused at Payments\") >> text=\"Verification Workshop\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -372,12 +377,12 @@
         }
       ],
       "proof": [
-        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
+        "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\"",
         "role=dialog >> [role=progressbar][aria-valuenow=\"3\"][aria-valuemax=\"6\"]",
         "role=dialog >> dl >> text=\"1,240 orders, 18 subscription payments\"",
-        "role=dialog >> text=\"starter.zip: no version and no stored file with its sha256\"",
+        "role=dialog >> text=\"Skipped starter.zip. It has no version, and no stored file matches its checksum.\"",
         "role=dialog >> role=heading[name=\"History\"s]",
-        "role=dialog >> tr:has-text(\"Lemon Squeezy could not be reached\") >> text=\"Failed\""
+        "role=dialog >> :is(tr, li):visible:has-text(\"Lemon Squeezy could not be reached\") >> text=\"Failed\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -391,11 +396,19 @@
       "path": "/settings/imports?id=con_verifylemon",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?id=con_verifylemon$",
-      "steps": [],
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Dry run\"s]"
+        }
+      ],
       "proof": [
-        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Continue import\")",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Dry run\")"
+        "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -504,116 +517,27 @@
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "advanced",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -626,12 +550,104 @@
         },
         {
           "shot": "waiting"
+        },
+        {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -654,116 +670,27 @@
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -778,7 +705,7 @@
           "click": "role=dialog >> role=button[name=\"Pause\"s]"
         },
         {
-          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
         },
         {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
@@ -790,16 +717,108 @@
           "reload": true
         },
         {
-          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
         },
         {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -831,62 +850,9 @@
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -898,16 +864,108 @@
           "wait": "role=dialog >> role=alert >> text=\"Something went wrong. Try again.\""
         },
         {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
         },
         {
           "hidden": "role=dialog >> role=alert"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -950,7 +1008,7 @@
           "wait": "role=dialog >> text=\"Start with a dry run. It reads the store and changes nothing.\""
         },
         {
-          "hidden": "role=dialog >> role=button[name=\"Set legacy\"s]"
+          "hidden": "role=dialog >> role=button[name=\"Switch to legacy\"s]"
         }
       ],
       "proof": [
@@ -967,6 +1025,92 @@
       "writes": true
     },
     {
+      "id": "imports-lemon-skipped-files",
+      "title": "Show a completed import with no Files run",
+      "path": "/settings/imports?id=con_verifyomittedfiles",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifyomittedfiles$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Import finished. Files were skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Import finished. Files were skipped.\"",
+        "role=dialog >> dl >> div:has(> dt:text-is(\"Files\")) >> text=\"Skipped\"",
+        "role=dialog >> dl >> div:has(> dt:text-is(\"Files\")) >> text=\"No result\"",
+        "role=dialog >> [role=progressbar][aria-valuenow=\"5\"][aria-valuemax=\"5\"]",
+        "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-support",
+      "title": "Show the deadline to support without a legacy write control",
+      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "role": "support",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Switch to legacy\"s]"
+        }
+      ],
+      "proof": "role=dialog >> role=heading[name=\"Switch this connection to legacy mode\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-owner",
+      "title": "Show the owner action to switch to legacy",
+      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "role": "owner",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Switch this connection to legacy mode\"s]",
+        "role=dialog >> button:enabled:has-text(\"Switch to legacy\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-overview",
+      "title": "Link an active Lemon Squeezy connection from Needs attention",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "proof": "li:has-text(\"Lemon Squeezy · Test · Verification Workshop needs to be switched to legacy mode by Mar 31, 2027.\") >> role=link[name=\"Open connection\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/overview/attention.tsx",
+        "apps/web/src/dashboard/screens/overview/index.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/lemon-connection.tsx"
+      ]
+    },
+    {
       "id": "imports-edd-table",
       "title": "List EDD stores beneath Lemon Squeezy",
       "path": "/settings/imports",
@@ -975,7 +1119,7 @@
       "steps": [],
       "proof": [
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=heading[name=\"Easy Digital Downloads\"s]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=/^Verification Studio for Independent Publishers/"
       ],
       "code": [
@@ -992,7 +1136,7 @@
       "url": "^/settings/imports\\?source=con_verifyedd$",
       "steps": [
         {
-          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"verification-edd\""
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]"
         },
         {
           "reload": true
@@ -1364,7 +1508,11 @@
         },
         {
           "files": "role=dialog >> input[type=file]",
-          "value": [{ "fixture": "edd-envelope" }]
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
         },
         {
           "click": "role=dialog >> role=button[name=\"Upload\"s]"
@@ -1399,7 +1547,7 @@
     },
     {
       "id": "imports-edd-reopen",
-      "title": "Close a paused EDD import and reopen its store to continue",
+      "title": "Reopen a paused EDD import from server history",
       "path": "/settings/imports?source=con_verifyedd",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
@@ -1441,6 +1589,9 @@
         },
         {
           "click": "tr:has-text(\"verification-edd\") >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=/^Open import started/] >> nth=0"
         },
         {
           "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
@@ -1511,12 +1662,16 @@
     },
     {
       "id": "imports-edd-support-job",
-      "title": "Support opens an EDD job link",
+      "title": "Support reads server history from an EDD job link",
       "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_verifyeddexpired\\b).+$",
-      "steps": [],
-      "proof": ["role=dialog >> text=\"Only an owner or admin can open EDD imports\""],
+      "steps": [{ "hidden": "role=dialog >> role=button[name=/^Open import started/]" }],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Server jobs\"s]",
+        "role=dialog >> :text-is(\"Ready\"):visible >> nth=0",
+        "role=dialog >> input[type=file]:disabled"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
         "packages/core/src/ops/imports-edd.ts",
@@ -1532,7 +1687,7 @@
       "url": "^/settings/imports$",
       "steps": [],
       "proof": [
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][title^=\"View only.\"]:has-text(\"Add EDD store\")"
       ],
       "code": [
@@ -1676,7 +1831,10 @@
       "route": "/licenses",
       "url": "^/licenses$",
       "proof": "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
-      "fitViewport": { "width": 320, "selector": ".ok-table" },
+      "fitViewport": {
+        "width": 320,
+        "selector": ".ok-table"
+      },
       "code": [
         ".claude/skills/verify-ownkey/features.json",
         ".claude/skills/verify-ownkey/verify.mjs",
@@ -2164,7 +2322,7 @@
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
         "role=columnheader[name=\"Pre-tax amount\"s]",
-        "role=button[name=\"Buyer 01 Upgrade\"s]",
+        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]",
         "tr:has-text(\"Buyer 01\") >> text=\"Chargeback\""
       ],
       "code": [
@@ -2188,13 +2346,19 @@
           "click": "role=button[name=/^Provider: /]"
         },
         {
-          "click": "role=menuitemradio[name=\"EDD\"s]"
+          "wait": "role=menuitemradio[name=\"Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
         },
         {
-          "hidden": "role=button[name=\"Buyer 01 Upgrade\"s]"
+          "click": "role=menuitemradio[name=\"Easy Digital Downloads\"s]"
+        },
+        {
+          "hidden": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
         }
       ],
-      "proof": ["role=button[name=\"Provider: EDD\"s]", "role=button[name=\"Buyer 01 Renewal\"s]"],
+      "proof": [
+        "role=button[name=\"Provider: Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]",
+        "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
         "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
@@ -2219,12 +2383,12 @@
           "click": "role=menuitemradio[name=\"Last 7 days\"s]"
         },
         {
-          "hidden": "role=button[name=\"Buyer 01 Renewal\"s]"
+          "hidden": "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
         }
       ],
       "proof": [
         "role=button[name=\"Period: Last 7 days\"s]",
-        "role=button[name=\"Buyer 01 Upgrade\"s]"
+        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2345,7 +2509,7 @@
       "url": "^/payments\\?id=pay_verifychargeback$",
       "steps": [
         {
-          "click": "role=button[name=\"Buyer 01 Upgrade\"s]"
+          "click": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
         }
       ],
       "proof": [
@@ -3756,7 +3920,9 @@
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=releases$",
       "steps": [
-        { "click": "role=dialog >> role=button[name=\"2.0.0\"s]" },
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
         {
           "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Remove file…\"s] >> nth=0"
         },
@@ -3768,7 +3934,10 @@
         "role=alertdialog >> role=button[name=\"Cancel\"s]",
         "role=alertdialog >> role=button[name=\"Remove file\"s]"
       ],
-      "fitViewport": { "width": 320, "selector": "[role=alertdialog]" },
+      "fitViewport": {
+        "width": 320,
+        "selector": "[role=alertdialog]"
+      },
       "code": [
         "apps/web/src/dashboard/screens/products/releases.tsx",
         "packages/core/src/ops/releases.ts",
@@ -3784,12 +3953,18 @@
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=releases$",
       "steps": [
-        { "click": "role=dialog >> role=button[name=\"2.0.0\"s]" },
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
         {
           "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Remove file…\"s] >> nth=0"
         },
-        { "click": "role=alertdialog >> role=button[name=\"Cancel\"s]" },
-        { "hidden": "role=alertdialog" }
+        {
+          "click": "role=alertdialog >> role=button[name=\"Cancel\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        }
       ],
       "proof": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Copy 1-hour link\"s] >> nth=0",
       "code": [
@@ -3857,7 +4032,7 @@
       "url": "^/events$",
       "steps": [],
       "proof": [
-        "main >> role=table >> tr:has-text(\"order.paid\"):not(:has-text(\"Processed\"))",
+        "main >> role=table >> tr:has-text(\"order.paid\"):not(:has-text(\"Processed\")) >> svg[viewBox=\"0 0 1510 1510\"][aria-hidden=\"true\"]:visible",
         "main >> role=table >> tr:has-text(\"subscription_updated\") >> text=\"Failed\""
       ],
       "code": [
@@ -4481,7 +4656,7 @@
       "steps": [],
       "proof": [
         "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
-        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Lemon Squeezy\") >> text=/^Legacy, closes/"
+        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=\"Lemon Squeezy\"s] >> svg[aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -4559,6 +4734,97 @@
         "packages/core/src/ops/connections.ts"
       ],
       "role": "support",
+      "seller": "full"
+    },
+    {
+      "id": "brand-logo-owner",
+      "title": "Upload and remove a brand logo from its light and dark previews",
+      "path": "/settings/brands?id=brd_verifyworkshop",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=\"file\"]",
+          "value": [
+            {
+              "name": "logo.png",
+              "fixture": "brand-logo"
+            }
+          ]
+        },
+        {
+          "wait": "role=dialog >> dd img[src*=\"/brand-logos/\"] >> nth=1"
+        },
+        {
+          "shot": "uploaded"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Remove\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Remove logo\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Upload logo\"s]",
+        "role=dialog >> text=\"Light\"",
+        "role=dialog >> text=\"Dark\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brand-logo-field.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "apps/worker/src/web.ts",
+        "packages/core/src/brands/**",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "writes": true,
+      "seller": "full",
+      "role": "owner"
+    },
+    {
+      "id": "brand-logo-support",
+      "title": "Support sees the logo previews and disabled write actions",
+      "path": "/settings/brands?id=brd_verifystudio",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Replace\")",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Remove\")",
+        "role=dialog >> text=\"Light\"",
+        "role=dialog >> text=\"Dark\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brand-logo-field.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full",
+      "role": "support"
+    },
+    {
+      "id": "products-brand-groups",
+      "title": "All brands groups products under their brand",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [],
+      "proof": [
+        "role=rowheader[name=/Verification Studio for/i]",
+        "role=rowheader[name=/Verification Workshop/i]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/index.tsx",
+        "apps/web/src/dashboard/kit/table.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "packages/core/src/ops/products.ts"
+      ],
       "seller": "full"
     },
     {
@@ -5413,7 +5679,8 @@
         "role=dialog[name=/^Buyer 01\\.?$/] >> :text-is(\"USD 122.80\"):visible",
         "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"−USD 2.00\"",
         "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"••••\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"EDD\""
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"EDD\"",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> role=cell[name=/^Easy Digital Downloads/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5910,6 +6177,9 @@
       "url": "^/events\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bstatus=failed\\b)(?!.*\\bconnection=).+$",
       "steps": [
         { "wait": "main .ok-table tbody tr" },
+        {
+          "wait": "role=button[name=/^Connection: Paddle Classic · Test · Verification Studio/] >> svg:has(path[d^=\"M2.363 7.904\"])[aria-hidden=\"true\"]"
+        },
         { "maxWidth": 759, "click": "role=button[name=\"Menu\"s]" },
         { "click": "role=button[name=/^Brand: Verification Studio/]" },
         { "click": "role=menuitemradio[name=\"Verification Workshop\"s]" },

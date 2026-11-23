@@ -149,6 +149,13 @@ Imports do not go through the date rule. For each imported license the importer 
 
 A payment that already exists by `(connection_id, external_payment_id)` never adds a period, so a webhook for a payment the import already saw changes nothing.
 
+The first Lemon Squeezy import claims the store number for that seller across live and sandbox
+connections. Further imports can resume or rerun through that connection. Import status marks
+Files as skipped when the import deliberately selected all five record and catalog parts without
+Files, including older imports with those five parts complete and no Files run. A run reports
+whether its current part advanced, needs a provider wait, or stalled. The seller dashboard stops
+after a stall and lets the seller continue.
+
 An EDD cutover can set a verified inclusive payment coverage timestamp on the imported period. Paddle Classic and the shared ledger use that timestamp as the payment cutoff, with the period's original `created_at` as the fallback for imports without explicit coverage.
 
 A seller admin can record a verified Paddle Classic refund or confirmed chargeback against an existing live EDD payment with `connections.importPaddleClassicAdjustment`. The provider report type, adjustment ID and order ID come from independent provider evidence. The payment must belong to an existing buyer and may cover multiple licenses. The recorded pre-tax amount uses the payment currency and falls on or after the payment date and on or before its import date. Exact retries return the existing adjustment. Conflicting evidence, live refunds on the same payment, and amounts above the remaining historical balance are rejected.

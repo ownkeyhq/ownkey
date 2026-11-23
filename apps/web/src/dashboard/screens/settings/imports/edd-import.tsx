@@ -16,6 +16,7 @@ import {
 import { handleError, queryClient, useOp, useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { formatBytes } from "../../products/format-bytes.ts";
+import { EddHistory, eddHistoryKey } from "./edd-history.tsx";
 import { EddCounts, EddPreflight, EddTimeLeft } from "./edd-report.tsx";
 import { importError } from "./import-error.ts";
 
@@ -48,7 +49,7 @@ export function EddImport({
   source,
   slug,
   brand,
-  job,
+  job: requestedJob,
   onClose,
   setJob,
 }: {
@@ -60,12 +61,17 @@ export function EddImport({
   setJob: (job?: string) => Promise<void>;
 }) {
   const { canWrite } = useContext(RoleContext);
+  const job = canWrite ? requestedJob : undefined;
   const status = useOp(...statusKey(job ?? ""), { enabled: Boolean(job) });
   const receipt = job ? status.data : undefined;
   const plan = useOp(
     "imports.edd.plan",
     { job: job ?? "" },
-    { enabled: receipt?.status === "ready", retry: false, refetchOnWindowFocus: false },
+    {
+      enabled: receipt?.status === "ready" && status.isSuccess && !status.isFetching,
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
   );
   const reserve = useOpMutation("imports.edd.reserve", { invalidates: [] });
   const advance = useOpMutation("imports.edd.run", { invalidates: [] });
@@ -76,6 +82,8 @@ export function EddImport({
   const [attempted, setAttempted] = useState<string>();
   const [blocked, setBlocked] = useState<string>();
   const active = useRef<Attempt>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const details = useRef<HTMLElement>(null);
   useEffect(() => () => active.current?.controller.abort(), []);
   useEffect(() => {
     const attempt = active.current;
@@ -90,11 +98,17 @@ export function EddImport({
     active.current?.controller.abort();
   }
 
-  function startNew() {
-    stop();
+  function selectJob(next?: string) {
+    if (action.busy || !canWrite || next === job) return;
     setFile(undefined);
+    if (fileInput.current) fileInput.current.value = "";
     action.setError(null);
-    void setJob();
+    details.current?.focus();
+    void setJob(next);
+  }
+
+  function refreshHistory() {
+    void queryClient.invalidateQueries({ queryKey: eddHistoryKey(source) });
   }
 
   async function uploadFile() {
@@ -131,12 +145,21 @@ export function EddImport({
         throw new Error(refusalMessage(error));
       } finally {
         active.current = null;
+        refreshHistory();
       }
     });
   }
 
   async function runImport() {
-    if (!job || !canWrite) return;
+    if (
+      !job ||
+      !canWrite ||
+      status.isFetching ||
+      !status.isSuccess ||
+      plan.isFetching ||
+      !plan.isSuccess
+    )
+      return;
     await action.run(async () => {
       const controller = new AbortController();
       active.current = { controller, job };
@@ -155,6 +178,7 @@ export function EddImport({
       } finally {
         active.current = null;
         setLoop(undefined);
+        refreshHistory();
       }
     });
   }
@@ -165,16 +189,23 @@ export function EddImport({
   }
 
   const newImportButton = (variant: "primary" | "secondary" = "secondary") => (
-    <Button variant={variant} onClick={startNew}>
+    <WriteButton variant={variant} onClick={() => selectJob()}>
       Start a new import
-    </Button>
+    </WriteButton>
   );
   let body: ReactNode;
   let buttons: ReactNode;
   let error = action.error;
 
-  if (job && !receipt) {
-    if (status.error instanceof ApiError && status.error.status === 404) {
+  const checkingReadyJob = status.isFetching && receipt?.status === "ready";
+  if (job && (!receipt || (!action.busy && (status.isError || checkingReadyJob)))) {
+    if (status.isFetching) {
+      body = (
+        <p className="text-muted" role="status">
+          Checking import…
+        </p>
+      );
+    } else if (status.error instanceof ApiError && status.error.status === 404) {
       body = <Empty title="This import was not found" action={newImportButton("primary")} />;
     } else if (status.error instanceof ApiError && status.error.status === 403) {
       body = <Empty title="Only an owner or admin can open EDD imports" />;
@@ -199,6 +230,7 @@ export function EddImport({
           {(attrs) => (
             <Input
               {...attrs}
+              ref={fileInput}
               type="file"
               accept=".json,application/json"
               disabled={action.busy || !canWrite}
@@ -219,7 +251,7 @@ export function EddImport({
           variant="primary"
           busy={action.busy}
           busyLabel="Uploading…"
-          disabled={!file || oversized}
+          disabled={!file || oversized || status.isFetching}
           onClick={() => void uploadFile()}
         >
           {error ? "Try again" : "Upload"}
@@ -304,9 +336,9 @@ export function EddImport({
     );
     if (plan.error) error ??= refusalMessage(plan.error);
     buttons =
-      blocked === job || (plan.error && !plan.data && permanent(plan.error)) ? (
+      blocked === job || (plan.error && permanent(plan.error)) ? (
         newImportButton()
-      ) : plan.error && !plan.data ? (
+      ) : plan.isFetching ? null : plan.error ? (
         <>
           {newImportButton()}
           <Button variant="primary" onClick={() => void plan.refetch()}>
@@ -344,11 +376,24 @@ export function EddImport({
         )
       }
     >
-      <div className="grid gap-4 [&>.ok-section]:mt-0">
-        {body}
-        {receipt && (receipt.status === "uploading" || receipt.status === "ready") && (
-          <EddTimeLeft key={receipt.id} expiresAt={receipt.expiresAt} refresh={refresh} />
-        )}
+      <div className="grid min-w-0 gap-6 [&>.ok-section]:mt-0">
+        <section
+          ref={details}
+          tabIndex={-1}
+          aria-label="Import details"
+          className="grid gap-4 [&>.ok-section]:mt-0"
+        >
+          {body}
+          {receipt && (receipt.status === "uploading" || receipt.status === "ready") && (
+            <EddTimeLeft key={receipt.id} expiresAt={receipt.expiresAt} refresh={refresh} />
+          )}
+        </section>
+        <EddHistory
+          source={source}
+          selected={job}
+          busy={action.busy}
+          onOpen={canWrite ? selectJob : undefined}
+        />
       </div>
     </Drawer>
   );

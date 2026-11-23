@@ -190,6 +190,16 @@ async function applySteps(page, steps, file) {
     else if (step.files) {
       const files = step.value.map(({ name, size, fill = 0, fixture }) => {
         if (fixture === "edd-envelope") return eddEnvelope();
+        if (fixture === "brand-logo") {
+          return {
+            name,
+            mimeType: "image/png",
+            buffer: Buffer.from(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgcPgPAAGDAUDj26nXAAAAAElFTkSuQmCC",
+              "base64",
+            ),
+          };
+        }
         return {
           name,
           mimeType: name.endsWith(".json") ? "application/json" : "application/zip",

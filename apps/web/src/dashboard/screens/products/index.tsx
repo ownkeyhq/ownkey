@@ -1,6 +1,9 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { Empty, Page, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import type { Output } from "../../api.ts";
+import { BrandLabel } from "../../kit/brand-logo.tsx";
+import { count, Empty, Page, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import type { TableRow } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -24,6 +27,61 @@ export function Products() {
   for (const { product_id } of plans.data?.plans ?? []) {
     planCounts.set(product_id, (planCounts.get(product_id) ?? 0) + 1);
   }
+  function productRow(product: Output<"products.list">["products"][number]): TableRow {
+    return {
+      key: product.id,
+      onOpen: () =>
+        void navigate({
+          search: (previous) => ({ ...previous, id: product.id, tab: undefined }),
+        }),
+      cells: [
+        <>
+          <Truncate>{product.name}</Truncate>
+          <span className="text-[13px] font-normal text-muted">
+            <Truncate>{product.slug}</Truncate>
+          </span>
+        </>,
+        plans.data ? (planCounts.get(product.id) ?? 0) : "—",
+      ],
+    };
+  }
+
+  const rowsByBrand = new Map<string, TableRow[]>();
+  const productRows = (list.data?.products ?? []).map((product) => {
+    const row = productRow(product);
+    const rows = rowsByBrand.get(product.brand_id);
+    if (rows) rows.push(row);
+    else rowsByBrand.set(product.brand_id, [row]);
+    return row;
+  });
+  const tableRows =
+    !selected &&
+    allBrands &&
+    allBrands.length > 1 &&
+    [...rowsByBrand.keys()].every((id) => allBrands.some((brand) => brand.id === id))
+      ? {
+          groups: allBrands
+            .toSorted((left, right) => left.name.localeCompare(right.name))
+            .flatMap((brand) => {
+              const rows = rowsByBrand.get(brand.id);
+              if (!rows) return [];
+              return [
+                {
+                  key: brand.id,
+                  rows,
+                  label: (
+                    <span className="flex items-center gap-2">
+                      <BrandLabel brand={brand} />
+                      <span className="shrink-0 text-[13px] font-normal text-muted">
+                        {count(rows.length, "product")}
+                      </span>
+                    </span>
+                  ),
+                },
+              ];
+            }),
+        }
+      : { rows: productRows };
   return (
     <Page
       title="Products"
@@ -83,22 +141,7 @@ export function Products() {
               { key: "name", label: "Name", wide: true },
               { key: "plans", label: "Plans", className: "w-[1%] text-right tabular-nums" },
             ]}
-            rows={list.data.products.map((product) => ({
-              key: product.id,
-              onOpen: () =>
-                void navigate({
-                  search: (previous) => ({ ...previous, id: product.id, tab: undefined }),
-                }),
-              cells: [
-                <>
-                  <Truncate>{product.name}</Truncate>
-                  <span className="text-[13px] font-normal text-muted">
-                    <Truncate>{product.slug}</Truncate>
-                  </span>
-                </>,
-                plans.data ? (planCounts.get(product.id) ?? 0) : "—",
-              ],
-            }))}
+            {...tableRows}
           />
         </div>
       )}

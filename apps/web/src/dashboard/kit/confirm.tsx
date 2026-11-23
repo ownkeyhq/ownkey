@@ -23,6 +23,8 @@ export function Confirm({
   confirm,
   busyLabel,
   trigger,
+  variant = "primary",
+  fallbackFocus,
   open: controlledOpen,
   onOpenChange,
   onConfirm,
@@ -32,6 +34,8 @@ export function Confirm({
   confirm: string;
   busyLabel?: ReactNode;
   trigger?: ReactElement;
+  variant?: "primary" | "danger";
+  fallbackFocus?: () => HTMLElement | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onConfirm: () => Promise<unknown>;
@@ -93,9 +97,10 @@ export function Confirm({
             document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }}
         onCloseAutoFocus={(event) => {
-          if (!opener.current?.isConnected) return;
+          const target = opener.current?.isConnected ? opener.current : fallbackFocus?.();
+          if (!target) return;
           event.preventDefault();
-          opener.current.focus({ preventScroll: true });
+          target.focus({ preventScroll: true });
         }}
       >
         <header className="flex items-start justify-between gap-4 pt-5 pr-4 pl-6 max-[760px]:px-4">
@@ -121,7 +126,7 @@ export function Confirm({
             <AlertDialogCancel asChild>
               <Button disabled={busy}>Cancel</Button>
             </AlertDialogCancel>
-            <WriteButton variant="primary" busy={busy} busyLabel={busyLabel} onClick={submit}>
+            <WriteButton variant={variant} busy={busy} busyLabel={busyLabel} onClick={submit}>
               {confirm}
             </WriteButton>
           </div>

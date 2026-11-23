@@ -2,7 +2,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
-import { Page, providerName, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
@@ -40,7 +40,9 @@ export function Overview() {
           connection,
         ]),
       ));
-  const items = attention.data ? attentionItems(attention.data, labeledConnections) : undefined;
+  const items = attention.data
+    ? attentionItems(attention.data, labeledConnections, selected?.id)
+    : undefined;
   const notice = items ? attentionNotice(items.length) : undefined;
 
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
@@ -70,7 +72,7 @@ export function Overview() {
             label="Provider"
             options={[
               { value: "all", label: "All" },
-              ...providers.map((value) => ({ value, label: providerName(value) })),
+              ...providers.map((value) => providerFilterOption(value)),
             ]}
             value={provider ?? "all"}
             onChange={(value) =>

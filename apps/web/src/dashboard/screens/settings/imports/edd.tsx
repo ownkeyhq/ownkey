@@ -8,6 +8,8 @@ import {
   Empty,
   Field,
   Input,
+  ProviderLabel,
+  providerName,
   RoleContext,
   Section,
   Select,
@@ -23,23 +25,6 @@ import { importError } from "./import-error.ts";
 
 type Brand = Output<"brands.list">["brands"][number];
 
-const jobKey = (source: string) => `ownkey.edd-job.${source}`;
-
-function rememberedJob(source: string) {
-  try {
-    return localStorage.getItem(jobKey(source)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function rememberJob(source: string, job: string | undefined) {
-  try {
-    if (job) localStorage.setItem(jobKey(source), job);
-    else localStorage.removeItem(jobKey(source));
-  } catch {}
-}
-
 export function EddStores({
   brands,
   sidebarBrand,
@@ -50,7 +35,6 @@ export function EddStores({
   const { id, source, job } = useSearch({ from: "/settings/imports" });
   const navigate = useNavigate({ from: "/settings/imports" });
   const [adding, setAdding] = useState(false);
-  const { canWrite } = useContext(RoleContext);
   const { data, error, refetch } = useOp("imports.edd.listSources", {});
   const stores = data?.sources.filter(({ brand_id }) => !sidebarBrand || brand_id === sidebarBrand);
   const selected = data?.sources.find((store) => store.id === source);
@@ -65,7 +49,7 @@ export function EddStores({
         ...previous,
         id: undefined,
         source: next,
-        job: next && canWrite ? rememberedJob(next) : undefined,
+        job: undefined,
       }),
     });
   }
@@ -85,7 +69,7 @@ export function EddStores({
 
   return (
     <>
-      <Section title="Easy Digital Downloads" aside={defaultBrand && add("sm")}>
+      <Section title={providerName("edd", "full")} aside={defaultBrand && add("sm")}>
         {!stores ? (
           loading
         ) : stores.length ? (
@@ -97,9 +81,9 @@ export function EddStores({
               onOpen: () => open(store.id),
               cells: [
                 <div key="store">
-                  <Truncate>{store.slug}</Truncate>
+                  <ProviderLabel provider="edd" suffix={` · ${store.slug}`} />
                   {!sidebarBrand && (
-                    <span className="block text-[13px] font-normal text-muted">
+                    <span className="block pl-[22px] text-[13px] font-normal text-muted">
                       <Truncate>
                         {brands.find((brand) => brand.id === store.brand_id)?.name}
                       </Truncate>
@@ -139,14 +123,13 @@ export function EddStores({
           brand={brands.find((brand) => brand.id === selected.brand_id)?.name ?? "—"}
           job={job}
           onClose={open}
-          setJob={(next) => {
-            if (next || rememberedJob(selected.id) === job) rememberJob(selected.id, next);
-            return navigate({
+          setJob={(next) =>
+            navigate({
               replace: true,
               search: (previous) =>
                 previous.source === selected.id ? { ...previous, job: next } : previous,
-            });
-          }}
+            })
+          }
         />
       ) : !id && source ? (
         <Drawer key={source} title="Import from EDD" onClose={() => open()}>

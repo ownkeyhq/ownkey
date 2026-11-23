@@ -29,7 +29,7 @@ import {
   planNameOf,
   sellableVariants,
 } from "./catalog";
-import type { LemonSqueezy } from "./client";
+import { type LemonSqueezy, LemonSqueezyRateLimited, LemonSqueezyUnreachable } from "./client";
 
 export const parts = [
   "catalog",
@@ -56,6 +56,11 @@ export interface Report {
   unmapped: { ls_product_id: string; name: string; candidates: string[] }[];
   unplaced: { ls_file_id: string; name: string; reason: string }[];
   failed: { ls_file_id: string; name: string; error: string }[];
+  selected_parts?: Part[];
+  pending?: true;
+  stalled?: true;
+  last_progress_at?: string;
+  failure?: "unauthorized" | "provider" | "internal";
   notes?: { resource: string; id: string; reason: string }[];
   rate_limited?: {
     at: string;
@@ -72,9 +77,10 @@ export interface Session {
   map: Record<string, string>;
   deadline: number;
   waitSeconds: number | null;
+  advanced: boolean;
 }
 
-function emptyReport(): Report {
+export function emptyReport(): Report {
   return { unmapped: [], unplaced: [], failed: [] };
 }
 
@@ -324,23 +330,15 @@ export async function planFiles(s: Session) {
   };
 }
 
-class RateLimited extends Error {
-  constructor(readonly headers: Headers) {
-    super("Lemon Squeezy rate-limited the download");
-  }
-
-  seconds(): number {
-    const header = this.headers.get("retry-after");
-    const after = header === null ? Number.NaN : Number(header);
-    return Number.isFinite(after) && after >= 0 ? Math.min(Math.ceil(after), 3600) : 60;
-  }
-}
-
-function limitedBy(current: RateLimited | null, next: RateLimited): RateLimited {
+function limitedBy(current: LemonSqueezyRateLimited | null, next: LemonSqueezyRateLimited) {
   return current === null || next.seconds() < current.seconds() ? next : current;
 }
 
-function pause(s: Session, report: Report, limited: RateLimited): false {
+export function waitForLemonSqueezy(
+  s: Session,
+  report: Report,
+  limited: LemonSqueezyRateLimited,
+): false {
   s.waitSeconds = limited.seconds();
   report.rate_limited = {
     at: s.ctx.now().toISOString(),
@@ -359,10 +357,14 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
   let url = file.downloadUrl;
   let res: Response;
   for (let hop = 0; ; hop++) {
-    res = await s.ctx.fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent } });
+    res = await s.ctx
+      .fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent } })
+      .catch(() => {
+        throw new LemonSqueezyUnreachable();
+      });
     if (res.status === 429) {
       await res.body?.cancel();
-      throw new RateLimited(res.headers);
+      throw new LemonSqueezyRateLimited(res.headers, "Lemon Squeezy rate-limited the download");
     }
     const location = res.headers.get("location");
     if (res.status < 300 || res.status > 399 || location === null) break;
@@ -380,7 +382,10 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
       `download answered ${res.status} from ${new URL(url).host}${why.length ? ` (${why.join(", ")})` : ""}`,
     );
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const data = await res.arrayBuffer().catch(() => {
+    throw new LemonSqueezyUnreachable();
+  });
+  const bytes = new Uint8Array(data);
   if (bytes.length !== file.size)
     throw new Error(`downloaded ${bytes.length} bytes, expected ${file.size}`);
   return bytes;
@@ -559,7 +564,7 @@ async function importGroup(
   group: PendingFile[],
   counts: Counts,
   planNames: Map<string, string>,
-): Promise<RateLimited | null> {
+): Promise<LemonSqueezyRateLimited | null> {
   const first = group[0] as PendingFile;
   const version = first.version as string;
   const downloaded: { file: PendingFile; sha256: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
@@ -569,7 +574,7 @@ async function importGroup(
     try {
       bytes = await download(s, file);
     } catch (error) {
-      if (!(error instanceof RateLimited)) throw error;
+      if (!(error instanceof LemonSqueezyRateLimited)) throw error;
       return error;
     }
     const digest = await sha256(bytes);
@@ -690,9 +695,10 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
       (a[0]?.productId ?? "").localeCompare(b[0]?.productId ?? "") ||
       compareVersions(a[0]?.version ?? "0", b[0]?.version ?? "0"),
   );
-  let limited: RateLimited | null = null;
+  let limited: LemonSqueezyRateLimited | null = null;
   for (const group of ordered) {
-    if (Date.now() > s.deadline) return limited === null ? false : pause(s, report, limited);
+    if (Date.now() > s.deadline)
+      return limited === null ? false : waitForLemonSqueezy(s, report, limited);
     try {
       const groupLimited = await importGroup(s, group, counts, planNames);
       if (groupLimited) limited = limitedBy(limited, groupLimited);
@@ -712,13 +718,13 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
       bump(counts, "files_failed", group.length);
     }
   }
-  if (limited !== null) return pause(s, report, limited);
+  if (limited !== null) return waitForLemonSqueezy(s, report, limited);
   for (const file of pending.filter((f) => f.version === null)) {
     if (Date.now() > s.deadline) return false;
     try {
       await placeUnversioned(s, file, counts, report);
     } catch (error) {
-      if (error instanceof RateLimited) {
+      if (error instanceof LemonSqueezyRateLimited) {
         limited = limitedBy(limited, error);
         continue;
       }
@@ -727,10 +733,10 @@ export async function runFiles(s: Session, counts: Counts, report: Report): Prom
       bump(counts, "files_failed");
     }
   }
-  return limited === null ? true : pause(s, report, limited);
+  return limited === null ? true : waitForLemonSqueezy(s, report, limited);
 }
 
-export async function openRun(s: Session, part: Part) {
+export async function openRun(s: Session, part: Part, selected: Part[]) {
   const [running] = await s.ctx.db
     .select()
     .from(importRuns)
@@ -753,7 +759,7 @@ export async function openRun(s: Session, part: Part) {
     part,
     status: "running",
     startedAt: at,
-    report: emptyReport(),
+    report: { ...emptyReport(), selected_parts: selected, pending: true },
   });
   const [row] = await s.ctx.db.select().from(importRuns).where(eq(importRuns.id, id));
   if (!row) throw new Error("import run vanished after insert");

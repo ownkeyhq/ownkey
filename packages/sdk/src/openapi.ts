@@ -75,6 +75,24 @@ export interface paths {
         patch: operations["brands.update"];
         trace?: never;
     };
+    "/v1/brands/{brand}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a PNG, JPEG or WebP logo, up to 1 MB, if the brand still has the supplied updated_at. */
+        put: operations["brands.uploadLogo"];
+        post?: never;
+        /** Remove the current brand logo if the brand still has the supplied updated_at. */
+        delete: operations["brands.removeLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand}/checkout-connection": {
         parameters: {
             query?: never;
@@ -654,6 +672,23 @@ export interface paths {
         put?: never;
         /** Register an EDD import source for a brand by its stable seller-chosen slug. */
         post: operations["imports.edd.registerSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/edd/sources/{source}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the saved EDD import jobs for a source, newest first. */
+        get: operations["imports.edd.listJobs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2006,6 +2041,118 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        slug: string;
+                        name: string;
+                        domain: string | null;
+                        account_url: string | null;
+                        from_email: string | null;
+                        from_name: string | null;
+                        logo_url: string | null;
+                        colors: {
+                            [key: string]: string;
+                        } | null;
+                        embed_origins: string[];
+                        checkout_connection_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "brands.uploadLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                brand: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        slug: string;
+                        name: string;
+                        domain: string | null;
+                        account_url: string | null;
+                        from_email: string | null;
+                        from_name: string | null;
+                        logo_url: string | null;
+                        colors: {
+                            [key: string]: string;
+                        } | null;
+                        embed_origins: string[];
+                        checkout_connection_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "brands.removeLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                brand: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -4322,6 +4469,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         done: boolean;
+                        /**
+                         * @description whether to continue, wait for the provider, or stop because the part did not advance
+                         * @enum {string}
+                         */
+                        progress: "done" | "advanced" | "waiting" | "stalled";
                         /** @description when set, the provider asked to wait this long before the next call */
                         wait_seconds: number | null;
                         runs: {
@@ -4386,6 +4538,27 @@ export interface operations {
                             error: string | null;
                             started_at: string;
                             finished_at: string | null;
+                        }[];
+                        phases?: {
+                            /** @enum {string} */
+                            part: "catalog" | "files" | "customers" | "payments" | "subscriptions" | "licenses";
+                            /** @enum {string} */
+                            status: "done" | "skipped" | "not_selected" | "not_started" | "paused" | "stalled" | "failed";
+                            run: {
+                                id: string;
+                                connection_id: string;
+                                part: string;
+                                status: string;
+                                counts: {
+                                    [key: string]: number;
+                                };
+                                report: unknown;
+                                error: string | null;
+                                started_at: string;
+                                finished_at: string | null;
+                            } | null;
+                            last_progress_at: string | null;
+                            failure: ("unauthorized" | "provider" | "internal") | null;
                         }[];
                     };
                 };
@@ -4479,6 +4652,57 @@ export interface operations {
                         /** @description brand id */
                         brand_id: string;
                         slug: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "imports.edd.listJobs": {
+        parameters: {
+            query?: {
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobs: {
+                            id: string;
+                            /** @enum {string} */
+                            status: "uploading" | "ready" | "done" | "expired";
+                            counts: {
+                                [key: string]: number;
+                            };
+                            /** Format: date-time */
+                            startedAt: string;
+                            finishedAt: string | null;
+                        }[];
                     };
                 };
             };
