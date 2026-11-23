@@ -208,11 +208,15 @@ describe("operational alert job", () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       if (failure === "schedule") {
         vi.spyOn(env.D1_BACKUP_WORKFLOW, "createBatch").mockRejectedValue(new Error(privateData));
+        vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockResolvedValue({
+          status: async () => ({ status: "complete" }),
+        } as WorkflowInstance);
         await expect(
           worker.scheduled({ cron: backupCron, scheduledTime: planned, noRetry() {} }, testEnv),
         ).rejects.toThrow("D1 backup scheduling failed");
-        await run(testEnv, Date.now() + minute);
-        await run(testEnv, Date.now() + 61 * minute);
+        const firstCheck = Date.now() + minute;
+        await run(testEnv, firstCheck);
+        await run(testEnv, firstCheck + 60 * minute);
       } else {
         const status = vi
           .fn<WorkflowInstance["status"]>()
