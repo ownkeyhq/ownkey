@@ -26,13 +26,16 @@ export function Usage() {
 
   return (
     <Page title="Usage" rest="Release storage across all brands.">
-      {usage.data ? (
+      {usage.error ? (
+        <LoadFailure
+          error={usage.error}
+          retry={() => void usage.refetch({ cancelRefetch: false })}
+        />
+      ) : usage.data ? (
         <>
           <AccountStorage usage={usage.data} />
           <ProductStorage usage={usage.data.products} />
         </>
-      ) : usage.error ? (
-        <LoadFailure error={usage.error} retry={() => void usage.refetch()} />
       ) : (
         <p role="status" className="text-muted">
           Loading storage usage…
@@ -89,6 +92,11 @@ function ProductStorage({ usage }: { usage: StorageUsage["products"] }) {
           text="Files and uploads appear here when you add them to a release."
           action={<Link to="/products">View products</Link>}
         />
+      ) : products.error ? (
+        <LoadFailure
+          error={products.error}
+          retry={() => void products.refetch({ cancelRefetch: false })}
+        />
       ) : products.data ? (
         <Table
           head={[
@@ -105,8 +113,6 @@ function ProductStorage({ usage }: { usage: StorageUsage["products"] }) {
             ],
           }))}
         />
-      ) : products.error ? (
-        <LoadFailure error={products.error} retry={() => void products.refetch()} />
       ) : (
         <p role="status" className="text-muted">
           Loading products…
