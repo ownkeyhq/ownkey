@@ -3,7 +3,7 @@ import { z } from "zod";
 import { importRuns } from "../db/schema";
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
-import { LemonSqueezyRateLimited } from "../providers/lemonsqueezy/client";
+import { LemonSqueezyRateLimited, LemonSqueezyUnreachable } from "../providers/lemonsqueezy/client";
 import {
   type Counts,
   closeRun,
@@ -325,6 +325,7 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
   // A rerun opens a run for every requested part at once, so the calls that continue it
   // find them running instead of the previous runs done.
   if (rerun) for (const p of wanted) await openRun(s, p, wanted);
+  let completedPart = false;
   for (const p of wanted) {
     const [last] = await ctx.db
       .select()
@@ -335,6 +336,9 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
     if (last?.status === "done" && !rerun) {
       runs.push(toRun(last));
       continue;
+    }
+    if (completedPart && Date.now() > s.deadline) {
+      return { done: false, progress: "advanced", wait_seconds: null, runs } as const;
     }
     const run = await openRun(s, p, wanted);
     const counts: Counts = { ...run.counts };
@@ -356,7 +360,11 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
     let finished: boolean;
     try {
       finished = await runPart(s, counts, report, run);
-    } catch (error) {
+    } catch (cause) {
+      const error =
+        cause instanceof LemonSqueezyUnreachable
+          ? new Refusal("provider_error", cause.message, 502)
+          : cause;
       if (error instanceof LemonSqueezyRateLimited) {
         finished = waitForLemonSqueezy(s, report, error);
       } else {
@@ -386,6 +394,7 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
     const [row] = await ctx.db.select().from(importRuns).where(eq(importRuns.id, run.id));
     if (row) runs.push(toRun(row));
     if (!finished) return { done: false, progress, wait_seconds: s.waitSeconds, runs } as const;
+    completedPart = true;
   }
   return { done: true, progress: "done", wait_seconds: null, runs } as const;
 }

@@ -64,23 +64,23 @@ export function orderRuns(runs: readonly ImportRun[]) {
 
 export function importProgress(phases: readonly ImportPhase[]) {
   const rows = phases.map((phase) => ({ ...phase, label: partLabel(phase.part) }));
-  const selected = rows.filter(({ status }) => status !== "not_selected" && status !== "skipped");
-  const failed = selected.find(({ status }) => status === "failed");
-  const stalled = selected.find(({ status }) => status === "stalled");
-  const next = failed ?? stalled ?? selected.find(({ status }) => status !== "done");
+  const included = rows.filter(({ status }) => status !== "skipped");
+  const failed = included.find(({ status }) => status === "failed");
+  const stalled = included.find(({ status }) => status === "stalled");
+  const next = failed ?? stalled ?? included.find(({ status }) => status !== "done");
   return {
     rows,
-    selected,
+    included,
     next,
     failed,
     stalled,
     finishedAt: !next
-      ? selected
+      ? included
           .flatMap(({ run }) => run?.finished_at ?? [])
           .sort()
           .at(-1)
       : undefined,
-    done: selected.filter(({ status }) => status === "done").length,
+    done: included.filter(({ status }) => status === "done").length,
     filesSkipped: rows.find(({ part }) => part === "files")?.status === "skipped",
   };
 }

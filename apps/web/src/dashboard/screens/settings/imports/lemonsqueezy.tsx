@@ -70,7 +70,7 @@ export function LemonSqueezyImport({
   async function dryRun() {
     const result = await action.run(async () => {
       try {
-        const parts = progress.selected.map(({ part }) => part);
+        const parts = progress.included.map(({ part }) => part);
         return await plan.mutateAsync({ connection: id, ...(parts.length && { parts }) });
       } catch (error) {
         throw importError(error);
@@ -85,7 +85,7 @@ export function LemonSqueezyImport({
       controller.current = active;
       setAttempted(true);
       let rerun = progress.failed?.run?.status === "done";
-      const parts = progress.selected.map(({ part }) => part);
+      const parts = progress.included.map(({ part }) => part);
       try {
         await driveLemonImport(
           active.signal,

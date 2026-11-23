@@ -26,6 +26,8 @@ const subscriptionLinkResponse = z.object({
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 
+export class LemonSqueezyUnreachable extends Error {}
+
 export class LemonSqueezyRateLimited extends Refusal {
   constructor(
     readonly headers: Headers,
@@ -57,6 +59,8 @@ export class LemonSqueezy {
           Authorization: `Bearer ${this.apiKey}`,
           Accept: "application/vnd.api+json",
         },
+      }).catch(() => {
+        throw new LemonSqueezyUnreachable("Lemon Squeezy could not be reached");
       });
       if (res.ok) return (await res.json()) as T;
       await res.body?.cancel();

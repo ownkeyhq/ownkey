@@ -81,8 +81,8 @@ export function ProgressRows({
   progress: ReturnType<typeof importProgress>;
   looping: boolean;
 }) {
-  const { rows, done, next, selected } = progress;
-  const total = selected.length || rows.length;
+  const { rows, done, next, included } = progress;
+  const total = included.length;
   const noResult = (
     <span className="text-muted">
       <span aria-hidden="true">—</span>
@@ -114,7 +114,7 @@ export function ProgressRows({
             value: (
               <>
                 {status === "failed" ? (
-                  <p className="ok-error text-[13px] wrap-anywhere">{failureReason(row)}</p>
+                  <p className="text-[13px] wrap-anywhere">{failureReason(row)}</p>
                 ) : (
                   (run && countsSummary(run)) || noResult
                 )}

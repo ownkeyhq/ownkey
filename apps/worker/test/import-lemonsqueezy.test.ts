@@ -761,4 +761,16 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     const status = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
     expect(status.body.runs[0]).toMatchObject({ part: "catalog", status: "failed" });
   });
+
+  it("records an unreachable provider without exposing the transport error", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("synthetic-transport-detail"));
+    const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: ghostKit,
+      parts: ["catalog"],
+    });
+    expect(res).toMatchObject({ status: 502, body: { error: { code: "provider_error" } } });
+    const status = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(status.body.phases[0]).toMatchObject({ status: "failed", failure: "provider" });
+    expect(res.text + status.text).not.toContain("synthetic-transport-detail");
+  });
 });

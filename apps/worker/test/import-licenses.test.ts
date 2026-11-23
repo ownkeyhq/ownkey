@@ -266,6 +266,27 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     expect(((await state()).payments ?? []).length).toBeGreaterThan(0);
   });
 
+  it("keeps advancing when a completed part uses the rest of the call budget", async () => {
+    const realNow = Date.now.bind(Date);
+    let late = false;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/customers?")) late = true;
+    };
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (late ? realNow() + 30_000 : realNow()));
+    const first = await run();
+    clock.mockRestore();
+    afterFetch = () => {};
+    expect(first.body).toMatchObject({ done: false, progress: "advanced", wait_seconds: null });
+    expect(fetched.some((path) => path.startsWith("/v1/orders?"))).toBe(false);
+    const read = await api(world.seller.read, "GET", `/v1/imports?connection=${world.connection}`);
+    expect(read.body.phases.find((phase: Json) => phase.part === "payments").status).toBe(
+      "not_started",
+    );
+    expect((await run()).body).toMatchObject({ done: true, progress: "done" });
+  });
+
   it("uses the API subscription processor and preserves unknown legacy values", async () => {
     const path = `/v1/subscriptions?filter[store_id]=${store}&page[size]=100`;
     all["/v1/prices/42"] = { data: { attributes: { unit_price: 4900 } } };
