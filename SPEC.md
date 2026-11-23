@@ -504,6 +504,9 @@ existing permissions for the Ownkey script and frame. Bypass page caching when r
 opt-in markup. The script needs Web Locks and BroadcastChannel for first-party mode and uses
 the ordinary inline flow where these APIs are unavailable.
 
+The embed resolves the proxy path against the storefront's origin and uses Fetch mode
+`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`.
+
 The store serves only `POST /ownkey/session` without query parameters. If the storefront
 requires a trailing slash, serve `POST /ownkey/session/` and put
 `data-browser-session-path="/ownkey/session/"` on the inline script on both pages. Require

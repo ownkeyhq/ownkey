@@ -363,7 +363,7 @@ async function signedOut(page) {
 }
 
 async function signInLink(page, world) {
-  await account(page).getByRole("textbox", { name: "Email" }).fill(email);
+  await account(page).getByRole("textbox", { name: "Purchase email" }).fill(email);
   await account(page).getByRole("button", { name: "Email me a sign-in link" }).click();
   await account(page).getByRole("heading", { name: "Check your email" }).waitFor();
   return world.latestLink();
@@ -704,6 +704,14 @@ async function verifySignInDiagnostics(engine, world) {
     process.stdout.write(
       `${engine}: sign-in diagnostics for empty code, network, invalid responses and fallback passed\n`,
     );
+
+    const buyer = await browser.newPage({ ignoreHTTPSErrors: true });
+    await buyer.goto(`${world.shop}/account/`);
+    await buyer.goto(await signInLink(buyer, world));
+    await account(buyer).getByRole("button", { name: "Your account" }).waitFor();
+    await buyerCookie(buyer.context(), world.shop);
+    process.stdout.write(`${engine}: storefront email link established a buyer session\n`);
+    await buyer.close();
   } finally {
     await browser.close();
   }

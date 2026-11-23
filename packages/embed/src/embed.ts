@@ -45,9 +45,10 @@ async function browserRequest(request: BrowserRequest) {
       sessionChannel,
       { signal: controller.signal },
       async () => {
-        const response = await fetch(sessionPath, {
+        const response = await fetch(new URL(sessionPath, location.origin), {
           method: "POST",
-          mode: "same-origin",
+          // Fetch keeps Origin on CORS requests under a no-referrer policy.
+          mode: "cors",
           credentials: "same-origin",
           cache: "no-store",
           redirect: "error",
