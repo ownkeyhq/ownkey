@@ -8,6 +8,8 @@ import {
   Empty,
   Field,
   Input,
+  ProviderLabel,
+  providerName,
   RoleContext,
   Section,
   Select,
@@ -85,7 +87,7 @@ export function EddStores({
 
   return (
     <>
-      <Section title="Easy Digital Downloads" aside={defaultBrand && add("sm")}>
+      <Section title={providerName("edd", "full")} aside={defaultBrand && add("sm")}>
         {!stores ? (
           loading
         ) : stores.length ? (
@@ -97,9 +99,9 @@ export function EddStores({
               onOpen: () => open(store.id),
               cells: [
                 <div key="store">
-                  <Truncate>{store.slug}</Truncate>
+                  <ProviderLabel provider="edd" suffix={` · ${store.slug}`} />
                   {!sidebarBrand && (
-                    <span className="block text-[13px] font-normal text-muted">
+                    <span className="block pl-[22px] text-[13px] font-normal text-muted">
                       <Truncate>
                         {brands.find((brand) => brand.id === store.brand_id)?.name}
                       </Truncate>
