@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import { sweepStorageReservations } from "@ownkey/core";
 import { expect, it } from "vitest";
+import { reserveStorage } from "../../../packages/core/src/releases/quota";
+import { backgroundContext } from "../src/background";
 import { api, callTool, seedCatalog, seedSeller, upload } from "./helpers";
 
 const contents = "fixture file";
@@ -247,6 +249,21 @@ it("fences a retired transfer and refuses to reuse its request ID for a new file
   expect((await env.FILES.head(key))?.size).toBe(0);
   expect(await env.FILES.put(key, contents, { onlyIf: { etagDoesNotMatch: "*" } })).toBeNull();
   expect((await prepare({ request_id })).status).toBe(409);
+  const ctx = backgroundContext(env, seller.sellerId, () => {});
+  await expect(
+    reserveStorage(
+      ctx,
+      [
+        {
+          id: body.asset_id,
+          productId: published.body.product_id,
+          r2Key: "synthetic/retired/upload.zip",
+          size: contents.length,
+        },
+      ],
+      "{}",
+    ),
+  ).rejects.toMatchObject({ status: 409 });
   const next = await prepare();
   expect(next.status).toBe(200);
   expect(objectKey(next.body.transfer.url)).not.toBe(key);

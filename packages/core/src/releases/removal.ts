@@ -4,6 +4,7 @@ import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { type ChoosableAsset, chooseAsset, chooseTargetAsset, visibleTo } from "./choose";
 import { directWriterKey } from "./pause";
+import { storageClock } from "./quota";
 import { compareVersions } from "./semver";
 
 interface ReleaseFile extends ChoosableAsset {
@@ -69,28 +70,33 @@ function retirementReplacements(releases: Release[], source: Release, file: Rele
   const platforms = new Set([undefined, ...files.flatMap((a) => a.platform ?? [])]);
   const arches = new Set([undefined, ...files.flatMap((a) => a.arch ?? [])]);
   const replacements = new Set<ReleaseFile>();
+  const remaining = source.assets.filter((asset) => asset.id !== file.id);
+  const archiveIsDownloadable = source.channel === "stable" && source.yanked_at === null;
   for (const planId of planIds) {
     const matches = visibleTo(latest.assets, planId).filter((a) => sameBuild(file, a));
     const [replacement] = matches;
     if (!replacement || matches.length !== 1) throw conflict();
     replacements.add(replacement);
 
-    for (const filter of [(a: ReleaseFile) => a, (a: ReleaseFile) => !a.imported]) {
-      if (
-        chooseAsset(source.assets.filter(filter), planId)?.id === file.id &&
-        chooseAsset(latest.assets.filter(filter), planId)?.id !== replacement.id
-      )
-        throw conflict();
-    }
+    const checkSelection = (choose: (assets: ReleaseFile[]) => ReleaseFile | null) => {
+      const previous = choose(source.assets)?.id;
+      if (previous === file.id) {
+        if (choose(latest.assets)?.id !== replacement.id) throw conflict();
+      } else if (archiveIsDownloadable && previous !== choose(remaining)?.id) {
+        throw conflict("Removing this file would change another download for this release");
+      }
+    };
+    checkSelection((assets) => chooseAsset(assets, planId));
+    checkSelection((assets) =>
+      chooseAsset(
+        assets.filter((asset) => !asset.imported),
+        planId,
+      ),
+    );
 
     for (const platform of platforms) {
       for (const arch of arches) {
-        const target = { platform, arch };
-        if (
-          chooseTargetAsset(source.assets, planId, target)?.id === file.id &&
-          chooseTargetAsset(latest.assets, planId, target)?.id !== replacement.id
-        )
-          throw conflict();
+        checkSelection((assets) => chooseTargetAsset(assets, planId, { platform, arch }));
       }
     }
   }
@@ -106,12 +112,15 @@ async function removalReady(ctx: OpContext) {
   );
 }
 
-export async function removalRecorded(ctx: OpContext, assetId: string) {
+export async function removalRecorded(ctx: OpContext, assetIds: string[]) {
   return (
+    assetIds.length > 0 &&
     (await removalReady(ctx)) &&
     (await statement(
       ctx.d1,
-      sql`SELECT 1 FROM release_asset_removals WHERE id = ${assetId} AND seller_id = ${ctx.auth.sellerId}`,
+      sql`SELECT 1 FROM release_asset_removals
+      WHERE id IN (SELECT value FROM json_each(${JSON.stringify(assetIds)}))
+        AND seller_id = ${ctx.auth.sellerId} LIMIT 1`,
     ).first()) !== null
   );
 }
@@ -164,11 +173,17 @@ export async function removeReleaseAsset(
       INSERT INTO release_asset_removals (id, release_id, product_id, seller_id)
       SELECT ${assetId}, ${releaseId}, ${productId}, ${sellerId}
       WHERE (${snapshotQuery}) = ${state?.catalog ?? "[]"}
+        AND NOT EXISTS (
+          SELECT 1 FROM storage_reservations WHERE seller_id = ${sellerId}
+            AND product_id = ${productId} AND reclaiming = 0 AND expires_at > ${storageClock}
+        )
       ON CONFLICT DO NOTHING RETURNING id
     `,
     ).first();
     if (!claimed)
-      throw conflict("The release files changed or another removal is in progress. Retry removal.");
+      throw conflict(
+        "The release files changed or an upload or removal is in progress. Retry removal.",
+      );
   }
 
   try {

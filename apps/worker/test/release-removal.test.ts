@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { latestFor } from "../../../packages/core/src/ops/releases";
+import { accountReleases, latestFor } from "../../../packages/core/src/ops/releases";
 import { removeReleaseAsset } from "../../../packages/core/src/releases/removal";
 import { backgroundContext } from "../src/background";
 import { explore } from "./explore";
@@ -9,7 +9,7 @@ import { api, callTool, seedCatalog, seedSeller, upload } from "./helpers";
 
 async function fixture() {
   const seller = await seedSeller();
-  const { product, plan } = await seedCatalog(seller);
+  const { brand, product, plan } = await seedCatalog(seller);
   const addRelease = async (version: string) => {
     const response = await api(seller.admin, "POST", "/v1/releases", {
       product: product.id,
@@ -41,7 +41,21 @@ async function fixture() {
       .first<string>("r2_key")) as string;
   const usage = async () =>
     (await api(seller.admin, "GET", "/v1/storage/usage")).body.committed_bytes;
-  return { seller, product, plan, old, stable, asset, extra, replacement, remove, key, usage, add };
+  return {
+    seller,
+    brand,
+    product,
+    plan,
+    old,
+    stable,
+    asset,
+    extra,
+    replacement,
+    remove,
+    key,
+    usage,
+    add,
+  };
 }
 
 it("removes only the confirmed obsolete file and keeps licensed updates and quota correct", async () => {
@@ -99,6 +113,93 @@ it("removes only the confirmed obsolete file and keeps licensed updates and quot
   });
   expect(retry.data).toEqual({ ok: true });
   expect(await (await env.FILES.get(await f.key(reupload)))?.text()).toBe("new archive");
+});
+
+it("refuses to record a Lemon Squeezy import pointing to a retired file", async () => {
+  const f = await fixture();
+  await env.DB.prepare(
+    "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials) VALUES ('con_remove', ?, ?, 'lemonsqueezy', 'sandbox', '{}')",
+  )
+    .bind(f.seller.sellerId, f.brand.id)
+    .run();
+  expect((await f.remove(f.old, f.asset)).status).toBe(200);
+  await expect(
+    env.DB.prepare(
+      "INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id) VALUES ('ref_remove', ?, 'con_remove', 'lemonsqueezy.file', 'file-retired', ?)",
+    )
+      .bind(f.seller.sellerId, f.asset)
+      .run(),
+  ).rejects.toThrow("release file changed during import");
+});
+
+it("keeps the historical plan build selected when removing a shared file would change it", async () => {
+  const f = await fixture();
+  for (const release of [f.old, f.stable]) {
+    await f.add(release, "a-supplement.zip", "supplement");
+    expect(
+      (
+        await upload(
+          f.seller.admin,
+          release,
+          "product-plan.zip",
+          new TextEncoder().encode("plan archive"),
+          [f.plan.id],
+          "product.zip",
+        )
+      ).status,
+    ).toBe(200);
+  }
+  const ctx = backgroundContext(env, f.seller.sellerId, () => {});
+  const historical = () => accountReleases(ctx, f.product.id, f.plan.id, "1.0.0");
+  expect((await historical())[0]?.asset.filename).toBe("product-plan.zip");
+  expect((await f.remove(f.old, f.asset)).status).toBe(409);
+  expect((await historical())[0]?.asset.filename).toBe("product-plan.zip");
+});
+
+it("refreshes a cached release when a secondary file is retired", async () => {
+  const f = await fixture();
+  await f.add(f.stable, "supplement.txt", "new supplement");
+  const before = await api(f.seller.read, "GET", `/v1/releases?product=${f.product.id}`);
+  const cached = before.body.releases.find((row: { id: string }) => row.id === f.old);
+  const staleCache = {
+    match: async () => Response.json([cached]),
+    put: async () => {},
+  } as unknown as Cache;
+  expect((await f.remove(f.old, f.extra)).status).toBe(200);
+  const ctx = backgroundContext(env, f.seller.sellerId, () => {});
+  const latest = await latestFor({ ...ctx, cache: staleCache }, f.product.id, f.plan.id);
+  expect(latest.asset?.id).toBe(f.replacement);
+  expect(latest.release?.assets.some((asset) => asset.id === f.extra)).toBe(false);
+});
+
+it("serializes upload admission and removal for the same product", async () => {
+  const f = await fixture();
+  const ctx = backgroundContext(env, f.seller.sellerId, () => {});
+  const request_id = crypto.randomUUID();
+  const prepare = () =>
+    api(f.seller.admin, "POST", `/v1/releases/${f.old}/prepare-upload`, {
+      request_id,
+      filename: "new.zip",
+      size: 1,
+      sha256: "0".repeat(64),
+    });
+  expect((await prepare()).status).toBe(200);
+  expect((await f.remove(f.old, f.asset)).status).toBe(409);
+  expect(
+    (await api(f.seller.admin, "POST", `/v1/releases/${f.old}/cancel-upload`, { request_id }))
+      .status,
+  ).toBe(200);
+  const files = {
+    head: env.FILES.head.bind(env.FILES),
+    delete: async (key: string) => {
+      expect((await prepare()).status).toBe(409);
+      const binary = await upload(f.seller.admin, f.old, "other.zip", new Uint8Array([1]));
+      expect(binary.status).toBe(409);
+      await env.FILES.delete(key);
+    },
+  } as unknown as R2Bucket;
+  await removeReleaseAsset({ ...ctx, files }, { id: f.old, productId: f.product.id }, f.asset);
+  expect((await prepare()).status).toBe(200);
 });
 
 it.each([

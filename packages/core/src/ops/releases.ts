@@ -162,8 +162,15 @@ async function stableReleases(
   const cached = await ctx.cache?.match(key);
   if (cached) {
     const list = (await cached.json()) as ReleaseOut[];
-    const { asset } = latestIn(list, planId);
-    if (!asset || !(await removalRecorded(ctx, asset.id))) return list;
+    const { release } = latestIn(list, planId);
+    if (
+      !release ||
+      !(await removalRecorded(
+        ctx,
+        release.assets.map(({ id }) => id),
+      ))
+    )
+      return list;
   }
   const rows = await ctx.db.select().from(releases).where(stableForProduct(productId));
   const list = (await withAssets(ctx, rows)).filter(
@@ -579,7 +586,7 @@ export const releaseOps = [
     http: { method: "POST", path: "/v1/releases/{release}/remove-asset" },
     handler: async (ctx, input) => {
       const release = await findRelease(ctx, input.release);
-      await removeReleaseAsset(ctx, release, input.asset);
+      await withQuotaFileWrite(ctx, () => removeReleaseAsset(ctx, release, input.asset));
       await purgeLatest(ctx, release.productId);
       return { ok: true as const };
     },
@@ -625,7 +632,7 @@ export const releaseOps = [
       if (!published)
         throw new Refusal(
           "conflict",
-          "Every expected file must be confirmed before publishing",
+          "Finish pending file removals and confirm every expected file before publishing",
           409,
         );
       await purgeLatest(ctx, release.productId);

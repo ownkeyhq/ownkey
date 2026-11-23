@@ -19,6 +19,16 @@ BEGIN
   SELECT RAISE(ABORT, 'release asset removal in progress');
 END;
 --> statement-breakpoint
+CREATE TRIGGER release_asset_removal_reservation_guard
+BEFORE INSERT ON storage_reservations
+WHEN EXISTS (
+  SELECT 1 FROM release_asset_removals
+  WHERE id = NEW.id OR (product_id = NEW.product_id AND completed_at IS NULL)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'release file reservation blocked by removal');
+END;
+--> statement-breakpoint
 CREATE TRIGGER release_asset_removal_insert_guard
 BEFORE INSERT ON release_assets
 BEGIN
@@ -38,11 +48,14 @@ END;
 --> statement-breakpoint
 CREATE TRIGGER release_asset_removal_import_guard
 BEFORE INSERT ON external_refs
-WHEN NEW.kind = 'lemonsqueezy.file' AND EXISTS (
-  SELECT 1 FROM release_assets a JOIN releases r ON r.id = a.release_id
-  JOIN release_asset_removals m ON m.product_id = r.product_id
-  WHERE a.id = NEW.target_id AND m.completed_at IS NULL
+WHEN NEW.kind = 'lemonsqueezy.file' AND (
+  EXISTS (SELECT 1 FROM release_asset_removals WHERE id = NEW.target_id)
+  OR EXISTS (
+    SELECT 1 FROM release_assets a JOIN releases r ON r.id = a.release_id
+    JOIN release_asset_removals m ON m.product_id = r.product_id
+    WHERE a.id = NEW.target_id AND m.completed_at IS NULL
+  )
 )
 BEGIN
-  SELECT RAISE(ABORT, 'release asset removal in progress');
+  SELECT RAISE(ABORT, 'release file changed during import');
 END;
