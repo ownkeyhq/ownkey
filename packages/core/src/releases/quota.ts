@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQLWrapper, sql } from "drizzle-orm";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -9,7 +9,7 @@ const reservationMs = 30 * 60 * 1000;
 const directReservationMs = 24 * 60 * 60 * 1000;
 export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
-function sellerTier(sellerId: string) {
+export function sellerTier(sellerId: string | SQLWrapper) {
   return sql`SELECT CASE
       WHEN plan IN ('start', 'grow', 'pro', 'scale') THEN plan
       WHEN plan IS NULL AND trial_ends_at IS NULL THEN 'operator_managed'

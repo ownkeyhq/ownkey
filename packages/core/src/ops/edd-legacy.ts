@@ -141,7 +141,7 @@ async function respond(
   let link = "";
   if (active && eligible && latest.asset) {
     const grant = { assetId: latest.asset.id, licenseId: eligible.id, activationId: active.id };
-    if (await checkEddDownload(ctx.db, grant, now)) {
+    if ((await checkEddDownload(ctx.db, grant, now)).ok) {
       const token = await sealEddDownloadGrant(ctx.secrets.credentialsKey, grant);
       link = new URL(`/download/edd/${token}`, ctx.apiOrigin).href;
     }
