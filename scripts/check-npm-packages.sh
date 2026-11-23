@@ -38,6 +38,9 @@ export npm_config_userconfig="$scratch/user-npmrc" npm_config_globalconfig=/dev/
 npm install --offline --ignore-scripts --no-audit --no-fund "$sdk" "$cli"
 npx --offline --no @ownkey/cli login --help | grep -F 'Usage: ownkey login --key <key>'
 npx --offline --no @ownkey/cli imports edd upload --help | grep -Fx 'Usage: ownkey imports edd upload <job> <file>'
+npx --offline --no @ownkey/cli provider-events list --help | grep -Fx 'Usage: ownkey provider-events list'
+npx --offline --no @ownkey/cli provider-events get --help | grep -Fx 'Usage: ownkey provider-events get <event>'
+npx --offline --no @ownkey/cli provider-events replay --help | grep -Fx 'Usage: ownkey provider-events replay <event>'
 
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
