@@ -1328,9 +1328,7 @@
       "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_verifyeddexpired\\b).+$",
-      "steps": [
-        { "hidden": "role=dialog >> role=button[name=/^Open import started/]" }
-      ],
+      "steps": [{ "hidden": "role=dialog >> role=button[name=/^Open import started/]" }],
       "proof": [
         "role=dialog >> role=heading[name=\"Server jobs\"s]",
         "role=dialog >> :text-is(\"Ready\"):visible >> nth=0",
