@@ -1,6 +1,7 @@
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
+import { subscriptionLinkEligibility } from "../../billing/subscription-link";
 import {
   type CheckoutOffer,
   type ConnectionRow,
@@ -476,6 +477,7 @@ export interface AppliedEvent {
   statements: Statement[];
   followUp: OrderFollowUp | null;
   failure?: string;
+  processedWhen?: SQL;
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
@@ -701,43 +703,83 @@ async function subscriptionMigrated(
   s: Scope,
   event: PolarWebhook,
   sub: PolarSubscription,
-): Promise<Statement[]> {
-  const provider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
+): Promise<AppliedEvent> {
+  const normalizedProvider = (event.provider ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const provider = normalizedProvider === "paddleclassic" ? "paddle_classic" : normalizedProvider;
   const fromId = event.provider_subscription_id ?? "";
-  const { results } = await ctx.d1
-    .prepare(
-      `SELECT s.id, s.license_id FROM subscriptions s JOIN connections c ON c.id = s.connection_id
-       WHERE s.seller_id = ? AND c.provider = ? AND s.external_subscription_id = ? AND s.license_id IS NOT NULL`,
-    )
-    .bind(s.sellerId, provider, fromId)
-    .all<{ id: string; license_id: string }>();
+  const predecessors = sql`FROM subscriptions src JOIN connections c ON c.id = src.connection_id
+    WHERE src.seller_id = ${s.sellerId} AND c.seller_id = ${s.sellerId} AND c.provider = ${provider}
+      AND src.external_subscription_id = ${fromId} AND src.license_id IS NOT NULL
+      AND NOT (src.connection_id = ${s.connectionId} AND src.external_subscription_id = ${sub.id})`;
+  const results = await ctx.db.all<{ id: string; license_id: string }>(
+    sql`SELECT src.id, src.license_id ${predecessors} ORDER BY src.id`,
+  );
   const licensesFound = [...new Set(results.map((r) => r.license_id))];
-  const old = results[0];
-  if (licensesFound.length !== 1 || old === undefined) {
-    return [
-      statement(
-        s.d1,
-        sql`INSERT INTO match_queue (id, seller_id, connection_id, external_subscription_id, payload, reason,
-            candidates, created_at, updated_at)
-          SELECT ${newId("mtq")}, ${s.sellerId}, ${s.connectionId}, ${sub.id},
-            ${JSON.stringify({ provider: event.provider, provider_subscription_id: fromId })},
-            ${licensesFound.length === 0 ? "no_match" : "several_matches"},
-            ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
-          WHERE NOT EXISTS (SELECT 1 FROM match_queue WHERE connection_id = ${s.connectionId}
-            AND external_subscription_id = ${sub.id})`,
-      ),
-    ];
-  }
-  const license = sql`${old.license_id}`;
-  return [
-    ...subscriptionRecords(s, sub, license),
+  const subscriptionKey = sql`connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}`;
+  const hasMatch = sql`EXISTS (SELECT 1 FROM match_queue WHERE ${subscriptionKey})`;
+  const queueMatch = (reason: string, onlyIf: SQL = sql`1`) =>
     statement(
       s.d1,
-      sql`UPDATE subscriptions SET migrated_from_id = ${old.id}, updated_at = ${s.now}
-        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND migrated_from_id IS NULL`,
-    ),
-  ];
+      sql`INSERT INTO match_queue (id, seller_id, connection_id, external_subscription_id, payload, reason,
+          candidates, created_at, updated_at)
+        SELECT ${newId("mtq")}, ${s.sellerId}, ${s.connectionId}, ${sub.id},
+          ${JSON.stringify({ provider: event.provider, provider_subscription_id: fromId })},
+          ${reason}, ${JSON.stringify(licensesFound)}, ${s.now}, ${s.now}
+        WHERE NOT ${hasMatch} AND (${onlyIf})`,
+    );
+  const queuedSnapshot = subscriptionSnapshot(
+    s,
+    sub,
+    sql`NULL`,
+    sql`${hasMatch} AND EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey} AND license_id IS NULL)`,
+  );
+  const old = results[0];
+  if (licensesFound.length !== 1 || old === undefined) {
+    return {
+      statements: [
+        queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches"),
+        queuedSnapshot,
+      ],
+      followUp: null,
+    };
+  }
+  const license = sql`${old.license_id}`;
+  const { renewable, snapshotMatches } = await subscriptionLinkEligibility(
+    ctx,
+    s.sellerId,
+    old.license_id,
+    subscriptionKey,
+    old.id,
+  );
+  const alreadyLinked = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey}
+    AND license_id = ${license} AND migrated_from_id = ${old.id})`;
+  const matchStillCurrent = sql`${snapshotMatches}
+      AND EXISTS (SELECT 1 ${predecessors} AND src.id = ${old.id} AND src.license_id = ${license})
+      AND NOT EXISTS (SELECT 1 ${predecessors} AND src.license_id <> ${license})`;
+  const targetConflict = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${subscriptionKey}
+    AND (license_id <> ${license} OR migrated_from_id <> ${old.id}))`;
+  const queueConflict = queueMatch(
+    "subscription_conflict",
+    sql`(${matchStillCurrent}) AND NOT ${alreadyLinked} AND ${renewable ? targetConflict : sql`1`}`,
+  );
+  const linkAllowed = sql`NOT ${hasMatch} AND (${matchStillCurrent}) AND NOT ${targetConflict}`;
+  const records = renewable
+    ? [
+        subscriptionSnapshot(s, sub, license, linkAllowed),
+        statement(
+          s.d1,
+          sql`UPDATE subscriptions SET license_id = ${license}, migrated_from_id = ${old.id}, updated_at = ${s.now}
+            WHERE ${subscriptionKey} AND (license_id IS NULL OR license_id = ${license})
+              AND migrated_from_id IS NULL AND (${linkAllowed})`,
+        ),
+        ...subscriptionLinkRecords(s, sub.id, license, sql`${alreadyLinked} AND NOT ${hasMatch}`),
+      ]
+    : [];
+  return {
+    statements: [queueConflict, queuedSnapshot, ...records],
+    followUp: null,
+    processedWhen: sql`${hasMatch} OR ${alreadyLinked}`,
+  };
 }
 
 const subscriptionEvents = new Set([
@@ -784,10 +826,7 @@ export async function applyPolarEvent(
     return { statements: await orderRefunded(ctx, s, parse(polarOrder)), followUp: null };
   }
   if (event.type === "subscription.migrated") {
-    return {
-      statements: await subscriptionMigrated(ctx, s, event, parse(polarSubscription)),
-      followUp: null,
-    };
+    return subscriptionMigrated(ctx, s, event, parse(polarSubscription));
   }
   if (subscriptionEvents.has(event.type)) {
     const sub = parse(polarSubscription);

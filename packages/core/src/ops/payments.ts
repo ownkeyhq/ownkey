@@ -13,7 +13,8 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { type Renewability, subscriptionRenewability } from "../billing/checkouts";
+import type { Renewability } from "../billing/checkouts";
+import { subscriptionLinkEligibility } from "../billing/subscription-link";
 import {
   connectionColumns,
   connections,
@@ -190,46 +191,16 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
       )
     : undefined;
 
-  const otherSubscriptions = and(
-    eq(subscriptions.sellerId, sellerId),
-    eq(subscriptions.licenseId, license),
-    sql`NOT (${subscriptionKey})`,
-    sql`${subscriptions.id} IS NOT ${old?.id ?? null}`,
+  const { reason, checkedAt, snapshotMatches } = await subscriptionLinkEligibility(
+    ctx,
+    sellerId,
+    license,
+    subscriptionKey,
+    old?.id ?? null,
   );
-  const connectionOfSubscription = eq(connections.id, subscriptions.connectionId);
-  const snapshotRow = sql<string>`json_array(${subscriptions.id}, ${subscriptions.updatedAt},
-    ${subscriptions.status}, ${subscriptions.cancelAtPeriodEnd}, ${subscriptions.currentPeriodEnd},
-    ${subscriptions.paymentMethod}, ${connections.provider}, ${connections.closesAt}, ${connections.state})`;
-  const others = await ctx.db
-    .select({
-      status: subscriptions.status,
-      cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
-      currentPeriodEnd: subscriptions.currentPeriodEnd,
-      paymentMethod: sql<
-        string | null
-      >`CASE WHEN ${connections.state} = 'closed' THEN ${subscriptions.paymentMethod} END`,
-      provider: connections.provider,
-      closesAt: connections.closesAt,
-      state: connections.state,
-      snapshot: snapshotRow,
-    })
-    .from(subscriptions)
-    .innerJoin(connections, connectionOfSubscription)
-    .where(otherSubscriptions)
-    .orderBy(asc(subscriptions.id));
-  const checkedAt = ctx.now();
-  const { reason } = subscriptionRenewability(others, checkedAt);
   const message = reason === null ? undefined : subscriptionConflicts[reason];
   if (message) throw new Refusal("conflict", message, 409);
 
-  const currentSnapshot = ctx.db
-    .select({
-      snapshot: sql`coalesce(group_concat(${snapshotRow} ORDER BY ${subscriptions.id}), '')`,
-    })
-    .from(subscriptions)
-    .innerJoin(connections, connectionOfSubscription)
-    .where(otherSubscriptions);
-  const snapshotMatches = sql`(${currentSnapshot}) = ${others.map((sub) => sub.snapshot).join(",")}`;
   const renewsAnotherLicense = sql`EXISTS (SELECT 1 FROM subscriptions
     WHERE ${subscriptionKey} AND license_id <> ${license})`;
   const now = checkedAt.toISOString();
