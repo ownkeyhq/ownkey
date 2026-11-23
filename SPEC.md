@@ -580,13 +580,14 @@ Run the Worker and browser checks from the repository root:
 ```sh
 pnpm --filter @ownkey/web build
 pnpm --filter @ownkey/worker exec vitest run test/browser-session.test.ts test/account.test.ts test/purchase-delivery.test.ts
+pnpm exec tsx apps/worker/test/browser-session.browser.mjs --diagnostics-only firefox webkit chromium
 pnpm exec tsx apps/worker/test/browser-session.browser.mjs chromium webkit
 ```
 
 The browser test uses the Playwright installation at
 `~/.cache/ownkey-verify/node_modules/playwright-core` or the directory in
-`OWNKEY_PLAYWRIGHT`. Install its Chromium and WebKit browsers before running it. It uses a
-local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
+`OWNKEY_PLAYWRIGHT`. Install its Firefox, WebKit and Chromium browsers before running the
+checks. The harness uses a local HTTPS proxy, a dry-run Worker bundle and synthetic email. For storefront rollout, probe
 the store route without a cookie and expect HTTP 401 `invalid_session`, `Cache-Control: no-store`
 and no `Set-Cookie`. Verify both pages after reload and browser restart, use a test buyer on
 staging before production, confirm a second tab loses access after sign-out, and follow a
