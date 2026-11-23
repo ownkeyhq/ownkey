@@ -18,6 +18,7 @@ import {
   prepareDirectUpload,
 } from "../releases/direct";
 import { storageUsage, withQuotaFileWrite } from "../releases/quota";
+import { noPendingRemoval, removalRecorded, removeReleaseAsset } from "../releases/removal";
 import { compareVersions, isVersion } from "../releases/semver";
 import { type NewAsset, storeAsset } from "../releases/store";
 import type { Db, OpContext } from "./context";
@@ -152,10 +153,25 @@ function stableForProduct(productId: string) {
 }
 
 // The Cache API is per data center: a purge reaches this one, the others expire within 5 minutes.
-async function stableReleases(ctx: OpContext, productId: string): Promise<ReleaseOut[]> {
+async function stableReleases(
+  ctx: OpContext,
+  productId: string,
+  planId: string | null,
+): Promise<ReleaseOut[]> {
   const key = latestCacheKey(productId);
   const cached = await ctx.cache?.match(key);
-  if (cached) return (await cached.json()) as ReleaseOut[];
+  if (cached) {
+    const list = (await cached.json()) as ReleaseOut[];
+    const { release } = latestIn(list, planId);
+    if (
+      !release ||
+      !(await removalRecorded(
+        ctx,
+        release.assets.map(({ id }) => id),
+      ))
+    )
+      return list;
+  }
   const rows = await ctx.db.select().from(releases).where(stableForProduct(productId));
   const list = (await withAssets(ctx, rows)).filter(
     (r) => r.yanked_at === null && r.assets.length > 0,
@@ -172,7 +188,7 @@ async function stableReleases(ctx: OpContext, productId: string): Promise<Releas
 }
 
 export async function latestFor(ctx: OpContext, productId: string, planId: string | null) {
-  return latestIn(await stableReleases(ctx, productId), planId);
+  return latestIn(await stableReleases(ctx, productId, planId), planId);
 }
 
 export async function accountReleases(
@@ -561,6 +577,21 @@ export const releaseOps = [
     },
   }),
   defineOp({
+    name: "releases.removeAsset",
+    summary:
+      "Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation.",
+    scope: "admin",
+    input: z.object({ release: id("release"), asset: id("asset"), confirm: z.literal(true) }),
+    output: z.object({ ok: z.literal(true) }),
+    http: { method: "POST", path: "/v1/releases/{release}/remove-asset" },
+    handler: async (ctx, input) => {
+      const release = await findRelease(ctx, input.release);
+      await withQuotaFileWrite(ctx, () => removeReleaseAsset(ctx, release, input.asset));
+      await purgeLatest(ctx, release.productId);
+      return { ok: true as const };
+    },
+  }),
+  defineOp({
     name: "releases.cancelUpload",
     summary:
       "Cancel a prepared transfer by its request ID and reclaim its reservation. A confirmed file stays registered.",
@@ -591,6 +622,7 @@ export const releaseOps = [
           and(
             eq(releases.id, release.id),
             isNull(releases.yankedAt),
+            await noPendingRemoval(ctx, release.productId),
             sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(assets)}) expected
             WHERE NOT EXISTS (SELECT 1 FROM release_assets
               WHERE release_id = ${release.id} AND seller_id = ${ctx.auth.sellerId} AND id = expected.value))`,
@@ -600,7 +632,7 @@ export const releaseOps = [
       if (!published)
         throw new Refusal(
           "conflict",
-          "Every expected file must be confirmed before publishing",
+          "Finish pending file removals and confirm every expected file before publishing",
           409,
         );
       await purgeLatest(ctx, release.productId);
@@ -652,12 +684,17 @@ export const releaseOps = [
         .where(
           and(
             eq(releases.id, row.id),
+            await noPendingRemoval(ctx, row.productId),
             input.channel === "stable" ? await noPendingDirectUploads(ctx, row.id) : undefined,
           ),
         )
         .returning({ id: releases.id });
       if (!updated)
-        throw new Refusal("conflict", "Confirm pending uploads before moving to stable", 409);
+        throw new Refusal(
+          "conflict",
+          "Finish pending file uploads or removal before moving the release",
+          409,
+        );
       await purgeLatest(ctx, row.productId);
       return loadRelease(ctx, row.id);
     },
@@ -674,10 +711,17 @@ export const releaseOps = [
       const row = await findRelease(ctx, input.release);
       if (row.yankedAt === null) {
         const at = nowIso(ctx);
-        await ctx.db
+        const [updated] = await ctx.db
           .update(releases)
           .set({ yankedAt: at, updatedAt: at })
-          .where(eq(releases.id, row.id));
+          .where(and(eq(releases.id, row.id), await noPendingRemoval(ctx, row.productId)))
+          .returning({ id: releases.id });
+        if (!updated)
+          throw new Refusal(
+            "conflict",
+            "Finish pending file removal before yanking the release",
+            409,
+          );
       }
       await purgeLatest(ctx, row.productId);
       return loadRelease(ctx, row.id);

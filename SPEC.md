@@ -290,7 +290,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
 | plans | list, create, update, set granted products, map provider price |
-| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, issue a seller-scoped download link, read seller storage usage |
+| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, remove an obsolete asset with confirmation, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
 | customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
@@ -593,6 +593,7 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 * Ownkey's own subscription is sold through Polar. The nK seller is internal and does not pay.
 * Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Start, Grow, Pro, and Scale allow 5 GB per file and 25, 100, 250, and 500 GB in total respectively. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
 * Committed bytes include every stored release asset, including yanked and beta assets. Reservations count until publication or cleanup. Plan grants add no bytes. Writes that would exceed either limit are refused before R2 receives the file. A downgrade preserves existing files and download eligibility.
+* A seller may permanently remove a release file after confirming that downloads for that file and version will end. A newer stable release must provide an equivalent file for every affected plan and target. Downloads for other files and release metadata stay available under the usual rules. The stored bytes count against quota until removal from R2 succeeds. A failed removal can be retried. Yank continues to retain files.
 * `releases.storageUsage` (`GET /v1/storage/usage`) gives the authenticated seller their plan limits, committed and reserved bytes, available capacity, and committed and reserved bytes per product.
 
 ## 17. Operations

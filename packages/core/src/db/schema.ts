@@ -581,6 +581,21 @@ export const releaseAssets = sqliteTable(
   ],
 );
 
+export const releaseAssetRemovals = sqliteTable(
+  "release_asset_removals",
+  {
+    ...owned("ast"),
+    releaseId: text("release_id").notNull(),
+    productId: text("product_id").notNull(),
+    completedAt: text("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("release_asset_removals_pending_product")
+      .on(t.productId)
+      .where(sql`${t.completedAt} IS NULL`),
+  ],
+);
+
 export const storageReservations = sqliteTable(
   "storage_reservations",
   {

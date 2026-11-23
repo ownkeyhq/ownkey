@@ -155,6 +155,23 @@ assert.equal(await run(['imports', 'edd', 'upload', job, 'envelope.json', '--jso
 }), 0);
 assert.deepEqual(JSON.parse(output), receipt);
 process.stdout.write('Installed CLI sent the private EDD envelope as the binary body.\n');
+
+output = '';
+assert.equal(await run(['releases', 'remove-asset', 'rel_fixture', '--asset', 'ast_fixture', '--confirm', '--json'], {
+  stdout: (text) => { output += text; },
+  stderr: (text) => assert.fail(text),
+  env: {},
+  readConfig: async () => ({ url: baseUrl, key: 'synthetic-seller-key' }),
+  fetch: async (url, init) => {
+    const request = new Request(url, init);
+    assert.equal(request.url, `${baseUrl}/v1/releases/rel_fixture/remove-asset`);
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(await request.json(), { asset: 'ast_fixture', confirm: true });
+    return Response.json({ ok: true });
+  },
+}), 0);
+assert.deepEqual(JSON.parse(output), { ok: true });
+process.stdout.write('Installed CLI transmitted explicit release file removal confirmation.\n');
 JS
 
 cat > types.mts <<'TS'

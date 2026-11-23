@@ -13,6 +13,7 @@ import {
   storageClock,
   withQuotaFileWrite,
 } from "./quota";
+import { removalRecorded } from "./removal";
 import { contentTypeOf, digestOf } from "./store";
 
 const grantSeconds = 30 * 60;
@@ -82,6 +83,7 @@ export async function prepareDirectUpload(
   const signer = ctx.directUpload;
   if (!signer || !(await directUploadsReady(ctx))) throw unavailable();
   const id = await assetId(ctx, requestId);
+  if (await removalRecorded(ctx, [id])) throw conflict();
   return withQuotaFileWrite(ctx, async () => {
     const metadata = JSON.stringify(file);
     let row = await reservation(ctx, id);
