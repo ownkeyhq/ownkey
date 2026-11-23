@@ -14,6 +14,7 @@
     "/settings/connections",
     "/settings/imports",
     "/settings/api-keys",
+    "/settings/usage",
     "/signup",
     "/signup/confirm",
     "/account/:brand",
@@ -42,6 +43,34 @@
     "apps/worker/migrations/**"
   ],
   "features": [
+    {
+      "id": "settings-usage",
+      "title": "Read storage limits and usage across products",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "proof": "role=table >> role=row[name=/Publisher Bundle/]",
+      "seller": "full",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/releases/quota.ts",
+        "packages/core/src/ops/releases.ts"
+      ]
+    },
+    {
+      "id": "settings-usage-empty",
+      "title": "Show the storage empty state for a new seller",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "proof": "text=\"No release storage yet\"",
+      "seller": "empty",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "packages/core/src/releases/quota.ts",
+        "packages/core/src/ops/releases.ts"
+      ]
+    },
     {
       "route": "/products",
       "path": "/products?id=prd_verifyblocks",
