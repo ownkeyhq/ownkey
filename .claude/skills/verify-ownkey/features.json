@@ -3174,6 +3174,46 @@
       "role": "owner"
     },
     {
+      "id": "plan-price-actions-cancel",
+      "title": "Cancel a provider price correction and restore focus to its action button",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "steps": [
+        { "click": "#price-actions-ppr_verifymonthlynew" },
+        { "click": "role=menuitem[name=\"Correct provider IDs…\"s]" },
+        { "wait": "role=alertdialog >> role=button[name=\"Save IDs\"s][disabled]" },
+        { "press": "role=alertdialog >> role=button[name=\"Cancel\"s]", "value": "Escape" },
+        { "hidden": "role=alertdialog" }
+      ],
+      "proof": "#price-actions-ppr_verifymonthlynew:focus",
+      "code": [
+        "apps/web/src/dashboard/screens/products/plans.tsx",
+        "apps/web/src/dashboard/screens/products/provider-price-actions.tsx",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full",
+      "role": "owner"
+    },
+    {
+      "id": "plan-price-actions-support",
+      "title": "View provider price actions in read-only mode",
+      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "proof": [
+        "#price-actions-ppr_verifymonthlynew[disabled]",
+        "role=dialog >> section:has(h2:text-is(\"Blocks Lifetime\")) >> role=button[name=\"Map to plan\"s][disabled]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/plans.tsx",
+        "apps/web/src/dashboard/screens/products/provider-price-actions.tsx",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full",
+      "role": "support"
+    },
+    {
       "id": "plan-map-price",
       "title": "Map a provider price to a plan",
       "path": "/products?id=prd_verifyblocks&tab=plans",

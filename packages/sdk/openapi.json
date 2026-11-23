@@ -2389,6 +2389,9 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "revision": {
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -2400,7 +2403,8 @@
                                 "interval",
                                 "interval_count",
                                 "external_product_id",
-                                "external_price_id"
+                                "external_price_id",
+                                "revision"
                               ],
                               "additionalProperties": false
                             }
@@ -2829,6 +2833,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "revision": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -2840,7 +2847,8 @@
                           "interval",
                           "interval_count",
                           "external_product_id",
-                          "external_price_id"
+                          "external_price_id",
+                          "revision"
                         ],
                         "additionalProperties": false
                       }
@@ -3256,6 +3264,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "revision": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -3267,7 +3278,8 @@
                           "interval",
                           "interval_count",
                           "external_product_id",
-                          "external_price_id"
+                          "external_price_id",
+                          "revision"
                         ],
                         "additionalProperties": false
                       }
@@ -3577,6 +3589,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "revision": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -3588,7 +3603,8 @@
                           "interval",
                           "interval_count",
                           "external_product_id",
-                          "external_price_id"
+                          "external_price_id",
+                          "revision"
                         ],
                         "additionalProperties": false
                       }
@@ -3968,6 +3984,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "revision": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -3979,7 +3998,8 @@
                           "interval",
                           "interval_count",
                           "external_product_id",
-                          "external_price_id"
+                          "external_price_id",
+                          "revision"
                         ],
                         "additionalProperties": false
                       }
@@ -4010,6 +4030,328 @@
                     "provider_prices",
                     "created_at",
                     "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/provider-prices/{mapping}": {
+      "patch": {
+        "operationId": "plans.correctProviderPriceIds",
+        "summary": "Correct the external IDs of a specific provider price mapping.",
+        "tags": [
+          "plans"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "current plan id"
+            }
+          },
+          {
+            "name": "mapping",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "provider price mapping id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "revision from plans.list"
+                  },
+                  "external_product_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "external_price_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "revision",
+                  "external_product_id",
+                  "external_price_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "updated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "plans.removeProviderPrice",
+        "summary": "Remove a specific provider price mapping if its revision still matches.",
+        "tags": [
+          "plans"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "current plan id"
+            }
+          },
+          {
+            "name": "mapping",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "provider price mapping id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "revision from plans.list"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/provider-prices/{mapping}/plan": {
+      "put": {
+        "operationId": "plans.replaceProviderPricePlan",
+        "summary": "Move a specific provider price mapping to another plan in the same brand.",
+        "tags": [
+          "plans"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "current plan id"
+            }
+          },
+          {
+            "name": "mapping",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "provider price mapping id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "revision from plans.list"
+                  },
+                  "new_plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "destination plan id"
+                  }
+                },
+                "required": [
+                  "revision",
+                  "new_plan"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "updated"
                   ],
                   "additionalProperties": false
                 }
