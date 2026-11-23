@@ -107,6 +107,7 @@ describe("wrangler config", () => {
     const ids = ["staging", "production"].flatMap((env) => {
       const bindings = config.env[env]?.ratelimits ?? [];
       expect(bindings.map(({ namespace_id: _, ...binding }) => binding)).toEqual([
+        { name: "DOWNLOAD_LIMIT", simple: { limit: 120, period: 60 } },
         { name: "PUBLIC_IP_LIMIT", simple: { limit: 120, period: 60 } },
         { name: "PUBLIC_KEY_LIMIT", simple: { limit: 60, period: 60 } },
         { name: "SIGNUP_IP_LIMIT", simple: { limit: 10, period: 60 } },

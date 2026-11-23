@@ -353,6 +353,20 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 4px 12px;
+  max-width: 60%;
+}
+.payment-actions .btn {
+  white-space: nowrap;
+}
+.payment-row > p {
+  margin-top: 4px;
+}
 .provider-line svg {
   color: var(--fg);
 }

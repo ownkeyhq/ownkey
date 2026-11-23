@@ -7,7 +7,7 @@ import { type BackupEnv, backupEnabled, backupId } from "./backup";
 
 type DeadLetter = "provider_dlq" | "email_dlq";
 type ObservedSignal = DeadLetter | "d1_backup_failed";
-type Alert = ObservedSignal | "provider_events_failed" | "worker_errors";
+type Alert = ObservedSignal | "provider_events_failed" | "worker_errors" | "delivery_usage";
 
 type AlertEnv = Pick<
   Env,
@@ -122,6 +122,33 @@ async function workerErrors(
   if (errors > requests) throw new Error("Invalid invocation totals");
   return errors >= 5 && errors * 20 >= requests
     ? `Cloudflare reported ${errors} Worker runtime errors across ${requests} invocations in 30 minutes.`
+    : null;
+}
+
+async function deliveryUsage({ accountTag, environment, token }: AlertSettings) {
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountTag}/analytics_engine/sql`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: `SELECT 1 AS exceeded, toStartOfMonth(timestamp) AS usage_month
+        FROM ownkey_delivery_${environment}
+        WHERE timestamp >= toStartOfMonth(now() - INTERVAL '1' DAY)
+        GROUP BY index1, usage_month
+        HAVING argMax(double2, timestamp) > 0
+          AND sumIf(_sample_interval, blob2 = 'GET' AND double1 IN (200.0, 206.0))
+            >= argMax(double2, timestamp)
+        LIMIT 1
+        FORMAT JSON`,
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!response.ok) throw new Error("Delivery usage query failed");
+  const { data } = z
+    .object({ data: z.array(z.object({ exceeded: z.literal(1) })).max(1) })
+    .parse(await response.json());
+  return data.length
+    ? "A hosted seller reached the monthly download request alert threshold. Review release delivery usage in Cloudflare."
     : null;
 }
 
@@ -294,6 +321,9 @@ export async function checkOperationalAlerts(
       deadLetters(env, "email_dlq", config.emailDlq, since, tick),
     ),
     alert(env, config, "worker_errors", tick, now, () => workerErrors(config, tick)),
+    ...(tick % (24 * cooldown) === 20 * minute
+      ? [alert(env, config, "delivery_usage", tick, now, () => deliveryUsage(config))]
+      : []),
     ...(backupEnabled(env)
       ? [
           rememberExpectedBackup(env, tick, backupToday),

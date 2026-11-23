@@ -31,7 +31,7 @@ export async function planChangeRecords(
   s: Scope,
   { subscriptionId, at, fallbackLicense = sql`NULL`, acceptAtSameTime = sql`0` }: Snapshot,
   target: string,
-  findPlan: (currentPlanId: string) => Promise<Plan | null>,
+  findPlan: (currentPlanId: string) => Promise<Plan | null | undefined>,
 ): Promise<Statement[]> {
   const license = sql`SELECT coalesce(sub.license_id, ${fallbackLicense})
     FROM (SELECT 1) LEFT JOIN subscriptions sub
@@ -45,6 +45,7 @@ export async function planChangeRecords(
   ).first<{ plan_id: string }>();
   if (!current) return [];
   const plan = await findPlan(current.plan_id);
+  if (plan === undefined) return [];
   if (plan === null) throw new UnmappedPlanError(`${target} has no plan in Ownkey`);
   return [
     statement(

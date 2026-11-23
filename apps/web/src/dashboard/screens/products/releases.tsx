@@ -19,7 +19,7 @@ import {
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
-import { formatBytes } from "./format-bytes.ts";
+import { formatReleaseSize } from "./format-bytes.ts";
 import { ReleaseForm } from "./release-form.tsx";
 
 type Release = Output<"releases.list">["releases"][number];
@@ -115,6 +115,9 @@ export function ProductReleases({ product }: { product: Pick<Output<"products.ge
 
 function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: () => void }) {
   const { canWrite } = useContext(RoleContext);
+  const remove = useOpMutation("releases.removeAsset", {
+    invalidates: ["releases"],
+  });
   const downloadLink = useOpMutation("releases.downloadLink", { invalidates: [] });
   const plans = useOp(
     "plans.list",
@@ -138,7 +141,7 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
             <li key={asset.id} className="py-2">
               <Mono>{asset.filename}</Mono>
               <div className="text-[13px] text-muted">
-                {formatBytes(asset.size)}
+                {formatReleaseSize(asset.size)}
                 {asset.plan_ids ? (
                   <>
                     {" "}
@@ -154,18 +157,34 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
                   </div>
                 ) : null}
               </div>
-              {release.yanked_at ? null : (
-                <div className="mt-2">
-                  {canWrite ? (
-                    <CopyButton
-                      label="Copy 1-hour link"
-                      value={async () => (await downloadLink.mutateAsync({ asset: asset.id })).url}
-                    />
-                  ) : (
-                    <WriteButton size="sm">Copy 1-hour link</WriteButton>
-                  )}
-                </div>
-              )}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {release.yanked_at ? null : canWrite ? (
+                  <CopyButton
+                    label="Copy 1-hour link"
+                    value={async () => (await downloadLink.mutateAsync({ asset: asset.id })).url}
+                  />
+                ) : (
+                  <WriteButton size="sm">Copy 1-hour link</WriteButton>
+                )}
+                {canWrite && (
+                  <Confirm
+                    title="Remove release file?"
+                    text={
+                      <span className="wrap-anywhere">{`Downloads for ${asset.filename} in version ${release.version} will stop. This can't be undone.`}</span>
+                    }
+                    confirm="Remove file"
+                    busyLabel="Removing…"
+                    trigger={
+                      <WriteButton size="sm" variant="ghost" className="text-danger">
+                        Remove file…
+                      </WriteButton>
+                    }
+                    onConfirm={() =>
+                      remove.mutateAsync({ release: release.id, asset: asset.id, confirm: true })
+                    }
+                  />
+                )}
+              </div>
             </li>
           ))}
         </ul>

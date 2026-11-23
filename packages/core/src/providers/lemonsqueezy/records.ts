@@ -12,6 +12,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { optionalReceiptUrl } from "../receipt-url";
 import { lemonSqueezyPaymentMoney } from "./money";
 
 const int = z.number().int();
@@ -33,6 +34,7 @@ export const lsOrder = z.object({
   created_at: time,
   updated_at: time,
   first_order_item: z.object({ id: int, variant_id: int }).nullable().optional(),
+  urls: z.object({ receipt: optionalReceiptUrl }).optional().catch(undefined),
 });
 export type LsOrder = z.output<typeof lsOrder>;
 
@@ -51,6 +53,7 @@ export const lsInvoice = z.object({
   refunded_at: time.nullable(),
   created_at: time,
   updated_at: time,
+  urls: z.object({ invoice_url: optionalReceiptUrl }).optional().catch(undefined),
 });
 export type LsInvoice = z.output<typeof lsInvoice>;
 
@@ -119,7 +122,7 @@ export interface Scope {
   importedAt: string | null;
 }
 
-export type PaymentScope = Scope & { paymentMoneyColumns: boolean };
+export type PaymentScope = Scope & { paymentMoneyColumns: boolean; paymentReceiptColumn: boolean };
 
 const paidStatuses = new Set(["paid", "refunded", "partial_refund", "chargeback"]);
 
@@ -241,6 +244,7 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
         amount: money.amount ?? order.total - order.tax,
         currency: money.currency ?? order.currency,
         money: s.paymentMoneyColumns ? money : null,
+        receiptUrl: s.paymentReceiptColumn ? order.urls?.receipt : undefined,
         paidAt: isoOf(order.created_at),
         importedAt: s.importedAt,
       },
@@ -260,8 +264,24 @@ export function invoiceRecords(
   if (!paidStatuses.has(invoice.status)) return [];
   const subscriptionId = String(invoice.subscription_id);
   if (invoice.billing_reason === "initial") {
-    if (orderIdOfInitial === null) return [];
+    const receipt = s.paymentReceiptColumn ? invoice.urls?.invoice_url : undefined;
+    const receiptStatements =
+      receipt === undefined
+        ? []
+        : [
+            statement(
+              s.d1,
+              sql`UPDATE payments SET receipt_url = ${receipt}
+              WHERE seller_id = ${s.sellerId} AND connection_id = ${s.connectionId}
+                AND external_payment_id = (SELECT external_order_id FROM subscriptions
+                  WHERE seller_id = ${s.sellerId} AND connection_id = ${s.connectionId}
+                    AND external_subscription_id = ${subscriptionId})
+                AND kind = 'new' AND receipt_url IS NULL`,
+            ),
+          ];
+    if (orderIdOfInitial === null) return receiptStatements;
     return [
+      ...receiptStatements,
       ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice),
       ...settle(s.d1, licenseOfOrder(s.sellerId, orderIdOfInitial), s.now),
     ];
@@ -285,6 +305,7 @@ export function invoiceRecords(
         amount: money.amount ?? invoice.total - invoice.tax,
         currency: money.currency ?? invoice.currency,
         money: s.paymentMoneyColumns ? money : null,
+        receiptUrl: s.paymentReceiptColumn ? invoice.urls?.invoice_url : undefined,
         paidAt: isoOf(invoice.created_at),
         importedAt: s.importedAt,
       },

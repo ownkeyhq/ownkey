@@ -1,5 +1,6 @@
 import { buildOpenApi, log, registry } from "@ownkey/core";
 import { Hono } from "hono";
+import { html } from "hono/html";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload } from "./download";
 import { handleMcp } from "./mcp";
@@ -23,12 +24,50 @@ app.use(async (c, next) => {
 
 app.get("/health", (c) => {
   c.header("Cache-Control", "no-store");
-  return c.json({ ok: true, commit: c.env.COMMIT_SHA, env: c.env.ENVIRONMENT });
+  return c.json({
+    ok: true,
+    commit: c.env.COMMIT_SHA,
+    env: c.env.ENVIRONMENT,
+    release_file_write_gate: 1,
+  });
 });
 
 app.get("/openapi.json", (c) => {
   c.header("Cache-Control", "public, max-age=300");
   return c.json(buildOpenApi(registry, c.env.API_ORIGIN));
+});
+
+app.get("/app/reminders/stop", (c) => {
+  const nonce = crypto.randomUUID();
+  const activated =
+    c.req.raw.method === "GET" &&
+    c.req.header("Sec-Fetch-Mode") === "navigate" &&
+    c.req.header("Sec-Fetch-User") === "?1";
+  const action = `/app/reminders/stop${new URL(c.req.url).search}`;
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header(
+    "Content-Security-Policy",
+    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+  );
+  return c.html(html`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop renewal reminders</title>
+<style nonce="${nonce}">
+  :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+  main { max-width: 38rem; margin: 4rem auto; padding: 0 1rem; }
+  button { border: 1px solid; border-radius: 999px; font: inherit; padding: .5rem 1rem; }
+</style>
+<main>
+  <h1>Stop renewal reminders?</h1>
+  <form id="stop-reminders" method="post" action="${action}">
+    <button>Stop reminders for this license</button>
+  </form>
+</main>
+${activated ? html`<script nonce="${nonce}">document.getElementById("stop-reminders").requestSubmit()</script>` : ""}
+</html>`);
 });
 
 app.get("/download/:token", download);
@@ -49,7 +88,11 @@ app.use("/v1/*", requireSecretKey);
 mountRest(app, registry, "secret");
 
 app.use("/mcp", requireSecretKey);
-app.all("/mcp", (c) => handleMcp(c.req.raw, registry, opContext(c, c.get("auth"))));
+app.all("/mcp", async (c) => {
+  const response = await handleMcp(c.req.raw, registry, opContext(c, c.get("auth")));
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+});
 
 mountDashboardPages(app);
 

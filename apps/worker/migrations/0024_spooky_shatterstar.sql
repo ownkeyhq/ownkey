@@ -1,0 +1,1 @@
+ALTER TABLE `storage_reservations` ADD `direct_upload` text;

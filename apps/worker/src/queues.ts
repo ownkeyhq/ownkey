@@ -5,10 +5,13 @@ import {
   applyWebhook,
   deliverEmail,
   deliverSignupLink,
+  enqueueEmails,
+  insertedNoticeIds,
   lemonSqueezyFor,
   log,
   type MailMessage,
   markDeadEmails,
+  type NoticeInsertRow,
   PermanentError,
   PermanentMailError,
   parsePaddleClassicAlert,
@@ -19,6 +22,7 @@ import {
   sendDueLicenseNotices,
   statement,
   sweepEddSnapshots,
+  sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
@@ -32,7 +36,7 @@ type EventMessage = { eventId: string };
 
 const pendingAfterMs = 10 * 60 * 1000;
 const bodyKeptMs = 90 * 24 * 60 * 60 * 1000;
-const licenseNoticeCron = "0 3 * * *";
+const dailyCron = "0 3 * * *";
 
 function isEventMessage(body: unknown): body is EventMessage {
   return (
@@ -82,7 +86,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
       event,
     );
     const completed = adjustmentAllowed ?? renewalPersisted;
-    const results = await env.DB.batch([...statements, processed(completed)]);
+    const results = await env.DB.batch<NoticeInsertRow>([...statements, processed(completed)]);
+    await enqueueEmails(ctx, insertedNoticeIds(results));
     if (completed && !results.at(-1)?.meta.changes) {
       const [current] = await db
         .select({ status: providerEvents.status })
@@ -106,7 +111,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
       const completed = applied.failure
         ? failed(env, eventId, applied.failure, now)
         : processed(applied.processedWhen);
-      const results = await env.DB.batch([...applied.statements, completed]);
+      const results = await env.DB.batch<NoticeInsertRow>([...applied.statements, completed]);
+      await enqueueEmails(ctx, insertedNoticeIds(results));
       if (applied.processedWhen && !results.at(-1)?.meta.changes) {
         const current = await db
           .select({ status: providerEvents.status })
@@ -135,7 +141,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     () => lemonSqueezyFor(ctx, row.connection),
     event,
   );
-  await env.DB.batch([...statements, processed()]);
+  const results = await env.DB.batch<NoticeInsertRow>([...statements, processed()]);
+  await enqueueEmails(ctx, insertedNoticeIds(results));
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -317,16 +324,45 @@ async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
   await pruneSignupLinks(env.DB, new Date(now));
 }
 
+async function recordDailyUsage(db: D1Database, scheduledTime: number): Promise<void> {
+  const now = new Date(scheduledTime).toISOString();
+  const day = now.slice(0, 10);
+  await statement(
+    db,
+    sql`INSERT INTO usage_daily (id, seller_id, date, valid_licenses)
+      SELECT COALESCE(
+        (SELECT u.id FROM usage_daily u WHERE u.seller_id = s.id AND u.date = ${day} LIMIT 1),
+        'usd_' || s.id || '_' || ${day}
+      ), s.id, ${day}, count(l.id)
+      FROM sellers s
+      LEFT JOIN licenses l ON l.seller_id = s.id
+        AND l.disabled_at IS NULL
+        AND (l.paid_until IS NULL OR julianday(l.paid_until) > julianday(${now}))
+      GROUP BY s.id
+      ON CONFLICT (id) DO UPDATE SET
+        valid_licenses = excluded.valid_licenses,
+        updated_at = excluded.updated_at`,
+  ).run();
+}
+
 export async function scheduled(
   controller: ScheduledController,
   env: Env,
   ctx?: ExecutionContext,
 ): Promise<void> {
-  if (controller.cron === licenseNoticeCron) {
-    await sendDueLicenseNotices(
-      backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-      controller.scheduledTime,
-    );
+  if (controller.cron === dailyCron) {
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() =>
+        sendDueLicenseNotices(
+          backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+          controller.scheduledTime,
+        ),
+      ),
+      recordDailyUsage(env.DB, controller.scheduledTime),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
     return;
   }
   if (controller.cron === backupCron) {
@@ -341,6 +377,7 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);
   if (alerts.status === "rejected") log("error", "operational_alert_job_failed");

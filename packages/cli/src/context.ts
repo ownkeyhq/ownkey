@@ -13,6 +13,7 @@ export interface Io {
   fetch: Fetch;
   readConfig(): Promise<Config | null>;
   writeConfig(config: Config): Promise<void>;
+  hashFile?(path: string): Promise<string>;
   openFile(path: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number }>;
   sleep(ms: number): Promise<void>;
 }

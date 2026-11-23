@@ -38,11 +38,14 @@ export npm_config_userconfig="$scratch/user-npmrc" npm_config_globalconfig=/dev/
 npm install --offline --ignore-scripts --no-audit --no-fund "$sdk" "$cli"
 npx --offline --no @ownkey/cli login --help | grep -F 'Usage: ownkey login --key <key>'
 npx --offline --no @ownkey/cli imports edd upload --help | grep -Fx 'Usage: ownkey imports edd upload <job> <file>'
+npx --offline --no @ownkey/cli provider-events list --help | grep -Fx 'Usage: ownkey provider-events list'
+npx --offline --no @ownkey/cli provider-events get --help | grep -Fx 'Usage: ownkey provider-events get <event>'
+npx --offline --no @ownkey/cli provider-events replay --help | grep -Fx 'Usage: ownkey provider-events replay <event>'
 
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { run } from '@ownkey/cli';
-import { createClient } from '@ownkey/sdk';
+import { createClient, putReleaseFile } from '@ownkey/sdk';
 import spec from '@ownkey/sdk/openapi.json' with { type: 'json' };
 
 const baseUrl = 'https://example.invalid';
@@ -109,6 +112,21 @@ for (const [name, path, input, output] of cases) {
 assert.equal(requests.next().done, true);
 process.stdout.write('Installed SDK passed brands.list, six public license operations and releases.checkUpdate.\n');
 
+const file = new Blob(['synthetic archive']);
+await putReleaseFile({
+  url: 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com/fixture/file.zip',
+  headers: { 'content-type': 'application/zip', 'if-none-match': '*' },
+}, { body: file.stream(), length: file.size }, async (url, init) => {
+  const request = new Request(url, init);
+  assert.equal(request.method, 'PUT');
+  assert.equal(request.headers.get('authorization'), null);
+  assert.equal(request.headers.get('if-none-match'), '*');
+  assert.equal(request.headers.get('content-length'), String(file.size));
+  assert.equal(await request.text(), 'synthetic archive');
+  return new Response(null, { status: 200 });
+});
+process.stdout.write('Installed SDK streamed a release asset to the private transfer destination.\n');
+
 const job = 'imp_fixture';
 const receipt = { id: job, status: 'ready', phase: 'entitlements', counts: {}, expiresAt: '2026-01-01T00:00:00Z' };
 const envelope = '{"snapshot":"synthetic fixture"}';
@@ -137,6 +155,23 @@ assert.equal(await run(['imports', 'edd', 'upload', job, 'envelope.json', '--jso
 }), 0);
 assert.deepEqual(JSON.parse(output), receipt);
 process.stdout.write('Installed CLI sent the private EDD envelope as the binary body.\n');
+
+output = '';
+assert.equal(await run(['releases', 'remove-asset', 'rel_fixture', '--asset', 'ast_fixture', '--confirm', '--json'], {
+  stdout: (text) => { output += text; },
+  stderr: (text) => assert.fail(text),
+  env: {},
+  readConfig: async () => ({ url: baseUrl, key: 'synthetic-seller-key' }),
+  fetch: async (url, init) => {
+    const request = new Request(url, init);
+    assert.equal(request.url, `${baseUrl}/v1/releases/rel_fixture/remove-asset`);
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(await request.json(), { asset: 'ast_fixture', confirm: true });
+    return Response.json({ ok: true });
+  },
+}), 0);
+assert.deepEqual(JSON.parse(output), { ok: true });
+process.stdout.write('Installed CLI transmitted explicit release file removal confirmation.\n');
 JS
 
 cat > types.mts <<'TS'

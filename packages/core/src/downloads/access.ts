@@ -10,9 +10,18 @@ import {
 } from "../db/schema";
 import type { Db } from "../ops/context";
 import { chunks } from "../ops/shared";
+import { sellerTier } from "../releases/quota";
 import type { EddDownloadGrant } from "./edd-grant";
 
-type Denial = "asset" | "yanked" | "license" | "not_granted" | "disabled" | "expired" | "plan";
+type Denial =
+  | "asset"
+  | "yanked"
+  | "license"
+  | "not_granted"
+  | "disabled"
+  | "expired"
+  | "plan"
+  | "activation";
 
 export interface Downloadable {
   sellerId: string;
@@ -28,6 +37,9 @@ export interface Downloadable {
 function downloadQuery(db: Db, licenseId: string | null, assetIds: string[], sellerId?: string) {
   return db
     .select({
+      monthlyThreshold: sql<number>`CASE (${sellerTier(releaseAssets.sellerId)})
+        WHEN 'trial' THEN 10000 WHEN 'start' THEN 100000 WHEN 'grow' THEN 250000
+        WHEN 'pro' THEN 1000000 WHEN 'scale' THEN 4000000 ELSE 0 END`.as("monthly_threshold"),
       sellerId: releaseAssets.sellerId,
       assetId: releaseAssets.id,
       filename: releaseAssets.filename,
@@ -68,14 +80,18 @@ function downloadQuery(db: Db, licenseId: string | null, assetIds: string[], sel
 
 type DownloadRow = Awaited<ReturnType<typeof downloadQuery>>[number];
 
-function checkRow(
-  row: DownloadRow | undefined,
-  licenseBound: boolean,
-  now: Date,
-): { ok: true; asset: Downloadable } | { ok: false; denial: Denial } {
+type Attribution = { sellerId: string; monthlyThreshold: number };
+
+type Access =
+  | { ok: true; asset: Downloadable; attribution: Attribution }
+  | { ok: false; denial: Denial; attribution?: Attribution };
+
+function checkRow(row: DownloadRow | undefined, licenseBound: boolean, now: Date): Access {
   if (!row) return { ok: false, denial: "asset" };
-  if (row.yankedAt !== null) return { ok: false, denial: "yanked" };
+  const attribution = { sellerId: row.sellerId, monthlyThreshold: row.monthlyThreshold };
+  if (row.yankedAt !== null) return { ok: false, denial: "yanked", attribution };
   const {
+    monthlyThreshold: _monthlyThreshold,
     planIds,
     yankedAt: _,
     licenseId,
@@ -86,14 +102,15 @@ function checkRow(
     granted,
     ...asset
   } = row;
-  if (!licenseBound) return { ok: true, asset };
-  if (licenseId === null || planId === null) return { ok: false, denial: "license" };
-  if (granted === null) return { ok: false, denial: "not_granted" };
-  if (disabledAt !== null) return { ok: false, denial: "disabled" };
+  if (!licenseBound) return { ok: true, asset, attribution };
+  if (licenseId === null || planId === null) return { ok: false, denial: "license", attribution };
+  if (granted === null) return { ok: false, denial: "not_granted", attribution };
+  if (disabledAt !== null) return { ok: false, denial: "disabled", attribution };
   const paid = paidUntil === null || Date.parse(paidUntil) > now.getTime();
-  if (!paid && downloads !== "lifetime") return { ok: false, denial: "expired" };
-  if (planIds !== null && !planIds.includes(planId)) return { ok: false, denial: "plan" };
-  return { ok: true, asset };
+  if (!paid && downloads !== "lifetime") return { ok: false, denial: "expired", attribution };
+  if (planIds !== null && !planIds.includes(planId))
+    return { ok: false, denial: "plan", attribution };
+  return { ok: true, asset, attribution };
 }
 
 export async function checkDownload(
@@ -134,9 +151,9 @@ export async function checkEddDownload(
   db: Db,
   grant: EddDownloadGrant,
   now: Date,
-): Promise<Downloadable | null> {
+): Promise<Access> {
   const access = await checkDownload(db, grant.assetId, grant.licenseId, now);
-  if (!access.ok) return null;
+  if (!access.ok) return access;
 
   const [activation] = await db
     .select({ id: activations.id })
@@ -153,5 +170,5 @@ export async function checkEddDownload(
     )
     .limit(1);
 
-  return activation ? access.asset : null;
+  return activation ? access : { ok: false, denial: "activation", attribution: access.attribution };
 }

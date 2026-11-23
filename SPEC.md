@@ -70,9 +70,9 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `provider_prices` | connection_id, plan_id, kind (`new`, `renewal`, `locked`), amount, currency, interval, interval_count, external_product_id, external_price_id |
 | `customers` | email (unique per seller), name, country |
 | `customer_accounts` | customer_id, connection_id, external_customer_id |
-| `licenses` | key, key_normalized (unique per seller), product_id, plan_id, customer_id, disabled_at, disabled_reason (`chargeback`, `refund`, `manual`), paid_until (null = lifetime), support_until, activation_limit (null = unlimited), locked_renewal_amount, locked_renewal_currency, source (`lemonsqueezy`, `edd`, `polar`, `manual`, …), external_license_id |
+| `licenses` | key, key_normalized (unique per seller), product_id, plan_id, customer_id, disabled_at, disabled_reason (`chargeback`, `refund`, `manual`), reminders_opted_out_at (nullable), paid_until (null = lifetime), support_until, activation_limit (null = unlimited), locked_renewal_amount, locked_renewal_currency, source (`lemonsqueezy`, `edd`, `polar`, `manual`, …), external_license_id |
 | `license_periods` | license_id, payment_id, starts_at, ends_at, interval, interval_count, voided_at |
-| `payments` | customer_id, license_id, connection_id, checkout_id, external_payment_id (unique per connection: Lemon Squeezy order or subscription invoice id, Polar order id, Paddle Classic `subscription_payment_id` or order id), kind (`new`, `renewal`, `upgrade`), amount, currency, tax_amount, fee_amount, net_amount, tax_behavior (`exclusive`, `inclusive`), paid_at (the provider's payment time) |
+| `payments` | customer_id, license_id, connection_id, checkout_id, external_payment_id (unique per connection: Lemon Squeezy order or subscription invoice id, Polar order id, Paddle Classic `subscription_payment_id` or order id), kind (`new`, `renewal`, `upgrade`), amount, currency, tax_amount, fee_amount, net_amount, tax_behavior (`exclusive`, `inclusive`), paid_at (the provider's payment time), receipt_url (nullable HTTPS link) |
 | `refunds` | payment_id, connection_id, external_refund_id (unique per connection), kind (`refund`, `chargeback`), amount, currency, tax_amount, fee_amount, net_amount, tax_behavior (`exclusive`, `inclusive`), refunded_at |
 | `subscriptions` | license_id, connection_id, external_subscription_id, migrated_from_id (an older `subscriptions` row), status (`active`, `past_due`, `canceled`, `ended`), cancel_at_period_end, amount, currency, current_period_end, provider_updated_at |
 | `checkouts` | brand_id, connection_id, customer_id, license_id (null for a new purchase), plan_id, kind (`new`, `renewal`, `upgrade`), amount, currency, external_checkout_id, url, status (`open`, `paid`, `expired`), expires_at |
@@ -88,6 +88,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `webhook_endpoints` | url, secret, events |
 | `webhook_deliveries` | endpoint_id, event, status, attempts, next_attempt_at |
 | `usage_daily` | date, valid_licenses |
+| `storage_reservations` | product, private R2 key, size, expiry, cleanup state |
 
 Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_url_normalized)` among active site activations; `(connection_id, external_event_id)`; `(connection_id, external_payment_id)`; `(connection_id, external_refund_id)`; `(license_periods.payment_id)`; `(connection_id, external_subscription_id)`; `(seller_id, email)` on customers; one `open` checkout per license.
 
@@ -188,7 +189,7 @@ A `paused` Paddle Classic subscription has no scheduled next charge and blocks s
 
 * A brand has one connection for new payments (`brands.checkout_connection_id`). Switching it changes where new purchases and renewals go. Nothing else moves.
 * An old connection becomes `legacy`: it keeps receiving events for the subscriptions it still bills.
-* When a provider announces its shutdown, the seller sets the connection's `closes_at` (for Lemon Squeezy: 2027-03-31). From that moment every subscription on it that renews after `closes_at`, or pays with a method that cannot migrate (Lemon Squeezy PayPal), is renewable. Thirty days before such a license's `paid_until`, Ownkey emails `renew_reminder`. This is the built-in version of the campaign we run for Lemon Squeezy now.
+* When a provider announces its shutdown, the seller sets the connection's `closes_at` (for Lemon Squeezy: 2027-03-31). From that moment every subscription on it that renews after `closes_at`, or pays with a method that cannot migrate (Lemon Squeezy PayPal), is renewable. These licenses enter the renewal reminder sequence in section 12. This is the built-in version of the campaign we run for Lemon Squeezy now.
 * When a provider moves subscriptions in itself, Ownkey links them without the customer doing anything. Polar sends `subscription.migrated` with `provider` and `provider_subscription_id` (and no `subscription.created` or `subscription.active` for this path): Ownkey finds the old `subscriptions` row by that id, creates the new row with `migrated_from_id`, and keeps the same license. Automatic matching applies the same subscription eligibility rules as manual matching and excludes the predecessor that the migration replaces. Missing, ambiguous or conflicting matches go to `match_queue` with their candidates for a person to resolve. Email and product are only a suggestion there, never an automatic match.
 * A person resolves an item by linking it to any license of the seller, a candidate or one found by key or email. The subscription then renews that license, linked to the old subscription when that one belonged to the same license. Linking the same item to the same license again changes nothing; linking it to another license, or to a license that another subscription will charge, is refused.
 
@@ -264,7 +265,7 @@ Ownkey's public API for software clients is `/v1`. The `product_id` identifies t
 * `POST /v1/products/{product_id}/licenses/validate`, `/activate`, `/deactivate`: check a license or manage a site activation. Site activation uses a URL.
 * `POST /v1/products/{product_id}/licenses/machines/activate`, `/machines/validate`, `/machines/deactivate`: manage online machine activations (rules 1 and 2). Activation requires a case-sensitive, opaque `fingerprint` of 1 to 500 characters and returns `instance_id`, `kind: machine` and `created`. Validation reports the license state in `valid` and `status`. The client checks `activation` for a matching active machine. Validation and deactivation require a fingerprint or machine `instance_id`. Both must match when supplied together. Responses and logs omit the fingerprint and its hash. A Worker awaiting the machine migration returns `503 machine_activations_unavailable` from these operations. The existing seller and signed-in customer activation lists and removal operations cover sites. A license key holder can release a machine using the dedicated deactivation operation.
 * The public update operation accepts a `product_id` and an optional license key for any product. It returns the latest stable version and release notes from a release that has not been yanked. Asset selection takes `platform` and `arch` into account. It returns `download_link` only for an eligible license and matching asset under rule 12. Missing or ineligible keys receive version metadata without a link. The operation uses the public rate limits in section 7.
-* `GET /download/{token}`: verifies the HMAC signature and expiry, rechecks the release and the license for license-bound links under rule 12, and streams the R2 object with `Content-Disposition`. Section 11 describes the transitional links for legacy keys.
+* `GET /download/{token}`: verifies the HMAC signature and expiry, rechecks the release and the license for license-bound links under rule 12, and streams the R2 object with `Content-Disposition`. Signed and EDD links also serve a single byte range with `206`, or return `416` for an unsatisfiable range after authorization. Section 11 describes the transitional links for legacy keys.
 
 ### WordPress compatibility for existing Pro plugins
 
@@ -289,7 +290,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
 | plans | list, create, update, set granted products, map provider price |
-| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link |
+| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, remove an obsolete asset with confirmation, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
 | customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
@@ -307,6 +308,24 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | api keys | list, create, revoke |
 
 The CLI mirrors the groups: `ownkey brands create …`, `ownkey releases push lazy-blocks-pro 4.2.0 ./lazy-blocks-pro.zip`, `ownkey import lemonsqueezy --only files`, `ownkey licenses find LZB-…`. Output is a table by default, JSON with `--json`.
+
+The table includes planned operations. Manual license creation and transfer and customer creation
+and update are tracked in OWNKEY-252. Outgoing webhook management is tracked in OWNKEY-144.
+Full data export is tracked in OWNKEY-143. A standalone customer export and a seller-initiated
+upgrade checkout still need a contract. Provider-initiated plan changes already apply to eligible
+licenses through incoming events (see section 10).
+
+Seller transports share a registry and apply the following transport rules.
+
+- Customer-session operations use the account REST endpoints. Seller MCP and CLI omit them.
+- Release assets use binary REST uploads or inline base64 over MCP. The direct-upload flow moves
+  bytes separately and shares prepare, confirm, cancel and publish operations. The CLI uses
+  `releases push` for binary and direct uploads.
+- EDD snapshot upload uses the binary REST endpoint and `imports edd upload` in the CLI. EDD
+  license catch-up and activation reconciliation use REST and CLI. MCP omits these operations
+  and the EDD legacy lookup used by the compatibility proxy.
+- API key creation via MCP accepts seller key scopes. REST and CLI also support the compatibility
+  proxy scope. REST also admits registered proxies for release lookup and download links.
 
 ## 10. Providers
 
@@ -406,7 +425,8 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 
 ## 11. Releases and downloads
 
-* Assets live in R2 at `{seller}/{product}/{version}/{filename}` and are never overwritten. The server computes sha256 on upload.
+* Published assets are immutable in private R2. Their database rows hold the storage keys. New uploads get attempt-specific keys. Legacy keys at `{seller}/{product}/{version}/{filename}` remain readable and can be adopted after SHA-256 verification. The server computes SHA-256 on upload.
+* Binary, MCP and provider-import writes reserve the exact file size before writing to R2. An import reserves the new files it downloaded for a version together before writing them. If Lemon Squeezy rate-limits a file, the importer defers that entire version until the provider delay has passed and continues with other versions. A committed asset replaces its reservation atomically. The ten-minute Cron reconciles expired attempts. Quota remains reserved until their bytes are cleared and any late write is fenced. Published assets and legacy keys are outside this cleanup.
 * The asset a license gets for a release: its plan's own build of the unrestricted file if there is one (an asset restricted to the plan that names the file it `replaces`; the importer marks a per-variant build this way), otherwise the unrestricted one. Any other asset restricted to the plan is an extra the plan can download, never its update.
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
 * `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. Update links and the release download-link operation include the same Unix expiry as `?expires={exp}` so installed WordPress clients can refresh a cached link. The download route uses the signed expiry. For a key checked by Ownkey, the link carries the license. Starting in M2, `plugins-api` checks the key with the existing backend, then uses the authenticated seller-scoped `releases.downloadLink` operation (`POST /v1/assets/{asset}/download-link`) to request a link with no `license_id` (OWNKEY-179). That path covers Lemon Squeezy keys until the M3 switch and EDD keys until M7.
@@ -418,13 +438,16 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 ## 12. Email
 
 * Cloudflare Email Service sends through the `send_email` binding. In the beta, external sellers send from a shared Ownkey domain, with the brand name in `From` and the seller's configured support address in `Reply-To` (OWNKEY-195). The Worker uses operator-verified first-party From mailboxes keyed by seller and brand. A brand without a configured mailbox uses the shared sender. Custom sender domains for external sellers follow after the beta, once Cloudflare domain onboarding works with external DNS providers.
-* Templates: `license_issued` (key, product, link to the brand's account page), `login_link`, `renew_reminder` (30 UTC calendar days before `paid_until` for a valid, renewable license), and `license_expired` (the UTC calendar day after `paid_until` for a renewable license). The daily cron queues each notice once per license period. To catch up missed runs, it accepts `paid_until` dates 27 through 30 UTC calendar days ahead for `renew_reminder` and dates in the previous three UTC calendar days for `license_expired`. Both notices link to the license in the brand's account.
-* Seller emails are logged in `emails`. The signup link uses the same Queue and the Ownkey sender. Its delivery status is recorded in `seller_signup_links` until the expired link is pruned. A failed send retries through a Queue. The key is always visible in the account page if an email does not arrive.
+* Purchase and sign-in templates are `license_issued` and `login_link`.
+* The daily cron queues renewal notices for renewable licenses at UTC calendar offsets from `paid_until`: `renew_reminder_30`, `renew_reminder_7`, and `renew_reminder_1` before the end, then `license_expired` the day after and `license_expired_30` thirty days after. A missed step remains eligible for three days after its scheduled date, while the license is on the applicable side of expiry. Each step is sent once per license period. An existing `renew_reminder` counts as the 30-day step.
+* When a tracked subscription becomes canceled or set to cancel at period end with 0 to 29 UTC calendar days left, Ownkey queues `subscription_canceled` as part of applying the provider snapshot. The remaining sequence skips steps scheduled before the cancellation. One notice per license can go out on a UTC day.
+* All six notices link to the license in the branded account and include a signed one-click link that stops reminders for that license. The link submits a signed POST after a user-activated browser navigation. Browsers without a user-activation signal show a confirmation button. The notices show any end date for updates and the separate support date. Delivery checks the current period, renewal eligibility and opt-out again. A renewal drops messages queued for the old period. A disabled license, a subscription that will charge again, or an opt-out stops the sequence.
+
 * Renewal reminders for active subscriptions and failed-payment emails are the provider's job, not Ownkey's.
 
 ### Buyer instructions
 
-* Sellers can edit Install and Activate in the product drawer and start from a template. Both fields use Markdown. Existing values stay in place. Supported formatting is paragraphs, line breaks, bold, italic, ordered and bulleted lists with one nested level, and HTTPS or mailto links.
+* Sellers can edit Install and Activate in the product drawer and start from a template. Both fields use Markdown. Existing values stay in place. Supported formatting is paragraphs, line breaks, bold, italic, ordered and bulleted lists with one nested level, and HTTPS or mailto links with optional titles.
 * The purchase page, the account's installation card and the license email use the same allowlisted renderer. An empty field omits its instructions. The buyer still receives a key when the activation instructions are empty.
 
 ### Purchase delivery (OWNKEY-229)
@@ -502,6 +525,7 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `account.deactivateDevice` | `{activation}` |
 | `account.releases` | `{license}` |
 | `account.downloadLink` | `{license, product?, version?}` |
+| `account.receiptLink` | `{payment}`, a payment on one of the buyer's licenses for the bound brand |
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
 
@@ -567,6 +591,10 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 * Tiers: Start up to 500, Grow up to 2,500, Pro up to 10,000, Scale up to 40,000 valid keys. Prices are tracked in Linear GEN-41.
 * The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier.
 * Ownkey's own subscription is sold through Polar. The nK seller is internal and does not pay.
+* Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Start, Grow, Pro, and Scale allow 5 GB per file and 25, 100, 250, and 500 GB in total respectively. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
+* Committed bytes include every stored release asset, including yanked and beta assets. Reservations count until publication or cleanup. Plan grants add no bytes. Writes that would exceed either limit are refused before R2 receives the file. A downgrade preserves existing files and download eligibility.
+* A seller may permanently remove a release file after confirming that downloads for that file and version will end. A newer stable release must provide an equivalent file for every affected plan and target. Downloads for other files and release metadata stay available under the usual rules. The stored bytes count against quota until removal from R2 succeeds. A failed removal can be retried. Yank continues to retain files.
+* `releases.storageUsage` (`GET /v1/storage/usage`) gives the authenticated seller their plan limits, committed and reserved bytes, available capacity, and committed and reserved bytes per product.
 
 ## 17. Operations
 

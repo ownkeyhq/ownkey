@@ -3,13 +3,21 @@ import {
   createMessageBatch,
   createScheduledController,
   env,
+  SELF,
 } from "cloudflare:test";
 import { type MailMessage, newId, newLicenseKey } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { explore } from "./explore";
 import { origin } from "./helpers";
-import { type PolarWorld, seedPolarWorld, sharedEmailFrom } from "./polar";
+import {
+  deliverPolar,
+  event,
+  type PolarWorld,
+  seedPolarWorld,
+  sharedEmailFrom,
+  subscription,
+} from "./polar";
 
 const runAt = Date.parse("2030-12-02T03:00:00.000Z");
 const day = 86_400_000;
@@ -96,6 +104,7 @@ async function subscribe(
       options.method ?? null,
     )
     .run();
+  return id;
 }
 
 async function tick(time = runAt, schedule = cron) {
@@ -125,6 +134,14 @@ const publish = () => vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(u
 const outbox = () =>
   vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
 
+function publishedIds(queue: ReturnType<typeof publish>, emails: readonly { id: string }[]) {
+  const ids = new Set(emails.map(({ id }) => id));
+  return queue.mock.calls
+    .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
+    .flatMap((body) => ("emailId" in body && ids.has(body.emailId) ? [body.emailId] : []))
+    .sort();
+}
+
 async function deliver(body: MailMessage, attempts = 1) {
   const batch = createMessageBatch("ownkey-email-staging", [
     {
@@ -139,6 +156,8 @@ async function deliver(body: MailMessage, attempts = 1) {
 
 it("selects the UTC windows and skips licenses the buyer cannot renew", async () => {
   const world = await seedPolarWorld();
+  const otherSeller = await seedPolarWorld();
+  const otherLicense = await seedLicense(otherSeller);
   const queue = publish();
   await env.DB.prepare("UPDATE connections SET closes_at = ? WHERE id = ?")
     .bind(cutoff, world.lsConnection)
@@ -159,7 +178,7 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
 
   const expected: string[] = [];
   for (const [template, until] of [
-    ["renew_reminder", paidUntil],
+    ["renew_reminder_30", paidUntil],
     ["license_expired", expiredOn],
   ] as const) {
     const add = async () => {
@@ -178,7 +197,7 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
 
     await seedLicense(world, { until, disabled: true });
     await seedLicense(world, { until, plan: lifetime });
-    if (template === "renew_reminder") await seedLicense(world, { until, edd });
+    if (template === "renew_reminder_30") await seedLicense(world, { until, edd });
     for (const status of ["active", "past_due", "paused"]) {
       const { license } = await seedLicense(world, { until });
       await subscribe(world, license, { status });
@@ -191,8 +210,8 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
   }
   for (const until of [
     null,
-    "2030-11-28T23:59:59Z",
-    "2030-12-02T00:00:00Z",
+    "2030-11-27T23:59:59Z",
+    "2030-12-10T00:00:00Z",
     "2030-12-28T23:59:59Z",
     "2031-01-02T00:00:00Z",
   ]) {
@@ -203,17 +222,62 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
   await Promise.all([tick(), tick()]);
   await tick();
   const notices = await rows(world);
+  const otherNotices = await rows(otherSeller);
   expect(notices.map(({ dedupe_key }) => dedupe_key)).toEqual(expected.sort());
-  expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch).map(({ body }) => body))).toEqual(
-    expect.arrayContaining(notices.map(({ id }) => ({ emailId: id }))),
+  expect(publishedIds(queue, notices)).toEqual(notices.map(({ id }) => id).sort());
+  expect(otherNotices.map(({ dedupe_key }) => dedupe_key)).toEqual([
+    `renew_reminder_30:${otherLicense.license}:${paidUntil}`,
+  ]);
+  expect(publishedIds(queue, otherNotices)).toEqual(otherNotices.map(({ id }) => id));
+});
+
+it.each(["usage_daily", "emails"])(
+  "keeps the other daily job running when %s fails",
+  async (table) => {
+    const world = await seedPolarWorld();
+    const { sellerId } = world.seller;
+    const { license } = await seedLicense(world);
+    publish();
+    const message = "synthetic daily write failure";
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_daily_job BEFORE INSERT ON ${table}
+     BEGIN SELECT RAISE(ABORT, '${message}'); END`,
+    ).run();
+    try {
+      await expect(tick()).rejects.toThrow(message);
+      expect(await rows(world)).toEqual(
+        table === "emails"
+          ? []
+          : [expect.objectContaining({ license_id: license, template: "renew_reminder_30" })],
+      );
+      const usage = await env.DB.prepare(
+        "SELECT valid_licenses FROM usage_daily WHERE seller_id = ?",
+      )
+        .bind(sellerId)
+        .first("valid_licenses");
+      expect(usage).toBe(table === "usage_daily" ? null : 1);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER fail_daily_job").run();
+    }
+  },
+);
+
+it("records daily usage when the notice job cannot build its context", async () => {
+  const { sellerId } = (await seedPolarWorld()).seller;
+  const controller = createScheduledController({ cron, scheduledTime: runAt });
+  await expect(worker.scheduled(controller, { ...env, CREDENTIALS_KEY: "" })).rejects.toThrow(
+    "The server is missing a required secret",
   );
-  expect(queue.mock.calls.flatMap(([batch]) => Array.from(batch))).toHaveLength(notices.length);
+  const usage = await env.DB.prepare("SELECT valid_licenses FROM usage_daily WHERE seller_id = ?")
+    .bind(sellerId)
+    .first("valid_licenses");
+  expect(usage).toBe(0);
 });
 
 it.each([
-  { days: 1, templates: ["license_expired", "renew_reminder"] },
-  { days: 2, templates: ["license_expired", "renew_reminder"] },
-  { days: 3, templates: ["renew_reminder"] },
+  { days: 1, templates: ["license_expired", "renew_reminder_30"] },
+  { days: 2, templates: ["license_expired", "renew_reminder_30"] },
+  { days: 3, templates: ["license_expired", "renew_reminder_30"] },
   { days: 4, templates: [] },
 ] as const)(
   "catches up missed notices within the UTC windows (delay: $days days)",
@@ -224,7 +288,7 @@ it.each([
     const expired = await seedLicense(world, { until: expiredOn });
     const keys = {
       license_expired: `license_expired:${expired.license}:${expiredOn}`,
-      renew_reminder: `renew_reminder:${reminder.license}:${paidUntil}`,
+      renew_reminder_30: `renew_reminder_30:${reminder.license}:${paidUntil}`,
     };
     const late = runAt + days * day;
 
@@ -234,20 +298,14 @@ it.each([
     expect(queued.map(({ dedupe_key }) => dedupe_key)).toEqual(
       templates.map((template) => keys[template]),
     );
-    const ids = queued.map(({ id }) => id).sort();
-    const publishedIds = () =>
-      queue.mock.calls
-        .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
-        .flatMap((body) => ("emailId" in body && ids.includes(body.emailId) ? [body.emailId] : []))
-        .sort();
-    expect(publishedIds()).toEqual(ids);
+    expect(publishedIds(queue, queued)).toEqual(queued.map(({ id }) => id).sort());
 
     queue.mockClear();
     await tick(late);
     vi.setSystemTime(late + day);
     await tick(late + day);
     expect(await rows(world)).toEqual(queued);
-    expect(publishedIds()).toEqual([]);
+    expect(publishedIds(queue, queued)).toEqual([]);
   },
 );
 
@@ -268,12 +326,8 @@ it("delivers both notices through the shared outbox with a price, masked key and
   }
   expect(send).toHaveBeenCalledTimes(2);
   for (const [fixture, subject, fact] of [
-    [
-      reminder,
-      "Lazy Blocks Pro stops getting updates on Jan 1, 2031",
-      "Updates until: Jan 1, 2031",
-    ],
-    [expired, "Your Lazy Blocks Pro license expired", "Expired: Dec 1, 2030"],
+    [reminder, "Renew your license", "Updates until: Jan 1, 2031"],
+    [expired, "Your license expired", "Expired: Dec 1, 2030"],
   ] as const) {
     const mail = send.mock.calls
       .map(([value]) => value)
@@ -304,16 +358,17 @@ it("recovers both windows after queue publication fails", async () => {
   await expect(tick()).rejects.toThrow("synthetic queue failure");
   const pending = await rows(world);
   expect(pending.map(({ status }) => status)).toEqual(["queued", "queued"]);
+  const ids = pending.map(({ id }) => id).sort();
+  expect(publishedIds(queue, pending)).toEqual(ids);
+  queue.mockClear();
   await tick();
-  expect(queue).toHaveBeenCalledTimes(1);
+  expect(publishedIds(queue, pending)).toEqual([]);
 
   vi.setSystemTime(runAt + 11 * 60_000);
   await tick(runAt + 11 * 60_000, "*/10 * * * *");
-  const recovered = [...(queue.mock.calls[1]?.[0] ?? [])]
-    .map(({ body }) => body as MailMessage)
-    .filter((body) => "emailId" in body && pending.some(({ id }) => id === body.emailId));
-  expect(recovered).toHaveLength(2);
-  for (const body of recovered) await deliver(body);
+  const recovered = publishedIds(queue, pending);
+  expect(recovered).toEqual(ids);
+  for (const emailId of recovered) await deliver({ emailId });
   expect(send).toHaveBeenCalledTimes(2);
   expect((await rows(world)).map(({ status }) => status)).toEqual(["sent", "sent"]);
 });
@@ -383,7 +438,9 @@ it("keeps one notice across cron replays, delivery retries and period changes", 
       },
       checks: {
         "one outbox row and at most one delivery for the period": () =>
-          notices.length <= 1 && queue.mock.calls.length <= 1 && send.mock.calls.length <= 1,
+          notices.length <= 1 &&
+          publishedIds(queue, notices).length <= 1 &&
+          send.mock.calls.length <= 1,
         "an old notice cannot send after renewal": () =>
           !renewed || send.mock.calls.length === sentBeforeRenewal,
       },
@@ -391,4 +448,275 @@ it("keeps one notice across cron replays, delivery retries and period changes", 
     };
   }, 4);
   expect(result).toMatchObject({ ok: true, states: 7, paths: 22 });
+});
+
+it("sends each scheduled step once through the email queue", async () => {
+  const world = await seedPolarWorld();
+  const queue = publish();
+  const send = outbox();
+  const { license } = await seedLicense(world);
+  const steps = [
+    [-30, "renew_reminder_30"],
+    [-7, "renew_reminder_7"],
+    [-1, "renew_reminder_1"],
+    [1, "license_expired"],
+    [30, "license_expired_30"],
+  ] as const;
+  for (const [offset, template] of steps) {
+    const time = Date.parse(paidUntil) + offset * day + 3 * 60 * 60_000;
+    vi.setSystemTime(time);
+    await Promise.all([tick(time), tick(time)]);
+    const notice = (await rows(world)).find((row) => row.template === template);
+    expect(notice?.dedupe_key).toBe(`${template}:${license}:${paidUntil}`);
+    const message = queue.mock.calls
+      .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
+      .find((body) => "emailId" in body && body.emailId === notice?.id);
+    if (!message) throw new Error("notice was not queued");
+    await deliver(message);
+    await deliver(message, 2);
+  }
+  expect(await rows(world)).toHaveLength(5);
+  expect(send).toHaveBeenCalledTimes(5);
+  for (const [email] of send.mock.calls) {
+    if (!("text" in email)) throw new Error("missing rendered email");
+    expect(email.subject?.length).toBeLessThanOrEqual(40);
+    expect(email.text).toContain("Stop reminders for this license");
+  }
+  expect(send.mock.calls.at(-1)?.[0]).toMatchObject({
+    text: expect.stringContaining("Renew for updates."),
+  });
+});
+
+it("counts an existing legacy outbox row as the 30-day step", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const { license, to } = await seedLicense(world);
+  await env.DB.prepare(
+    `INSERT INTO emails (id, seller_id, license_id, template, "to", status, dedupe_key, created_at)
+     VALUES (?, ?, ?, 'renew_reminder', ?, 'sent', ?, ?)`,
+  )
+    .bind(
+      newId("eml"),
+      world.seller.sellerId,
+      license,
+      to,
+      `renew_reminder:${license}:${paidUntil}`,
+      new Date(runAt - day).toISOString(),
+    )
+    .run();
+  await tick();
+  expect((await rows(world)).map((row) => row.template)).toEqual(["renew_reminder"]);
+});
+
+it.each([20, 7, 5, 0])("starts the sequence on cancellation with %s days left", async (days) => {
+  const world = await seedPolarWorld();
+  const queue = publish();
+  const send = outbox();
+  const until = new Date(runAt + days * day + 12 * 60 * 60_000).toISOString();
+  const { license } = await seedLicense(world, { until });
+  const sub = await subscribe(world, license, { end: until });
+  const modifiedAt = new Date(runAt).toISOString();
+  if (days === 0) {
+    await env.DB.prepare("UPDATE subscriptions SET provider_updated_at = ? WHERE id = ?")
+      .bind(modifiedAt, sub)
+      .run();
+  }
+  const snapshot = subscription(sub, {
+    modifiedAt,
+    periodEnd: until,
+    ...(days === 0 ? { status: "canceled" } : { cancel: true }),
+  });
+  const cancellation = event("subscription.canceled", snapshot);
+  await deliverPolar(world.connection, cancellation);
+  await deliverPolar(world.connection, cancellation);
+  await deliverPolar(world.connection, event("subscription.canceled", snapshot));
+  await tick();
+  const [notice, ...extra] = await rows(world);
+  expect(notice?.dedupe_key).toBe(`subscription_canceled:${license}:${until}`);
+  expect(extra).toEqual([]);
+  const message = queue.mock.calls
+    .flatMap(([batch]) => Array.from(batch, ({ body }) => body as MailMessage))
+    .find((body) => "emailId" in body && body.emailId === notice?.id);
+  if (!message) throw new Error("cancellation was not queued");
+  await deliver(message);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ subject: "Your subscription is canceled" });
+
+  vi.setSystemTime(runAt + day);
+  await tick(runAt + day);
+  expect((await rows(world)).map((row) => row.template).sort()).toEqual(
+    [
+      "subscription_canceled",
+      ...(days === 0 ? ["license_expired"] : days === 7 ? ["renew_reminder_7"] : []),
+    ].sort(),
+  );
+});
+
+it("accepts only the signed opt-out and cancels queued and future reminders for one license", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const optedOut = await seedLicense(world);
+  const other = await seedLicense(world);
+  await tick();
+  const notices = await rows(world);
+  const sent = notices.find((row) => row.license_id === optedOut.license);
+  const queued = notices.find((row) => row.license_id === other.license);
+  if (!sent || !queued) throw new Error("missing scheduled reminders");
+  await deliver({ emailId: sent.id });
+  const mail = send.mock.calls[0]?.[0];
+  if (!mail || !("text" in mail)) throw new Error("missing rendered reminder");
+  const link = mail.text?.split("\n").find((line) => line.includes("/app/reminders/stop?"));
+  if (!link) throw new Error("missing opt-out link");
+  const url = new URL(link);
+  const tampered = new URL(url);
+  tampered.searchParams.set("license", other.license);
+  const request = (target: URL, init: RequestInit = {}) =>
+    SELF.fetch(new URL(target.pathname + target.search, origin), init);
+  const scan = await request(url);
+  expect(scan.status).toBe(200);
+  expect(scan.headers.get("Referrer-Policy")).toBe("no-referrer");
+  const confirmation = await scan.text();
+  expect(confirmation).toContain('method="post"');
+  expect(confirmation).toContain("Stop reminders for this license");
+  expect(confirmation).not.toContain("requestSubmit()");
+  const navigation = await request(url, {
+    headers: { "Sec-Fetch-User": "?1", "Sec-Fetch-Mode": "navigate" },
+  });
+  expect(await navigation.text()).toContain("requestSubmit()");
+  expect((await request(url, { method: "HEAD" })).status).toBe(200);
+  const refused = await request(tampered, { method: "POST" });
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ error: { code: "invalid_signature" } });
+
+  const next = runAt + 23 * day;
+  vi.setSystemTime(next);
+  await tick(next);
+  const beforeOptOut = await rows(world);
+  for (let click = 0; click < 2; click++) {
+    const result = await request(url, { method: "POST" });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
+  }
+  const pending = beforeOptOut.find(
+    (row) => row.license_id === optedOut.license && row.template === "renew_reminder_7",
+  );
+  if (!pending) throw new Error("missing pending reminder");
+  await deliver({ emailId: pending.id });
+  await deliver({ emailId: queued.id });
+  expect(send.mock.calls.map(([email]) => ("to" in email ? email.to : null))).toEqual([
+    optedOut.to,
+    other.to,
+  ]);
+
+  const last = runAt + 29 * day;
+  vi.setSystemTime(last);
+  await tick(last);
+  expect(
+    (await rows(world))
+      .filter((row) => row.template === "renew_reminder_1")
+      .map((row) => row.license_id),
+  ).toEqual([other.license]);
+});
+
+it("withholds a queued notice when the subscription becomes active again", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const { license } = await seedLicense(world);
+  await tick();
+  const [notice] = await rows(world);
+  if (!notice) throw new Error("missing scheduled reminder");
+  await subscribe(world, license);
+  await deliver({ emailId: notice.id });
+  expect(send).not.toHaveBeenCalled();
+  expect((await rows(world))[0]?.status).toBe("failed");
+});
+
+it("caps delivery at one notice per UTC day when an older message catches up", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  await seedLicense(world);
+  await tick();
+  const [first] = await rows(world);
+  if (!first) throw new Error("missing 30-day reminder");
+  const week = runAt + 23 * day;
+  vi.setSystemTime(week);
+  await tick(week);
+  const second = (await rows(world)).find((row) => row.template === "renew_reminder_7");
+  if (!second) throw new Error("missing 7-day reminder");
+
+  await Promise.all([deliver({ emailId: first.id }), deliver({ emailId: second.id })]);
+  await deliver({ emailId: first.id }, 2);
+  await deliver({ emailId: second.id }, 2);
+  expect(send).toHaveBeenCalledTimes(1);
+  const skipped = (await rows(world)).find((row) => row.status === "skipped");
+  if (!skipped) throw new Error("missing suppressed notice");
+  const dlq = createMessageBatch("ownkey-email-dlq-staging", [
+    {
+      id: "synthetic-dead-letter",
+      timestamp: Date.now(),
+      attempts: 5,
+      body: { emailId: skipped.id },
+    },
+  ]);
+  await worker.queue(dlq, env, createExecutionContext());
+  expect((await rows(world)).map((row) => row.status).sort()).toEqual(["sent", "skipped"]);
+});
+
+it("renders the final notice for lifetime updates with a separate support date", async () => {
+  const world = await seedPolarWorld();
+  const send = outbox();
+  publish();
+  const { license } = await seedLicense(world);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE plans SET downloads = 'lifetime' WHERE id = ?").bind(world.plan.id),
+    env.DB.prepare("UPDATE licenses SET support_until = ? WHERE id = ?").bind(
+      "2031-01-02T00:00:00.000Z",
+      license,
+    ),
+  ]);
+  const last = runAt + 60 * day;
+  vi.setSystemTime(last);
+  await tick(last);
+  const [notice] = await rows(world);
+  if (!notice) throw new Error("missing final notice");
+  await deliver({ emailId: notice.id });
+  expect(send.mock.calls[0]?.[0]).toMatchObject({
+    subject: "Renew for support",
+    text: expect.stringContaining("Support until: Jan 2, 2031"),
+  });
+});
+
+it("sends cancellation when an earlier notice failed the same day", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const { license } = await seedLicense(world);
+  const today = runAt + day;
+  vi.setSystemTime(today);
+  await tick(today);
+  const [reminder] = await rows(world);
+  if (!reminder) throw new Error("missing catch-up reminder");
+  const sub = await subscribe(world, license);
+  await deliver({ emailId: reminder.id });
+  expect((await rows(world))[0]?.status).toBe("failed");
+
+  await deliverPolar(
+    world.connection,
+    event(
+      "subscription.canceled",
+      subscription(sub, {
+        modifiedAt: new Date(today).toISOString(),
+        periodEnd: paidUntil,
+        cancel: true,
+      }),
+    ),
+  );
+  const notice = (await rows(world)).find((row) => row.template === "subscription_canceled");
+  expect(notice?.status).toBe("queued");
+  if (!notice) throw new Error("missing cancellation notice");
+  await deliver({ emailId: notice.id });
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ subject: "Your subscription is canceled" });
 });

@@ -181,6 +181,30 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts catalog and files", () => {
+  it("refuses mixed imports before opening runs and allows imports without files", async () => {
+    const marker = "_ops/release-file-writes/paused";
+    const fence = "_ops/release-file-writes/quota-required";
+    await env.FILES.put(marker, "");
+    try {
+      const endpoint = "/v1/imports/lemonsqueezy/run";
+      const input = { connection: ghostKit, parts: ["catalog", "files"], rerun: true };
+      const blocked = await api(seller.admin, "POST", endpoint, input);
+      expect(blocked.status).toBe(503);
+      expect(blocked.body.error.code).toBe("release_uploads_paused");
+      expect(await count("import_runs")).toBe(0);
+      expect(await count("releases")).toBe(0);
+      expect(fake.downloads).toEqual([]);
+      await runUntilDone(ghostKit, ["catalog"]);
+      await env.FILES.put(fence, "");
+      await env.FILES.delete(marker);
+      const imported = await runUntilDone(ghostKit, ["files"]);
+      expect(imported.runs[0].counts.files_imported).toBe(6);
+      expect(await count("release_assets")).toBeGreaterThan(0);
+    } finally {
+      await env.FILES.delete([marker, fence]);
+    }
+  });
+
   it("dry run maps products by name and slug, lists the plans it would create, and writes nothing", async () => {
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/plan", {
       connection: priorityVision,
@@ -237,11 +261,98 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
       ["3.8.1", 1, null],
       ["3.8.0", 1, null],
     ]);
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${releases[0].product_id}/3.8.1/ghostkit-pro.zip`,
-    );
+    const key = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
+      .bind(releases[0].assets[0].id)
+      .first<string>("r2_key");
+    expect(key).toBeTruthy();
+    const object = await env.FILES.get(key as string);
     expect(await object?.text()).toBe("100001:3.8.1:ghostkit-pro.zip");
     expect(fake.downloads).toHaveLength(6);
+  });
+
+  it.each([0, 2])(
+    "refuses an import group before writing when %i bytes are available",
+    async (free) => {
+      fake.setBody("300001", "aa");
+      fake.setBody("300003", "aa");
+      fake.setBody("300005", "bb");
+      await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+        .bind("2999-01-01T00:00:00.000Z", seller.sellerId)
+        .run();
+      await runUntilDone(ghostKit, ["catalog"]);
+      const product = (await api(seller.read, "GET", "/v1/products/ghost-kit-pro")).body;
+      const release = await api(seller.admin, "POST", "/v1/releases", {
+        product: product.id,
+        version: "0.1.0",
+        channel: "beta",
+      });
+      expect(release.status).toBe(200);
+      await env.DB.prepare(
+        "INSERT INTO release_assets (id, seller_id, release_id, filename, r2_key, sha256, size) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(
+          `ast_fixture_limit_${free}`,
+          seller.sellerId,
+          release.body.id,
+          "old.zip",
+          `fixture/import-limit-${free}`,
+          "synthetic",
+          5_000_000_000 - free,
+        )
+        .run();
+
+      const result = await runUntilDone(ghostKit);
+      const files = result.runs.find((run: Json) => run.part === "files");
+      expect(files.report.failed).toHaveLength(6);
+      expect(files.report.failed[0].error).toMatch(/Storage quota exceeded/);
+      expect(await count("release_assets")).toBe(1);
+      expect((await env.FILES.list({ prefix: `${seller.sellerId}/` })).objects).toEqual([]);
+    },
+  );
+
+  it("continues a hosted import after the storage migration without an explicit rerun", async () => {
+    await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+      .bind("2999-01-01T00:00:00.000Z", seller.sellerId)
+      .run();
+    await runUntilDone(ghostKit, ["catalog"]);
+    const migration = env.TEST_MIGRATIONS.find(({ name }) => name.startsWith("0023_"));
+    if (!migration) throw new Error("Storage migration is missing");
+    await env.DB.batch([
+      env.DB.prepare("DROP TABLE storage_reservations"),
+      env.DB.prepare("DROP INDEX release_assets_seller_idx"),
+    ]);
+    const run = () =>
+      api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+        connection: ghostKit,
+        parts: ["files"],
+      });
+    try {
+      expect(await run()).toMatchObject({
+        status: 503,
+        body: { error: { code: "storage_unavailable" } },
+      });
+    } finally {
+      await env.DB.batch(migration.queries.map((query) => env.DB.prepare(query)));
+    }
+    const resumed = await run();
+    expect(resumed).toMatchObject({ status: 200, body: { done: true } });
+    expect(resumed.body.runs[0].counts.files_imported).toBe(6);
+    expect(await count("release_assets")).toBe(2);
+  });
+
+  it("refuses even a zero-byte import when a trial has expired", async () => {
+    await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+      .bind("2000-01-01T00:00:00.000Z", seller.sellerId)
+      .run();
+    for (const file of ["300001", "300002", "300003", "300004", "300005", "300006"]) {
+      fake.setBody(file, "");
+    }
+    const result = await runUntilDone(ghostKit);
+    const files = result.runs.find((run: Json) => run.part === "files");
+    expect(files.report.failed).toHaveLength(6);
+    expect(files.report.failed[0].error).toMatch(/An active trial or hosted plan is required/);
+    expect(await count("release_assets")).toBe(0);
+    expect((await env.FILES.list({ prefix: `${seller.sellerId}/` })).objects).toEqual([]);
   });
 
   it("rule-18: a rerun after done creates nothing and downloads nothing", async () => {
@@ -446,20 +557,23 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(first.body.wait_seconds).toBe(60);
   });
 
-  it("skips a file Lemon Squeezy keeps rate-limiting and imports the rest", async () => {
-    fake.limited.set("300001", 1000);
+  it("defers an entire version on a 429 and imports other versions", async () => {
+    fake.limited.set("300005", 1000);
     fake.retryAfter = "83826";
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
       connection: ghostKit,
     });
     expect(res.body).toMatchObject({ done: false, wait_seconds: 3600 });
-    expect(res.body.runs[1].counts).toMatchObject({ files_imported: 5, files_failed: 0 });
+    expect(res.body.runs[1].counts).toMatchObject({ files_imported: 3, files_failed: 0 });
     expect(res.body.runs[1].report.rate_limited).toMatchObject({ retry_after: "83826" });
     expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(1);
+    expect((await releasesOf("ghost-kit-pro")).map((release) => release.version)).toEqual([
+      "3.8.0",
+    ]);
     fake.limited.clear();
     const done = await runUntilDone(ghostKit);
     expect(done.runs[1].counts).toMatchObject({ files_imported: 6 });
-    expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(1);
+    expect(fake.downloads.filter((id) => id === "300003")).toHaveLength(2);
     const releases = await releasesOf("ghost-kit-pro");
     expect(releases.map((r) => [r.version, r.assets.map((a: Json) => a.plan_ids)])).toEqual([
       ["3.8.1", [null]],

@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   browserProblems,
+  checkDownload,
+  checkOutline,
   openPage,
   openPath,
   screenshot,
@@ -26,10 +28,12 @@ import {
   start,
   stop,
 } from "./local.mjs";
-import { seed, signInLink } from "./seed.mjs";
+import { buyerSignInLink, seed, signInLink } from "./seed.mjs";
 
 const featureMap = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
 const { features, shared, routeSource, routes, omit } = featureMap;
+const buyerRoute = "/account/:brand";
+const buyerRouteSource = "apps/worker/src/web.ts";
 
 const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--port <port>]
   serve
@@ -119,9 +123,13 @@ async function map() {
     Array.from(source.matchAll(/\bpath:\s*["'](\/[^"']*)["']/g), ([, path]) => path),
   );
   if (/\bnotFoundComponent:/.test(source)) found.add("*");
+  const workerRoutes = readFileSync(join(root, buyerRouteSource), "utf8");
+  if (workerRoutes.includes(`app.get("${buyerRoute}"`)) found.add(buyerRoute);
   for (const route of found) if (!routes.includes(route)) fail(`undeclared route ${route}`);
   for (const route of routes) {
-    if (!found.has(route)) fail(`route ${route} missing from ${routeSource}`);
+    if (!found.has(route)) {
+      fail(`route ${route} missing from ${route === buyerRoute ? buyerRouteSource : routeSource}`);
+    }
     if (!features.some((entry) => entry.route === route) && !omit[route]) {
       fail(`uncovered route ${route}`);
     }
@@ -177,6 +185,8 @@ async function applySteps(page, steps, file) {
         if (!response.hold) return route.fulfill({ status: response.status, json: response.body });
       });
     } else if (step.click) await page.locator(step.click).click();
+    else if (step.outline) await checkOutline(page, step.outline);
+    else if (step.download) await checkDownload(page, step.download, step.filename);
     else if (step.files) {
       const files = step.value.map(({ name, size, fill = 0, fixture }) => {
         if (fixture === "edd-envelope") return eddEnvelope();
@@ -195,7 +205,15 @@ async function applySteps(page, steps, file) {
     else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
     else if (step.hidden) await page.locator(step.hidden).waitFor({ state: "hidden" });
     else if (step.fill) await page.locator(step.fill).fill(step.value);
-    else if (step.press) await page.locator(step.press).press(step.value);
+    else if (step.paste) {
+      await page.locator(step.paste).evaluate((editor, html) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/html", html);
+        editor.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, step.value);
+    } else if (step.press) await page.locator(step.press).press(step.value);
     else if (step.type) await page.locator(step.type).pressSequentially(step.value);
     else if (step.select) await page.locator(step.select).selectOption(step.value);
     else throw new Error(`Unknown feature step: ${JSON.stringify(step)}`);
@@ -205,13 +223,19 @@ async function applySteps(page, steps, file) {
 async function checkFeature(browser, config, options, feature, file) {
   let opened;
   try {
+    const buyer = feature.route === buyerRoute;
     opened = await openPage(browser, config, {
       ...options,
-      session: feature.session !== false,
+      forcedColors: feature.forcedColors,
+      width: feature.fitViewport?.width ?? options.width,
+      session: !buyer && feature.session !== false,
       seller: feature.seller ?? options.seller,
     });
     const { page } = opened;
-    await openPath(page, config, feature.path);
+    if (buyer) {
+      const response = await page.goto(await buyerSignInLink(config, feature.path));
+      if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
+    } else await openPath(page, config, feature.path);
     await applySteps(page, feature.steps ?? [], file);
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
@@ -222,6 +246,27 @@ async function checkFeature(browser, config, options, feature, file) {
     await settle(page);
     await screenshot(page, file);
     if (opened.failures.length) throw new Error(opened.failures.join("; "));
+    if (feature.fitViewport) {
+      const { selector } = feature.fitViewport;
+      const { viewport, pageWidth, left, right } = await page
+        .locator(selector)
+        .evaluate((element) => {
+          const { clientWidth, scrollWidth } = document.documentElement;
+          const { left, right } = element.getBoundingClientRect();
+          return { viewport: clientWidth, pageWidth: scrollWidth, left, right };
+        });
+      const widths = `viewport ${viewport}px, document ${pageWidth}px, ${selector} right edge ${Math.ceil(right)}px`;
+      if (
+        viewport !== feature.fitViewport.width ||
+        pageWidth > viewport ||
+        left < 0 ||
+        right > viewport
+      ) {
+        throw new Error(widths);
+      }
+      print(`ok ${feature.id} ${widths}`);
+      return;
+    }
     print(`ok ${feature.id}`);
   } catch (error) {
     let capture = "screenshot unavailable";

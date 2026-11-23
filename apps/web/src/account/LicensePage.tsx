@@ -1,6 +1,7 @@
 import { ArrowUpRight, Ellipsis, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
+import { ApiError } from "../shared/errors.ts";
 import { formatDate, formatMoney } from "../shared/format.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { ProviderMark, providerName } from "../shared/provider-mark.tsx";
@@ -18,9 +19,11 @@ type Action =
   | `site:${string}`
   | `device:${string}`
   | `file:${string}`
+  | `receipt:${string}`
   | `version:${string}`;
 type Feedback =
   | { action: Action; kind: "error"; message: string }
+  | { action: Action; kind: "status"; message: string }
   | { action: Action; kind: "blocked"; url: string; label: string };
 type Panel = "install" | "versions";
 type ReleaseLoad =
@@ -149,6 +152,13 @@ export function LicensePage({
 
   function actionFeedback(...sources: Action[]) {
     if (feedback === null || !sources.includes(feedback.action)) return null;
+    if (feedback.kind === "status") {
+      return (
+        <p className="muted small" role="status">
+          {feedback.message}
+        </p>
+      );
+    }
     return feedback.kind === "error" ? (
       <p className="error small" role="alert">
         {feedback.message}
@@ -161,6 +171,29 @@ export function LicensePage({
         </a>
       </p>
     );
+  }
+
+  function openReceipt(payment: string) {
+    const source = `receipt:${payment}` as const;
+    void run(source, async () => {
+      const tab = window.open("about:blank", "_blank");
+      if (tab !== null) tab.opener = null;
+      try {
+        const { url } = await api.receiptLink(access, payment);
+        if (!alive.current) {
+          tab?.close();
+        } else if (tab === null || tab.closed) {
+          setFeedback({ action: source, kind: "blocked", url, label: "Open receipt" });
+        } else {
+          tab.location.replace(url);
+        }
+      } catch (error) {
+        tab?.close();
+        if (!alive.current) return;
+        if (!(error instanceof ApiError) || error.code !== "receipt_pending") throw error;
+        setFeedback({ action: source, kind: "status", message: error.message });
+      }
+    });
   }
 
   const menuItems = [
@@ -459,27 +492,66 @@ export function LicensePage({
           {license.payments.length === 0 && (
             <li className="list-row muted small">No payments yet.</li>
           )}
-          {license.payments.map((payment) => (
-            <li key={payment.id} className="spread list-row">
-              <div>
-                <p>{formatDate(payment.paid_at)}</p>
-                <p className="small muted row">
-                  {paymentKinds[payment.kind]}
-                  <span aria-hidden="true">·</span>
-                  <ProviderMark className="provider-mark" provider={payment.provider} />
-                  {providerName(payment.provider)}
-                </p>
-              </div>
-              <p className="payment-amount">
-                {formatMoney(payment.amount, payment.currency)}
-                {payment.refunded_amount > 0 && (
-                  <span className="muted small payment-refund">
-                    Refund {formatMoney(payment.refunded_amount, payment.currency)}
-                  </span>
-                )}
-              </p>
-            </li>
-          ))}
+          {license.payments.map((payment) => {
+            const source = `receipt:${payment.id}` as const;
+            const paid = formatDate(payment.paid_at);
+            const receiptLabel = `Receipt for ${paymentKinds[payment.kind].toLowerCase()} on ${paid}`;
+            const receiptContent = (
+              <>
+                <ProviderMark className="provider-mark" provider={payment.provider} />
+                {busy === source ? "Opening…" : "Receipt"}
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </>
+            );
+            return (
+              <li key={payment.id} className="list-row payment-row">
+                <div className="spread">
+                  <div>
+                    <p>{paid}</p>
+                    <p className="small muted">
+                      {paymentKinds[payment.kind]}
+                      <span aria-hidden="true">{" · "}</span>
+                      {providerName(payment.provider)}
+                    </p>
+                  </div>
+                  <div className="payment-actions">
+                    <p className="payment-amount">
+                      {formatMoney(payment.amount, payment.currency)}
+                      {payment.refunded_amount > 0 && (
+                        <span className="muted small payment-refund">
+                          Refund {formatMoney(payment.refunded_amount, payment.currency)}
+                        </span>
+                      )}
+                    </p>
+                    {payment.receipt === "stored" && payment.receipt_url && (
+                      <a
+                        className="btn btn-small btn-ghost"
+                        href={payment.receipt_url}
+                        aria-label={receiptLabel}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {receiptContent}
+                      </a>
+                    )}
+                    {payment.receipt === "on_request" && (
+                      <button
+                        className="btn btn-small btn-ghost"
+                        type="button"
+                        aria-label={receiptLabel}
+                        aria-busy={busy === source}
+                        disabled={busy !== null}
+                        onClick={() => openReceipt(payment.id)}
+                      >
+                        {receiptContent}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {actionFeedback(source)}
+              </li>
+            );
+          })}
         </ul>
       </section>
     </div>

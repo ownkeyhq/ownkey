@@ -585,11 +585,80 @@ it("settles signed standalone adjustments against two exact EDD payments on one 
   ).toEqual([]);
   expect(await periodRows()).toEqual(periodsBefore);
   expect(await paymentRows()).toEqual(paymentsBefore);
+  const receipt = {
+    ...refund,
+    alert_id: "84",
+    alert_name: "payment_succeeded",
+    receipt_url: "https://example.test/standalone-receipt",
+  };
+  for (const alert of [receipt, { ...receipt, receipt_url: "https://example.test/duplicate" }]) {
+    expect((await world.post(await signed(alert))).status).toBe(200);
+  }
+  expect(await world.event("84")).toBeNull();
+  expect((await paymentRows()).map(({ id, receiptUrl }) => ({ id, receiptUrl }))).toEqual(
+    paymentsBefore.map(({ id }) => ({
+      id,
+      receiptUrl: id === ids.payment ? receipt.receipt_url : null,
+    })),
+  );
   expect(
     await env.DB.prepare("SELECT disabled_reason, paid_until FROM licenses WHERE id = ?")
       .bind(ids.license)
       .first(),
   ).toEqual({ disabled_reason: "chargeback", paid_until: expiry });
+});
+
+it.each(["USD", "EUR"])(
+  "binds a deferred standalone receipt only for the payment currency (%s)",
+  async (currency) => {
+    const world = await fixture({ importPurchase: true });
+    const { bind } = oneOffBinding(world);
+    const receipt = {
+      alert_id: "84",
+      alert_name: "payment_succeeded",
+      order_id: oneOffOrder,
+      event_time: "2026-05-15 00:00:00",
+      currency,
+      receipt_url: "https://example.test/deferred-receipt",
+    };
+    const session = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/customers/${world.ids.customer}/sessions`,
+    );
+    const buyerReceipt = () =>
+      api(session.body.token, "POST", `/v1/account/payments/${world.ids.payment}/receipt-link`);
+    expect((await world.post(await signed(receipt))).status).toBe(200);
+    expect((await buyerReceipt()).status).toBe(404);
+    expect((await bind({ license: "lic_wrong" })).status).toBe(409);
+    expect((await bind()).body).toEqual({ payment: world.ids.payment });
+    expect((await bind()).body).toEqual({ payment: world.ids.payment });
+    if (currency === "USD") {
+      expect(await buyerReceipt()).toMatchObject({
+        status: 200,
+        body: { url: receipt.receipt_url },
+      });
+    } else {
+      expect((await buyerReceipt()).status).toBe(404);
+    }
+  },
+);
+
+it("does not store standalone receipts on sandbox connections", async () => {
+  const world = await fixture();
+  await db.update(connections).set({ mode: "sandbox" }).where(eq(connections.id, world.connection));
+  const raw = await signed({
+    alert_id: "84",
+    alert_name: "payment_succeeded",
+    order_id: oneOffOrder,
+    event_time: "2026-05-15 00:00:00",
+    currency: "USD",
+    receipt_url: "https://example.test/receipt",
+  });
+  expect((await world.post(raw)).status).toBe(200);
+  expect(
+    await db.select().from(externalRefs).where(eq(externalRefs.connectionId, world.connection)),
+  ).toEqual([]);
 });
 
 it("requires admin access, a live open connection and a uniquely imported EDD order", async () => {
@@ -969,7 +1038,9 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
     duplicate: true,
   });
   expect(await world.event("20")).toMatchObject({ status: "processed" });
-  expect((await world.event("20"))?.body).not.toContain("receipt_url");
+  expect(JSON.parse((await world.event("20"))?.body ?? "{}")).toMatchObject({
+    receipt_url: "https://example.test/private-receipt",
+  });
   expect(
     await env.DB.prepare(
       "SELECT key, paid_until, activation_limit, locked_renewal_amount FROM licenses WHERE id = ?",
@@ -990,12 +1061,76 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
   expect(
     (
       await env.DB.prepare(
-        "SELECT external_payment_id, amount, tax_amount FROM payments WHERE connection_id = ?",
+        "SELECT external_payment_id, amount, tax_amount, receipt_url FROM payments WHERE connection_id = ?",
       )
         .bind(world.connection)
         .all()
     ).results,
-  ).toEqual([{ external_payment_id: "302", amount: 5400, tax_amount: 1080 }]);
+  ).toEqual([
+    {
+      external_payment_id: "302",
+      amount: 5400,
+      tax_amount: 1080,
+      receipt_url: "https://example.test/private-receipt",
+    },
+  ]);
+
+  const payment = await db
+    .select({
+      id: payments.id,
+      customer: payments.customerId,
+    })
+    .from(payments)
+    .where(eq(payments.connectionId, world.connection))
+    .get();
+  if (!payment?.customer) throw new Error("Expected a buyer's renewal");
+  await db.update(payments).set({ receiptUrl: null }).where(eq(payments.id, payment.id));
+  const session = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/customers/${payment.customer}/sessions`,
+  );
+  const oldReceipt = "https://example.test/paddle/receipt";
+  const firstPage = Array.from({ length: 500 }, (_, i) => ({
+    id: 303 + i,
+    subscription_id: world.ids.subscription,
+    is_paid: 1,
+    receipt_url: "https://example.test/other",
+  }));
+  const offsets: (string | null)[] = [];
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    expect(input).toBe("https://vendors.paddle.com/api/2.0/subscription/payments");
+    expect(init?.method).toBe("POST");
+    if (!(init?.body instanceof URLSearchParams)) throw new Error("Expected Paddle Classic form");
+    expect(init.body.get("subscription_id")).toBe(world.ids.subscription);
+    expect(init.body.get("is_paid")).toBe("1");
+    const offset = init.body.get("offset");
+    offsets.push(offset);
+    return Response.json({
+      success: true,
+      total: 501,
+      count: offset === "500" ? 1 : 500,
+      response:
+        offset === "500"
+          ? [
+              {
+                id: 302,
+                subscription_id: world.ids.subscription,
+                is_paid: 1,
+                receipt_url: oldReceipt,
+              },
+            ]
+          : firstPage,
+    });
+  });
+  const receipt = await api(
+    session.body.token,
+    "POST",
+    `/v1/account/payments/${payment.id}/receipt-link`,
+  );
+  expect(receipt).toMatchObject({ status: 200, body: { url: oldReceipt } });
+  expect(offsets).toEqual([null, "500"]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
 it("binds a paused profile without a price, keeps the EDD hold and settles a signed resumption once", async () => {
@@ -1550,6 +1685,21 @@ it("binds and renews a second brand's EDD license through the same Classic conne
         .all()
     ).results,
   ).toEqual([{ license_id: world.ids.license, external_payment_id: "303" }]);
+  const session = await api(
+    world.seller.admin,
+    "POST",
+    `/v1/customers/${world.ids.customer}/sessions`,
+  );
+  const account = await api(session.body.token, "GET", `/v1/account?brand=${world.brand.id}`);
+  expect(account.body.licenses[0].payments).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        provider: "paddle_classic",
+        receipt: "stored",
+        receipt_url: renewal.receipt_url,
+      }),
+    ]),
+  );
   expect(
     await env.DB.prepare("SELECT key, paid_until FROM licenses WHERE id = ?")
       .bind(world.ids.license)

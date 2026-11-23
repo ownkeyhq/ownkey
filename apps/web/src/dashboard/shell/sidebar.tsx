@@ -35,6 +35,7 @@ const settingsNav = [
   ["/settings/connections", "Connections"],
   ["/settings/imports", "Imports"],
   ["/settings/api-keys", "API keys"],
+  ["/settings/usage", "Usage"],
 ] as const;
 
 const roleLabel = { owner: "Owner", admin: "Admin", support: "Support" };

@@ -12,6 +12,7 @@ import {
   products,
   providerPrices,
 } from "../../db/schema";
+import { cancellationNotice } from "../../emails/reminders";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, isoOf } from "../../licenses/dates";
@@ -129,6 +130,7 @@ interface PlanRef {
   renewalAmount: number | null;
   currency: string | null;
   interval: "month" | "year" | null;
+  intervalCount: number;
   supportInterval: "month" | "year" | null;
   supportIntervalCount: number | null;
 }
@@ -144,6 +146,7 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
       renewalAmount: plans.renewalAmount,
       currency: plans.currency,
       interval: plans.interval,
+      intervalCount: plans.intervalCount,
       supportInterval: plans.supportInterval,
       supportIntervalCount: plans.supportIntervalCount,
     })
@@ -579,6 +582,37 @@ async function orderPaid(
     order,
     moneyColumns ? await checkoutTaxBehavior(ctx, connection, order) : null,
   );
+  const sub = order.subscription;
+  if (cycle && sub && sub.id === order.subscription_id && sub.product_id === order.product_id) {
+    out.push(
+      ...(await planChangeRecords(
+        s,
+        {
+          subscriptionId: sub.id,
+          at: snapshotTime(sub),
+          acceptAtSameTime: firstPlanUpdateAt(s, sub),
+        },
+        `Polar product ${sub.product_id}`,
+        async (currentPlanId) => {
+          const next = await planOfPolarProduct(
+            ctx,
+            connection.id,
+            sub.product_id,
+            currentPlanId,
+          ).catch((error: unknown) => {
+            if (!(error instanceof UnmappedPlanError)) throw error;
+            return null;
+          });
+          if (!next || next.interval === null || next.id === currentPlanId) return undefined;
+          const current = await planRef(ctx, eq(plans.id, currentPlanId));
+          return current &&
+            (next.interval !== current.interval || next.intervalCount !== current.intervalCount)
+            ? next
+            : undefined;
+        },
+      )),
+    );
+  }
   out.push(
     insertPayment(
       s.d1,
@@ -801,8 +835,21 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
+    const cancellation =
+      statusOf(sub) === "canceled" || sub.status === "canceled"
+        ? await cancellationNotice(
+            ctx,
+            connection.id,
+            sub.id,
+            snapshotTime(sub),
+            sub.status === "canceled",
+          )
+        : [];
     if (event.type !== "subscription.updated") {
-      return { statements: subscriptionRecords(s, sub, license), followUp: null };
+      return {
+        statements: [...cancellation, ...subscriptionRecords(s, sub, license)],
+        followUp: null,
+      };
     }
     try {
       const planChange = await planChangeRecords(
@@ -817,13 +864,13 @@ export async function applyPolarEvent(
         (planId) => planOfPolarProduct(ctx, connection.id, sub.product_id, planId),
       );
       return {
-        statements: [...planChange, ...subscriptionRecords(s, sub, license)],
+        statements: [...planChange, ...cancellation, ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...cancellation, subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

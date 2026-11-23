@@ -1,9 +1,11 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type ConnectionRow, plans, providerPrices } from "../../db/schema";
+import { cancellationNotice } from "../../emails/reminders";
 import { newId } from "../../ids";
 import {
   hasPaymentMoneyColumns,
+  hasPaymentReceiptColumn,
   importedPaymentCutoff,
   insertPayment,
   type Statement,
@@ -13,12 +15,14 @@ import {
 import type { OpContext } from "../../ops/context";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError, planChangeRecords } from "../plan-changes";
+import { optionalReceiptUrl, receiptUrl } from "../receipt-url";
 import { hasHistoricalPaddleAdjustments } from "./history";
 import {
   confirmedRenewalRef,
   hasOneOffOrder,
   initialOrderRef,
   oneOffOrderRef,
+  oneOffReceiptRef,
   renewalOrderRef,
   renewalPaymentRef,
 } from "./refs";
@@ -75,6 +79,7 @@ const alert = z.discriminatedUnion("alert_name", [
     fee: decimal.optional(),
     earnings: decimal.optional(),
     payment_method: z.string().min(1).max(40).optional().catch(undefined),
+    receipt_url: optionalReceiptUrl,
   }),
   z.object({
     ...common,
@@ -107,6 +112,45 @@ export function isUnrelatedPaddleClassicAlert(value: unknown) {
   if (!parsed.success) return false;
   const name = parsed.data.alert_name;
   return !alert.options.some((option) => option.shape.alert_name.safeParse(name).success);
+}
+
+const oneOffReceiptAlert = z.object({
+  ...common,
+  alert_name: z.literal("payment_succeeded"),
+  order_id: classicOneOffOrderId,
+  currency,
+  receipt_url: receiptUrl,
+});
+
+export async function savePaddleClassicOneOffReceipt(
+  d1: D1Database,
+  { sellerId, id: connectionId, mode }: ConnectionRow,
+  fields: unknown,
+) {
+  if (mode !== "live") return;
+  const parsed = oneOffReceiptAlert.safeParse(fields);
+  if (!parsed.success || !(await hasPaymentReceiptColumn(d1))) return;
+  const event = parsed.data;
+  const now = new Date().toISOString();
+  const binding = sql`SELECT target_id FROM external_refs
+    WHERE seller_id = ${sellerId} AND connection_id = ${connectionId}
+      AND kind = ${oneOffOrderRef} AND external_id = ${event.order_id}`;
+  await d1.batch([
+    statement(
+      d1,
+      sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, note, created_at, updated_at)
+      SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
+        ${JSON.stringify({ currency: event.currency, url: event.receipt_url })}, ${now}, ${now}
+      WHERE NOT EXISTS (${binding})
+      ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+    ),
+    statement(
+      d1,
+      sql`UPDATE payments SET receipt_url = ${event.receipt_url}
+    WHERE seller_id = ${sellerId} AND currency = ${event.currency}
+      AND receipt_url IS NULL AND id = (${binding})`,
+    ),
+  ]);
 }
 
 function minor(total: string, tax: string, currency: string) {
@@ -281,7 +325,12 @@ export async function applyPaddleClassicAlert(
     `,
     );
   if (event.alert_name !== "subscription_payment_succeeded") {
-    if (event.alert_name !== "subscription_updated") return { statements: [snapshot()] };
+    if (event.alert_name !== "subscription_updated") {
+      const cancellation = canceled
+        ? await cancellationNotice(ctx, connectionId, event.subscription_id, time)
+        : [];
+      return { statements: [...cancellation, snapshot()] };
+    }
     const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
       return { statements: [snapshot()] };
@@ -317,10 +366,29 @@ export async function applyPaddleClassicAlert(
     );
     return { statements: [...planChange, snapshot()] };
   }
+  const receipt =
+    event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))
+      ? event.receipt_url
+      : undefined;
   if (event.initial_payment === "1") {
     if (sub.orderId !== event.order_id)
       throw new PermanentError("Paddle Classic initial order does not match the EDD binding");
-    return { statements: [] };
+    return {
+      statements:
+        receipt === undefined
+          ? []
+          : [
+              statement(
+                d1,
+                sql`UPDATE payments SET receipt_url = ${receipt}
+          WHERE seller_id = ${sellerId} AND license_id = ${sub.licenseId}
+            AND kind = 'new' AND currency = ${event.currency} AND receipt_url IS NULL
+            AND id = (SELECT target_id FROM external_refs WHERE seller_id = ${sellerId}
+              AND connection_id = ${connectionId} AND kind = ${initialOrderRef}
+              AND external_id = ${event.order_id})`,
+              ),
+            ],
+    };
   }
   if (sub.orderId === event.order_id)
     throw new PermanentError("Paddle Classic renewal matches the initial order");
@@ -356,7 +424,21 @@ export async function applyPaddleClassicAlert(
       AND p.paid_at > ${cutoff} AND NOT ${oneOffOrder}
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
-  const applied = [confirmImported, snapshot(renewalPersisted), ...settle(d1, license, now)];
+  const applied = [
+    ...(receipt === undefined
+      ? []
+      : [
+          statement(
+            d1,
+            sql`UPDATE payments SET receipt_url = ${receipt}
+        WHERE seller_id = ${sellerId} AND kind = 'renewal' AND currency = ${event.currency}
+          AND receipt_url IS NULL AND NOT ${oneOffOrder} AND id = (${importedPayment})`,
+          ),
+        ]),
+    confirmImported,
+    snapshot(renewalPersisted),
+    ...settle(d1, license, now),
+  ];
   if (alreadyImported) return { statements: applied, renewalPersisted };
   const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");
@@ -372,6 +454,7 @@ export async function applyPaddleClassicAlert(
         externalPaymentId: event.subscription_payment_id,
         externalSubscriptionId: event.subscription_id,
         externalOrderId: event.order_id,
+        receiptUrl: receipt,
         kind: "renewal",
         amount,
         currency: event.currency,

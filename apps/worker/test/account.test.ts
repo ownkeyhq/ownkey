@@ -386,7 +386,15 @@ describe("the customer account", () => {
       expect(res.status).toBe(200);
       expect(res.body.licenses[0]).toMatchObject({
         subscription: { provider: "polar" },
-        payments: [{ ...payment, kind: "new", provider: "polar", refunded_amount: 123 }],
+        payments: [
+          {
+            ...payment,
+            kind: "new",
+            provider: "polar",
+            refunded_amount: 123,
+            receipt: "on_request",
+          },
+        ],
       });
       expect(res.body.licenses[0].payments).toHaveLength(1);
       await env.DB.prepare(
@@ -403,6 +411,118 @@ describe("the customer account", () => {
       }
     } finally {
       await env.DB.prepare("DELETE FROM refunds WHERE id = 'ref_buyer_partial'").run();
+    }
+  });
+
+  it("returns a Polar receipt on retry and gives other customers no receipt access", async () => {
+    const token = await embedToken(license.customer_id);
+    const foreignToken = await embedToken(other.customer_id);
+    const payment = await env.DB.prepare("SELECT id FROM payments WHERE license_id = ?")
+      .bind(license.id)
+      .first<string>("id");
+    const path = `/v1/account/payments/${payment}/receipt-link`;
+    const fetcher = vi.mocked(fetch);
+    const before = fetcher.mock.calls.length;
+    expect((await api(null, "POST", path)).status).toBe(401);
+    expect((await api(foreignToken, "POST", path)).status).toBe(404);
+    expect(fetcher.mock.calls).toHaveLength(before);
+
+    const url = "https://example.test/polar/receipt.pdf?signature=test";
+    fetcher
+      .mockImplementationOnce(async (input, init) => {
+        expect(input).toBe("https://sandbox-api.polar.sh/v1/orders/ord_acc1/receipt");
+        expect(new Headers(init?.headers).get("Polar-Version")).toBe("2026-10");
+        return new Response(null, { status: 202 });
+      })
+      .mockImplementationOnce(async () => Response.json({ url }));
+    expect(await api(token, "POST", path)).toMatchObject({
+      status: 409,
+      body: {
+        error: {
+          code: "receipt_pending",
+          message: "The receipt is being prepared. Try again in a minute.",
+        },
+      },
+    });
+    expect(await api(token, "POST", path)).toMatchObject({ status: 200, body: { url } });
+
+    fetcher.mockImplementationOnce(async () =>
+      Response.json({ url: "http://example.test/unsafe" }),
+    );
+    expect(await api(token, "POST", path)).toMatchObject({
+      status: 502,
+      body: { error: { code: "provider_error" } },
+    });
+  });
+
+  it("generates an invoice for a Polar order that predates receipts", async () => {
+    const token = await embedToken(license.customer_id);
+    const payment = await env.DB.prepare("SELECT id FROM payments WHERE license_id = ?")
+      .bind(license.id)
+      .first<string>("id");
+    const path = `/v1/account/payments/${payment}/receipt-link`;
+    const invoice = "https://example.test/polar/invoice.pdf";
+    const fetcher = vi.mocked(fetch);
+    const before = fetcher.mock.calls.length;
+    fetcher
+      .mockImplementationOnce(async () => new Response(null, { status: 404 }))
+      .mockImplementationOnce(async () => new Response(null, { status: 404 }))
+      .mockImplementationOnce(async () => new Response(null, { status: 202 }))
+      .mockImplementationOnce(async () => new Response(null, { status: 404 }))
+      .mockImplementationOnce(async () => Response.json({ url: invoice }));
+    expect(await api(token, "POST", path)).toMatchObject({
+      status: 409,
+      body: { error: { code: "receipt_pending" } },
+    });
+    expect(await api(token, "POST", path)).toMatchObject({ status: 200, body: { url: invoice } });
+    expect(
+      fetcher.mock.calls
+        .slice(before)
+        .map(([url, init]) => [init?.method, new URL(String(url)).pathname]),
+    ).toEqual([
+      ["GET", "/v1/orders/ord_acc1/receipt"],
+      ["GET", "/v1/orders/ord_acc1/invoice"],
+      ["POST", "/v1/orders/ord_acc1/invoice"],
+      ["GET", "/v1/orders/ord_acc1/receipt"],
+      ["GET", "/v1/orders/ord_acc1/invoice"],
+    ]);
+  });
+
+  it("returns the stored URL without calling the provider and still lists payments before migration", async () => {
+    const token = await embedToken(license.customer_id);
+    const payment = await env.DB.prepare("SELECT id FROM payments WHERE license_id = ?")
+      .bind(license.id)
+      .first<string>("id");
+    const list = () => api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+    const receipt = () => api(token, "POST", `/v1/account/payments/${payment}/receipt-link`);
+    const url = "https://example.test/stored-receipt?signature=test";
+    const fetcher = vi.mocked(fetch);
+    await env.DB.prepare("UPDATE payments SET receipt_url = ? WHERE id = ?")
+      .bind(url, payment)
+      .run();
+    try {
+      const before = fetcher.mock.calls.length;
+      expect((await list()).body.licenses[0].payments).toMatchObject([
+        { id: payment, receipt: "stored", receipt_url: url },
+      ]);
+      expect(await receipt()).toMatchObject({ status: 200, body: { url } });
+      expect(fetcher.mock.calls).toHaveLength(before);
+    } finally {
+      await env.DB.prepare("UPDATE payments SET receipt_url = NULL WHERE id = ?")
+        .bind(payment)
+        .run();
+    }
+
+    await env.DB.prepare("ALTER TABLE payments DROP COLUMN receipt_url").run();
+    try {
+      const result = await list();
+      expect(result.status).toBe(200);
+      expect(result.body.licenses[0].payments).toMatchObject([
+        { id: payment, receipt: "on_request" },
+      ]);
+      expect(result.body.licenses[0].payments[0]).not.toHaveProperty("receipt_url");
+    } finally {
+      await env.DB.prepare("ALTER TABLE payments ADD COLUMN receipt_url TEXT").run();
     }
   });
 

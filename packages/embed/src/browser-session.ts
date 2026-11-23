@@ -5,6 +5,7 @@ const operations = [
   "browserSession.status",
   "browserSession.logout",
   "account.get",
+  "account.receiptLink",
   "account.deactivateSite",
   "account.deactivateDevice",
   "account.releases",

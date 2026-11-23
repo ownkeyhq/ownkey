@@ -188,6 +188,15 @@ export const api = {
           product,
           version,
         })) as Promise<Output<"account.downloadLink">>,
+  receiptLink: (access: AccountAccess, payment: string) =>
+    (access.kind === "browser"
+      ? browserCall(access.parentOrigin, "account.receiptLink", { payment })
+      : call(
+          "POST",
+          `/v1/account/payments/${id(payment)}/receipt-link`,
+          access.token,
+          {},
+        )) as Promise<Output<"account.receiptLink">>,
   renew: (access: AccountAccess, license: string) =>
     (access.kind === "browser"
       ? browserCall(access.parentOrigin, "account.renew", { license })

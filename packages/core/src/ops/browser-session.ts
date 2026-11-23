@@ -95,6 +95,7 @@ const browserOps = createRegistry<BrowserContext>([
   ...[
     ...boundBrand,
     "account.downloadLink",
+    "account.receiptLink",
     "account.deactivateSite",
     "account.deactivateDevice",
     "account.releases",
