@@ -5,5 +5,5 @@ export function formatBytes(bytes: number, base: 1000 | 1024 = 1024) {
 }
 
 export function formatReleaseSize(bytes: number) {
-  return formatBytes(bytes, bytes >= 1_000_000_000 ? 1000 : 1024);
+  return formatBytes(bytes, bytes >= 100_000_000 ? 1000 : 1024);
 }

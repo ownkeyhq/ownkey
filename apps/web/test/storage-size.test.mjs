@@ -9,6 +9,8 @@ test("quota sizes use decimal units and keep small remainders visible", () => {
 });
 
 test("release details show the published large-file limit and keep existing small file sizes", () => {
+  assert.equal(formatReleaseSize(100_000_000), "100 MB");
+  assert.equal(formatReleaseSize(500_000_000), "500 MB");
   assert.equal(formatReleaseSize(5_000_000_000), "5 GB");
   assert.equal(formatReleaseSize(4096), "4 KB");
 });
