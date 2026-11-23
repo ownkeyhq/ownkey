@@ -290,7 +290,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
 | plans | list, create, update, set granted products, map provider price |
-| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), list, latest, set channel, yank, issue a seller-scoped download link, read seller storage usage |
+| releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
 | customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
@@ -308,6 +308,24 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | api keys | list, create, revoke |
 
 The CLI mirrors the groups: `ownkey brands create …`, `ownkey releases push lazy-blocks-pro 4.2.0 ./lazy-blocks-pro.zip`, `ownkey import lemonsqueezy --only files`, `ownkey licenses find LZB-…`. Output is a table by default, JSON with `--json`.
+
+The table includes planned operations. Manual license creation and transfer and customer creation
+and update are tracked in OWNKEY-252. Outgoing webhook management is tracked in OWNKEY-144.
+Full data export is tracked in OWNKEY-143. A standalone customer export and a seller-initiated
+upgrade checkout still need a contract. Provider-initiated plan changes already apply to eligible
+licenses through incoming events (see section 10).
+
+Seller transports share a registry and apply the following transport rules.
+
+- Customer-session operations use the account REST endpoints. Seller MCP and CLI omit them.
+- Release assets use binary REST uploads or inline base64 over MCP. The direct-upload flow moves
+  bytes separately and shares prepare, confirm, cancel and publish operations. The CLI uses
+  `releases push` for binary and direct uploads.
+- EDD snapshot upload uses the binary REST endpoint and `imports edd upload` in the CLI. EDD
+  license catch-up and activation reconciliation use REST and CLI. MCP omits these operations
+  and the EDD legacy lookup used by the compatibility proxy.
+- API key creation via MCP accepts seller key scopes. REST and CLI also support the compatibility
+  proxy scope. REST also admits registered proxies for release lookup and download links.
 
 ## 10. Providers
 

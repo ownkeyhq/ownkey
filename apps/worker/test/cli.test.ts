@@ -4,6 +4,7 @@ import { type Config, type Io, run } from "../../../packages/cli/src/main.ts";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/catalog.json";
 import {
   api,
+  callTool,
   createFixtureConnection,
   type Json,
   origin,
@@ -11,6 +12,15 @@ import {
   seedCatalog,
   seedSeller,
 } from "./helpers";
+import {
+  drain,
+  fakeLemonSqueezyApi,
+  order,
+  post,
+  seedWorld,
+  variants,
+  webhookBody,
+} from "./lemonsqueezy";
 
 interface Session {
   io: Io;
@@ -264,6 +274,56 @@ describe("generic commands", () => {
     expect(command.code).toBe(2);
     expect(command.stderr).toContain('usage: unknown command "brands explode"');
   });
+});
+
+it("reads and replays the same incoming event through REST, MCP and CLI", async () => {
+  const world = await seedWorld();
+  world.items.set("1000", variants.personal);
+  fakeLemonSqueezyApi(world);
+  const { admin, read } = world.seller;
+  const delivery = await post(
+    world.connection,
+    webhookBody("order_created", "orders", "100", order("100")),
+  );
+  expect(delivery.status).toBe(200);
+  await drain(world.connection);
+
+  const listed = await api(read, "GET", `/v1/provider-events?connection=${world.connection}`);
+  expect(listed.status).toBe(200);
+  expect(listed.body.events).toEqual([
+    expect.objectContaining({ type: "order_created", status: "processed" }),
+  ]);
+  const event = listed.body.events[0];
+  const path = `/v1/provider-events/${event.id}`;
+  const readEvent = async () => {
+    const result = await api(read, "GET", path);
+    expect(result.status).toBe(200);
+    return result.body;
+  };
+  expect(await readEvent()).toEqual(event);
+  const tool = await callTool(read, "providerEvents_get", { event: event.id });
+  expect(tool.isError).toBe(false);
+  expect(tool.data).toEqual(event);
+  const command = await ownkey(read, ["provider-events", "get", event.id, "--json"]);
+  expect(command.code, command.stderr).toBe(0);
+  expect(JSON.parse(command.stdout)).toEqual(event);
+
+  const replayed = { id: event.id, status: "pending", attempts: 0, error: null };
+  const restReplay = await api(admin, "POST", `${path}/replay`);
+  expect(restReplay).toMatchObject({ status: 200, body: replayed });
+  await drain(world.connection);
+  expect(await readEvent()).toMatchObject({ id: event.id, status: "processed" });
+
+  const mcpReplay = await callTool(admin, "providerEvents_replay", { event: event.id });
+  expect(mcpReplay).toMatchObject({ isError: false, data: expect.objectContaining(replayed) });
+  await drain(world.connection);
+  expect(await readEvent()).toMatchObject({ id: event.id, status: "processed" });
+
+  const cliReplay = await ownkey(admin, ["provider-events", "replay", event.id, "--json"]);
+  expect(cliReplay.code, cliReplay.stderr).toBe(0);
+  expect(JSON.parse(cliReplay.stdout)).toEqual(expect.objectContaining(replayed));
+  await drain(world.connection);
+  expect(await readEvent()).toMatchObject({ id: event.id, status: "processed" });
 });
 
 describe("ownkey releases push", () => {
