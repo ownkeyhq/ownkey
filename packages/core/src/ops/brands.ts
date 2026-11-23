@@ -1,5 +1,6 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
+import { brandLogoPath, changeBrandLogo, managedLogoVersion } from "../brands/logo";
 import { brands, connections } from "../db/schema";
 import { newId } from "../ids";
 import type { OpContext } from "./context";
@@ -32,6 +33,19 @@ const brandOut = z.object({
   id: z.string(),
   slug: z.string(),
   ...editable,
+  logo_url: z
+    .url()
+    .max(500)
+    .refine((value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          url.hostname.endsWith(".localhost") &&
+          url.pathname.startsWith(`${brandLogoPath}/`))
+      );
+    })
+    .nullable(),
   colors: z.record(z.string(), z.string()).nullable(),
   checkout_connection_id: z.string().nullable(),
   ...timestamps,
@@ -142,6 +156,12 @@ export const brandOps = [
     handler: async (ctx, input) => {
       const row = await findBrand(ctx, input.brand);
       const set = columns(input);
+      if (set.logoUrl && managedLogoVersion(ctx.apiOrigin, row.id, set.logoUrl)) {
+        if (set.logoUrl !== row.logoUrl) {
+          throw new Refusal("logo_conflict", "Upload a new file to change this brand logo.", 409);
+        }
+        delete set.logoUrl;
+      }
       if (Object.keys(set).length > 0) {
         await ctx.db
           .update(brands)
@@ -150,6 +170,43 @@ export const brandOps = [
       }
       return reload(ctx, row.id);
     },
+  }),
+  defineOp({
+    name: "brands.uploadLogo",
+    summary:
+      "Upload a PNG, JPEG or WebP logo, up to 1 MB, if the brand still has the supplied updated_at.",
+    scope: "admin",
+    input: z.object({ brand: ref("brand"), expected_updated_at: z.string().min(1).max(50) }),
+    output: brandOut,
+    http: { method: "PUT", path: "/v1/brands/{brand}/logo" },
+    upload: true,
+    mcp: false,
+    handler: async (ctx, input, upload) =>
+      toBrand(
+        await changeBrandLogo(
+          ctx,
+          await findBrand(ctx, input.brand),
+          input.expected_updated_at,
+          upload,
+        ),
+      ),
+  }),
+  defineOp({
+    name: "brands.removeLogo",
+    summary: "Remove the current brand logo if the brand still has the supplied updated_at.",
+    scope: "admin",
+    input: z.object({ brand: ref("brand"), expected_updated_at: z.string().min(1).max(50) }),
+    output: brandOut,
+    http: { method: "DELETE", path: "/v1/brands/{brand}/logo" },
+    handler: async (ctx, input) =>
+      toBrand(
+        await changeBrandLogo(
+          ctx,
+          await findBrand(ctx, input.brand),
+          input.expected_updated_at,
+          null,
+        ),
+      ),
   }),
   defineOp({
     name: "brands.setCheckoutConnection",

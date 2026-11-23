@@ -13,6 +13,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { type RefObject, useState } from "react";
 import type { Me } from "../api.ts";
 import { signOut } from "../auth/session-state.ts";
+import { BrandLogoTile } from "../kit/brand-logo.tsx";
 import { CloseButton } from "../kit/button.tsx";
 import { FilterMenu } from "../kit/filter-menu.tsx";
 import { count, Truncate } from "../kit/index.ts";
@@ -55,7 +56,11 @@ function BrandSwitcher({ portal }: { portal?: HTMLElement | null }) {
   const [announcement, setAnnouncement] = useState("");
   const options = brands
     .toSorted((left, right) => left.name.localeCompare(right.name))
-    .map(({ id, name }) => ({ value: id, label: name }));
+    .map((brand) => ({
+      value: brand.id,
+      label: brand.name,
+      icon: <BrandLogoTile brand={brand} />,
+    }));
 
   return (
     <>

@@ -68,7 +68,7 @@ export async function op<N extends DashboardOpName>(
   return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
 }
 
-type UploadOpName = "releases.addAsset" | "imports.edd.upload";
+type UploadOpName = "brands.uploadLogo" | "releases.addAsset" | "imports.edd.upload";
 
 export async function upload<N extends UploadOpName>(
   name: N,

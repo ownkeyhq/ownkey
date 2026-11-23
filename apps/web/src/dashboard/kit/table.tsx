@@ -27,18 +27,25 @@ export const rowPress = {
   onLostPointerCapture: clearRowPress,
 };
 
+type TableGroup = { key: Key; label: ReactNode; rows: readonly TableRow[] };
+
 export function Table({
   head,
-  rows,
+  rows = [],
+  groups,
   chevron = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
-  rows: readonly TableRow[];
   chevron?: boolean;
   openColumn?: Key;
-}) {
-  const interactive = rows.some((row) => row.onOpen !== undefined);
+} & (
+  | { rows: readonly TableRow[]; groups?: never }
+  | { rows?: never; groups: readonly TableGroup[] }
+)) {
+  const interactive = (groups?.flatMap((group) => group.rows) ?? rows).some(
+    (row) => row.onOpen !== undefined,
+  );
   const grouped = rows.some((row) => row.related?.length);
 
   function renderRow({ key, cells, onOpen, disclosure, related }: TableRow) {
@@ -106,13 +113,28 @@ export function Table({
               </th>
             ))}
             {chevron ? (
-              <th scope="col" className="border-b">
+              <th scope="col" className="relative border-b">
                 <span className="sr-only">Open</span>
               </th>
             ) : null}
           </tr>
         </thead>
-        {grouped ? (
+        {groups ? (
+          groups.map((group, index) => (
+            <tbody key={group.key}>
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={head.length + Number(chevron)}
+                  className={cn("pb-1 text-left font-medium", index === 0 ? "pt-2" : "pt-6")}
+                >
+                  {group.label}
+                </th>
+              </tr>
+              {group.rows.map(renderRow)}
+            </tbody>
+          ))
+        ) : grouped ? (
           rows.map((row) => (
             <tbody
               key={row.key}
