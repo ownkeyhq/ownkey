@@ -137,7 +137,7 @@ async function serveDownload(
   const range = head ? null : /^bytes=(\d*)-(\d*)$/i.exec(requestedRange ?? "");
   if (range && (range[1] || range[2])) {
     const metadata = await c.env.FILES.head(asset.r2Key);
-    if (!metadata) throw missingFile();
+    if (!metadata || metadata.customMetadata?.retired === "true") throw missingFile();
     const ifRange = c.req.header("if-range");
     if (ifRange === undefined || ifRange === metadata.httpEtag) {
       const size = metadata.size;
@@ -158,7 +158,7 @@ async function serveDownload(
         range: { offset: start, length },
         onlyIf: { etagMatches: metadata.etag },
       });
-      if (!object) throw missingFile();
+      if (!object || object.customMetadata?.retired === "true") throw missingFile();
       if ("body" in object) {
         const headers = downloadHeaders(asset, object, length);
         headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
@@ -169,11 +169,11 @@ async function serveDownload(
 
   if (head) {
     const metadata = await c.env.FILES.head(asset.r2Key);
-    if (!metadata) throw missingFile();
+    if (!metadata || metadata.customMetadata?.retired === "true") throw missingFile();
     return new Response(null, { headers: downloadHeaders(asset, metadata, metadata.size) });
   }
   const object = await c.env.FILES.get(asset.r2Key);
-  if (!object) throw missingFile();
+  if (!object || object.customMetadata?.retired === "true") throw missingFile();
   return new Response(object.body, {
     headers: downloadHeaders(asset, object, object.size),
   });

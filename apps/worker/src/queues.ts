@@ -108,9 +108,21 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
     const applied = await applyPolarEvent(ctx, row.connection, event);
     if (!applied.followUp) {
-      const completed = applied.failure ? failed(env, eventId, applied.failure, now) : processed();
+      const completed = applied.failure
+        ? failed(env, eventId, applied.failure, now)
+        : processed(applied.processedWhen);
       const results = await env.DB.batch<NoticeInsertRow>([...applied.statements, completed]);
       await enqueueEmails(ctx, insertedNoticeIds(results));
+      if (applied.processedWhen && !results.at(-1)?.meta.changes) {
+        const current = await db
+          .select({ status: providerEvents.status })
+          .from(providerEvents)
+          .where(eq(providerEvents.id, eventId))
+          .get();
+        if (current?.status !== "processed") {
+          throw new Error("Polar migration match changed before linking");
+        }
+      }
       return;
     }
     if (applied.statements.length > 0) await env.DB.batch(applied.statements);

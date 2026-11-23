@@ -176,6 +176,19 @@ pnpm ownkey releases publish "$release_id" --assets "$asset_ids" --json
 pnpm ownkey releases latest sample-app --json
 ```
 
+## Free storage from an older release
+
+Open the older release and confirm **Remove file**. For MCP, call the
+`releases_removeAsset` tool with the release ID in `release`, the file ID in
+`asset`, and `confirm: true`.
+
+Downloads of that archive stop permanently. A newer stable release must serve
+an equivalent file with the same filename, plan coverage, platform and
+architecture. Ownkey also checks that other files and their download choices
+remain available. If an upload or removal is still in progress for the same
+product, finish it before retrying. Storage becomes available after the
+removal succeeds. Yanking a release keeps its bytes in storage.
+
 ## Check the available operations
 
 Use your client's tool list for the schema available to your key. MCP tool names replace dots

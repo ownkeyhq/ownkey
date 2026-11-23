@@ -41,12 +41,10 @@ beforeAll(async () => {
        VALUES ('con_imported', ?, 'brd_imported', 'edd', 'live', 'unused')`,
     ).bind(sellerId),
     ...[customer, emptyCustomer].map((id) =>
-      env.DB.prepare("INSERT INTO customers (id, seller_id, email, name) VALUES (?, ?, ?, ?)").bind(
-        id,
-        sellerId,
-        `${id}@example.test`,
-        "Test Buyer",
-      ),
+      env.DB.prepare(
+        `INSERT INTO customers (id, seller_id, email, name, created_at)
+         VALUES (?, ?, ?, 'Test Buyer', '2026-01-12T00:00:00.000Z')`,
+      ).bind(id, sellerId, `${id}@example.test`),
     ),
     ...[
       ["pay_legacy", 1900, "USD", null, null, null],
@@ -82,6 +80,17 @@ async function payments(query = "") {
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   return result.body.payments as Json[];
 }
+
+it("returns the recorded activity date through the dashboard operation", async () => {
+  const response = await dashboard("/app/ops/customers.list", {
+    cookie,
+    body: { sort: "activity" },
+  });
+  expect(response.status).toBe(200);
+  const { customers } = (await response.json()) as { customers: Json[] };
+  expect(customers).toMatchObject([{ id: emptyCustomer }, { id: customer, activity_at: paidAt }]);
+  expect(customers[0]?.activity_at).toBe(customers[0]?.created_at);
+});
 
 it("filters seller payments by their connection's brand", async () => {
   expect((await payments("?brand=brd_breakdown")).map((row) => row.id)).toEqual([
