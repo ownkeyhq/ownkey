@@ -102,6 +102,33 @@ describe("operational alert job", () => {
     vi.unstubAllGlobals();
   });
 
+  it("emails a delivery threshold alert without including seller data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        if (!String(input).endsWith("/analytics_engine/sql")) return analytics(0, 0);
+        const sql = String(init?.body);
+        if (/GROUP BY [^\n]*\(/.test(sql) || /double1 IN \(\d+,/.test(sql)) {
+          return new Response("Unsupported Analytics Engine SQL", { status: 422 });
+        }
+        return Response.json({ data: [{ exceeded: 1 }] });
+      }),
+    );
+    const send = sender();
+    const tick = Date.UTC(2026, 10, 23, 0, 20);
+    await run(bindings(send), tick);
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          to,
+          from,
+          subject: "Ownkey staging alert",
+          text: "A hosted seller reached the monthly download request alert threshold. Review release delivery usage in Cloudflare.",
+        },
+      ],
+    ]);
+  });
+
   it.each([
     ["operator inbox", { ALERTS_EMAIL_TO: undefined }],
     ["analytics token", { ALERTS_CF_ANALYTICS_TOKEN: undefined }],
@@ -181,11 +208,15 @@ describe("operational alert job", () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       if (failure === "schedule") {
         vi.spyOn(env.D1_BACKUP_WORKFLOW, "createBatch").mockRejectedValue(new Error(privateData));
+        vi.spyOn(env.D1_BACKUP_WORKFLOW, "get").mockResolvedValue({
+          status: async () => ({ status: "complete" }),
+        } as WorkflowInstance);
         await expect(
           worker.scheduled({ cron: backupCron, scheduledTime: planned, noRetry() {} }, testEnv),
         ).rejects.toThrow("D1 backup scheduling failed");
-        await run(testEnv, Date.now() + minute);
-        await run(testEnv, Date.now() + 61 * minute);
+        const firstCheck = Date.now() + minute;
+        await run(testEnv, firstCheck);
+        await run(testEnv, firstCheck + 60 * minute);
       } else {
         const status = vi
           .fn<WorkflowInstance["status"]>()

@@ -1,63 +1,14 @@
+@import "./palette.css";
+
 :root {
-  --bg: #ffffff;
-  --fg: #0b0b0c;
-  --muted: #6b6b73;
-  --border: #e6e6e9;
-  --plate: #f4f4f5;
-  --frame: #ffffff;
-  --subtle: #f7f7f8;
-  --hover: #f4f4f5;
   --accent: var(--brand-accent, var(--fg));
   --accent-fg: var(--brand-accent-fg, var(--bg));
-  --well: #f0f0f2;
-  --ring: rgb(0 0 0 / 8%);
-  --shadow-strength: 1;
-  --shadow-xs:
-    0 1px 2px rgb(0 0 0 / calc(5% * var(--shadow-strength))),
-    0 2px 4px rgb(0 0 0 / calc(2% * var(--shadow-strength)));
-  --shadow-md:
-    0 2px 4px rgb(0 0 0 / calc(4% * var(--shadow-strength))),
-    0 8px 16px rgb(0 0 0 / calc(5% * var(--shadow-strength)));
-  --shadow-lg:
-    0 4px 8px rgb(0 0 0 / calc(4% * var(--shadow-strength))),
-    0 16px 32px rgb(0 0 0 / calc(7% * var(--shadow-strength)));
-  --radius-card: 24px;
-  --radius-well: 22px;
-  --radius-row: 14px;
-  --radius-menu-item: 10px;
-  --radius-pill: 999px;
-  --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
-  color-scheme: light dark;
-  --ok: #137a3d;
-  --warn: #9a5b00;
-  --danger: #c4232d;
-  --scrim: rgb(11 11 12 / 0.16);
-  --font:
-    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
-  --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --title-size: 30px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0a0a0b;
-    --fg: #f4f4f5;
-    --muted: #9b9ba3;
-    --border: #26262b;
-    --plate: #121214;
-    --frame: #18181b;
-    --subtle: #1c1c1f;
-    --hover: #232327;
     --accent: var(--brand-dark-accent, var(--fg));
     --accent-fg: var(--brand-dark-accent-fg, var(--bg));
-    --well: #1f1f23;
-    --ring: rgb(255 255 255 / 12%);
-    --shadow-strength: 6;
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --danger: #ff6b6b;
-    --scrim: rgb(0 0 0 / 0.5);
   }
 }
 

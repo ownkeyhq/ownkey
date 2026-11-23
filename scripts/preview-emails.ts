@@ -6,6 +6,7 @@ import {
   loginLink,
   purchaseReady,
   renewReminder,
+  subscriptionCanceled,
 } from "../packages/core/src/emails/templates.ts";
 
 const output = process.argv[2];
@@ -58,7 +59,10 @@ for (const { slug, brandName, productName, primary } of brands) {
     productName,
     planName: "Personal",
     keySuffix: "ABCD",
+    optOutUrl: "https://api.example.test/app/reminders/stop?signature=demo",
     licenseUrl: `${accountUrl}?license=lic_demo`,
+    updatesExpire: slug !== "priority-vision",
+    supportUntil: "2027-04-04T12:00:00Z",
     paidUntil: "2027-04-04T12:00:00Z",
     interval: "year" as const,
     intervalCount: 1,
@@ -72,14 +76,22 @@ for (const { slug, brandName, productName, primary } of brands) {
       timedDownload: true,
     }),
     "license-issued": licenseIssued(license),
-    "renew-reminder": renewReminder({
-      ...renewal,
-      closing: { provider: "Lemon Squeezy", date: "2027-03-31" },
-      canceled: false,
-      sites: 2,
-      limit: 3,
-    }),
+    ...Object.fromEntries(
+      ([30, 7, 1] as const).map((days) => [
+        `renew-reminder-${days}`,
+        renewReminder({
+          ...renewal,
+          days,
+          closing: { provider: "Lemon Squeezy", date: "2027-03-31" },
+          canceled: false,
+          sites: 2,
+          limit: 3,
+        }),
+      ]),
+    ),
     "license-expired": licenseExpired(renewal),
+    "license-expired-30": licenseExpired(renewal, true),
+    "subscription-canceled": subscriptionCanceled(renewal),
     "buyer-login": loginLink({
       ...identity,
       link: `${accountUrl}#ownkey_code=demo`,

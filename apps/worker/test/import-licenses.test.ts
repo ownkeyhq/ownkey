@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { addInterval } from "@ownkey/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import recorded from "../../../packages/core/test/fixtures/lemonsqueezy/licenses.json";
-import { api, type Json } from "./helpers";
+import { api, createFixtureConnection, type Json, seedSeller } from "./helpers";
 import {
   drain,
   invoice,
@@ -21,6 +21,7 @@ let world: World;
 let store: string;
 let fetched: string[];
 let afterFetch: (path: string) => void;
+let limitedPath: string | undefined;
 
 function keyOf(label: string): Json {
   return recorded.keys[recorded.picks.indexOf(label)] as Json;
@@ -80,6 +81,8 @@ function install() {
     }
     const path = decodeURIComponent(url.pathname + url.search);
     fetched.push(path);
+    if (path === limitedPath)
+      return new Response(null, { status: 429, headers: { "Retry-After": "0" } });
     const body = all[path];
     afterFetch(path);
     return body ? Response.json(body) : new Response("{}", { status: 404 });
@@ -141,11 +144,175 @@ beforeEach(async () => {
   )?.s as string;
   fetched = [];
   afterFetch = () => {};
+  limitedPath = undefined;
   install();
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts customers, payments, subscriptions and licenses", () => {
+  it("lets exactly one same-store connection write orders on concurrent first calls", async () => {
+    const sandbox = await createFixtureConnection(world.seller.admin, {
+      brand: "lazy-blocks",
+      provider: "lemonsqueezy",
+      mode: "sandbox",
+      api_key: lsApiKey,
+      store_id: store,
+    });
+    expect(sandbox.status).toBe(200);
+    const importPayments = (connection: string, rerun = false, actor = world.seller.admin) =>
+      api(actor, "POST", "/v1/imports/lemonsqueezy/run", {
+        connection,
+        parts: ["payments"],
+        rerun,
+      });
+    const connections = [world.connection, sandbox.body.id];
+    expect((await importPayments(sandbox.body.id, false, world.seller.read)).status).toBe(403);
+    const responses = await Promise.all(
+      connections.map((connection) => importPayments(connection)),
+    );
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const winner = connections[responses.findIndex(({ status }) => status === 200)];
+    const loser = connections[responses.findIndex(({ status }) => status === 409)];
+    expect(responses.find(({ status }) => status === 409)?.body.error.code).toBe("conflict");
+    expect(fetched.filter((path) => path.startsWith("/v1/orders?"))).toHaveLength(1);
+    const imported = await state();
+    const payments = imported.payments ?? [];
+    const refs = imported.external_refs ?? [];
+    expect(payments.length).toBeGreaterThan(0);
+    expect(refs.length).toBeGreaterThan(0);
+    expect([...payments, ...refs].every((row) => (row as Json).connection_id === winner)).toBe(
+      true,
+    );
+    expect(
+      (await api(world.seller.read, "GET", `/v1/imports?connection=${loser}`)).body.runs,
+    ).toEqual([]);
+    expect((await importPayments(loser, true)).status).toBe(409);
+    expect((await importPayments(winner, true)).body).toMatchObject({
+      done: true,
+      progress: "done",
+    });
+    expect((await state()).payments).toEqual(payments);
+  });
+
+  it("scopes a prior import claim to the seller and the store number", async () => {
+    await runUntilDone();
+    const other = await seedSeller("other-lemon-importer");
+    await api(other.admin, "POST", "/v1/brands", { slug: "other", name: "Other" });
+    const connection = await createFixtureConnection(other.admin, {
+      brand: "other",
+      provider: "lemonsqueezy",
+      mode: "live",
+      api_key: lsApiKey,
+      store_id: store,
+    });
+    const result = await api(other.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+      connection: connection.body.id,
+      parts: ["payments"],
+    });
+    expect(result.body).toMatchObject({ done: true });
+    expect(
+      (await api(other.read, "GET", `/v1/imports?connection=${world.connection}`)).status,
+    ).toBe(404);
+  });
+
+  it("separates a stable no-progress checkpoint from a genuine API wait and resumes", async () => {
+    const endpoint = "/v1/imports/lemonsqueezy/run";
+    const input = { connection: world.connection, parts: ["payments"] };
+    const status = () =>
+      api(world.seller.read, "GET", `/v1/imports?connection=${world.connection}`);
+    const ordersPath = `/v1/orders?filter[store_id]=${store}&page[size]=100`;
+    const next = "https://api.lemonsqueezy.com/v1/orders?cursor=synthetic-opaque-marker";
+    const nextPath = "/v1/orders?cursor=synthetic-opaque-marker";
+    const original = all[ordersPath];
+    all[ordersPath] = { data: [], links: { next } };
+    all[nextPath] = { data: [], links: { next } };
+
+    const realNow = Date.now.bind(Date);
+    let late = false;
+    afterFetch = (path) => {
+      if (path === ordersPath) late = true;
+    };
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (late ? realNow() + 30_000 : realNow()));
+    expect((await api(world.seller.admin, "POST", endpoint, input)).body.progress).toBe("advanced");
+    clock.mockRestore();
+    afterFetch = () => {};
+    const stalled = await api(world.seller.admin, "POST", endpoint, input);
+    expect(stalled.body).toMatchObject({ done: false, progress: "stalled", wait_seconds: null });
+    const read = await status();
+    expect(read.body.phases.find((phase: Json) => phase.part === "payments")).toMatchObject({
+      status: "stalled",
+      last_progress_at: expect.any(String),
+    });
+    expect(stalled.text + read.text).not.toContain("synthetic-opaque-marker");
+    expect(stalled.text + read.text).not.toContain(lsApiKey);
+
+    limitedPath = nextPath;
+    expect((await api(world.seller.admin, "POST", endpoint, input)).body).toMatchObject({
+      done: false,
+      progress: "waiting",
+      wait_seconds: 0,
+    });
+    expect(
+      (await status()).body.phases.find((phase: Json) => phase.part === "payments").status,
+    ).toBe("paused");
+    limitedPath = undefined;
+    all[nextPath] = original;
+    expect((await api(world.seller.admin, "POST", endpoint, input)).body).toMatchObject({
+      done: true,
+      progress: "done",
+    });
+    expect(((await state()).payments ?? []).length).toBeGreaterThan(0);
+  });
+
+  it("keeps advancing when a completed part uses the rest of the call budget", async () => {
+    const realNow = Date.now.bind(Date);
+    let late = false;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/customers?")) late = true;
+    };
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (late ? realNow() + 30_000 : realNow()));
+    const first = await run();
+    clock.mockRestore();
+    afterFetch = () => {};
+    expect(first.body).toMatchObject({ done: false, progress: "advanced", wait_seconds: null });
+    expect(fetched.some((path) => path.startsWith("/v1/orders?"))).toBe(false);
+    const read = await api(world.seller.read, "GET", `/v1/imports?connection=${world.connection}`);
+    expect(read.body.phases.find((phase: Json) => phase.part === "payments").status).toBe(
+      "not_started",
+    );
+    expect((await run()).body).toMatchObject({ done: true, progress: "done" });
+  });
+
+  it("keeps advancing when the next part starts just before the deadline", async () => {
+    const start = Date.now();
+    let elapsed = 0;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/customers?")) elapsed = 19_500;
+      if (path.startsWith("/v1/stores/")) elapsed = 30_000;
+    };
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => start + elapsed);
+    const endpoint = "/v1/imports/lemonsqueezy/run";
+    const input = { connection: world.connection, parts: ["customers", "subscriptions"] };
+    const first = await api(world.seller.admin, "POST", endpoint, input);
+    clock.mockRestore();
+    afterFetch = () => {};
+    expect(first.body).toMatchObject({ done: false, progress: "advanced", wait_seconds: null });
+    expect(fetched).toContain(`/v1/stores/${store}`);
+    expect(fetched.some((path) => path.startsWith("/v1/subscriptions?"))).toBe(false);
+    const read = await api(world.seller.read, "GET", `/v1/imports?connection=${world.connection}`);
+    expect(read.body.phases.find((phase: Json) => phase.part === "subscriptions").status).toBe(
+      "paused",
+    );
+    expect((await api(world.seller.admin, "POST", endpoint, input)).body).toMatchObject({
+      done: true,
+      progress: "done",
+    });
+  });
+
   it("uses the API subscription processor and preserves unknown legacy values", async () => {
     const path = `/v1/subscriptions?filter[store_id]=${store}&page[size]=100`;
     all["/v1/prices/42"] = { data: { attributes: { unit_price: 4900 } } };

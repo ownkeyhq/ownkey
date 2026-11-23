@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { d1 } from "./local.mjs";
+import { d1, wrangler } from "./local.mjs";
 
 const fullSeller = "sel_verifyfull";
 const emptySeller = "sel_verifyempty";
@@ -10,6 +10,9 @@ const product = "prd_verifybundle";
 const license = "lic_verify01";
 const key = "VERIFY-DEMO-01";
 const customerEmail = "buyer@example.test";
+const accountCustomer = "cus_verify52";
+const retainedAsset = "verify/retained-blocks.zip";
+const retainedZip = Buffer.from("UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", "base64");
 const crockford = "0123456789abcdefghjkmnpqrstvwxyz";
 const dayMs = 86_400_000;
 const signInMinutes = 15;
@@ -82,6 +85,7 @@ function fixtures() {
   const paddle = "con_verifypaddle";
   const legacyPaddle = "con_verifyovpaddle";
   const lemon = "con_verifylemon";
+  const omittedFilesStore = "con_verifyomittedfiles";
   const edd = "con_verifyedd";
   rows.push(
     `DELETE FROM connections WHERE seller_id = ${quote(fullSeller)} AND brand_id = ${quote(mainBrand)} AND provider = 'lemonsqueezy' AND mode = 'live' AND external_store_id = '1004';`,
@@ -99,6 +103,7 @@ function fixtures() {
     ],
     [paddle, mainBrand, "paddle_classic", "sandbox", "active", "1001", null],
     [lemon, plainBrand, "lemonsqueezy", "live", "legacy", "1002", null],
+    [omittedFilesStore, plainBrand, "lemonsqueezy", "sandbox", "active", "1005", null],
   ]) {
     owned("connections", id, {
       brand_id,
@@ -197,6 +202,22 @@ function fixtures() {
       started_at,
     );
   }
+  for (const part of ["catalog", "customers", "payments", "subscriptions", "licenses"]) {
+    const at = day(-5);
+    owned(
+      "import_runs",
+      `imp_verifyomittedfiles_${part}`,
+      {
+        connection_id: omittedFilesStore,
+        source: "lemonsqueezy",
+        part,
+        status: "done",
+        started_at: at,
+        finished_at: at,
+      },
+      at,
+    );
+  }
   rows.push(
     `UPDATE brands SET checkout_connection_id = ${quote(polar)} WHERE id = ${quote(mainBrand)};`,
   );
@@ -227,6 +248,7 @@ function fixtures() {
   const bundlePlan = "pln_verifybundle";
   const blocksPlan = "pln_verifyblocks";
   const lifetimePlan = "pln_verifylifetime";
+  const retainedPlan = "pln_verifyretained";
   for (const [
     id,
     product_id,
@@ -253,6 +275,7 @@ function fixtures() {
     ],
     [blocksPlan, blocks, "Blocks Monthly", "single", "month", 3, 1900, 1500, "EUR", "while_paid"],
     [lifetimePlan, blocks, "Blocks Lifetime", "single", null, null, 24900, null, "EUR", "lifetime"],
+    [retainedPlan, blocks, "Blocks Annual", "single", "year", 3, 4900, null, "EUR", "lifetime"],
   ]) {
     owned("plans", id, {
       product_id,
@@ -272,6 +295,7 @@ function fixtures() {
     ["bundlethemes", bundlePlan, themes],
     ["blocks", blocksPlan, blocks],
     ["lifetime", lifetimePlan, blocks],
+    ["retained", retainedPlan, blocks],
   ]) {
     owned("plan_grants", `pgr_verify${suffix}`, { plan_id, product_id });
   }
@@ -333,6 +357,20 @@ function fixtures() {
       size: 4096,
     });
   }
+  owned("releases", "rel_verifyretained", {
+    product_id: blocks,
+    version: "2.4.0",
+    channel: "stable",
+    released_at: day(-5),
+  });
+  owned("release_assets", "ast_verifyretained", {
+    release_id: "rel_verifyretained",
+    filename: "retained-blocks.zip",
+    r2_key: retainedAsset,
+    sha256: createHash("sha256").update(retainedZip).digest("hex"),
+    size: retainedZip.length,
+    plan_ids: [retainedPlan],
+  });
 
   const longEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
   for (let i = 1; i <= 52; i += 1) {
@@ -409,6 +447,38 @@ function fixtures() {
       },
       id === license ? day(-35) : undefined,
     );
+  }
+  for (const [id, fixtureKey, product_id, plan_id, paid_until, activation_limit] of [
+    ["lic_verifyaccountbundle", "VERIFY-ACCOUNT-BUNDLE", product, bundlePlan, day(60), 2],
+    ["lic_verifyretained", "VERIFY-ACCOUNT-RETAINED", blocks, retainedPlan, day(-30), 3],
+  ]) {
+    owned("licenses", id, {
+      customer_id: accountCustomer,
+      product_id,
+      plan_id,
+      key: fixtureKey,
+      key_normalized: fixtureKey,
+      paid_until,
+      activation_limit,
+      source: "manual",
+    });
+  }
+  for (const [name, product_id, site] of [
+    ["editorial", product, "network.example.test/editorial"],
+    ["shop", product, "network.example.test/shop"],
+    ["studio", blocks, "studio.example.test"],
+  ]) {
+    owned("activations", `act_verifyaccount${name}`, {
+      license_id: "lic_verifyaccountbundle",
+      product_id,
+      instance_id: `verify-account-${name}`,
+      site_url: `https://${site}`,
+      site_url_normalized: site,
+      kind: "production",
+      first_seen_at: day(-60),
+      last_seen_at: day(-1),
+      deactivated_at: null,
+    });
   }
 
   owned("checkouts", "chk_verifyrenewal", {
@@ -916,6 +986,21 @@ export async function seed(config) {
   } finally {
     unlinkSync(file);
   }
+  const zip = join(config.state, `retained-${process.pid}.zip`);
+  writeFileSync(zip, retainedZip, { mode: 0o600 });
+  try {
+    await wrangler(config, [
+      "r2",
+      "object",
+      "put",
+      `ownkey-staging/${retainedAsset}`,
+      "--local",
+      "--file",
+      zip,
+    ]);
+  } finally {
+    unlinkSync(zip);
+  }
 }
 
 export function seedUser(seller, role) {
@@ -927,6 +1012,21 @@ export function seedUser(seller, role) {
 
 export async function signInLink(config, seller, role) {
   const { sellerId, email } = seedUser(seller, role);
+  const code = await signInCode(config, sellerId, userId(email));
+  return `${config.app}/#ownkey_code=${code}`;
+}
+
+export async function buyerSignInLink(config, path) {
+  const url = new URL(path, config.api);
+  if (url.origin !== config.api || url.pathname !== "/account/brd_verifystudio") {
+    throw new Error("Expected the seeded local buyer account");
+  }
+  const code = await signInCode(config, fullSeller, accountCustomer);
+  url.hash = `ownkey_code=${code}`;
+  return url.href;
+}
+
+async function signInCode(config, sellerId, subjectId) {
   const code = `okc_${[...randomBytes(32)].map((byte) => crockford[byte & 31]).join("")}`;
   const now = new Date();
   await d1(config, [
@@ -937,7 +1037,7 @@ export async function signInLink(config, seller, role) {
         id: `ses_${randomBytes(10).toString("hex")}`,
         seller_id: sellerId,
         kind: "signin_code",
-        subject_id: userId(email),
+        subject_id: subjectId,
         hash: createHash("sha256").update(code).digest("hex"),
         expires_at: new Date(now.getTime() + signInMinutes * 60_000).toISOString(),
         created_at: now.toISOString(),
@@ -946,7 +1046,7 @@ export async function signInLink(config, seller, role) {
       false,
     ),
   ]);
-  return `${config.app}/#ownkey_code=${code}`;
+  return code;
 }
 
 export const readOps = [

@@ -5,10 +5,13 @@ import {
   applyWebhook,
   deliverEmail,
   deliverSignupLink,
+  enqueueEmails,
+  insertedNoticeIds,
   lemonSqueezyFor,
   log,
   type MailMessage,
   markDeadEmails,
+  type NoticeInsertRow,
   PermanentError,
   PermanentMailError,
   parsePaddleClassicAlert,
@@ -19,6 +22,7 @@ import {
   sendDueLicenseNotices,
   statement,
   sweepEddSnapshots,
+  sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
 import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
@@ -82,7 +86,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
       event,
     );
     const completed = adjustmentAllowed ?? renewalPersisted;
-    const results = await env.DB.batch([...statements, processed(completed)]);
+    const results = await env.DB.batch<NoticeInsertRow>([...statements, processed(completed)]);
+    await enqueueEmails(ctx, insertedNoticeIds(results));
     if (completed && !results.at(-1)?.meta.changes) {
       const [current] = await db
         .select({ status: providerEvents.status })
@@ -103,8 +108,21 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
     const applied = await applyPolarEvent(ctx, row.connection, event);
     if (!applied.followUp) {
-      const completed = applied.failure ? failed(env, eventId, applied.failure, now) : processed();
-      await env.DB.batch([...applied.statements, completed]);
+      const completed = applied.failure
+        ? failed(env, eventId, applied.failure, now)
+        : processed(applied.processedWhen);
+      const results = await env.DB.batch<NoticeInsertRow>([...applied.statements, completed]);
+      await enqueueEmails(ctx, insertedNoticeIds(results));
+      if (applied.processedWhen && !results.at(-1)?.meta.changes) {
+        const current = await db
+          .select({ status: providerEvents.status })
+          .from(providerEvents)
+          .where(eq(providerEvents.id, eventId))
+          .get();
+        if (current?.status !== "processed") {
+          throw new Error("Polar migration match changed before linking");
+        }
+      }
       return;
     }
     if (applied.statements.length > 0) await env.DB.batch(applied.statements);
@@ -123,7 +141,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     () => lemonSqueezyFor(ctx, row.connection),
     event,
   );
-  await env.DB.batch([...statements, processed()]);
+  const results = await env.DB.batch<NoticeInsertRow>([...statements, processed()]);
+  await enqueueEmails(ctx, insertedNoticeIds(results));
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -358,6 +377,7 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);
   if (alerts.status === "rejected") log("error", "operational_alert_job_failed");

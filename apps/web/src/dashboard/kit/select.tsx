@@ -6,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
-import { cn } from "../lib/utils.ts";
+import { FilterMenu } from "./filter-menu.tsx";
 
 type SelectProps = Pick<
   ComponentProps<typeof SelectTrigger>,
@@ -34,7 +34,22 @@ export function Select({
 }: SelectProps) {
   const generated = useId();
   const fieldId = id ?? generated;
-  const trigger = (
+  if (label !== undefined) {
+    return (
+      <FilterMenu
+        label={label}
+        options={options}
+        value={value}
+        onChange={(next) => {
+          if (next !== value) onChange(next);
+        }}
+        id={fieldId}
+        disabled={disabled}
+        {...props}
+      />
+    );
+  }
+  return (
     <SelectPrimitive
       {...(name !== undefined ? { name } : {})}
       value={value}
@@ -44,12 +59,7 @@ export function Select({
       <SelectTrigger
         {...props}
         id={fieldId}
-        className={cn(
-          "[&>span]:truncate",
-          label === undefined
-            ? "min-h-10 w-full px-3 py-2 focus:border-fg focus:outline-none"
-            : "h-9 w-full gap-1 border-0 bg-transparent p-0 focus-visible:outline-none",
-        )}
+        className="min-h-10 w-full px-3 py-2 focus:border-fg focus:outline-none [&>span]:truncate"
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
@@ -61,15 +71,5 @@ export function Select({
         ))}
       </SelectContent>
     </SelectPrimitive>
-  );
-  return label === undefined ? (
-    trigger
-  ) : (
-    <div className="inline-flex h-9 min-w-0 items-center gap-1 rounded-input border border-border pr-1 pl-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
-      <label htmlFor={fieldId} className="shrink-0 font-normal text-muted">
-        {label}
-      </label>
-      <div className="min-w-0 max-w-[180px]">{trigger}</div>
-    </div>
   );
 }

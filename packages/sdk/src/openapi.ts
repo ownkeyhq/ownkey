@@ -351,6 +351,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/storage/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read storage usage and plan limits for the current seller and their products. */
+        get: operations["releases.storageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/releases": {
         parameters: {
             query?: never;
@@ -380,6 +397,91 @@ export interface paths {
         put?: never;
         /** Upload a file to a release. The server computes sha256, stores it once and never overwrites it. plan_ids limits it to some plans; without them every plan that grants the product gets it. With replaces, a plan-only file is those plans' own build of that shared file and their update. */
         post: operations["releases.addAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/prepare-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id. */
+        post: operations["releases.prepareUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/confirm-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the complete R2 file and register its immutable SHA-256. Safe to retry after a lost response. */
+        post: operations["releases.confirmUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/remove-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation. */
+        post: operations["releases.removeAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/cancel-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a prepared transfer by its request ID and reclaim its reservation. A confirmed file stays registered. */
+        post: operations["releases.cancelUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a release to stable once all expected files are confirmed. Create the release on beta before starting transfers. */
+        post: operations["releases.publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1040,7 +1142,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List customers, newest first. */
+        /** List customers, newest registration first by default. */
         get: operations["customers.list"];
         put?: never;
         post?: never;
@@ -1503,6 +1605,23 @@ export interface paths {
         put?: never;
         /** Email a customer a sign-in link to a brand's hosted account page. */
         post: operations["emails.sendSignInLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app/reminders/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop renewal reminders for a license using the signed link from its email */
+        post: operations["reminders.stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3139,6 +3258,53 @@ export interface operations {
             };
         };
     };
+    "releases.storageUsage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        committed_bytes: number;
+                        reserved_bytes: number;
+                        /** @enum {string} */
+                        tier: "operator_managed" | "trial" | "start" | "grow" | "pro" | "scale" | "inactive";
+                        file_limit_bytes: number | null;
+                        storage_limit_bytes: number | null;
+                        available_bytes: number | null;
+                        products: {
+                            committed_bytes: number;
+                            reserved_bytes: number;
+                            product_id: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "releases.list": {
         parameters: {
             query: {
@@ -3317,6 +3483,287 @@ export interface operations {
                         replaces: string | null;
                         platform: string | null;
                         arch: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.prepareUpload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    filename: string;
+                    plan_ids?: string[];
+                    replaces?: string;
+                    /** Format: uuid */
+                    request_id: string;
+                    size: number;
+                    sha256: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description asset id */
+                        asset_id: string;
+                        transfer: {
+                            /** Format: uri */
+                            url: string;
+                            headers: {
+                                "content-type": string;
+                                /** @constant */
+                                "if-none-match": "*";
+                            };
+                            /** Format: date-time */
+                            expires_at: string;
+                        } | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.confirmUpload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description asset id */
+                    asset: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        release_id: string;
+                        filename: string;
+                        sha256: string;
+                        size: number;
+                        /** @description null = every plan that grants the product */
+                        plan_ids: string[] | null;
+                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        replaces: string | null;
+                        platform: string | null;
+                        arch: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.removeAsset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description asset id */
+                    asset: string;
+                    /** @constant */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        ok: true;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.cancelUpload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        ok: true;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    assets: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        product_id: string;
+                        version: string;
+                        /** @enum {string} */
+                        channel: "stable" | "beta";
+                        notes: string | null;
+                        released_at: string;
+                        yanked_at: string | null;
+                        assets: {
+                            id: string;
+                            release_id: string;
+                            filename: string;
+                            sha256: string;
+                            size: number;
+                            /** @description null = every plan that grants the product */
+                            plan_ids: string[] | null;
+                            /** @description the shared file this plan-only file replaces for its plans, as their update */
+                            replaces: string | null;
+                            platform: string | null;
+                            arch: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        }[];
                         created_at: string;
                         updated_at: string;
                     };
@@ -3715,6 +4162,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         done: boolean;
+                        /**
+                         * @description whether to continue, wait for the provider, or stop because the part did not advance
+                         * @enum {string}
+                         */
+                        progress: "done" | "advanced" | "waiting" | "stalled";
                         /** @description when set, the provider asked to wait this long before the next call */
                         wait_seconds: number | null;
                         runs: {
@@ -3779,6 +4231,27 @@ export interface operations {
                             error: string | null;
                             started_at: string;
                             finished_at: string | null;
+                        }[];
+                        phases?: {
+                            /** @enum {string} */
+                            part: "catalog" | "files" | "customers" | "payments" | "subscriptions" | "licenses";
+                            /** @enum {string} */
+                            status: "done" | "skipped" | "not_selected" | "not_started" | "paused" | "stalled" | "failed";
+                            run: {
+                                id: string;
+                                connection_id: string;
+                                part: string;
+                                status: string;
+                                counts: {
+                                    [key: string]: number;
+                                };
+                                report: unknown;
+                                error: string | null;
+                                started_at: string;
+                                finished_at: string | null;
+                            } | null;
+                            last_progress_at: string | null;
+                            failure: ("unauthorized" | "provider" | "internal") | null;
                         }[];
                     };
                 };
@@ -5730,7 +6203,9 @@ export interface operations {
         parameters: {
             query?: {
                 before?: string;
+                before_activity_at?: string;
                 limit?: number;
+                sort?: "activity";
             };
             header?: never;
             path?: never;
@@ -5752,6 +6227,8 @@ export interface operations {
                             country: string | null;
                             created_at: string;
                             updated_at: string;
+                            /** @description With sort=activity, the latest recorded payment date or registration date. */
+                            activity_at?: string;
                         }[];
                     };
                 };
@@ -7247,6 +7724,46 @@ export interface operations {
                     "application/json": {
                         /** @constant */
                         sent: true;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "reminders.stop": {
+        parameters: {
+            query: {
+                license: string;
+                customer: string;
+                signature: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        message: string;
                     };
                 };
             };

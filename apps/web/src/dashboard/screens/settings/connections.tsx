@@ -37,6 +37,7 @@ import {
   ConnectionStateForm,
   connectionFields,
 } from "./connection-form.tsx";
+import { LegacyNotice, LemonLegacyStatus } from "./imports/lemon-connection.tsx";
 
 type Connection = Output<"connections.list">["connections"][number];
 type Brand = Output<"brands.list">["brands"][number];
@@ -166,6 +167,7 @@ export function Connections() {
 }
 
 function ConnectionStatus({ connection }: { connection: Connection }) {
+  if (connection.provider === "lemonsqueezy") return <LemonLegacyStatus state={connection.state} />;
   if (connection.state === "closed") return <Status tone="muted">Closed</Status>;
   if (connection.state === "legacy") {
     return (
@@ -363,6 +365,9 @@ function ConnectionDetails({
 
   return (
     <>
+      {connection.provider === "lemonsqueezy" && connection.state === "active" && (
+        <LegacyNotice connection={connection.id} />
+      )}
       {notice && "deleteRefused" in notice ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="text-[13px] text-warn wrap-anywhere" role="alert">
@@ -412,7 +417,9 @@ function ConnectionDetails({
             {
               label: "State",
               value:
-                connection.state === "active" ? (
+                connection.provider === "lemonsqueezy" && connection.state === "legacy" ? (
+                  <LemonLegacyStatus state={connection.state} />
+                ) : connection.state === "active" ? (
                   "Active"
                 ) : connection.state === "legacy" ? (
                   <Status tone="warn">Legacy</Status>

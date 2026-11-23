@@ -10,8 +10,11 @@ import { CustomerDrawer } from "./customer-drawer.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
 type SearchMatch = Output<"customers.search">["results"][number];
-type CustomerRow = Pick<SearchMatch, "customer"> &
-  Partial<Pick<SearchMatch, "matched" | "license_id" | "license_key">>;
+type ActivityCustomer = Output<"customers.list">["customers"][number];
+type CustomerRow = { customer: ActivityCustomer } & Partial<
+  Pick<SearchMatch, "matched" | "license_id" | "license_key">
+>;
+type ActivityCursor = { before: string; before_activity_at: string };
 type SearchInput = {
   source: string;
   value: string;
@@ -19,6 +22,11 @@ type SearchInput = {
   nextSource?: string;
 };
 const pageSize = 50;
+const shortActivityDate = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
 
 export function useCustomerSearch(query: string) {
   const [settled, setSettled] = useState(query);
@@ -158,15 +166,19 @@ export function Customers() {
 
 function CustomerList() {
   const list = useInfiniteQuery({
-    queryKey: ["customers.list", "pages", pageSize],
-    initialPageParam: undefined as string | undefined,
+    queryKey: ["customers.list", "activity", pageSize],
+    initialPageParam: undefined as ActivityCursor | undefined,
     queryFn: ({ pageParam }) =>
       op("customers.list", {
+        sort: "activity",
         limit: pageSize + 1,
-        ...(pageParam === undefined ? {} : { before: pageParam }),
+        ...pageParam,
       }),
-    getNextPageParam: ({ customers }) =>
-      customers.length > pageSize ? customers[pageSize - 1]?.id : undefined,
+    getNextPageParam: ({ customers }) => {
+      const last = customers[pageSize - 1];
+      if (customers.length <= pageSize || last?.activity_at === undefined) return undefined;
+      return { before: last.id, before_activity_at: last.activity_at };
+    },
   });
   if (!list.data) {
     return list.error ? (
@@ -189,7 +201,7 @@ function CustomerList() {
   }
   return (
     <>
-      <CustomerTable rows={customers.map((customer) => ({ customer }))} />
+      <CustomerTable rows={customers.map((customer) => ({ customer }))} showActivity />
       {list.hasNextPage ? (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
@@ -210,18 +222,38 @@ function CustomerList() {
   );
 }
 
-function CustomerTable({ rows }: { rows: CustomerRow[] }) {
+function CustomerTable({
+  rows,
+  showActivity = false,
+}: {
+  rows: CustomerRow[];
+  showActivity?: boolean;
+}) {
   const navigate = useNavigate({ from: "/customers" });
   return (
     <Table
       chevron
       head={[
-        { key: "customer", label: "Customer", wide: true },
+        {
+          key: "customer",
+          label: "Customer",
+          wide: true,
+          ...(showActivity && { className: "max-[480px]:max-w-32" }),
+        },
         { key: "since", label: "Since", className: "w-[1%] tabular-nums" },
+        ...(showActivity
+          ? [
+              {
+                key: "activity",
+                label: "Last activity",
+                className: "w-[1%] tabular-nums max-[480px]:pr-2",
+              },
+            ]
+          : []),
       ]}
       rows={rows.map(
         ({
-          customer: { id, name, email, created_at },
+          customer: { id, name, email, created_at, activity_at },
           matched,
           license_id: licenseId,
           license_key: key,
@@ -245,9 +277,36 @@ function CustomerTable({ rows }: { rows: CustomerRow[] }) {
               ) : null}
             </>,
             formatDate(created_at),
+            ...(showActivity ? [<ActivityDate key="activity" value={activity_at} />] : []),
           ],
         }),
       )}
     />
+  );
+}
+
+function ActivityDate({ value }: { value: string | undefined }) {
+  if (value === undefined) {
+    return (
+      <>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">No activity</span>
+      </>
+    );
+  }
+
+  const date = new Date(value);
+  const currentYear = date.getUTCFullYear() === new Date().getUTCFullYear();
+  return (
+    <time dateTime={value}>
+      {currentYear ? (
+        <>
+          <span className="max-[760px]:hidden">{formatDate(value)}</span>
+          <span className="hidden max-[760px]:inline">{shortActivityDate.format(date)}</span>
+        </>
+      ) : (
+        formatDate(value)
+      )}
+    </time>
   );
 }

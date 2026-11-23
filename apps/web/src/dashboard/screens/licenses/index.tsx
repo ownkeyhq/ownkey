@@ -180,7 +180,12 @@ function LicensesTable({
     <Table
       chevron
       head={[
-        { key: "customer", label: "Customer", wide: true },
+        {
+          key: "customer",
+          label: "Customer",
+          wide: true,
+          className: "max-[760px]:w-full max-[760px]:max-w-0",
+        },
         { key: "key", label: "Key", className: "max-[760px]:hidden" },
         { key: "paid-until", label: "Paid until", className: "tabular-nums text-muted" },
         { key: "status", label: <span className="sr-only">Status</span>, className: "w-[1%]" },

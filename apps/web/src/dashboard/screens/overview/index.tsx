@@ -40,7 +40,9 @@ export function Overview() {
           connection,
         ]),
       ));
-  const items = attention.data ? attentionItems(attention.data, labeledConnections) : undefined;
+  const items = attention.data
+    ? attentionItems(attention.data, labeledConnections, selected?.id)
+    : undefined;
   const notice = items ? attentionNotice(items.length) : undefined;
 
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));

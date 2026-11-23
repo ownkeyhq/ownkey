@@ -2,7 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { Output } from "../../api.ts";
 import { count, providerName, Section } from "../../kit/index.ts";
+import { rowPress } from "../../kit/table.tsx";
 import type { ActivityConnection } from "../activity/connections.tsx";
+import { lemonLegacyDate } from "../settings/imports/lemon-connection.tsx";
 
 type AttentionResult = Output<"overview.attention">;
 type AttentionItem = {
@@ -27,6 +29,7 @@ const fullDate = new Intl.DateTimeFormat("en-GB", {
 export function attentionItems(
   data: AttentionResult,
   connections: ReadonlyMap<string, ActivityConnection> | undefined,
+  brandId?: string,
 ) {
   const items: AttentionItem[] = [];
   const {
@@ -96,6 +99,21 @@ export function attentionItems(
     }
   }
 
+  for (const connection of connections?.values() ?? []) {
+    if (
+      connection.provider !== "lemonsqueezy" ||
+      connection.state !== "active" ||
+      (brandId && connection.brand_id !== brandId)
+    )
+      continue;
+    items.push({
+      id: `legacy-${connection.id}`,
+      text: `${connection.label} needs to be switched to legacy mode by ${lemonLegacyDate}.`,
+      action: "Open connection",
+      link: { to: "/settings/connections", search: { id: connection.id } },
+    });
+  }
+
   for (const { id, name } of data.brands_without_checkout) {
     items.push({
       id,
@@ -121,18 +139,19 @@ export function attentionItems(
 export function Attention({ items }: { items: AttentionItem[] }) {
   return (
     <Section title="Needs attention">
-      <ul className="divide-y divide-border">
+      <ul className="ok-action-list">
         {items.map(({ id, text, action, link }) => (
           <li
             key={id}
-            className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-(--row-pad) max-[760px]:flex-col max-[760px]:items-start"
+            className="ok-action-row relative flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-(--radius-row) border-b py-(--row-pad) max-[760px]:flex-col max-[760px]:items-start"
           >
             <span className="min-w-0 flex-[1_1_340px] wrap-anywhere max-[760px]:flex-auto">
               {text}
             </span>
             <Link
               {...link}
-              className="inline-flex shrink-0 items-center gap-1 rounded-sm text-muted hover:text-fg"
+              {...rowPress}
+              className="ok-row-link inline-flex shrink-0 items-center gap-1 text-muted hover:text-fg"
             >
               {action}
               <ChevronRight size={16} aria-hidden="true" />
