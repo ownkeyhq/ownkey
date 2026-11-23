@@ -11,6 +11,7 @@ import {
   Facts,
   Mono,
   Page,
+  providerFilterOption,
   READ_ONLY,
   RoleContext,
   Section,
@@ -86,7 +87,7 @@ export function Events() {
               { value: "all", label: "All" },
               ...Array.from(connections.data?.values() ?? [])
                 .filter(({ id }) => inBrand(id))
-                .map(({ id, label }) => ({ value: id, label })),
+                .map(({ id, provider, suffix }) => providerFilterOption(provider, id, suffix)),
               ...(connection && (!inBrand(connection) || !connections.data?.has(connection))
                 ? [{ value: connection, label: "Unknown connection" }]
                 : []),
@@ -206,7 +207,7 @@ function EventsTable({
               <Mono>
                 <Truncate>{event.type}</Truncate>
               </Mono>
-              <span className="mt-0.5 block text-[13px] font-normal text-muted min-[761px]:hidden">
+              <span className="mt-0.5 block text-[13px] font-normal text-muted min-[760px]:hidden">
                 <ConnectionName connection={connection} />
               </span>
             </>,

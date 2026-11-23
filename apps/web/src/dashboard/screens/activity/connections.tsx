@@ -1,15 +1,9 @@
 import type { Output } from "../../api.ts";
-import { ProviderMark, providerName, Truncate } from "../../kit/index.ts";
+import { ProviderLabel, providerName } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 
 type Connection = Output<"connections.list">["connections"][number];
-export type ActivityConnection = Connection & { label: string };
-
-function connectionLabel(connection: Pick<Connection, "provider" | "mode">) {
-  const provider = providerName(connection.provider);
-  const mode = connection.mode === "sandbox" ? " · Test" : "";
-  return `${provider}${mode}`;
-}
+export type ActivityConnection = Connection & { label: string; suffix: string };
 
 export function distinguishConnections(connections: readonly Connection[]): ActivityConnection[] {
   const groups = new Map<string, string[]>();
@@ -27,9 +21,10 @@ export function distinguishConnections(connections: readonly Connection[]): Acti
     }
   }
   return connections.map((connection) => {
-    const base = connectionLabel(connection);
+    const mode = connection.mode === "sandbox" ? " · Test" : "";
     const number = numbers.get(connection.id);
-    return { ...connection, label: number === undefined ? base : `${base} · Account ${number}` };
+    const suffix = number === undefined ? mode : `${mode} · Account ${number}`;
+    return { ...connection, suffix, label: providerName(connection.provider) + suffix };
   });
 }
 
@@ -43,8 +38,11 @@ export function useActivityConnections() {
       ? new Map(
           distinguishConnections(connections.data.connections).map((connection) => {
             const brand = names.get(connection.brand_id);
-            const label = brand ? `${connection.label} · ${brand}` : connection.label;
-            return [connection.id, { ...connection, label }];
+            const suffix = brand ? `${connection.suffix} · ${brand}` : connection.suffix;
+            return [
+              connection.id,
+              { ...connection, suffix, label: providerName(connection.provider) + suffix },
+            ];
           }),
         )
       : undefined;
@@ -61,13 +59,8 @@ export function useActivityConnections() {
 export function ConnectionName({
   connection,
 }: {
-  connection: (Pick<Connection, "provider" | "mode"> & { label?: string }) | undefined;
+  connection: Pick<ActivityConnection, "provider" | "suffix"> | undefined;
 }) {
   if (!connection) return <span className="text-muted">Unknown connection</span>;
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <ProviderMark provider={connection.provider} />
-      <Truncate>{connection.label ?? connectionLabel(connection)}</Truncate>
-    </span>
-  );
+  return <ProviderLabel provider={connection.provider} suffix={connection.suffix} />;
 }

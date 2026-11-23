@@ -4,8 +4,7 @@ import {
   Empty,
   Facts,
   Mono,
-  ProviderMark,
-  providerName,
+  ProviderLabel,
   Section,
   Status,
   Table,
@@ -22,12 +21,7 @@ export type Connections = ReadonlyMap<string, Connection>;
 
 export function ConnectionLabel({ connection }: { connection: Connection | undefined }) {
   if (!connection) return "Unknown provider";
-  return (
-    <span className="inline-flex items-center gap-2">
-      <ProviderMark provider={connection.provider} />
-      {providerName(connection.provider)}
-    </span>
-  );
+  return <ProviderLabel provider={connection.provider} />;
 }
 
 const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });

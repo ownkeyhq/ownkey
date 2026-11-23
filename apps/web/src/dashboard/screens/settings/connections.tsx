@@ -11,7 +11,7 @@ import {
   Menu,
   Mono,
   Page,
-  providerName,
+  ProviderLabel,
   RoleContext,
   Rows,
   Section,
@@ -407,11 +407,7 @@ function ConnectionDetails({
           items={[
             {
               label: "Provider",
-              value: (
-                <ConnectionName
-                  connection={{ ...connection, label: providerName(connection.provider) }}
-                />
-              ),
+              value: <ProviderLabel provider={connection.provider} />,
             },
             { label: "Mode", value: connection.mode === "sandbox" ? "Test" : "Live" },
             {

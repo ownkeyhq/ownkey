@@ -353,7 +353,8 @@
       "proof": [
         "role=heading[name=/^Imports/]",
         "role=row >> text=\"Paused at Payments\"",
-        "section:has(h2:text-is(\"Lemon Squeezy\")) >> role=row >> text=\"Verification Workshop\""
+        "section:has(h2:text-is(\"Lemon Squeezy\")) >> tr:has-text(\"Paused at Payments\") >> text=\"Verification Workshop\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -1118,7 +1119,7 @@
       "steps": [],
       "proof": [
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=heading[name=\"Easy Digital Downloads\"s]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=/^Verification Studio for Independent Publishers/"
       ],
       "code": [
@@ -1135,7 +1136,7 @@
       "url": "^/settings/imports\\?source=con_verifyedd$",
       "steps": [
         {
-          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> text=\"verification-edd\""
+          "click": "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]"
         },
         {
           "reload": true
@@ -1686,7 +1687,7 @@
       "url": "^/settings/imports$",
       "steps": [],
       "proof": [
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=row >> text=\"verification-edd\"",
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][title^=\"View only.\"]:has-text(\"Add EDD store\")"
       ],
       "code": [
@@ -2321,7 +2322,7 @@
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
         "role=columnheader[name=\"Pre-tax amount\"s]",
-        "role=button[name=\"Buyer 01 Upgrade\"s]",
+        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]",
         "tr:has-text(\"Buyer 01\") >> text=\"Chargeback\""
       ],
       "code": [
@@ -2345,13 +2346,19 @@
           "click": "role=button[name=/^Provider: /]"
         },
         {
-          "click": "role=menuitemradio[name=\"EDD\"s]"
+          "wait": "role=menuitemradio[name=\"Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
         },
         {
-          "hidden": "role=button[name=\"Buyer 01 Upgrade\"s]"
+          "click": "role=menuitemradio[name=\"Easy Digital Downloads\"s]"
+        },
+        {
+          "hidden": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
         }
       ],
-      "proof": ["role=button[name=\"Provider: EDD\"s]", "role=button[name=\"Buyer 01 Renewal\"s]"],
+      "proof": [
+        "role=button[name=\"Provider: Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]",
+        "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
         "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
@@ -2376,12 +2383,12 @@
           "click": "role=menuitemradio[name=\"Last 7 days\"s]"
         },
         {
-          "hidden": "role=button[name=\"Buyer 01 Renewal\"s]"
+          "hidden": "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
         }
       ],
       "proof": [
         "role=button[name=\"Period: Last 7 days\"s]",
-        "role=button[name=\"Buyer 01 Upgrade\"s]"
+        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2502,7 +2509,7 @@
       "url": "^/payments\\?id=pay_verifychargeback$",
       "steps": [
         {
-          "click": "role=button[name=\"Buyer 01 Upgrade\"s]"
+          "click": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
         }
       ],
       "proof": [
@@ -3985,7 +3992,7 @@
       "url": "^/events$",
       "steps": [],
       "proof": [
-        "main >> role=table >> tr:has-text(\"order.paid\"):not(:has-text(\"Processed\"))",
+        "main >> role=table >> tr:has-text(\"order.paid\"):not(:has-text(\"Processed\")) >> svg[viewBox=\"0 0 1510 1510\"][aria-hidden=\"true\"]:visible",
         "main >> role=table >> tr:has-text(\"subscription_updated\") >> text=\"Failed\""
       ],
       "code": [
@@ -4609,7 +4616,7 @@
       "steps": [],
       "proof": [
         "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
-        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Lemon Squeezy\") >> text=/^Legacy, closes/"
+        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=\"Lemon Squeezy\"s] >> svg[aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -5541,7 +5548,8 @@
         "role=dialog[name=/^Buyer 01\\.?$/] >> :text-is(\"USD 122.80\"):visible",
         "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"−USD 2.00\"",
         "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"••••\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"EDD\""
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"EDD\"",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> role=cell[name=/^Easy Digital Downloads/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -6038,6 +6046,9 @@
       "url": "^/events\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bstatus=failed\\b)(?!.*\\bconnection=).+$",
       "steps": [
         { "wait": "main .ok-table tbody tr" },
+        {
+          "wait": "role=button[name=/^Connection: Paddle Classic · Test · Verification Studio/] >> svg:has(path[d^=\"M2.363 7.904\"])[aria-hidden=\"true\"]"
+        },
         { "maxWidth": 759, "click": "role=button[name=\"Menu\"s]" },
         { "click": "role=button[name=/^Brand: Verification Studio/]" },
         { "click": "role=menuitemradio[name=\"Verification Workshop\"s]" },
