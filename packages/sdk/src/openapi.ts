@@ -7285,6 +7285,11 @@ export interface operations {
                     /** @description Ordered alternative plans of the same product. Exclude the default plan. */
                     alternate_plan_ids?: string[];
                     /**
+                     * Format: uuid
+                     * @description Polar discount to apply to the new checkout.
+                     */
+                    discount_id?: string;
+                    /**
                      * Format: uri
                      * @description URL on the brand domain or a configured HTTPS origin for Polar's Back button.
                      */

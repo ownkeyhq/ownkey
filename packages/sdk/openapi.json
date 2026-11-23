@@ -17528,6 +17528,12 @@
                       "description": "plan id"
                     }
                   },
+                  "discount_id": {
+                    "description": "Polar discount to apply to the new checkout.",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                  },
                   "return_url": {
                     "description": "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
                     "type": "string",

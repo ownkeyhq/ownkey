@@ -10,6 +10,7 @@ export interface PolarCheckoutInput {
   kind: "new" | "renewal";
   offers: readonly { productId: string; amount: number; currency: string }[];
   snapshot?: boolean;
+  discountId?: string | undefined;
   customer?: { id: string; email: string; name: string | null } | undefined;
   ownkeyCheckoutId: string;
   successUrl: string | null;
@@ -45,6 +46,7 @@ export async function createPolarCheckout(
       ...(input.snapshot ? { [checkoutOffersMetadataKey]: 1 } : {}),
     },
     allow_discount_codes: input.kind === "new",
+    ...(input.kind === "new" && input.discountId ? { discount_id: input.discountId } : {}),
     allow_trial: false,
     ...(input.customer
       ? {

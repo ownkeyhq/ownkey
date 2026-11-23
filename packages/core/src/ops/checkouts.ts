@@ -67,6 +67,7 @@ export const checkoutOps = [
           .array(id("plan"))
           .optional()
           .describe("Ordered alternative plans of the same product. Exclude the default plan."),
+        discount_id: z.uuidv4().optional().describe("Polar discount to apply to the new checkout."),
         return_url: z
           .url({ protocol: /^https$/ })
           .max(500)
@@ -91,6 +92,7 @@ export const checkoutOps = [
       toCheckout(
         await createPlanCheckout(ctx, input.plan, {
           alternatePlanIds: input.alternate_plan_ids,
+          discountId: input.discount_id,
           returnUrl: input.return_url,
           buyer:
             input.email === undefined

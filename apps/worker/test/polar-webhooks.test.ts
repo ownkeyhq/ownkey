@@ -158,6 +158,7 @@ describe("Polar hosted checkout without a buyer email", () => {
         allow_discount_codes: true,
         prices: { "prod-personal-1": [{ price_amount: 4900, price_currency: "usd" }] },
       });
+      expect(call?.body).not.toHaveProperty("discount_id");
       expect(call?.body).not.toHaveProperty("customer_email");
       expect(call?.body).not.toHaveProperty("customer_name");
       expect(call?.body).not.toHaveProperty("external_customer_id");
@@ -299,11 +300,19 @@ describe("Polar plan selection", () => {
     expect((await map(annual, annualProduct, "price-annual", 9900, "year")).status).toBe(200);
   });
 
+  it("rejects a malformed discount ID before creating a Polar checkout", async () => {
+    const res = await createCheckout({ discount_id: "BF2026" });
+    expect(res.status).toBe(400);
+    expect(checkoutCall()).toBeUndefined();
+  });
+
   it("issues the selected plan at its saved recurring base after catalog edits, coupon and tax", async () => {
+    const discountId = crypto.randomUUID();
     const returnUrl = "https://storefront.example/pricing?from=checkout#plans";
     const res = await createCheckout({
       alternate_plan_ids: [annual, monthly],
       return_url: returnUrl,
+      discount_id: discountId,
     });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ plan_id: world.plan.id, amount: 4900, status: "open" });
@@ -318,6 +327,7 @@ describe("Polar plan selection", () => {
       success_url: expect.stringContaining(`/account/${world.brand.slug}`),
       return_url: returnUrl,
       allow_discount_codes: true,
+      discount_id: discountId,
       allow_trial: false,
     });
     const headers = new Headers(providers.spy.mock.calls.at(-1)?.[1]?.headers);
@@ -2080,6 +2090,7 @@ describe("renewal checkouts", () => {
       allow_discount_codes: false,
       external_customer_id: expect.stringMatching(/^cus_imported/),
     });
+    expect(call?.body).not.toHaveProperty("discount_id");
     await api(world.seller.admin, "PATCH", `/v1/plans/${world.plan.id}`, {
       renewal_amount: 4900,
       price_amount: 4900,
