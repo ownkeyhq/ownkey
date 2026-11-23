@@ -1546,7 +1546,7 @@
     },
     {
       "id": "imports-edd-reopen",
-      "title": "Close a paused EDD import and reopen its store to continue",
+      "title": "Reopen a paused EDD import from server history",
       "path": "/settings/imports?source=con_verifyedd",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_[\\w-]+\\b).+$",
@@ -1588,6 +1588,9 @@
         },
         {
           "click": "tr:has-text(\"verification-edd\") >> nth=0"
+        },
+        {
+          "click": "role=dialog >> role=button[name=/^Open import started/] >> nth=0"
         },
         {
           "wait": "role=dialog >> role=button[name=\"Continue import\"s]"
@@ -1658,12 +1661,16 @@
     },
     {
       "id": "imports-edd-support-job",
-      "title": "Support opens an EDD job link",
+      "title": "Support reads server history from an EDD job link",
       "path": "/settings/imports?source=con_verifyedd&job=imp_verifyeddexpired",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?(?=.*\\bsource=con_verifyedd\\b)(?=.*\\bjob=imp_verifyeddexpired\\b).+$",
-      "steps": [],
-      "proof": ["role=dialog >> text=\"Only an owner or admin can open EDD imports\""],
+      "steps": [{ "hidden": "role=dialog >> role=button[name=/^Open import started/]" }],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Server jobs\"s]",
+        "role=dialog >> :text-is(\"Ready\"):visible >> nth=0",
+        "role=dialog >> input[type=file]:disabled"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
         "packages/core/src/ops/imports-edd.ts",
