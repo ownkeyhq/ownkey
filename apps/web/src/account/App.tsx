@@ -140,7 +140,7 @@ export function App({ page }: { page: Page }) {
             storefrontFailure = error;
           }
         }
-        return { kind: "bearer", token: (await api.createSession(code)).token };
+        return { kind: "bearer", token: await api.createSession(code) };
       };
       signIn().then(
         (access) => {

@@ -683,6 +683,7 @@ async function verifySignInDiagnostics(engine, world) {
     });
     assert.equal(bearer.status(), 204);
     assert.equal(bearer.request().postDataJSON().failure, "invalid_reply");
+    assert.equal(bearer.request().postDataJSON().status, 200);
     process.stdout.write(
       `${engine}: sign-in diagnostics for empty code, network, invalid responses and fallback passed\n`,
     );
