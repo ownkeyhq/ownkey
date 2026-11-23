@@ -40,7 +40,9 @@ export function Select({
         label={label}
         options={options}
         value={value}
-        onChange={onChange}
+        onChange={(next) => {
+          if (next !== value) onChange(next);
+        }}
         id={fieldId}
         disabled={disabled}
         {...props}

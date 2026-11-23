@@ -2238,7 +2238,7 @@
     },
     {
       "id": "payments-custom-dates",
-      "title": "Keep custom dates after reload",
+      "title": "Keep custom dates when reselected and after reload",
       "path": "/payments",
       "route": "/payments",
       "url": "^/payments\\?(?=.*\\bfrom=2000-01-01\\b)(?=.*\\bto=2000-01-31\\b)[^#]+$",
@@ -2259,6 +2259,12 @@
         },
         {
           "wait": "text=\"No payments match\""
+        },
+        {
+          "click": "role=button[name=\"Period: Custom dates\"s]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"Custom dates\"s]"
         },
         {
           "reload": true
