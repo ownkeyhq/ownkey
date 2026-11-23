@@ -386,8 +386,8 @@ async function runImport(s: Session, wanted: Part[], rerun: boolean) {
         (key) => (counts[key] ?? 0) > (run.counts[key] ?? 0),
       );
     }
-    const progress =
-      s.waitSeconds !== null ? "waiting" : s.advanced || finished ? "advanced" : "stalled";
+    const advanced = completedPart || s.advanced || finished;
+    const progress = s.waitSeconds !== null ? "waiting" : advanced ? "advanced" : "stalled";
     if (s.advanced || finished) report.last_progress_at = ctx.now().toISOString();
     if (progress === "stalled") report.stalled = true;
     await closeRun(s, run.id, counts, report, finished, null);

@@ -29,7 +29,7 @@ import {
   planNameOf,
   sellableVariants,
 } from "./catalog";
-import { type LemonSqueezy, LemonSqueezyRateLimited } from "./client";
+import { type LemonSqueezy, LemonSqueezyRateLimited, LemonSqueezyUnreachable } from "./client";
 
 export const parts = [
   "catalog",
@@ -357,7 +357,11 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
   let url = file.downloadUrl;
   let res: Response;
   for (let hop = 0; ; hop++) {
-    res = await s.ctx.fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent } });
+    res = await s.ctx
+      .fetch(url, { redirect: "manual", headers: { "User-Agent": userAgent } })
+      .catch(() => {
+        throw new LemonSqueezyUnreachable();
+      });
     if (res.status === 429) {
       await res.body?.cancel();
       throw new LemonSqueezyRateLimited(res.headers, "Lemon Squeezy rate-limited the download");

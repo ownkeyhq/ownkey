@@ -773,4 +773,22 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(status.body.phases[0]).toMatchObject({ status: "failed", failure: "provider" });
     expect(res.text + status.text).not.toContain("synthetic-transport-detail");
   });
+
+  it("records a failed file download without exposing the transport error", async () => {
+    fake.onDownload = (id) => {
+      if (id === "300003") throw new TypeError("synthetic-download-detail");
+    };
+    const result = await runUntilDone(ghostKit);
+    const files = result.runs[1];
+    expect(files.counts.files_failed).toBe(3);
+    expect(files.report.failed).toContainEqual(
+      expect.objectContaining({
+        ls_file_id: "300003",
+        error: "Lemon Squeezy could not be reached",
+      }),
+    );
+    const status = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+    expect(status.body.phases[1].status).toBe("failed");
+    expect(JSON.stringify(result) + status.text).not.toContain("synthetic-download-detail");
+  });
 });

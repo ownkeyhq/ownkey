@@ -287,6 +287,32 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     expect((await run()).body).toMatchObject({ done: true, progress: "done" });
   });
 
+  it("keeps advancing when the next part starts just before the deadline", async () => {
+    const start = Date.now();
+    let elapsed = 0;
+    afterFetch = (path) => {
+      if (path.startsWith("/v1/customers?")) elapsed = 19_500;
+      if (path.startsWith("/v1/stores/")) elapsed = 30_000;
+    };
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => start + elapsed);
+    const endpoint = "/v1/imports/lemonsqueezy/run";
+    const input = { connection: world.connection, parts: ["customers", "subscriptions"] };
+    const first = await api(world.seller.admin, "POST", endpoint, input);
+    clock.mockRestore();
+    afterFetch = () => {};
+    expect(first.body).toMatchObject({ done: false, progress: "advanced", wait_seconds: null });
+    expect(fetched).toContain(`/v1/stores/${store}`);
+    expect(fetched.some((path) => path.startsWith("/v1/subscriptions?"))).toBe(false);
+    const read = await api(world.seller.read, "GET", `/v1/imports?connection=${world.connection}`);
+    expect(read.body.phases.find((phase: Json) => phase.part === "subscriptions").status).toBe(
+      "paused",
+    );
+    expect((await api(world.seller.admin, "POST", endpoint, input)).body).toMatchObject({
+      done: true,
+      progress: "done",
+    });
+  });
+
   it("uses the API subscription processor and preserves unknown legacy values", async () => {
     const path = `/v1/subscriptions?filter[store_id]=${store}&page[size]=100`;
     all["/v1/prices/42"] = { data: { attributes: { unit_price: 4900 } } };
