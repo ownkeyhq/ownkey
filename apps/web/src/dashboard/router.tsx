@@ -30,6 +30,7 @@ import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
 import { Imports } from "./screens/settings/imports/index.tsx";
 import { Usage } from "./screens/settings/usage.tsx";
+import { parseBrand } from "./shell/brand.ts";
 import { Shell } from "./shell/index.tsx";
 
 type Search = Record<string, unknown>;
@@ -48,7 +49,7 @@ function drawerSearch(search: Search): { id?: string | undefined } {
 }
 
 function brandSearch(search: Search): { brand?: string | undefined } {
-  const brand = identifier(search.brand);
+  const brand = parseBrand(search.brand);
   return brand === undefined ? {} : { brand };
 }
 

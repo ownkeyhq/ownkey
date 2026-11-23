@@ -9,16 +9,16 @@ import {
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ChevronDown } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { type RefObject, useState } from "react";
 import type { Me } from "../api.ts";
 import { signOut } from "../auth/session-state.ts";
-import { DropdownMenuContent, DropdownMenuTrigger } from "../components/ui/dropdown-menu.tsx";
+import { CloseButton } from "../kit/button.tsx";
+import { FilterMenu } from "../kit/filter-menu.tsx";
 import { count, Truncate } from "../kit/index.ts";
-import { cn } from "../lib/utils.ts";
 import { queryClient, useOp } from "../query.ts";
-import { useBrandSelection } from "./brand.ts";
+import { useBrandSelection, useChangeBrand } from "./brand.ts";
+import { SellerSearch } from "./palette.tsx";
 
 const nav = [
   { to: "/overview", label: "Overview", icon: DashboardSquare01Icon },
@@ -49,51 +49,34 @@ export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
   );
 }
 
-function BrandSwitcher() {
-  const navigate = useNavigate();
-  const { brands: options = [], selected } = useBrandSelection();
-  const label = selected?.name ?? "All brands";
+function BrandSwitcher({ portal }: { portal?: HTMLElement | null }) {
+  const { brands = [], selected } = useBrandSelection();
+  const changeBrand = useChangeBrand(selected?.id);
+  const [announcement, setAnnouncement] = useState("");
+  const options = brands
+    .toSorted((left, right) => left.name.localeCompare(right.name))
+    .map(({ id, name }) => ({ value: id, label: name }));
 
   return (
-    <DropdownMenu.Root>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Brand: ${label}`}
-          className={cn(
-            "flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 hover:bg-hover",
-            !selected && "shrink-0",
-          )}
-        >
-          <Truncate>{label}</Truncate>
-          <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenu.RadioGroup
-          value={selected?.id ?? ""}
-          onValueChange={(value) => {
-            void navigate({
-              to: ".",
-              search: (previous) => ({ ...previous, brand: value || undefined }),
-            });
-          }}
-        >
-          {[{ id: "", name: "All brands" }, ...options].map(({ id, name }) => (
-            <DropdownMenu.RadioItem
-              key={id}
-              value={id}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-[7px] outline-none data-highlighted:bg-hover"
-            >
-              <span className="flex-1 truncate" title={name}>
-                {name}
-              </span>
-              <DropdownMenu.ItemIndicator className="size-1.5 shrink-0 rounded-full bg-fg" />
-            </DropdownMenu.RadioItem>
-          ))}
-        </DropdownMenu.RadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu.Root>
+    <>
+      <FilterMenu
+        label="Brand"
+        showLabel={false}
+        portal={portal}
+        options={[{ value: "", label: "All brands" }, ...options]}
+        value={selected?.id ?? ""}
+        onChange={(value) => {
+          void changeBrand(value || undefined).then((changed) => {
+            if (!changed) return;
+            const name = options.find((option) => option.value === value)?.label;
+            setAnnouncement(name ? `Showing ${name}.` : "Showing all brands.");
+          });
+        }}
+      />
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
+    </>
   );
 }
 
@@ -121,45 +104,71 @@ function ActivityCount() {
   );
 }
 
+type MobileMenu = {
+  field: RefObject<HTMLInputElement | null>;
+  panel: HTMLElement | null;
+  query: string;
+  onQuery: (next: string) => void;
+  onChoose: (action: () => void) => void;
+  onClose: () => void;
+};
+
 export function Sidebar({
   user,
   onSearch,
-  onNavigate,
+  mobile,
 }: {
   user: Me;
-  onSearch: () => void;
-  onNavigate?: () => void;
+  onSearch?: () => void;
+  mobile?: MobileMenu;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const inSettings = pathname.startsWith("/settings/");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+  const onNavigate = mobile?.onClose;
+  const brand = (
+    <div className="flex min-w-0 items-center gap-1">
+      <div className="min-w-0 text-muted">
+        <Truncate>{user.seller_name}</Truncate>
+      </div>
+      <span className="shrink-0 text-border" aria-hidden="true">
+        /
+      </span>
+      <BrandSwitcher portal={mobile?.panel ?? null} />
+    </div>
+  );
 
   return (
     <>
-      <div className="grid gap-2.5 px-2 pt-1">
+      <div className="flex items-center justify-between gap-2 px-2">
         <Wordmark onClick={onNavigate} />
-        <div className="-ml-2 flex min-w-0 items-center gap-1">
-          <div className="max-w-[60%] min-w-0 pl-2 text-muted">
-            <Truncate>{user.seller_name}</Truncate>
-          </div>
-          <span className="shrink-0 text-border" aria-hidden="true">
-            /
-          </span>
-          <BrandSwitcher />
-        </div>
+        {mobile ? <CloseButton onClick={mobile.onClose} /> : null}
       </div>
-      <button
-        type="button"
-        className="flex h-[34px] shrink-0 cursor-pointer items-center gap-2 rounded-input border border-border bg-bg pr-1.5 pl-2.5 text-muted hover:text-fg"
-        aria-label="Search"
-        aria-keyshortcuts="Meta+K Control+K"
-        onClick={onSearch}
-      >
-        <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />
-        <span className="flex-1 text-left">Search</span>
-        <kbd className="max-[760px]:hidden">{shortcut}</kbd>
-      </button>
-      <nav aria-label="Main" className="grid gap-px">
+      {mobile ? (
+        <SellerSearch
+          field={mobile.field}
+          text={mobile.query}
+          onText={mobile.onQuery}
+          onChoose={mobile.onChoose}
+          between={brand}
+        />
+      ) : (
+        <>
+          {brand}
+          <button
+            type="button"
+            className="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-(--radius-pill) border border-border bg-bg pr-1.5 pl-2.5 text-muted hover:text-fg"
+            aria-label="Search"
+            aria-keyshortcuts="Meta+K Control+K"
+            onClick={onSearch}
+          >
+            <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span className="flex-1 text-left">Search</span>
+            <kbd>{shortcut}</kbd>
+          </button>
+        </>
+      )}
+      <nav aria-label="Main" className="grid gap-px" hidden={Boolean(mobile?.query.trim())}>
         {nav.map(({ to, label, icon }) => (
           <div key={to}>
             <Link

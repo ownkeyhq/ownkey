@@ -23,6 +23,7 @@ import {
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
 
@@ -41,9 +42,12 @@ export function Events() {
     ...(connection && { connection }),
     ...(status && { status }),
   };
+  const { filter: brand, filterReady } = useBrandSelection();
   const connections = useActivityConnections();
+  const inBrand = (id: string) => !brand || connections.data?.get(id)?.brand_id === brand;
   const events = useInfiniteQuery({
     queryKey: ["providerEvents.list", "pages", filters],
+    enabled: filterReady && (!brand || !!connections.data),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       op("providerEvents.list", {
@@ -54,7 +58,9 @@ export function Events() {
     getNextPageParam: ({ events }) =>
       events.length > pageSize ? events[pageSize - 1]?.id : undefined,
   });
-  const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, pageSize));
+  const rows = events.data?.pages.flatMap(({ events }) =>
+    events.slice(0, pageSize).filter(({ connection_id }) => inBrand(connection_id)),
+  );
 
   return (
     <Page title="Activity">
@@ -72,29 +78,30 @@ export function Events() {
             void navigate({ search: (previous) => ({ ...previous, status, id: undefined }) });
           }}
         />
-        <Select
-          label="Connection"
-          value={connection ?? "all"}
-          options={[
-            { value: "all", label: "All" },
-            ...Array.from(connections.data?.values() ?? [], (item) => ({
-              value: item.id,
-              label: item.label,
-            })),
-            ...(connection && !connections.data?.has(connection)
-              ? [{ value: connection, label: "Unknown connection" }]
-              : []),
-          ]}
-          onChange={(value) => {
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                connection: value === "all" ? undefined : value,
-                id: undefined,
-              }),
-            });
-          }}
-        />
+        <div className="min-w-0 max-[760px]:basis-full">
+          <Select
+            label="Connection"
+            value={connection ?? "all"}
+            options={[
+              { value: "all", label: "All" },
+              ...Array.from(connections.data?.values() ?? [])
+                .filter(({ id }) => inBrand(id))
+                .map(({ id, label }) => ({ value: id, label })),
+              ...(connection && (!inBrand(connection) || !connections.data?.has(connection))
+                ? [{ value: connection, label: "Unknown connection" }]
+                : []),
+            ]}
+            onChange={(value) => {
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  connection: value === "all" ? undefined : value,
+                  id: undefined,
+                }),
+              });
+            }}
+          />
+        </div>
       </div>
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
@@ -107,8 +114,8 @@ export function Events() {
             Loading events…
           </p>
         )
-      ) : rows.length === 0 ? (
-        status || connection ? (
+      ) : rows.length === 0 && !events.hasNextPage ? (
+        brand || status || connection ? (
           <Empty title="No events match" text="Pick another status or connection." />
         ) : (
           <Empty
@@ -119,15 +126,21 @@ export function Events() {
         )
       ) : (
         <>
-          <EventsTable
-            events={rows}
-            connections={connections.data}
-            onOpen={(event) => {
-              void navigate({
-                search: (previous) => ({ ...previous, id: event.id }),
-              });
-            }}
-          />
+          {rows.length === 0 ? (
+            <p className="text-muted" role="status">
+              No matching events on this page.
+            </p>
+          ) : (
+            <EventsTable
+              events={rows}
+              connections={connections.data}
+              onOpen={(event) => {
+                void navigate({
+                  search: (previous) => ({ ...previous, id: event.id }),
+                });
+              }}
+            />
+          )}
           {events.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button
