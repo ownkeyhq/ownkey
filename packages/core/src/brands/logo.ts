@@ -55,6 +55,14 @@ function discard(ctx: OpContext, key: string, after: Promise<boolean> = Promise.
   );
 }
 
+export function discardBrandLogo(
+  ctx: OpContext,
+  brand: Pick<Brand, "id" | "sellerId" | "logoUrl">,
+) {
+  const version = managedLogoVersion(ctx.apiOrigin, brand.id, brand.logoUrl);
+  if (version) discard(ctx, objectKey(brand, version));
+}
+
 export async function changeBrandLogo(
   ctx: OpContext,
   brand: Brand,
@@ -86,7 +94,12 @@ export async function changeBrandLogo(
     Math.max(ctx.now().getTime(), Date.parse(brand.updatedAt) + 1),
   ).toISOString();
   if (key && next) {
-    await ctx.files.put(key, next.bytes, { httpMetadata: { contentType: next.contentType } });
+    try {
+      await ctx.files.put(key, next.bytes, { httpMetadata: { contentType: next.contentType } });
+    } catch (error) {
+      discard(ctx, key);
+      throw error;
+    }
   }
   let saved: Brand | undefined;
   try {
@@ -124,7 +137,7 @@ export async function changeBrandLogo(
     }
     throw logoConflict();
   }
-  if (previous) discard(ctx, objectKey(brand, previous));
+  discardBrandLogo(ctx, brand);
   return saved;
 }
 

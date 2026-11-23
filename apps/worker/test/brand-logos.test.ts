@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { newId } from "@ownkey/core";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, seedSeller } from "./helpers";
 
@@ -142,8 +142,13 @@ it("keeps the current logo on failed storage, replaces it on retry, then removes
   const firstRevision = await savedRevision(id);
   const files = new Proxy(env.FILES, {
     get(target, key) {
-      if (key === "put") return vi.fn().mockRejectedValue(new Error("Synthetic R2 failure"));
-      return Reflect.get(target, key);
+      if (key === "put")
+        return async (...args: Parameters<R2Bucket["put"]>) => {
+          await target.put(...args);
+          throw new Error("Synthetic R2 acknowledgement failure");
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
     },
   });
   expect((await uploadLogo(id, cookie, jpeg, firstRevision, { ...env, FILES: files })).status).toBe(
@@ -151,6 +156,7 @@ it("keeps the current logo on failed storage, replaces it on retry, then removes
   );
   expect(await savedLogo(id)).toBe(first);
   expect(await bytesAt(first, "image/png")).toEqual(png);
+  expect((await env.FILES.list({ prefix: `brand-logos/${sellerId}/` })).objects).toHaveLength(1);
 
   const second = await returnedLogo(await uploadLogo(id, cookie, jpeg, firstRevision));
   expect(second).not.toBe(first);
@@ -271,6 +277,36 @@ it("only lets owners and admins change their own brands and never serves other R
   expect(await bytesAt(url, "image/png")).toEqual(png);
 });
 
+function restUploadLogo(key: string, brand: { id: string; updated_at: string }) {
+  const query = new URLSearchParams({ expected_updated_at: brand.updated_at });
+  return SELF.fetch(`${env.API_ORIGIN}/v1/brands/${brand.id}/logo?${query}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/octet-stream" },
+    body: png,
+  });
+}
+
+it.each([null, externalUrl])(
+  "retires the uploaded logo when legacy REST sets logo_url to %s",
+  async (logo_url) => {
+    const seller = await seedSeller();
+    const brand = await api(seller.admin, "POST", "/v1/brands", {
+      name: "Synthetic brand",
+      slug: "synthetic-brand",
+    });
+    expect(brand.status).toBe(200);
+    const old = await returnedLogo(await restUploadLogo(seller.admin, brand.body));
+    const response = await api(seller.admin, "PATCH", `/v1/brands/${brand.body.id}`, {
+      logo_url,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ logo_url });
+    expect((await SELF.fetch(old)).status).toBe(404);
+    const prefix = `brand-logos/${seller.sellerId}/`;
+    await expect.poll(async () => (await env.FILES.list({ prefix })).objects).toEqual([]);
+  },
+);
+
 it("keeps the existing REST HTTPS logo input and accepts a versioned binary upload", async () => {
   const seller = await seedSeller();
   const brand = await api(seller.admin, "POST", "/v1/brands", {
@@ -280,15 +316,7 @@ it("keeps the existing REST HTTPS logo input and accepts a versioned binary uplo
   });
   expect(brand.status).toBe(200);
   expect(brand.body.logo_url).toBe(externalUrl);
-  const endpoint = `${env.API_ORIGIN}/v1/brands/${brand.body.id}/logo?${new URLSearchParams({ expected_updated_at: brand.body.updated_at })}`;
-  const response = await SELF.fetch(endpoint, {
-    method: "PUT",
-    headers: {
-      Authorization: `Bearer ${seller.admin}`,
-      "Content-Type": "application/octet-stream",
-    },
-    body: png,
-  });
+  const response = await restUploadLogo(seller.admin, brand.body);
   const first = await returnedLogo(response);
   expect(await bytesAt(first, "image/png")).toEqual(png);
   const existing = await api(seller.admin, "PATCH", `/v1/brands/${brand.body.id}`, {

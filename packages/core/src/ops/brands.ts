@@ -1,6 +1,11 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
-import { brandLogoPath, changeBrandLogo, managedLogoVersion } from "../brands/logo";
+import {
+  brandLogoPath,
+  changeBrandLogo,
+  discardBrandLogo,
+  managedLogoVersion,
+} from "../brands/logo";
 import { brands, connections } from "../db/schema";
 import { newId } from "../ids";
 import type { OpContext } from "./context";
@@ -163,10 +168,20 @@ export const brandOps = [
         delete set.logoUrl;
       }
       if (Object.keys(set).length > 0) {
-        await ctx.db
+        const owned = and(eq(brands.id, row.id), eq(brands.sellerId, ctx.auth.sellerId));
+        const update = ctx.db
           .update(brands)
           .set({ ...set, updatedAt: nowIso(ctx) })
-          .where(and(eq(brands.id, row.id), eq(brands.sellerId, ctx.auth.sellerId)));
+          .where(owned);
+        if (set.logoUrl === undefined) {
+          await update;
+        } else {
+          const [[previous]] = await ctx.db.batch([
+            ctx.db.select({ logoUrl: brands.logoUrl }).from(brands).where(owned),
+            update,
+          ]);
+          if (previous) discardBrandLogo(ctx, { ...row, logoUrl: previous.logoUrl });
+        }
       }
       return reload(ctx, row.id);
     },
