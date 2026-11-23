@@ -15,11 +15,12 @@ ORDER BY timestamp
 LIMIT 100
 ```
 
-Matching attempt IDs join a browser report to a Worker rejection. An unpaired browser
-report indicates it had no Worker error ID to relay. The browser records `empty_code`,
-`network`, `timeout`, `invalid_reply` or `http`. Status `0` indicates that the
-report carries no HTTP error status. The Worker records an HTTP error status and
-an allowlisted error code. The dataset has no email or buyer ID to filter by.
+Matching attempt IDs join a browser report to a Worker rejection. An unpaired row can
+result from an interrupted exchange, a missing metric or a query window that omits its
+pair. The browser records `empty_code`, `network`, `timeout`, `invalid_reply` or
+`http`. Status `0` indicates that the report carries no observed HTTP status. The
+Worker records an HTTP error status and an allowlisted error code. Use the time window
+to narrow the search.
 
 A link with its entire fragment removed opens the regular sign-in form. That visit
 has no exchange to diagnose. A failed browser report and a failed Analytics Engine

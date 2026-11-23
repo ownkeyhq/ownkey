@@ -44,7 +44,10 @@ async function browserCall(parentOrigin: string, operation: BrowserOperation, in
   const channel = new MessageChannel();
   try {
     const reply = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new ApiError(503, "unavailable", "")), 25_000);
+      const timer = window.setTimeout(
+        () => reject(new ApiError(503, "bridge_timeout", "")),
+        25_000,
+      );
       channel.port1.onmessage = (event) => {
         window.clearTimeout(timer);
         const reply = event.data as { status?: unknown; body?: unknown } | null;
@@ -115,10 +118,19 @@ export const api = {
           null,
           input,
         )) as Promise<Output<"account.requestSignIn">>,
-  createSession: (code: string) =>
-    call("POST", "/v1/account/sessions", null, { code }) as Promise<
-      Output<"account.createSession">
-    >,
+  createSession: async (code: string) => {
+    const data = await call("POST", "/v1/account/sessions", null, { code });
+    if (
+      typeof data !== "object" ||
+      data === null ||
+      !("token" in data) ||
+      typeof data.token !== "string" ||
+      data.token === ""
+    ) {
+      throw new ApiError(503, "invalid_reply", "");
+    }
+    return { token: data.token };
+  },
   exchangeBrowser: (parentOrigin: string, code: string) =>
     browserSessionId(parentOrigin, "browserSession.exchange", { code }),
   browserStatus: (parentOrigin: string) => browserSessionId(parentOrigin, "browserSession.status"),

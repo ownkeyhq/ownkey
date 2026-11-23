@@ -1,6 +1,6 @@
 import { ApiError } from "../shared/errors.ts";
 
-export type SignInTransport = "storefront" | "bearer";
+type SignInTransport = "storefront" | "bearer";
 
 function classify(error: unknown) {
   if (!(error instanceof ApiError)) return "network";
@@ -8,7 +8,7 @@ function classify(error: unknown) {
     case "storefront_network":
       return "network";
     case "storefront_timeout":
-    case "unavailable":
+    case "bridge_timeout":
       return "timeout";
     case "invalid_reply":
     case "storefront_invalid_reply":
@@ -26,8 +26,9 @@ export async function reportSignInFailure(
   const category = classify(error);
   const attempt = error instanceof ApiError ? error.signInAttempt : null;
   const status =
-    error instanceof ApiError && category === "http" && error.status >= 400 && error.status <= 599
-      ? error.status
+    error instanceof ApiError
+      ? (error.observedStatus ??
+        (category === "http" && error.status >= 400 && error.status <= 599 ? error.status : null))
       : null;
   await fetch("/app/account/sign-in-diagnostics", {
     method: "POST",

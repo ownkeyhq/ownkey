@@ -27,10 +27,13 @@ const taken = takeCurrentFragment();
 let pendingCode = taken?.code ?? null;
 let pendingPurchase = taken?.purchase ?? null;
 
-function failedBrowserRequest(code: string) {
+function failedBrowserRequest(code: string, observedStatus?: number) {
   return {
     status: 503,
-    body: { error: { code, message: "Your account did not respond. Try again." } },
+    body: {
+      error: { code, message: "Your account did not respond. Try again." },
+      ...(observedStatus === undefined ? {} : { observed_status: observedStatus }),
+    },
   };
 }
 
@@ -57,6 +60,7 @@ async function browserRequest(request: BrowserRequest) {
         } catch {
           return failedBrowserRequest(
             controller.signal.aborted ? "storefront_timeout" : "storefront_invalid_reply",
+            response.status,
           );
         }
       },

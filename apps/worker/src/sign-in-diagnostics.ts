@@ -10,7 +10,7 @@ const diagnosis = z.strictObject({
   attempt: z.uuidv4(),
   transport: z.enum(["storefront", "bearer"]),
   failure: z.enum(["empty_code", "network", "timeout", "invalid_reply", "http"]),
-  status: z.int().min(400).max(599).nullable(),
+  status: z.int().min(100).max(599).nullable(),
 });
 
 const workerCodes = new Set([
