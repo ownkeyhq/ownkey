@@ -17,6 +17,7 @@ import {
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
 import { FindLicense, type LinkTarget, MatchLicenseById } from "./match-licenses.tsx";
@@ -40,8 +41,17 @@ function reasonLabel(reason: string) {
 export function MatchQueue() {
   const { id, resolved = false } = useSearch({ from: "/match-queue" });
   const navigate = useNavigate({ from: "/match-queue" });
-  const list = useOp("matchQueue.list", { resolved });
+  const { filter: brand, filterReady } = useBrandSelection();
+  const list = useOp("matchQueue.list", { resolved }, { enabled: filterReady });
   const connections = useActivityConnections();
+  const items =
+    brand && connections.data
+      ? list.data?.items.filter(
+          ({ connection_id }) => connections.data?.get(connection_id)?.brand_id === brand,
+        )
+      : brand
+        ? undefined
+        : list.data?.items;
 
   return (
     <Page title="Activity">
@@ -65,7 +75,7 @@ export function MatchQueue() {
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
       ) : null}
-      {!list.data ? (
+      {!items ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
@@ -73,7 +83,7 @@ export function MatchQueue() {
             Loading match queue…
           </p>
         )
-      ) : list.data.items.length === 0 ? (
+      ) : items.length === 0 ? (
         resolved ? (
           <Empty
             title="No resolved matches"
@@ -86,7 +96,7 @@ export function MatchQueue() {
           />
         )
       ) : (
-        <ShowMore items={list.data.items} limit={50}>
+        <ShowMore items={items} limit={50}>
           {(items) => (
             <Table
               chevron

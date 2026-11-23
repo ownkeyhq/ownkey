@@ -123,8 +123,8 @@ uses the kit and adds no parallel component.
 
 ### Tokens and typography
 
-The account declares its palette in `apps/web/src/shared/base.css` and applies dark values
-with `prefers-color-scheme`. It shares the dashboard values for `--bg`, `--fg`, `--muted`,
+The account and dashboard use `apps/web/src/shared/palette.css` for light and dark themes.
+Both use the same values for `--bg`, `--fg`, `--muted`,
 `--border`, `--plate`, `--frame`, `--subtle`, `--hover`, `--ok`, `--warn`, `--danger` and
 `--scrim`.
 

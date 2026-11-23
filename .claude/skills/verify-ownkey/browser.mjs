@@ -55,12 +55,13 @@ export async function storedSessionStatus(config) {
 }
 
 export async function openPage(browser, config, options) {
-  const { width, theme, session, seller, role, block, forcedColors } = options;
+  const { width, theme, session, seller, role, block, forcedColors, hasTouch } = options;
   const file = storageFile(config, seller, role);
   const context = await browser.newContext({
     viewport: { width, height: 900 },
     colorScheme: theme,
     forcedColors,
+    hasTouch,
     storageState: session ? readJson(file) : undefined,
     serviceWorkers: "block",
   });

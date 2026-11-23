@@ -227,6 +227,17 @@ function PaymentsTable({
       rows={payments.map((payment) => ({
         key: payment.id,
         onOpen: () => onOpen(payment.id),
+        related: payment.refunds.map((refund) => ({
+          key: refund.id,
+          cells: [
+            <span key="kind" className="text-muted">
+              {refund.kind === "chargeback" ? "Chargeback" : "Refund"}
+            </span>,
+            null,
+            formatDate(refund.refunded_at),
+            `−${formatMoney(refund.amount, refund.currency, "code")}`,
+          ],
+        })),
         cells: [
           <>
             <Truncate>{payment.customer_name || payment.customer_email || "No customer"}</Truncate>

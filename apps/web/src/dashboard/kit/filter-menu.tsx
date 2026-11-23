@@ -1,0 +1,195 @@
+import { Check, ChevronDown } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "../lib/utils.ts";
+
+type FilterOption = { value: string; label: string; disabled?: boolean; icon?: ReactNode };
+
+const gap = 6;
+const gutter = 16;
+const itemHeight = 36;
+const menuChrome = 10;
+
+export function FilterMenu({
+  label,
+  options,
+  value,
+  onChange,
+  showLabel = true,
+  portal,
+  ...props
+}: {
+  label: string;
+  options: readonly FilterOption[];
+  value: string;
+  onChange: (value: string) => void;
+  showLabel?: boolean;
+  portal?: HTMLElement | null | undefined;
+  id?: string | undefined;
+  disabled?: boolean | undefined;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const startAtEnd = useRef(false);
+  const focusInitial = useRef(false);
+  const restoreFocus = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<{ side: "bottom" | "top"; height: number }>({
+    side: "bottom",
+    height: 0,
+  });
+  const selected = options.find((option) => option.value === value);
+
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    if (!open || !anchor) return;
+
+    const update = () => {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      const below = Math.floor(viewportBottom - bottom - gap - gutter);
+      const above = Math.floor(top - viewportTop - gap - gutter);
+      const flip = below < Math.min(4, options.length) * itemHeight + menuChrome && above > below;
+      const side = flip ? "top" : "bottom";
+      const height = Math.max(0, flip ? above : below);
+      setPlacement((previous) =>
+        previous.side === side && previous.height === height ? previous : { side, height },
+      );
+    };
+
+    update();
+    const resize = new ResizeObserver(update);
+    resize.observe(anchor);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
+    };
+  }, [open, options.length]);
+
+  return (
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenu.Trigger
+        {...props}
+        ref={trigger}
+        className={cn(
+          "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
+          showLabel ? "min-[760px]:max-w-[240px]" : "max-w-[min(240px,calc(100%-36px))] shrink-0",
+        )}
+        aria-label={selected ? `${label}: ${selected.label}` : label}
+        onPointerDown={(event) => {
+          if (event.button === 0) event.preventDefault();
+        }}
+        onClick={() => {
+          startAtEnd.current = false;
+          focusInitial.current = true;
+          setOpen(!open);
+        }}
+        onKeyDown={(event) => {
+          if (!["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+          event.preventDefault();
+          if (event.repeat) return;
+          startAtEnd.current = event.key === "ArrowUp";
+          focusInitial.current = true;
+          setOpen(true);
+        }}
+      >
+        {showLabel ? <span className="shrink-0 text-muted">{label}</span> : null}
+        {selected?.icon}
+        <span className="truncate" title={selected?.label}>
+          {selected?.label}
+        </span>
+        <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={portal}>
+        <DropdownMenu.Content
+          className="ok-filter-menu z-50 overflow-y-auto rounded-(--radius-row) border border-border bg-frame p-1 shadow-(--shadow-lg)"
+          style={{ maxHeight: placement.height, outline: "var(--raised-outline, none)" }}
+          side={placement.side}
+          align="start"
+          sideOffset={gap}
+          sticky="always"
+          collisionPadding={gutter}
+          hideWhenDetached
+          loop
+          onFocus={(event) => {
+            if (event.target !== event.currentTarget || !focusInitial.current) return;
+            focusInitial.current = false;
+            const menu = event.currentTarget;
+            const items = Array.from(
+              menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not([data-disabled])'),
+            );
+            const item = startAtEnd.current
+              ? items.at(-1)
+              : (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0]);
+            if (!item) return;
+            event.preventDefault();
+            item.focus({ preventScroll: true });
+            const { top, bottom } = item.getBoundingClientRect();
+            const bounds = menu.getBoundingClientRect();
+            if (bottom > bounds.bottom) menu.scrollTop += bottom - bounds.bottom;
+            if (top < bounds.top) menu.scrollTop -= bounds.top - top;
+          }}
+          onInteractOutside={(event) => {
+            if (event.target instanceof Node && trigger.current?.contains(event.target)) {
+              event.preventDefault();
+            }
+          }}
+          onEscapeKeyDown={() => {
+            restoreFocus.current = true;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (
+              restoreFocus.current ||
+              document.activeElement === document.body ||
+              document.activeElement === portal
+            ) {
+              trigger.current?.focus({ preventScroll: true });
+            }
+            restoreFocus.current = false;
+          }}
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Tab") return;
+            event.stopPropagation();
+            trigger.current?.focus({ preventScroll: true });
+            setOpen(false);
+          }}
+        >
+          <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+            {options.map((option) => (
+              <DropdownMenu.RadioItem
+                key={option.value}
+                value={option.value}
+                textValue={option.label}
+                aria-label={option.label}
+                disabled={option.disabled}
+                onSelect={() => {
+                  restoreFocus.current = true;
+                }}
+                className="flex h-9 cursor-pointer items-center gap-2 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
+              >
+                {option.icon}
+                <span className="min-w-0 flex-1 truncate" title={option.label}>
+                  {option.label}
+                </span>
+                <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
+                  <DropdownMenu.ItemIndicator>
+                    <Check size={14} strokeWidth={1.5} />
+                  </DropdownMenu.ItemIndicator>
+                </span>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

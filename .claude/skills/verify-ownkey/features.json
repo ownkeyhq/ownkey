@@ -279,13 +279,13 @@
       "route": "/overview",
       "url": "^/overview\\?period=12m$",
       "steps": [
-        { "click": "role=combobox[name=\"Period\"s]" },
-        { "click": "role=option[name=\"Last 12 months\"s]" },
-        { "wait": "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"" },
+        { "click": "role=button[name=/^Period: /]" },
+        { "click": "role=menuitemradio[name=\"Last 12 months\"s]" },
+        { "wait": "role=button[name=\"Period: Last 12 months\"s]" },
         { "reload": true }
       ],
       "proof": [
-        "role=combobox[name=\"Period\"s] >> text=\"Last 12 months\"",
+        "role=button[name=\"Period: Last 12 months\"s]",
         "figure:has(figcaption:text-matches(\"^Revenue in USD, last 12 months\")) >> [data-slot=\"chart\"]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
@@ -302,7 +302,7 @@
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
       ],
-      "proof": "role=combobox[name=\"Status\"s] >> text=\"Failed\"",
+      "proof": "role=button[name=\"Status: Failed\"s]",
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
         "apps/web/src/dashboard/screens/activity/events.tsx",
@@ -1698,7 +1698,7 @@
       ],
       "proof": [
         "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
-        "role=combobox[name=\"Status\"s] >> text=\"Valid\""
+        "role=button[name=\"Status: Valid\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
       "seller": "full"
@@ -1716,7 +1716,7 @@
       ],
       "proof": [
         "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> text=\"Expiring\"",
-        "role=combobox[name=\"Status\"s] >> text=\"Expiring\""
+        "role=button[name=\"Status: Expiring\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
       "seller": "full"
@@ -1734,7 +1734,7 @@
       ],
       "proof": [
         "tr:has-text(\"Alexandria\") >> text=\"Past due\"",
-        "role=combobox[name=\"Status\"s] >> text=\"Past due\""
+        "role=button[name=\"Status: Past due\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
       "seller": "full"
@@ -1752,7 +1752,7 @@
       ],
       "proof": [
         "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
-        "role=combobox[name=\"Status\"s] >> text=\"Disabled\""
+        "role=button[name=\"Status: Disabled\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
       "seller": "full"
@@ -1765,16 +1765,16 @@
       "url": "^/licenses\\?(?=.*\\bstatus=expired\\b)(?=.*\\bproduct=prd_verifybundle\\b).+$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Status\"s]"
+          "click": "role=button[name=/^Status: /]"
         },
         {
-          "click": "role=option[name=\"Expired\"s]"
+          "click": "role=menuitemradio[name=\"Expired\"s]"
         },
         {
-          "click": "role=combobox[name=\"Product\"s]"
+          "click": "role=button[name=/^Product: /]"
         },
         {
-          "click": "role=option[name=\"Publisher Bundle\"s]"
+          "click": "role=menuitemradio[name=\"Publisher Bundle\"s]"
         },
         {
           "wait": "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
@@ -1784,8 +1784,8 @@
         }
       ],
       "proof": [
-        "role=combobox[name=\"Status\"s] >> text=\"Expired\"",
-        "role=combobox[name=\"Product\"s] >> text=\"Publisher Bundle\"",
+        "role=button[name=\"Status: Expired\"s]",
+        "role=button[name=\"Product: Publisher Bundle\"s]",
         "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
       ],
       "code": [
@@ -1807,7 +1807,7 @@
           "reload": true
         },
         {
-          "hidden": "role=combobox[name=\"Product\"s]"
+          "hidden": "role=button[name=/^Product: /]"
         }
       ],
       "proof": "text=\"No licenses match\"",
@@ -2185,19 +2185,16 @@
       "url": "^/payments\\?provider=edd$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Provider\"s]"
+          "click": "role=button[name=/^Provider: /]"
         },
         {
-          "click": "role=option[name=\"EDD\"s]"
+          "click": "role=menuitemradio[name=\"EDD\"s]"
         },
         {
           "hidden": "role=button[name=\"Buyer 01 Upgrade\"s]"
         }
       ],
-      "proof": [
-        "role=combobox[name=\"Provider\"s] >> text=\"EDD\"",
-        "role=button[name=\"Buyer 01 Renewal\"s]"
-      ],
+      "proof": ["role=button[name=\"Provider: EDD\"s]", "role=button[name=\"Buyer 01 Renewal\"s]"],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
         "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
@@ -2216,17 +2213,17 @@
       "url": "^/payments\\?period=7d$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Period\"s]"
+          "click": "role=button[name=/^Period: /]"
         },
         {
-          "click": "role=option[name=\"Last 7 days\"s]"
+          "click": "role=menuitemradio[name=\"Last 7 days\"s]"
         },
         {
           "hidden": "role=button[name=\"Buyer 01 Renewal\"s]"
         }
       ],
       "proof": [
-        "role=combobox[name=\"Period\"s] >> text=\"Last 7 days\"",
+        "role=button[name=\"Period: Last 7 days\"s]",
         "role=button[name=\"Buyer 01 Upgrade\"s]"
       ],
       "code": [
@@ -2247,10 +2244,10 @@
       "url": "^/payments\\?(?=.*\\bfrom=2000-01-01\\b)(?=.*\\bto=2000-01-31\\b)[^#]+$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Period\"s]"
+          "click": "role=button[name=/^Period: /]"
         },
         {
-          "click": "role=option[name=\"Custom dates\"s]"
+          "click": "role=menuitemradio[name=\"Custom dates\"s]"
         },
         {
           "fill": "label:has-text(\"From\") > input",
@@ -2268,7 +2265,7 @@
         }
       ],
       "proof": [
-        "role=combobox[name=\"Period\"s] >> text=\"Custom dates\"",
+        "role=button[name=\"Period: Custom dates\"s]",
         "label:has-text(\"From\") > input[value=\"2000-01-01\"]",
         "label:has-text(\"To\") > input[value=\"2000-01-31\"]",
         "text=\"No payments match\""
@@ -3782,10 +3779,10 @@
       "url": "^/events\\?status=failed$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Status\"s]"
+          "click": "role=button[name=/^Status: /]"
         },
         {
-          "click": "role=option[name=\"Failed\"s]"
+          "click": "role=menuitemradio[name=\"Failed\"s]"
         },
         {
           "hidden": "main >> role=table >> text=\"order.paid\""
@@ -3948,10 +3945,10 @@
       "url": "^/match-queue\\?resolved=true$",
       "steps": [
         {
-          "click": "role=combobox[name=\"Status\"s]"
+          "click": "role=button[name=/^Status: /]"
         },
         {
-          "click": "role=option[name=\"Resolved\"s]"
+          "click": "role=menuitemradio[name=\"Resolved\"s]"
         },
         {
           "hidden": "text=\"verify-migration-one\""
@@ -5754,6 +5751,89 @@
       "proof": "role=dialog[name=\"Menu\"s] >> role=navigation[name=\"Main\"s] >> a[href=\"/customers\"][aria-current=\"page\"]",
       "code": ["apps/web/src/dashboard/shell/**"],
       "maxWidth": 759
+    },
+    {
+      "id": "seller-event-menu-keyboard",
+      "title": "Open the selected event status and advance focus with Tab",
+      "path": "/events?status=failed",
+      "route": "/events",
+      "url": "^/events\\?status=failed$",
+      "steps": [
+        { "press": "role=button[name=\"Status: Failed\"s]", "value": "ArrowDown" },
+        { "wait": "[role=menuitemradio][aria-label=\"Failed\"]:focus" },
+        { "key": "ArrowDown" },
+        { "wait": "[role=menuitemradio][aria-label=\"Pending\"]:focus" },
+        { "key": "Tab" },
+        { "hidden": "role=menu" }
+      ],
+      "proof": "button[aria-label=\"Connection: All\"]:focus",
+      "code": ["apps/web/src/dashboard/kit/filter-menu.tsx"]
+    },
+    {
+      "id": "seller-brand-navigation",
+      "title": "Switch brand in place and retain it across navigation",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products\\?brand=brd_verifyworkshop$",
+      "steps": [
+        { "maxWidth": 759, "click": "role=button[name=\"Menu\"s]" },
+        { "click": "role=button[name=\"Brand: All brands\"s]" },
+        { "click": "role=menuitemradio[name=\"Verification Workshop\"s]" },
+        { "wait": "role=status >> text=\"Showing Verification Workshop.\"" },
+        { "hidden": "main >> role=button[name=/Publisher Bundle/]" },
+        { "click": "role=navigation[name=\"Main\"s] >> role=link[name=\"Licenses\"s]" },
+        { "wait": "role=heading[name=/^Licenses\\.?$/]" },
+        { "back": true },
+        { "wait": "role=heading[name=/^Products\\.?$/]" },
+        { "reload": true }
+      ],
+      "proof": "main .ok-table tbody tr",
+      "code": ["apps/web/src/dashboard/shell/**"]
+    },
+    {
+      "id": "seller-brand-event-filters",
+      "title": "Keep event status and clear a connection owned by the previous brand",
+      "path": "/events?brand=brd_verifystudio&status=failed&connection=con_verifypaddle",
+      "route": "/events",
+      "url": "^/events\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bstatus=failed\\b)(?!.*\\bconnection=).+$",
+      "steps": [
+        { "wait": "main .ok-table tbody tr" },
+        { "maxWidth": 759, "click": "role=button[name=\"Menu\"s]" },
+        { "click": "role=button[name=/^Brand: Verification Studio/]" },
+        { "click": "role=menuitemradio[name=\"Verification Workshop\"s]" },
+        { "wait": "role=status >> text=\"Showing Verification Workshop.\"" },
+        { "maxWidth": 759, "click": "role=dialog[name=\"Menu\"s] >> role=button[name=\"Close\"s]" }
+      ],
+      "proof": [
+        "role=button[name=\"Status: Failed\"s]",
+        "role=button[name=\"Connection: All\"s]",
+        "main .ok-table tbody tr >> text=\"subscription_updated\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/shell/**",
+        "apps/web/src/dashboard/screens/activity/events.tsx"
+      ]
+    },
+    {
+      "id": "seller-mobile-search",
+      "title": "Search inside mobile navigation and dismiss the query with Escape",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/products\\?id=prd_verifybundle$",
+      "maxWidth": 759,
+      "steps": [
+        { "click": "role=button[name=\"Menu\"s]" },
+        { "fill": "role=dialog[name=\"Menu\"s] >> role=combobox", "value": "unmatched fixture" },
+        { "wait": "role=dialog[name=\"Menu\"s] >> role=status >> text=/No results for/" },
+        { "hidden": "role=navigation[name=\"Main\"s]" },
+        { "key": "Escape" },
+        { "wait": "role=dialog[name=\"Menu\"s] >> role=navigation[name=\"Main\"s]" },
+        { "fill": "role=dialog[name=\"Menu\"s] >> role=combobox", "value": "Publisher Bundle" },
+        { "click": "role=dialog[name=\"Menu\"s] >> role=option[name=/Publisher Bundle/]" },
+        { "hidden": "role=dialog[name=\"Menu\"s]" }
+      ],
+      "proof": "role=dialog[name=/^Publisher Bundle/]",
+      "code": ["apps/web/src/dashboard/shell/**"]
     },
     {
       "id": "not-found",

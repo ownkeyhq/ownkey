@@ -16,6 +16,12 @@ const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
 export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileQuery, setMobileQuery] = useState("");
+  const [mobilePanel, setMobilePanel] = useState<HTMLDivElement | null>(null);
+  const mobileField = useRef<HTMLInputElement>(null);
+  const mobileTrigger = useRef<HTMLButtonElement>(null);
+  const pendingSearch = useRef<(() => void) | null>(null);
+  const focusMobileSearch = useRef(false);
   const scroll = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { requested, brands, selected } = useBrandSelection();
@@ -26,6 +32,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
     if (brands && requested !== undefined && !selected) {
       void navigate({
         to: ".",
+        unsafeRelative: "path",
         search: (previous) => ({ ...previous, brand: undefined }),
         replace: true,
       });
@@ -39,18 +46,31 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   useEffect(() => {
     const media = matchMedia(narrowViewport);
     const closeOnWide = (event: MediaQueryListEvent) => {
-      if (!event.matches) setMenuOpen(false);
+      if (event.matches) setPaletteOpen(false);
+      else setMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        if (!event.repeat) setPaletteOpen((open) => !open);
+        if (event.repeat) return;
+        if (media.matches) {
+          if (mobileField.current) mobileField.current.focus({ preventScroll: true });
+          else {
+            focusMobileSearch.current = true;
+            setMenuOpen(true);
+          }
+        } else {
+          setPaletteOpen((open) => !open);
+        }
       }
     };
+    const closeOnBack = () => setMenuOpen(false);
     media.addEventListener("change", closeOnWide);
+    window.addEventListener("popstate", closeOnBack);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       media.removeEventListener("change", closeOnWide);
+      window.removeEventListener("popstate", closeOnBack);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
@@ -62,7 +82,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   return (
     <RoleContext.Provider value={{ canWrite }}>
       <div className="sb-shell">
-        <aside className={`sb-desktop border-r border-border ${sidebarLayout}`}>
+        <aside className={`sb-desktop border-r border-border bg-plate ${sidebarLayout}`}>
           <Sidebar user={user} onSearch={openPalette} />
         </aside>
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
@@ -72,6 +92,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
               <button
                 type="button"
                 className="grid size-9 cursor-pointer place-items-center rounded-input border border-border hover:bg-hover"
+                ref={mobileTrigger}
                 aria-label="Menu"
               >
                 <HugeiconsIcon icon={Menu01Icon} size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -79,11 +100,45 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
             </Dialog.Trigger>
           </header>
           <SheetContent
-            className={`ok-mobile-menu right-auto left-0 w-60 border-r border-border max-[640px]:w-60 ${sidebarLayout}`}
+            ref={setMobilePanel}
+            className={`ok-mobile-menu right-auto left-0 w-[min(360px,calc(100%-16px))] border-r border-border bg-plate max-[640px]:w-[min(360px,calc(100%-16px))] ${sidebarLayout} px-4`}
             aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              if (!focusMobileSearch.current) return;
+              focusMobileSearch.current = false;
+              event.preventDefault();
+              mobileField.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              setMobileQuery("");
+              mobileTrigger.current?.focus({ preventScroll: true });
+              const action = pendingSearch.current;
+              pendingSearch.current = null;
+              action?.();
+            }}
+            onEscapeKeyDown={(event) => {
+              if (!mobileQuery) return;
+              event.preventDefault();
+              setMobileQuery("");
+              mobileField.current?.focus({ preventScroll: true });
+            }}
           >
             <SheetTitle className="sr-only">Menu</SheetTitle>
-            <Sidebar user={user} onSearch={openPalette} onNavigate={() => setMenuOpen(false)} />
+            <Sidebar
+              user={user}
+              mobile={{
+                field: mobileField,
+                panel: mobilePanel,
+                query: mobileQuery,
+                onQuery: setMobileQuery,
+                onChoose: (action) => {
+                  pendingSearch.current = action;
+                  setMenuOpen(false);
+                },
+                onClose: () => setMenuOpen(false),
+              }}
+            />
           </SheetContent>
         </Dialog.Root>
         <main ref={scroll} className="min-h-0 min-w-0 overflow-auto">
