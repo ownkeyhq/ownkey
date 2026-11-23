@@ -4,7 +4,7 @@ import { readConfig } from "../../shared/config.ts";
 import { ApiError, errorText } from "../../shared/errors.ts";
 import { type Me, me, session } from "../api.ts";
 
-export const signupEnabled = readConfig().signup_enabled === true;
+export const signupEnabled = !import.meta.env.SSR && readConfig().signup_enabled === true;
 const returnKey = "ownkey.return";
 
 export type Notice = "expired" | "ended" | null;

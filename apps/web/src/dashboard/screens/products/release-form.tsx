@@ -88,7 +88,7 @@ async function transferFile(
   }
 }
 
-async function sendFile(
+export async function sendFile(
   product: string,
   release: UploadRelease,
   file: QueuedFile,
