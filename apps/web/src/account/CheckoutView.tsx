@@ -27,13 +27,15 @@ export function CheckoutView({
   const [state, setState] = useState<State>(reference === null ? "unavailable" : "checking");
 
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const [inFlight, setInFlight] = useState(reference !== null);
   useEffect(() => {
     if (reference === null) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = retryUntil ?? performance.now() + 30_000;
+    const deadline = retryUntil ?? Date.now() + 30_000;
 
     async function check(checkout: string) {
+      setInFlight(true);
       try {
         const result = await api.checkoutStatus(brand, checkout, conversionOrigin !== null);
         if (!active) return;
@@ -46,12 +48,16 @@ export function CheckoutView({
         } else if (
           conversionOrigin !== null &&
           result.state === "processing" &&
-          performance.now() + 2_000 < deadline
+          Date.now() + 2_000 < deadline
         ) {
-          timer = setTimeout(() => void check(checkout), 2_000);
+          timer = setTimeout(() => {
+            if (active && Date.now() < deadline) void check(checkout);
+          }, 2_000);
         }
       } catch {
         if (active) setState("failed");
+      } finally {
+        if (active) setInFlight(false);
       }
     }
 
@@ -80,10 +86,10 @@ export function CheckoutView({
           <button
             type="button"
             className="btn"
-            aria-disabled={state === "checking"}
+            disabled={state === "checking" || inFlight}
             onClick={() => {
               setState("checking");
-              setRetryUntil(performance.now() + 30_000);
+              setRetryUntil(Date.now() + 30_000);
             }}
           >
             Check again

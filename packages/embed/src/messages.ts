@@ -76,6 +76,9 @@ export function prepareCheckoutReturn(href: string, saved: unknown) {
       : references.length === 1
         ? checkoutReference(references[0])
         : null;
+  if (references.length === 0 && reference === null) {
+    return { reference, publicUrl: href, frameReturn: withoutHash(href) };
+  }
   url.searchParams.delete("checkout");
   const publicUrl = url.href;
   url.hash = "";

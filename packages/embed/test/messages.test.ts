@@ -217,6 +217,15 @@ describe("verified purchase conversion messages", () => {
     expect(frame.searchParams.get("return")).toBe(prepared.frameReturn);
   });
 
+  it("preserves the exact query encoding of an existing email return URL", () => {
+    const back = `${site}/purchase/?return=a%20b`;
+    expect(prepareCheckoutReturn(back, null)).toEqual({
+      reference: null,
+      publicUrl: back,
+      frameReturn: back,
+    });
+  });
+
   it("drops ambiguous and invalid input without reviving an old history reference", () => {
     for (const invalid of ["other", `${reference}&checkout=${reference}`]) {
       expect(prepareCheckoutReturn(`${site}/purchase/?checkout=${invalid}`, reference)).toEqual({
