@@ -75,6 +75,24 @@ export interface paths {
         patch: operations["brands.update"];
         trace?: never;
     };
+    "/v1/brands/{brand}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a PNG, JPEG or WebP logo, up to 1 MB, if the brand still has the supplied updated_at. */
+        put: operations["brands.uploadLogo"];
+        post?: never;
+        /** Remove the current brand logo if the brand still has the supplied updated_at. */
+        delete: operations["brands.removeLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand}/checkout-connection": {
         parameters: {
             query?: never;
@@ -1988,6 +2006,118 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        slug: string;
+                        name: string;
+                        domain: string | null;
+                        account_url: string | null;
+                        from_email: string | null;
+                        from_name: string | null;
+                        logo_url: string | null;
+                        colors: {
+                            [key: string]: string;
+                        } | null;
+                        embed_origins: string[];
+                        checkout_connection_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "brands.uploadLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                brand: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        slug: string;
+                        name: string;
+                        domain: string | null;
+                        account_url: string | null;
+                        from_email: string | null;
+                        from_name: string | null;
+                        logo_url: string | null;
+                        colors: {
+                            [key: string]: string;
+                        } | null;
+                        embed_origins: string[];
+                        checkout_connection_id: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "brands.removeLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                brand: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

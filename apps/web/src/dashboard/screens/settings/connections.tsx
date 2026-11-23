@@ -3,6 +3,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
+import { BrandLabel } from "../../kit/brand-logo.tsx";
 import {
   Confirm,
   Drawer,
@@ -101,7 +102,7 @@ export function Connections() {
       ) : groups?.length ? (
         <div className="[&>.ok-section:first-child]:mt-0 [&_h2]:min-w-0 [&_h2]:wrap-anywhere">
           {groups.map(({ brand, connections }) => (
-            <Section key={brand.id} title={brand.name}>
+            <Section key={brand.id} title={<BrandLabel brand={brand} />}>
               <Table
                 chevron
                 head={[
@@ -202,7 +203,14 @@ function ConnectionDrawer({
   return (
     <Drawer
       title={connection?.label ?? "Connection"}
-      rest={brand && (checkout ? `Checkout for ${brand.name}` : brand.name)}
+      rest={
+        brand && (
+          <span className="flex flex-wrap items-center gap-x-1">
+            {checkout ? <span>Checkout for</span> : null}
+            <BrandLabel brand={brand} />
+          </span>
+        )
+      }
       onClose={onClose}
       actions={
         connection ? (

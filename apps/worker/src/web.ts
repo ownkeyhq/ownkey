@@ -1,4 +1,5 @@
 import {
+  brandLogoPath,
   buyerStorefront,
   dashboardRegistry,
   endSession,
@@ -9,6 +10,7 @@ import {
   purchaseAccountUrl,
   purchaseRegistry,
   Refusal,
+  readBrandLogo,
   runOp,
   sendUserSignIn,
   signupRegistry,
@@ -76,7 +78,14 @@ async function page(
         "default-src 'self'",
         `script-src 'self'${extraScript}`,
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' https: data:",
+        [
+          "img-src 'self' https: data:",
+          file === "/dashboard.html" && c.env.API_ORIGIN.startsWith("http:")
+            ? c.env.API_ORIGIN
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
         ["connect-src", "'self'", file === "/dashboard.html" ? directUploadHost(c.env) : null]
           .filter(Boolean)
           .join(" "),
@@ -168,6 +177,29 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
+  app.get(`${brandLogoPath}/:brand/:version`, async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!onApi(c)) return notFound(c);
+    const object = await readBrandLogo(
+      drizzle(c.env.DB),
+      c.env.FILES,
+      c.env.API_ORIGIN,
+      c.req.param("brand"),
+      c.req.param("version"),
+    );
+    const type = object?.httpMetadata?.contentType;
+    if (!object || (type !== "image/png" && type !== "image/jpeg" && type !== "image/webp")) {
+      return notFound(c);
+    }
+    return c.body(object.body, 200, {
+      "Content-Type": type,
+      "Content-Length": String(object.size),
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+    });
+  });
 
   app.get("/account/:brand", async (c) => {
     if (!onApi(c)) return notFound(c);

@@ -4697,6 +4697,97 @@
       "seller": "full"
     },
     {
+      "id": "brand-logo-owner",
+      "title": "Upload and remove a brand logo from its light and dark previews",
+      "path": "/settings/brands?id=brd_verifyworkshop",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "steps": [
+        {
+          "files": "role=dialog >> input[type=\"file\"]",
+          "value": [
+            {
+              "name": "logo.png",
+              "fixture": "brand-logo"
+            }
+          ]
+        },
+        {
+          "wait": "role=dialog >> dd img[src*=\"/brand-logos/\"] >> nth=1"
+        },
+        {
+          "shot": "uploaded"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Remove\"s]"
+        },
+        {
+          "click": "role=alertdialog >> role=button[name=\"Remove logo\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=button[name=\"Upload logo\"s]",
+        "role=dialog >> text=\"Light\"",
+        "role=dialog >> text=\"Dark\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brand-logo-field.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "apps/worker/src/web.ts",
+        "packages/core/src/brands/**",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "writes": true,
+      "seller": "full",
+      "role": "owner"
+    },
+    {
+      "id": "brand-logo-support",
+      "title": "Support sees the logo previews and disabled write actions",
+      "path": "/settings/brands?id=brd_verifystudio",
+      "route": "/settings/brands",
+      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "steps": [],
+      "proof": [
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Replace\")",
+        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Remove\")",
+        "role=dialog >> text=\"Light\"",
+        "role=dialog >> text=\"Dark\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/brand-logo-field.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full",
+      "role": "support"
+    },
+    {
+      "id": "products-brand-groups",
+      "title": "All brands groups products under their brand",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [],
+      "proof": [
+        "role=rowheader[name=/Verification Studio for/i]",
+        "role=rowheader[name=/Verification Workshop/i]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/index.tsx",
+        "apps/web/src/dashboard/kit/table.tsx",
+        "apps/web/src/dashboard/kit/brand-logo.tsx",
+        "packages/core/src/ops/products.ts"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "brand-edit",
       "title": "Edit a brand field from its row and see the saved value",
       "path": "/settings/brands?id=brd_verifyworkshop",
