@@ -4,13 +4,17 @@ import { expect, it, vi } from "vitest";
 import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, seedSeller } from "./helpers";
 
-const png = Uint8Array.fromBase64(
+function imageFixture(base64: string) {
+  return Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0));
+}
+
+const png = imageFixture(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgcPgPAAGDAUDj26nXAAAAAElFTkSuQmCC",
 );
-const jpeg = Uint8Array.fromBase64(
+const jpeg = imageFixture(
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAACP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKgACRcP/9k=",
 );
-const webp = Uint8Array.fromBase64(
+const webp = imageFixture(
   "UklGRjwAAABXRUJQVlA4IDAAAAAQAgCdASoCAAIAAUAmJaACdLoB+AH4AAPIAP7tKt/998Mt7t/7r//sq+EyP/ZIAAA=",
 );
 const externalUrl = "https://brand.example.test/logo.png";
@@ -30,7 +34,7 @@ async function fixture(role: "owner" | "admin" | "support" = "owner", logo = ext
 function uploadLogo(
   brand: string,
   cookie: string,
-  data: Uint8Array<ArrayBuffer>,
+  data: Uint8Array,
   expected_updated_at = initialRevision,
   bindings = env,
   length = data.length,
@@ -38,7 +42,7 @@ function uploadLogo(
   const query = new URLSearchParams({ brand, expected_updated_at });
   return dashboard(`/app/uploads/brands.uploadLogo?${query}`, {
     cookie,
-    body: new Blob([data]).stream(),
+    body: new Blob([new Uint8Array(data)]).stream(),
     headers: { "Content-Type": "application/octet-stream", "Content-Length": String(length) },
     bindings,
   });
@@ -193,19 +197,25 @@ it.each(["replace", "remove", "repeat"] as const)(
     const { cookie, id } = await fixture();
     const initial = await returnedLogo(await uploadLogo(id, cookie, png));
     const revision = await savedRevision(id);
-    const staged = Promise.withResolvers<string>();
-    const release = Promise.withResolvers<void>();
+    let stage!: (key: string) => void;
+    const staged = new Promise<string>((resolve) => {
+      stage = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const files = {
       put: async (...args: Parameters<R2Bucket["put"]>) => {
         const object = await env.FILES.put(...args);
-        staged.resolve(args[0]);
-        await release.promise;
+        stage(args[0]);
+        await held;
         return object;
       },
       delete: env.FILES.delete.bind(env.FILES),
     } as R2Bucket;
     const late = uploadLogo(id, cookie, jpeg, revision, { ...env, FILES: files });
-    const key = await staged.promise;
+    const key = await staged;
     const stagedUrl = `${env.API_ORIGIN}/brand-logos/${id}/${key.split("/").at(-1)}`;
     try {
       expect((await SELF.fetch(stagedUrl)).status).toBe(404);
@@ -218,14 +228,14 @@ it.each(["replace", "remove", "repeat"] as const)(
       if (second === "remove") expect(winningUrl).toBeNull();
       else if (second === "repeat") expect(await bytesAt(winningUrl, "image/jpeg")).toEqual(jpeg);
       else expect(await bytesAt(winningUrl, "image/webp")).toEqual(webp);
-      release.resolve();
+      release();
       const response = await late;
       if (second === "repeat") expect(await returnedLogo(response)).toBe(winningUrl);
       else expect(response.status).toBe(409);
       expect(await savedLogo(id)).toBe(winningUrl);
       expect(await env.FILES.head(key)).toBeNull();
     } finally {
-      release.resolve();
+      release();
       await late;
     }
   },
