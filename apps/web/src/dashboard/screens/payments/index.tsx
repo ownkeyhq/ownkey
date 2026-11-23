@@ -8,7 +8,8 @@ import {
   Button,
   Empty,
   Page,
-  providerName,
+  ProviderLabel,
+  providerFilterOption,
   Select,
   Status,
   Table,
@@ -16,7 +17,7 @@ import {
 } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
-import { ConnectionLabel, paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
+import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, shiftDays } from "./filters.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
@@ -82,7 +83,7 @@ export function Payments() {
           label="Provider"
           options={[
             { value: "all", label: "All" },
-            ...providers.map((value) => ({ value, label: providerName(value) })),
+            ...providers.map((value) => providerFilterOption(value)),
           ]}
           value={provider ?? "all"}
           onChange={(value) =>
@@ -227,14 +228,28 @@ function PaymentsTable({
       rows={payments.map((payment) => ({
         key: payment.id,
         onOpen: () => onOpen(payment.id),
+        related: payment.refunds.map((refund) => ({
+          key: refund.id,
+          cells: [
+            <span key="kind" className="text-muted">
+              {refund.kind === "chargeback" ? "Chargeback" : "Refund"}
+            </span>,
+            null,
+            formatDate(refund.refunded_at),
+            `−${formatMoney(refund.amount, refund.currency, "code")}`,
+          ],
+        })),
         cells: [
           <>
             <Truncate>{payment.customer_name || payment.customer_email || "No customer"}</Truncate>
-            <span className="mt-0.5 block text-[13px] font-normal text-muted">
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-muted">
               {paymentKind[payment.kind]}
+              <span className="max-w-full min-[760px]:hidden">
+                <ProviderLabel provider={payment.provider} />
+              </span>
             </span>
           </>,
-          <ConnectionLabel key="provider" connection={payment} />,
+          <ProviderLabel key="provider" provider={payment.provider} />,
           formatDate(payment.paid_at),
           <>
             {formatMoney(payment.amount, payment.currency, "code")}

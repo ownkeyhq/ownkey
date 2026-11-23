@@ -34,6 +34,20 @@ it.each(["javascript:example", "data:text/plain,example", "http://example.test",
   },
 );
 
+it("preserves escaped link titles in web and email instructions", () => {
+  const input =
+    '[Docs](<https://example.test/setup)> "Setup &amp; &amp;copy; \\"guide\\" \\\\ <folder>&#10;Next")';
+  const link =
+    '<a href="https://example.test/setup)" title="Setup &amp; &amp;copy; &quot;guide&quot; \\ &lt;folder&gt;&#10;Next" rel="noopener noreferrer" target="_blank"';
+  expect(renderInstructions(input)).toBe(`<p>${link}>Docs</a></p>`);
+  expect(renderInstructions(input, "email")).toBe(
+    `<p style="margin:0 0 6px">${link} style="color:inherit;text-decoration:underline;overflow-wrap:anywhere">Docs</a></p>`,
+  );
+  expect(renderInstructions('[Docs](/docs "Setup guide")')).toBe(
+    "<p>[Docs](/docs &quot;Setup guide&quot;)</p>",
+  );
+});
+
 it("escapes raw markup and preserves unsupported Markdown as text", () => {
   expect(
     renderInstructions(

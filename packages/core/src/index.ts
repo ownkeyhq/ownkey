@@ -4,12 +4,15 @@ export { browserSessionSeconds } from "./auth/browser-sessions";
 export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
+export { brandLogoPath, readBrandLogo } from "./brands/logo";
 export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload, checkEddDownload, type Downloadable } from "./downloads/access";
 export { openEddDownloadGrant, sealEddDownloadGrant } from "./downloads/edd-grant";
 export { signDownload, verifyDownload } from "./downloads/token";
+export { insertedNoticeIds, type NoticeInsertRow } from "./emails/reminders";
 export {
   deliverEmail,
+  enqueueEmails,
   type MailMessage,
   markDeadEmails,
   PermanentMailError,
@@ -39,7 +42,6 @@ export {
   runOp,
   type Upload,
 } from "./ops/registry";
-export { contentTypeOf } from "./ops/releases";
 export { signupRegistry } from "./ops/signup";
 export { sweepEddSnapshots } from "./providers/edd/jobs";
 export {
@@ -59,3 +61,5 @@ export { PermanentError } from "./providers/plan-changes";
 export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
 export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
+export { sweepStorageReservations } from "./releases/quota";
+export { contentTypeOf } from "./releases/store";

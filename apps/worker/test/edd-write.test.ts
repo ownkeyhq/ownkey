@@ -41,6 +41,7 @@ import {
 import fixture from "../../../packages/core/test/fixtures/edd/source-v1.json";
 import { createClient } from "../../../packages/sdk/src/index.ts";
 import worker from "../src/index";
+import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { explore } from "./explore";
 import {
   api,
@@ -2700,6 +2701,7 @@ describe("EDD import job persistence", () => {
 });
 
 const eddJobsPath = "/v1/imports/edd/jobs";
+const eddHistoryPath = (source: string) => `/v1/imports/edd/sources/${source}/jobs`;
 const encode = (text: string) => Uint8Array.from(new TextEncoder().encode(text));
 
 async function reserveThroughRest(world: World) {
@@ -3345,6 +3347,108 @@ describe("rule-18: EDD activation reconciliation", () => {
 });
 
 describe("EDD import registry boundary", () => {
+  it("lists jobs reserved by the CLI operation for dashboard owners and support", async () => {
+    const world = await seed();
+    const job = await reserveThroughRest(world);
+    const expected = {
+      jobs: [
+        {
+          id: job.id,
+          status: "uploading",
+          counts: {},
+          startedAt: expect.any(String),
+          finishedAt: null,
+        },
+      ],
+    };
+    for (const role of ["owner", "support"] as const) {
+      const user = await seedDashboardUser(role);
+      await env.DB.prepare("UPDATE seller_users SET seller_id = ? WHERE id = ?")
+        .bind(world.sellerId, user.membershipId)
+        .run();
+      const cookie = await signIn({ ...user, sellerId: world.sellerId });
+      const response = await dashboard("/app/ops/imports.edd.listJobs", {
+        cookie,
+        body: { source: world.connectionId },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(expected);
+    }
+    expect(
+      await callTool(world.seller.read, "imports_edd_listJobs", { source: world.connectionId }),
+    ).toMatchObject({ isError: false, data: expected });
+  });
+
+  it("pages persisted jobs within the seller and source even after snapshot cleanup", async () => {
+    const polar = await seedPolarWorld();
+    const world = await seed(polar);
+    const foreign = await seed();
+    const otherSource = await world.otherStore();
+    const newer = "2026-04-02T00:00:00.000Z";
+    const expiredAt = "2026-04-03T00:00:00.000Z";
+    const snapshotRun = {
+      sellerId: world.sellerId,
+      connectionId: world.connectionId,
+      source: "edd",
+      part: "snapshot",
+      status: "expired",
+      startedAt: newer,
+      finishedAt: expiredAt,
+      counts: { entitlements: 2 },
+      report: { private: "synthetic-report" },
+    };
+    await db.insert(importRuns).values([
+      { ...snapshotRun, id: "imp_historya" },
+      { ...snapshotRun, id: "imp_historyz" },
+      { ...snapshotRun, id: "imp_historyolder", startedAt: at },
+      { ...snapshotRun, id: "imp_historyother", connectionId: otherSource },
+      { ...snapshotRun, id: "imp_historyforeign", sellerId: foreign.sellerId },
+      { ...snapshotRun, id: "imp_historyotherpart", part: "licenses" },
+    ]);
+    const path = eddHistoryPath(world.connectionId);
+    const read = (query = "") => api(world.seller.read, "GET", path + query);
+    const expiredJob = {
+      status: "expired",
+      counts: { entitlements: 2 },
+      startedAt: newer,
+      finishedAt: expiredAt,
+    };
+    expect(await read("?limit=1")).toMatchObject({
+      status: 200,
+      body: { jobs: [{ id: "imp_historyz", ...expiredJob }] },
+    });
+    const page = await read("?before=imp_historyz");
+    expect(page.status).toBe(200);
+    expect(page.body).toEqual({
+      jobs: [
+        { id: "imp_historya", ...expiredJob },
+        { id: "imp_historyolder", ...expiredJob, startedAt: at },
+      ],
+    });
+    for (const id of ["imp_historyother", "imp_historyforeign", "imp_historyotherpart"]) {
+      expect(await read(`?before=${id}`)).toMatchObject({ status: 200, body: { jobs: [] } });
+    }
+    expect(await read("?limit=201")).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid_input" } },
+    });
+    expect(await api(foreign.seller.read, "GET", path)).toMatchObject({
+      status: 404,
+      body: { error: { code: "not_found" } },
+    });
+    expect(await api(world.seller.read, "GET", eddHistoryPath(foreign.connectionId))).toMatchObject(
+      { status: 404, body: { error: { code: "not_found" } } },
+    );
+    expect(await api(world.seller.read, "GET", eddHistoryPath(polar.connection))).toMatchObject({
+      status: 404,
+      body: { error: { code: "not_found" } },
+    });
+    expect(await read("?before=imp_historyolder")).toMatchObject({
+      status: 200,
+      body: { jobs: [] },
+    });
+  });
+
   it("plans without writes and provisions only selected buyers on the job seller", async () => {
     const world = await seed();
     const foreign = await seedSeller();
@@ -3789,6 +3893,15 @@ describe("EDD import registry boundary", () => {
     expect(await client.call("imports.edd.run", { job: job.id })).toEqual(finished.data);
     expect(await env.FILES.head(job.object)).toBeNull();
     expect(await env.FILES.head(other.object)).not.toBeNull();
+    expect(
+      (await client.call("imports.edd.listJobs", { source: world.connectionId })).jobs,
+    ).toContainEqual({
+      id: job.id,
+      status: "done",
+      counts: { entitlements: 2, history: 1, "history:skipped:test_order": 2 },
+      startedAt: expect.any(String),
+      finishedAt: expect.any(String),
+    });
     const [licenses, periods, refs, , payments] = await stored(world.sellerId);
     expect(licenses.map((row) => row.paidUntil)).toEqual([endsAt, endsAt]);
     expect(periods).toMatchObject([

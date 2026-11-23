@@ -1,4 +1,5 @@
 import {
+  brandLogoPath,
   buyerStorefront,
   dashboardRegistry,
   endSession,
@@ -9,6 +10,7 @@ import {
   purchaseAccountUrl,
   purchaseRegistry,
   Refusal,
+  readBrandLogo,
   runOp,
   sendUserSignIn,
   signupRegistry,
@@ -19,7 +21,15 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { mountBrowserSession } from "./browser-session";
-import { type AppEnv, mailOf, opContext, rateLimit, refusal, signupEnabled } from "./context";
+import {
+  type AppEnv,
+  directUploadSigner,
+  mailOf,
+  opContext,
+  rateLimit,
+  refusal,
+  signupEnabled,
+} from "./context";
 import { mountRest } from "./rest";
 import { queryInput, uploadOf } from "./upload";
 
@@ -40,6 +50,11 @@ function onApi(c: Context<AppEnv>): boolean {
 
 function json(value: unknown): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
+function directUploadHost(env: AppEnv["Bindings"]) {
+  const signer = directUploadSigner(env);
+  return signer ? `https://${signer.account}.r2.cloudflarestorage.com` : null;
 }
 
 async function page(
@@ -63,8 +78,17 @@ async function page(
         "default-src 'self'",
         `script-src 'self'${extraScript}`,
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' https: data:",
-        "connect-src 'self'",
+        [
+          "img-src 'self' https: data:",
+          file === "/dashboard.html" && c.env.API_ORIGIN.startsWith("http:")
+            ? c.env.API_ORIGIN
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        ["connect-src", "'self'", file === "/dashboard.html" ? directUploadHost(c.env) : null]
+          .filter(Boolean)
+          .join(" "),
         "base-uri 'none'",
         "form-action 'self'",
         `frame-ancestors ${frameAncestors}`,
@@ -128,7 +152,11 @@ const dashboard = async (c: Context<AppEnv>) => {
   return page(
     c,
     "/dashboard.html",
-    { api_origin: c.env.API_ORIGIN, signup_enabled: enabled },
+    {
+      api_origin: c.env.API_ORIGIN,
+      signup_enabled: enabled,
+      direct_upload_enabled: directUploadHost(c.env) !== null,
+    },
     "'none'",
   );
 };
@@ -149,6 +177,29 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
+  app.get(`${brandLogoPath}/:brand/:version`, async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!onApi(c)) return notFound(c);
+    const object = await readBrandLogo(
+      drizzle(c.env.DB),
+      c.env.FILES,
+      c.env.API_ORIGIN,
+      c.req.param("brand"),
+      c.req.param("version"),
+    );
+    const type = object?.httpMetadata?.contentType;
+    if (!object || (type !== "image/png" && type !== "image/jpeg" && type !== "image/webp")) {
+      return notFound(c);
+    }
+    return c.body(object.body, 200, {
+      "Content-Type": type,
+      "Content-Length": String(object.size),
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+    });
+  });
 
   app.get("/account/:brand", async (c) => {
     if (!onApi(c)) return notFound(c);

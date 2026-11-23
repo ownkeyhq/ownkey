@@ -100,23 +100,26 @@ function humanize(value: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function countLabel(key: string) {
+function countLabel(key: string, value?: number) {
+  const buyers = value === 1 ? "Buyer" : "Buyers";
+  const licenses = value === 1 ? "License" : "Licenses";
+  const orders = value === 1 ? "Order" : "Orders";
   switch (key) {
     case "buyers":
-      return "Buyers processed";
+      return `${buyers} processed`;
     case "entitlements":
-      return "Licenses";
+      return licenses;
     case "history":
-      return "Past orders";
+      return `Past ${orders.toLowerCase()}`;
     default:
       if (key.startsWith("entitlements:skipped:"))
-        return `Licenses skipped: ${humanize(key.slice("entitlements:skipped:".length))}`;
+        return `${licenses} skipped: ${humanize(key.slice("entitlements:skipped:".length))}`;
       if (key.startsWith("history:skipped:"))
-        return `Orders skipped: ${humanize(key.slice("history:skipped:".length))}`;
+        return `${orders} skipped: ${humanize(key.slice("history:skipped:".length))}`;
       if (key.startsWith("buyers:skipped:"))
-        return `Buyers skipped: ${humanize(key.slice("buyers:skipped:".length))}`;
+        return `${buyers} skipped: ${humanize(key.slice("buyers:skipped:".length))}`;
       if (key.startsWith("activation:"))
-        return `Site issues: ${humanize(key.slice("activation:".length))}`;
+        return `Site ${value === 1 ? "issue" : "issues"}: ${humanize(key.slice("activation:".length))}`;
       return humanize(key);
   }
 }
@@ -126,4 +129,10 @@ export function EddCounts({ counts }: { counts: Output<"imports.edd.status">["co
     value > 0 ? [[countLabel(key), number(value)] as const] : [],
   );
   return items.length > 0 ? <Facts items={items} /> : null;
+}
+
+export function eddCountsSummary(counts: Output<"imports.edd.listJobs">["jobs"][number]["counts"]) {
+  return Object.entries(counts)
+    .map(([key, value]) => `${number(value)} ${countLabel(key, value).toLowerCase()}`)
+    .join(", ");
 }

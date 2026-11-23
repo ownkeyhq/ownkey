@@ -6,7 +6,12 @@ describe("GET /health", () => {
     const res = await SELF.fetch("https://api-staging.ownkey.dev/health");
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ ok: true, commit: "test-commit", env: "staging" });
+    expect(await res.json()).toEqual({
+      ok: true,
+      commit: "test-commit",
+      env: "staging",
+      release_file_write_gate: 1,
+    });
   });
 
   it("answers HEAD without a body", async () => {

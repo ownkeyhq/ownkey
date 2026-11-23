@@ -7,6 +7,7 @@ import {
   providerPrices,
   subscriptions,
 } from "../../db/schema";
+import { cancellationNotice } from "../../emails/reminders";
 import { toHex } from "../../encoding";
 import { isoOf } from "../../licenses/dates";
 import {
@@ -224,7 +225,17 @@ export async function applyWebhook(
             () => planOfVariant(ctx, connection.id, String(sub.variant_id)),
           )
         : [];
-    return [...planChange, ...subscriptionRecords(s, sub, null)];
+    const cancellation =
+      sub.status === "cancelled" || sub.cancelled
+        ? await cancellationNotice(
+            ctx,
+            connection.id,
+            sub.id,
+            isoOf(sub.updated_at),
+            sub.status === "expired",
+          )
+        : [];
+    return [...planChange, ...cancellation, ...subscriptionRecords(s, sub, null)];
   }
   if (invoiceEvents.has(name)) {
     const invoice = parse(lsInvoice);

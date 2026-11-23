@@ -1,13 +1,14 @@
 import { and, asc, desc, eq, isNotNull, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
-import { customerAccounts, customers, externalRefs, licenses } from "../db/schema";
+import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
+import { isoOf } from "../licenses/dates";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
-import { id, timestamps } from "./shared";
+import { id, isoTime, timestamps } from "./shared";
 
 const customerOut = z.object({
   id: z.string(),
@@ -48,15 +49,72 @@ export async function findCustomer(ctx: OpContext, customerId: string): Promise<
 export const customerOps = [
   defineOp({
     name: "customers.list",
-    summary: "List customers, newest first.",
+    summary: "List customers, newest registration first by default.",
     scope: "read",
-    input: z.object({
-      before: id("customer").optional().describe("id of the last customer of the previous page"),
-      limit: z.int().min(1).max(200).default(50),
+    input: z
+      .object({
+        before: id("customer").optional().describe("id of the last customer of the previous page"),
+        before_activity_at: isoTime
+          .transform(isoOf)
+          .optional()
+          .describe("When paging with sort=activity, the activity_at of the last customer."),
+        limit: z.int().min(1).max(200).default(50),
+        sort: z.enum(["activity"]).optional().describe("Sort by latest activity, newest first."),
+      })
+      .refine(
+        ({ before, before_activity_at, sort }) =>
+          (before_activity_at !== undefined) === (sort === "activity" && before !== undefined),
+        {
+          path: ["before_activity_at"],
+          message: "Required with before when sorting by activity.",
+        },
+      ),
+    output: z.object({
+      customers: z.array(
+        customerOut.extend({
+          activity_at: z
+            .string()
+            .optional()
+            .describe("With sort=activity, the latest recorded payment date or registration date."),
+        }),
+      ),
     }),
-    output: z.object({ customers: z.array(customerOut) }),
     http: { method: "GET", path: "/v1/customers" },
     handler: async (ctx, input) => {
+      if (input.sort === "activity") {
+        const {
+          db,
+          auth: { sellerId },
+        } = ctx;
+        // SQLite can prefer the seller-wide paid-time index for MAX without statistics.
+        const latestPayment = sql`SELECT max(${payments.paidAt}) FROM ${payments} INDEXED BY payments_customer_idx
+          WHERE ${payments.customerId} = ${customers.id} AND ${payments.sellerId} = ${customers.sellerId}`;
+        const activityAt = sql<string>`coalesce((${latestPayment}), ${customers.createdAt})`;
+        const cursor =
+          input.before === undefined
+            ? undefined
+            : db
+                .select({ activityAt: sql`${input.before_activity_at}`, id: customers.id })
+                .from(customers)
+                .where(and(eq(customers.sellerId, sellerId), eq(customers.id, input.before)));
+        const rows = await db
+          .select({ customer: customers, activityAt: activityAt.as("activity_at") })
+          .from(customers)
+          .where(
+            and(
+              eq(customers.sellerId, sellerId),
+              cursor && sql`(${activityAt}, ${customers.id}) < (${cursor})`,
+            ),
+          )
+          .orderBy((row) => [desc(row.activityAt), desc(customers.id)])
+          .limit(input.limit);
+        return {
+          customers: rows.map(({ customer, activityAt }) => ({
+            ...toCustomer(customer),
+            activity_at: activityAt,
+          })),
+        };
+      }
       const rows = await ctx.db
         .select()
         .from(customers)

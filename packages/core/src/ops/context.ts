@@ -2,6 +2,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { KeyMode } from "../auth/api-keys";
 import type { BrowserAudience } from "../auth/browser-sessions";
 import type { MailMessage } from "../emails/service";
+import type { DirectUploadSigner } from "../releases/presign";
 import type { Scope } from "./registry";
 
 export type Db = DrizzleD1Database<Record<string, never>>;
@@ -21,6 +22,7 @@ export interface OpContext {
   auth: Auth;
   secrets: { credentialsKey: string; downloadHmacKey: string };
   apiOrigin: string;
+  directUpload?: DirectUploadSigner;
   eddLegacyEnabled?: boolean;
   keyMode: KeyMode;
   now: () => Date;

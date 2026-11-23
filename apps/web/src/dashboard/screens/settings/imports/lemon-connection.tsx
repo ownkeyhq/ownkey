@@ -1,5 +1,6 @@
 import { type FormEvent, useContext, useId, useState } from "react";
 import { ApiError, errorText } from "../../../../shared/errors.ts";
+import { formatDate } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
 import {
   Button,
@@ -9,6 +10,7 @@ import {
   Input,
   RoleContext,
   Select,
+  Status,
   useBusyAction,
   WriteButton,
 } from "../../../kit/index.ts";
@@ -24,6 +26,17 @@ const modes = [
 ] as const;
 const { key } = connectionFields("lemonsqueezy");
 const storeError = "Enter the store ID, a number.";
+const legacyClosesAt = "2027-03-31T00:00:00.000Z";
+export const lemonLegacyDate = formatDate(legacyClosesAt);
+type Connection = Output<"connections.list">["connections"][number];
+
+export function LemonLegacyStatus({ state }: Pick<Connection, "state">) {
+  if (state === "active") {
+    return <Status tone="warn">Switch to legacy by {lemonLegacyDate}</Status>;
+  }
+  if (state === "legacy") return <span className="text-muted">Active · Legacy</span>;
+  return <Status tone="muted">Closed</Status>;
+}
 
 function useSetLegacy() {
   const save = useOpMutation("connections.setState", { invalidates: ["connections", "brands"] });
@@ -31,7 +44,7 @@ function useSetLegacy() {
     save.mutateAsync({
       connection,
       state: "legacy",
-      closes_at: "2027-03-31T00:00:00.000Z",
+      closes_at: legacyClosesAt,
     });
 }
 
@@ -132,7 +145,7 @@ export function ConnectLemonSqueezy({
       <form id={form} noValidate onSubmit={submit} className="grid gap-5">
         <p className="text-muted">
           Ownkey keeps the API key encrypted and uses it to read the store. The connection is
-          legacy: existing keys and subscriptions keep working, and it closes on 31 March 2027.
+          legacy: existing keys and subscriptions keep working, and it closes on {lemonLegacyDate}.
         </p>
         <Field label="Brand">
           {(attrs) => (
@@ -202,9 +215,10 @@ export function LegacyNotice({
   initialError,
 }: {
   connection: string;
-  initialError: string | undefined;
+  initialError?: string | undefined;
 }) {
   const action = useBusyAction();
+  const { canWrite } = useContext(RoleContext);
   const [error, setError] = useState(initialError);
   const setLegacy = useSetLegacy();
 
@@ -215,16 +229,25 @@ export function LegacyNotice({
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
-      <p className="min-w-0 flex-1 basis-[260px] text-warn">
-        This connection is still active. Lemon Squeezy connections are legacy and close on 31 March
-        2027.
-      </p>
-      <WriteButton size="sm" busy={action.busy} busyLabel="Saving…" onClick={() => void save()}>
-        Set legacy
-      </WriteButton>
+      <div className="min-w-0 flex-1 basis-[260px]">
+        <h2 className="font-medium">Switch this connection to legacy mode</h2>
+        <p className="text-muted">
+          This connection is active. It needs to be switched to legacy mode by {lemonLegacyDate}.
+        </p>
+      </div>
+      {canWrite && (
+        <WriteButton
+          size="sm"
+          busy={action.busy}
+          busyLabel="Switching…"
+          onClick={() => void save()}
+        >
+          Switch to legacy
+        </WriteButton>
+      )}
       {action.error || error ? (
         <p className="ok-error basis-full wrap-anywhere" role="alert">
-          {action.error ?? error}
+          Couldn't switch to legacy. The connection is unchanged. Try again.
         </p>
       ) : null}
     </div>

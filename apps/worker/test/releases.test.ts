@@ -35,8 +35,71 @@ async function release(version: string, extra: Record<string, unknown> = {}) {
   return res.body;
 }
 
+async function storedObject(id: string) {
+  const key = await env.DB.prepare("SELECT r2_key FROM release_assets WHERE id = ?")
+    .bind(id)
+    .first<string>("r2_key");
+  if (!key) throw new Error("Missing stored asset");
+  return env.FILES.get(key);
+}
+
 describe("releases and assets", () => {
-  it("stores an upload once at {seller}/{product}/{version}/{filename} with its sha256", async () => {
+  it("rejects REST and MCP writes during the pause and keeps buyer delivery available", async () => {
+    const rel = await release("0.9.0");
+    const existing = await upload(seller.admin, rel.id, "existing.zip", bytes("existing"));
+    expect(existing.status).toBe(200);
+    const link = await api(
+      seller.admin,
+      "POST",
+      `/v1/assets/${existing.body.id}/download-link`,
+      {},
+    );
+    expect(link.status).toBe(200);
+    const marker = "_ops/release-file-writes/paused";
+    const fence = "_ops/release-file-writes/quota-required";
+    const prefix = `${seller.sellerId}/assets/`;
+    const before = (await env.FILES.list({ prefix })).objects.map((object) => object.key);
+    expect(before).toHaveLength(1);
+    await env.FILES.put(marker, "");
+    try {
+      const rest = await upload(seller.admin, rel.id, "rest.zip", bytes("rest"));
+      expect(rest).toMatchObject({
+        status: 503,
+        body: { error: { code: "release_uploads_paused" } },
+      });
+      const mcp = await callTool(seller.admin, "releases_addAsset", {
+        release: rel.id,
+        filename: "mcp.zip",
+        content_base64: btoa("mcp"),
+      });
+      expect(mcp).toMatchObject({
+        isError: true,
+        data: { error: { code: "release_uploads_paused" } },
+      });
+      const list = await api(seller.read, "GET", `/v1/releases?product=${catalog.product.id}`);
+      expect(list.body.releases).toContainEqual(
+        expect.objectContaining({
+          id: rel.id,
+          assets: [expect.objectContaining({ filename: "existing.zip" })],
+        }),
+      );
+      expect((await env.FILES.list({ prefix })).objects.map((object) => object.key)).toEqual(
+        before,
+      );
+      const download = await SELF.fetch(link.body.url);
+      expect(download.status).toBe(200);
+      expect(await download.text()).toBe("existing");
+      await env.FILES.put(fence, "");
+      await env.FILES.delete(marker);
+      const resumed = await upload(seller.admin, rel.id, "rest.zip", bytes("rest"));
+      expect(resumed.status).toBe(200);
+      expect(await (await storedObject(resumed.body.id))?.text()).toBe("rest");
+    } finally {
+      await env.FILES.delete([marker, fence]);
+    }
+  });
+
+  it("stores an upload once with its sha256 and a readable object", async () => {
     const rel = await release("1.0.0");
     const zip = bytes("zip one");
     const res = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", zip);
@@ -47,20 +110,16 @@ describe("releases and assets", () => {
       plan_ids: null,
     });
     expect(res.body.sha256).toBe(await sha256(zip));
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${catalog.product.id}/1.0.0/lazy-blocks-pro.zip`,
-    );
+    const object = await storedObject(res.body.id);
     expect(await object?.text()).toBe("zip one");
   });
 
   it("refuses a second upload of the same file name and keeps the first bytes", async () => {
     const rel = await release("1.0.1");
-    await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("first"));
+    const first = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("first"));
     const again = await upload(seller.admin, rel.id, "lazy-blocks-pro.zip", bytes("second"));
     expect(again.status).toBe(409);
-    const object = await env.FILES.get(
-      `${seller.sellerId}/${catalog.product.id}/1.0.1/lazy-blocks-pro.zip`,
-    );
+    const object = await storedObject(first.body.id);
     expect(await object?.text()).toBe("first");
   });
 
@@ -82,7 +141,7 @@ describe("releases and assets", () => {
     );
     expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409]);
     const winner = results.find((r) => r.status === 200)?.body;
-    const object = await env.FILES.get(`${seller.sellerId}/${catalog.product.id}/1.0.3/race.zip`);
+    const object = await storedObject(winner.id);
     expect(await sha256(new Uint8Array(await (object as R2ObjectBody).arrayBuffer()))).toBe(
       winner.sha256,
     );

@@ -10,5 +10,8 @@ export {
   type Output,
   OwnkeyError,
   operations,
+  putReleaseFile,
+  releaseTransferUrl,
+  releaseUploadRequestId,
   type Upload,
 } from "./client.ts";

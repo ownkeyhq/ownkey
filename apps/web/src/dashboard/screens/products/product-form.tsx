@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import type { DashboardInput, Output } from "../../api.ts";
+import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
   Button,
   Drawer,
@@ -56,6 +57,7 @@ export function ProductForm(props: ProductFormProps) {
   const update = useOpMutation("products.update", { invalidates: ["products"] });
   const { busy, error, run, setError } = useBusyAction();
   const [brand, setBrand] = useState(creating?.defaultBrand ?? "");
+  const selectedBrand = creating?.brands.find(({ id }) => id === brand);
   const [draft, setDraft] = useState<Record<ProductField, string>>({
     name: product?.name ?? "",
     slug: "",
@@ -222,23 +224,26 @@ export function ProductForm(props: ProductFormProps) {
       {creating && creating.brands.length > 1 ? (
         <Field label="Brand">
           {(attrs) => (
-            <select
-              {...attrs}
-              name="brand"
-              className={nativeSelectClass}
-              value={brand}
-              disabled={busy}
-              onChange={(event) => {
-                setBrand(event.target.value);
-                setError(null);
-              }}
-            >
-              {creating.brands.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <div className="flex min-w-0 items-center gap-2">
+              {selectedBrand ? <BrandLogoTile brand={selectedBrand} /> : null}
+              <select
+                {...attrs}
+                name="brand"
+                className={`${nativeSelectClass} min-w-0`}
+                value={brand}
+                disabled={busy}
+                onChange={(event) => {
+                  setBrand(event.target.value);
+                  setError(null);
+                }}
+              >
+                {creating.brands.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </Field>
       ) : null}

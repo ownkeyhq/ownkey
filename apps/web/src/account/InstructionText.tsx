@@ -26,7 +26,13 @@ function renderNode(node: ChildNode, key: number): ReactNode {
     case "a": {
       const url = URL.parse(node.getAttribute("href") ?? "");
       return url?.protocol === "https:" || url?.protocol === "mailto:" ? (
-        <a key={key} href={url.href} rel="noopener noreferrer" target="_blank">
+        <a
+          key={key}
+          href={url.href}
+          title={node.getAttribute("title") ?? undefined}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
           {children}
         </a>
       ) : (

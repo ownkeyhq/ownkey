@@ -148,7 +148,10 @@ const renewal = {
   productName: "Studio <Toolkit>",
   planName: "Personal",
   keySuffix: "ABCD",
+  optOutUrl: "https://api.example.test/app/reminders/stop?signature=demo",
   licenseUrl: `${brand.accountUrl}?license=lic_demo`,
+  updatesExpire: true,
+  supportUntil: "2027-04-04T12:00:00Z",
   paidUntil: "2027-04-04T00:00:00.000Z",
   interval: "month" as const,
   intervalCount: 3,
@@ -170,7 +173,7 @@ it("uses the same license target when the expired license has no recorded price"
   expect(mail.text).toContain(
     `Renew\n${renewal.licenseUrl}\n\nProduct: Studio <Toolkit>, Personal`,
   );
-  expect(mail.html).toContain("It ended on Apr 4, 2027.");
+  expect(mail.html).toContain("Your license ended on Apr 4, 2027.");
   expect(mail.html).toContain(`href="${renewal.licenseUrl}"`);
   expect(mail.html).toContain(">Renew</a>");
 });

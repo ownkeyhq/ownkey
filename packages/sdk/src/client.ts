@@ -8,9 +8,9 @@ type JsonBody<O> = O extends { requestBody: { content: { "application/json": inf
   ? B
   : object;
 
-export type Input<N extends OpName> = Part<Spec[N]["parameters"]["path"]> &
-  Part<Spec[N]["parameters"]["query"]> &
-  JsonBody<Spec[N]>;
+export type Input<N extends OpName> = N extends OpName
+  ? Part<Spec[N]["parameters"]["path"]> & Part<Spec[N]["parameters"]["query"]> & JsonBody<Spec[N]>
+  : never;
 export type Output<N extends OpName> = Spec[N]["responses"][200]["content"]["application/json"];
 
 export type JsonSchema = {
@@ -174,9 +174,65 @@ export function createClient(options: Omit<ClientOptions, "key"> & { key?: strin
     return body;
   }
 
-  return {
-    call<N extends OpName>(name: N, input: Input<N>, upload?: Upload): Promise<Output<N>> {
-      return request(name, input as Record<string, unknown>, upload) as Promise<Output<N>>;
-    },
-  };
+  return { call: request as unknown as Client["call"] };
+}
+
+type Transfer = NonNullable<Output<"releases.prepareUpload">["transfer"]>;
+
+export function releaseTransferUrl(value: string): string {
+  const url = URL.parse(value);
+  if (
+    url?.protocol !== "https:" ||
+    !/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(url.host) ||
+    url.username ||
+    url.password
+  ) {
+    throw new OwnkeyError(0, "invalid_transfer", "The API returned an invalid upload destination");
+  }
+  return url.href;
+}
+
+export async function putReleaseFile(
+  transfer: Transfer,
+  upload: Upload,
+  fetcher: Fetch = fetch,
+): Promise<void> {
+  const url = releaseTransferUrl(transfer.url);
+  const streaming = upload.body instanceof ReadableStream;
+  let response: Response;
+  try {
+    const init: RequestInit & {
+      duplex?: "half";
+      credentials: "omit";
+      referrerPolicy: "no-referrer";
+    } = {
+      method: "PUT",
+      headers: {
+        ...transfer.headers,
+        ...(streaming ? { "content-length": String(upload.length) } : {}),
+      },
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      body: upload.body,
+    };
+    if (streaming) init.duplex = "half";
+    response = await fetcher(url, init);
+  } catch {
+    throw new OwnkeyError(0, "network", "The transfer stopped. Try the upload again.");
+  }
+  await response.body?.cancel();
+  if (!response.ok && response.status !== 412)
+    throw new OwnkeyError(response.status, "transfer_failed", "R2 refused the file transfer");
+}
+
+export async function releaseUploadRequestId(input: object): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(input)),
+  );
+  const hex = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

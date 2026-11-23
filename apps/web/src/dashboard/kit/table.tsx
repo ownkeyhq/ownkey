@@ -1,30 +1,102 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, type Key, type ReactNode, useState } from "react";
+import { Fragment, type Key, type PointerEvent, type ReactNode, useState } from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
-export type TableRow = {
-  key: Key;
-  cells: readonly ReactNode[];
-} & (
-  | { onOpen?: never; disclosure?: never }
-  | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
-);
+type TableCells = { key: Key; cells: readonly ReactNode[] };
+export type TableRow = TableCells & { related?: readonly TableCells[] } & (
+    | { onOpen?: never; disclosure?: never }
+    | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+  );
+
+function clearRowPress(event: PointerEvent<HTMLElement>) {
+  if (event.isPrimary) delete event.currentTarget.dataset.pressed;
+}
+
+// Chromium can retain :active after a touch opens a drawer.
+export const rowPress = {
+  onPointerDown(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType === "touch" && event.isPrimary) {
+      event.currentTarget.dataset.pressed = "";
+    }
+  },
+  onPointerUp: clearRowPress,
+  onPointerCancel: clearRowPress,
+  onPointerLeave: clearRowPress,
+  onLostPointerCapture: clearRowPress,
+};
+
+type TableGroup = { key: Key; label: ReactNode; rows: readonly TableRow[] };
 
 export function Table({
   head,
-  rows,
+  rows = [],
+  groups,
   chevron = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
-  rows: readonly TableRow[];
   chevron?: boolean;
   openColumn?: Key;
-}) {
+} & (
+  | { rows: readonly TableRow[]; groups?: never }
+  | { rows?: never; groups: readonly TableGroup[] }
+)) {
+  const interactive = (groups?.flatMap((group) => group.rows) ?? rows).some(
+    (row) => row.onOpen !== undefined,
+  );
+  const grouped = rows.some((row) => row.related?.length);
+
+  function renderRow({ key, cells, onOpen, disclosure, related }: TableRow) {
+    const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
+    return (
+      <Fragment key={key}>
+        <tr className={cn("relative", onOpen && "ok-action-row")}>
+          {head.map(({ key, className, wide }, index) => (
+            <td
+              key={key}
+              className={cn(
+                "border-b py-(--row-pad) pr-4 align-middle last:pr-0",
+                wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
+                className,
+              )}
+            >
+              {key === openColumn && onOpen ? (
+                <button
+                  type="button"
+                  onClick={onOpen}
+                  {...rowPress}
+                  aria-expanded={disclosure?.expanded}
+                  className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
+                >
+                  {cells[index]}
+                </button>
+              ) : (
+                cells[index]
+              )}
+            </td>
+          ))}
+          {chevron ? (
+            <td className="ok-row-chevron w-[1%] border-b pl-2 text-muted" aria-hidden="true">
+              {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
+            </td>
+          ) : null}
+        </tr>
+        {related?.map((row) => renderRow(row))}
+        {disclosure?.expanded ? (
+          <tr>
+            <td colSpan={head.length + Number(chevron)} className="border-b py-4">
+              {disclosure.content}
+            </td>
+          </tr>
+        ) : null}
+      </Fragment>
+    );
+  }
+
   return (
-    <div className="max-w-full overflow-x-auto">
+    <div className={cn("overflow-x-auto", interactive ? "ok-table-bleed" : "max-w-full")}>
       <table className="ok-table w-full border-separate border-spacing-0">
         <thead>
           <tr>
@@ -33,7 +105,7 @@ export function Table({
                 key={key}
                 scope="col"
                 className={cn(
-                  "border-b border-border pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
+                  "border-b pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
                   className,
                 )}
               >
@@ -41,64 +113,39 @@ export function Table({
               </th>
             ))}
             {chevron ? (
-              <th scope="col" className="border-b border-border">
+              <th scope="col" className="relative border-b">
                 <span className="sr-only">Open</span>
               </th>
             ) : null}
           </tr>
         </thead>
-        <tbody>
-          {rows.map(({ key, cells, onOpen, disclosure }) => {
-            const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
-            return (
-              <Fragment key={key}>
-                <tr className="relative">
-                  {head.map(({ key, className, wide }, index) => (
-                    <td
-                      key={key}
-                      className={cn(
-                        "border-b border-border py-(--row-pad) pr-4 align-middle last:pr-0",
-                        wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
-                        className,
-                      )}
-                    >
-                      {key === openColumn && onOpen ? (
-                        <button
-                          type="button"
-                          onClick={onOpen}
-                          aria-expanded={disclosure?.expanded}
-                          className="ok-row-link block w-full min-w-0 cursor-pointer text-left font-medium"
-                        >
-                          {cells[index]}
-                        </button>
-                      ) : (
-                        cells[index]
-                      )}
-                    </td>
-                  ))}
-                  {chevron ? (
-                    <td
-                      className="ok-row-chevron w-[1%] border-b border-border pl-2 text-muted"
-                      aria-hidden="true"
-                    >
-                      {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
-                    </td>
-                  ) : null}
-                </tr>
-                {disclosure?.expanded ? (
-                  <tr>
-                    <td
-                      colSpan={head.length + Number(chevron)}
-                      className="border-b border-border py-4"
-                    >
-                      {disclosure.content}
-                    </td>
-                  </tr>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </tbody>
+        {groups ? (
+          groups.map((group, index) => (
+            <tbody key={group.key}>
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={head.length + Number(chevron)}
+                  className={cn("pb-1 text-left font-medium", index === 0 ? "pt-2" : "pt-6")}
+                >
+                  {group.label}
+                </th>
+              </tr>
+              {group.rows.map(renderRow)}
+            </tbody>
+          ))
+        ) : grouped ? (
+          rows.map((row) => (
+            <tbody
+              key={row.key}
+              className={cn(row.related?.length && row.onOpen && "ok-row-group")}
+            >
+              {renderRow(row)}
+            </tbody>
+          ))
+        ) : (
+          <tbody>{rows.map(renderRow)}</tbody>
+        )}
       </table>
     </div>
   );

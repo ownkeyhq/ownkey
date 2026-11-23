@@ -92,7 +92,13 @@ export function setUploadStatus(queue: UploadQueue, id: string, status: FileStat
   };
 }
 
-export function validateUploadFiles(files: QueuedFile[], assets: Asset[], planIds: Set<string>) {
+export function validateUploadFiles(
+  files: QueuedFile[],
+  assets: Asset[],
+  planIds: Set<string>,
+  directUploadEnabled: boolean,
+) {
+  const sizeLimit = directUploadEnabled ? 5_000_000_000 : 100_000_000;
   const names = new Set(assets.map(({ filename }) => filename));
   const duplicates = new Set<string>();
   for (const { name } of files) {
@@ -113,8 +119,8 @@ export function validateUploadFiles(files: QueuedFile[], assets: Asset[], planId
         size:
           file.size === 0
             ? "This file is empty."
-            : file.size > 100_000_000
-              ? "This file is over 100 MB."
+            : file.size > sizeLimit
+              ? `This file is over ${directUploadEnabled ? "5 GB" : "100 MB"}.`
               : undefined,
         plans: picked ? planError(picked, planIds) : undefined,
         replacement:

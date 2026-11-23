@@ -1,3 +1,4 @@
+import { stopReminders } from "../emails/opt-out";
 import { accountOps } from "./account";
 import { apiKeyOps } from "./api-keys";
 import { brandOps } from "./brands";
@@ -37,6 +38,7 @@ export const registry = createRegistry([
   ...overviewOps,
   ...checkoutOps,
   ...accountOps,
+  stopReminders,
 ]);
 
 export const dashboardRegistry = createRegistry([

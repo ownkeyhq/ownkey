@@ -3,6 +3,7 @@ import {
   type AnySQLiteColumn,
   index,
   integer,
+  type SQLiteColumnBuilderBase,
   sqliteTable,
   text,
   uniqueIndex,
@@ -250,44 +251,53 @@ export const customerAccounts = sqliteTable(
   ],
 );
 
-export const licenses = sqliteTable(
-  "licenses",
-  {
-    ...owned("lic"),
-    key: text("key").notNull(),
-    keyNormalized: text("key_normalized").notNull(),
-    productId: text("product_id")
-      .notNull()
-      .references(() => products.id),
-    planId: text("plan_id")
-      .notNull()
-      .references(() => plans.id),
-    customerId: text("customer_id")
-      .notNull()
-      .references(() => customers.id),
-    disabledAt: text("disabled_at"),
-    disabledReason: text("disabled_reason", { enum: ["chargeback", "refund", "manual"] }),
-    paidUntil: text("paid_until"),
-    supportUntil: text("support_until"),
-    activationLimit: integer("activation_limit"),
-    externalLimit: integer("external_limit"),
-    freeSites: integer("free_sites"),
-    siteExemption: integer("site_exemption", { mode: "boolean" }).notNull().default(true),
-    lockedRenewalAmount: integer("locked_renewal_amount"),
-    lockedRenewalCurrency: text("locked_renewal_currency"),
-    source: text("source").notNull(),
-    externalLicenseId: text("external_license_id"),
-    externalOrderId: text("external_order_id"),
-    enabledAt: text("enabled_at"),
-  },
-  (t) => [
-    uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized),
-    index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
-    index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
-    index("licenses_customer_idx").on(t.customerId),
-    index("licenses_seller_created_idx").on(t.sellerId, t.createdAt, t.id),
-  ],
-);
+function licenseTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: T) {
+  return sqliteTable(
+    "licenses",
+    {
+      ...owned("lic"),
+      key: text("key").notNull(),
+      keyNormalized: text("key_normalized").notNull(),
+      productId: text("product_id")
+        .notNull()
+        .references(() => products.id),
+      planId: text("plan_id")
+        .notNull()
+        .references(() => plans.id),
+      customerId: text("customer_id")
+        .notNull()
+        .references(() => customers.id),
+      disabledAt: text("disabled_at"),
+      disabledReason: text("disabled_reason", { enum: ["chargeback", "refund", "manual"] }),
+      paidUntil: text("paid_until"),
+      supportUntil: text("support_until"),
+      activationLimit: integer("activation_limit"),
+      externalLimit: integer("external_limit"),
+      freeSites: integer("free_sites"),
+      siteExemption: integer("site_exemption", { mode: "boolean" }).notNull().default(true),
+      lockedRenewalAmount: integer("locked_renewal_amount"),
+      lockedRenewalCurrency: text("locked_renewal_currency"),
+      source: text("source").notNull(),
+      externalLicenseId: text("external_license_id"),
+      externalOrderId: text("external_order_id"),
+      enabledAt: text("enabled_at"),
+      ...extra,
+    },
+    (t) => [
+      uniqueIndex("licenses_seller_key_unique").on(t.sellerId, t.keyNormalized),
+      index("licenses_seller_order_idx").on(t.sellerId, t.externalOrderId),
+      index("licenses_seller_external_idx").on(t.sellerId, t.externalLicenseId),
+      index("licenses_customer_idx").on(t.customerId),
+      index("licenses_seller_created_idx").on(t.sellerId, t.createdAt, t.id),
+    ],
+  );
+}
+
+export const licenses = licenseTable({});
+
+export function migratedLicenseTable() {
+  return licenseTable({ remindersOptedOutAt: text("reminders_opted_out_at") });
+}
 
 export const payments = sqliteTable(
   "payments",
@@ -567,6 +577,41 @@ export const releaseAssets = sqliteTable(
   (t) => [
     uniqueIndex("release_assets_release_filename_unique").on(t.releaseId, t.filename),
     uniqueIndex("release_assets_r2_key_unique").on(t.r2Key),
+    index("release_assets_seller_idx").on(t.sellerId),
+  ],
+);
+
+export const releaseAssetRemovals = sqliteTable(
+  "release_asset_removals",
+  {
+    ...owned("ast"),
+    releaseId: text("release_id").notNull(),
+    productId: text("product_id").notNull(),
+    completedAt: text("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("release_asset_removals_pending_product")
+      .on(t.productId)
+      .where(sql`${t.completedAt} IS NULL`),
+  ],
+);
+
+export const storageReservations = sqliteTable(
+  "storage_reservations",
+  {
+    ...owned("ast"),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    r2Key: text("r2_key").notNull(),
+    size: integer("size").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    reclaiming: integer("reclaiming", { mode: "boolean" }).notNull().default(false),
+    directUpload: text("direct_upload"),
+  },
+  (t) => [
+    index("storage_reservations_seller_idx").on(t.sellerId),
+    index("storage_reservations_expiry_idx").on(t.expiresAt),
   ],
 );
 
@@ -612,6 +657,7 @@ export const emails = sqliteTable(
   (t) => [
     uniqueIndex("emails_seller_dedupe_unique").on(t.sellerId, t.dedupeKey),
     index("emails_customer_idx").on(t.customerId),
+    index("emails_seller_license_idx").on(t.sellerId, t.licenseId),
     index("emails_status_created_idx").on(t.status, t.createdAt),
     index("emails_to_created_idx").on(t.to, t.createdAt),
   ],

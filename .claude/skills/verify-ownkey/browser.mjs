@@ -55,11 +55,13 @@ export async function storedSessionStatus(config) {
 }
 
 export async function openPage(browser, config, options) {
-  const { width, theme, session, seller, role, block } = options;
+  const { width, theme, session, seller, role, block, forcedColors, hasTouch } = options;
   const file = storageFile(config, seller, role);
   const context = await browser.newContext({
     viewport: { width, height: 900 },
     colorScheme: theme,
+    forcedColors,
+    hasTouch,
     storageState: session ? readJson(file) : undefined,
     serviceWorkers: "block",
   });
@@ -142,6 +144,55 @@ export async function openPath(page, config, path) {
 export async function settle(page) {
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+export async function checkOutline(page, selector) {
+  const surface = page.locator(selector);
+  await surface.waitFor({ state: "visible" });
+  const outline = await surface.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "color: CanvasText; background-color: Canvas; forced-color-adjust: none";
+    document.body.append(probe);
+    const { color: canvasText, backgroundColor: canvas } = getComputedStyle(probe);
+    probe.remove();
+    const { backgroundColor, outlineColor, outlineOffset, outlineStyle, outlineWidth } =
+      getComputedStyle(element);
+    return {
+      active: matchMedia("(forced-colors: active)").matches,
+      backgroundColor,
+      canvas,
+      canvasText,
+      outlineColor,
+      outlineOffset,
+      outlineStyle,
+      outlineWidth,
+    };
+  });
+  const width = Number.parseFloat(outline.outlineWidth);
+  if (
+    !outline.active ||
+    outline.outlineStyle !== "solid" ||
+    width <= 0 ||
+    Number.parseFloat(outline.outlineOffset) > -width ||
+    outline.outlineColor !== outline.canvasText ||
+    outline.outlineColor === outline.canvas ||
+    outline.outlineColor === outline.backgroundColor
+  ) {
+    throw new Error(`Expected a visible system outline on ${selector}: ${JSON.stringify(outline)}`);
+  }
+}
+
+export async function checkDownload(page, selector, filename) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator(selector).click(),
+  ]);
+  const failure = await download.failure();
+  if (failure || download.suggestedFilename() !== filename) {
+    throw new Error(
+      `Expected completed download ${filename}: ${failure ?? download.suggestedFilename()}`,
+    );
+  }
 }
 
 export async function screenshot(page, file) {

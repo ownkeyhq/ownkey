@@ -32,7 +32,8 @@ function generic(op: Operation): Command {
       for (const p of op.pathParams) {
         if (body[p] === undefined) throw new UsageError(`<${p}> is required`);
       }
-      if (op.upload) throw new UsageError("this sends a file: use ownkey releases push");
+      if (op.upload || op.name === "releases.prepareUpload")
+        throw new UsageError("this sends a file: use ownkey releases push");
       const client = await clientFor(io);
       const call = client.call as (
         name: string,

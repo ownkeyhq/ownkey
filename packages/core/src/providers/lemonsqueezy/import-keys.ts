@@ -93,21 +93,32 @@ async function paged(
   if (index < 0) index = 0;
   for (; index < phases.length; index++) {
     const phase = phases[index] as (typeof phases)[number];
+    const following = phases[index + 1];
     let next: string | null = cursor?.phase === phase.name ? cursor.next : phase.first;
+    const visited = new Set<string>();
     while (next !== null) {
-      if (Date.now() > s.deadline) {
-        await saveCursor(s, run, { phase: phase.name, next });
-        return false;
-      }
+      if (Date.now() > s.deadline) return false;
+      visited.add(next);
       const page: { data: LsResource[]; links?: { next?: string | null } } =
         await s.client.get(next);
+      const followingPage = page.links?.next ?? null;
+      if (followingPage !== null && visited.has(followingPage)) {
+        s.advanced = false;
+        return false;
+      }
       await phase.page(page.data);
-      next = page.links?.next ?? null;
-      await saveCursor(s, run, next === null ? null : { phase: phase.name, next });
+      next = followingPage;
+      const checkpoint =
+        next !== null
+          ? { phase: phase.name, next }
+          : following
+            ? { phase: following.name, next: following.first }
+            : null;
+      await saveCursor(s, run, checkpoint);
+      s.advanced = true;
     }
     cursor = null;
   }
-  await saveCursor(s, run, null);
   return true;
 }
 

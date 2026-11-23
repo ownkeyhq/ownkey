@@ -1,0 +1,36 @@
+import { ProviderMark, providerName } from "../../shared/provider-mark.tsx";
+import { Truncate } from "./content.tsx";
+import type { FilterOption } from "./filter-menu.tsx";
+
+export function ProviderLabel({ provider, suffix = "" }: { provider: string; suffix?: string }) {
+  const label = providerName(provider) + suffix;
+  const fullName = providerName(provider, "full") + suffix;
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+      <ProviderMark provider={provider} fallback={false} />
+      <Truncate title={label}>
+        {label === fullName ? (
+          label
+        ) : (
+          <>
+            <span aria-hidden="true">{label}</span>
+            <span className="sr-only">{fullName}</span>
+          </>
+        )}
+      </Truncate>
+    </span>
+  );
+}
+
+export function providerFilterOption(
+  provider: string,
+  value = provider,
+  suffix = "",
+): FilterOption {
+  return {
+    value,
+    label: providerName(provider) + suffix,
+    accessibleLabel: providerName(provider, "full") + suffix,
+    icon: <ProviderMark provider={provider} fallback={false} />,
+  };
+}

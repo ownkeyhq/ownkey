@@ -49,7 +49,8 @@ has its own ports and data. The background Worker log is in the verification tem
 - The three products include Publisher Bundle, whose annual plan grants the other two, and Studio
   Themes, which has no plans. Plans and provider prices use USD and EUR. The bundle has stable,
   beta, and yanked releases and a plan-specific asset that replaces a shared one. Assets have
-  metadata in D1 for listing. The fixtures supply no downloadable files or live provider credentials.
+  metadata in D1 for listing. The buyer regression fixture also has a synthetic ZIP in local R2.
+  The fixtures use synthetic provider credentials.
 - The 59 customers include a 254-character email, a 120-character name, and customers with no
   licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
@@ -90,6 +91,16 @@ To supply synthetic JSON for an op, add a step such as
 `{ "respond": "**/app/ops/imports.lemonsqueezy.run", "with": [{ "status": 200, "body": { "done": true, "wait_seconds": null, "runs": [] } }] }`.
 The step serves responses in order and repeats the last one for later matching requests in the
 same feature, including after reload. Add it before the action that sends the request.
+
+Run `check licenses-list-mobile` to check that the seeded license list and its table stay within
+the viewport. This feature uses a 320px viewport and runs in `check --all`.
+
+After seeding, run `check forced-colors-popover forced-colors-menu forced-colors-dialog
+forced-colors-drawer` to open the dashboard surfaces with Chrome's forced colors active and
+check the computed outline against the system palette. Run `check buyer-account-site-paths
+buyer-account-bundle-limit buyer-account-lifetime-download` for the hosted buyer account.
+These features run in `check --all`. The buyer checks use a fresh local sign-in code for each
+scenario. The expired license downloads the synthetic ZIP through the Worker.
 
 For EDD, a files step can use `{ "fixture": "edd-envelope" }` as its file spec. It builds a synthetic
 envelope for the seeded Studio product and plan. An op response can use `{ "passthrough": true }`
