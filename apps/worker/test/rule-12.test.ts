@@ -1,6 +1,7 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { signDownload } from "@ownkey/core";
 import { beforeAll, describe, expect, it } from "vitest";
+import worker from "../src/index";
 import { api, type Json, type Seller, seedCatalog, seedSeller, upload } from "./helpers";
 
 let seller: Seller;
@@ -115,6 +116,108 @@ describe("rule-12: /download streams only what the license may download, and che
     expect(await file.text()).toBe("the zip");
   });
 
+  it.each([
+    ["bytes=0-2", "bytes 0-2/7", "the"],
+    ["bytes=4-999", "bytes 4-6/7", "zip"],
+    ["bytes=4-", "bytes 4-6/7", "zip"],
+    ["bytes=-3", "bytes 4-6/7", "zip"],
+  ])("serves the requested bytes for %s", async (range, contentRange, bytes) => {
+    const { body } = await link(asset.id, await license(catalog.plan.id));
+    const response = await SELF.fetch(body.url, { headers: { range } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe(contentRange);
+    expect(response.headers.get("content-length")).toBe(String(bytes.length));
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(bytes);
+  });
+
+  it("returns 416 without sending bytes and ignores ranges for HEAD and unsupported forms", async () => {
+    const { body } = await link(asset.id, null);
+    for (const range of ["bytes=7-", "bytes=-0", "bytes=6-4", "bytes=999999999999999999999-"]) {
+      const response = await SELF.fetch(body.url, { headers: { range } });
+      expect(response.status).toBe(416);
+      expect(response.headers.get("content-range")).toBe("bytes */7");
+      expect(await response.text()).toBe("");
+    }
+    const head = await SELF.fetch(body.url, { method: "HEAD", headers: { range: "bytes=0-1" } });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-length")).toBe("7");
+    expect(await head.text()).toBe("");
+    const etag = head.headers.get("etag");
+    if (!etag) throw new Error("Expected an ETag");
+    const match = await SELF.fetch(body.url, { headers: { range: "bytes=0-1", "if-range": etag } });
+    expect(match.status).toBe(206);
+    expect(new TextDecoder().decode(await match.arrayBuffer())).toBe("th");
+    for (const headers of [
+      { range: "bytes=0-1,3-4" },
+      { range: "items=0-1" },
+      { range: "bytes=0-1", "if-range": '"stale"' },
+    ]) {
+      const response = await SELF.fetch(body.url, { headers });
+      expect(response.status).toBe(200);
+      expect(new TextDecoder().decode(await response.arrayBuffer())).toBe("the zip");
+    }
+  });
+
+  it("isolates repeated delivery by client and license and meters the resulting responses", async () => {
+    const { body } = await link(asset.id, await license(catalog.plan.id));
+    const other = (await link(asset.id, await license(catalog.plan.id))).body;
+    const points: AnalyticsEngineDataPoint[] = [];
+    const testEnv = {
+      ...env,
+      DELIVERY_METRICS: { writeDataPoint: (point: AnalyticsEngineDataPoint) => points.push(point) },
+    };
+    const get = (url: string, ip: string, range?: string) =>
+      worker.fetch(
+        new Request(url, { headers: { "cf-connecting-ip": ip, ...(range ? { range } : {}) } }),
+        testEnv,
+        createExecutionContext(),
+      );
+    await env.DB.prepare("UPDATE sellers SET plan = 'grow' WHERE id = ?")
+      .bind(seller.sellerId)
+      .run();
+    try {
+      for (let index = 0; index < 120; index += 1) {
+        const response = await get(body.url, "192.0.2.10", "bytes=0-0");
+        expect(response.status).toBe(206);
+        expect(new TextDecoder().decode(await response.arrayBuffer())).toBe("t");
+      }
+      const [blocked, differentIp, differentLicense, invalid] = await Promise.all([
+        get(body.url, "192.0.2.10", "bytes=0-0"),
+        get(body.url, "192.0.2.11"),
+        get(other.url, "192.0.2.10"),
+        get("https://api-staging.ownkey.dev/download/invalid", "192.0.2.10", "bytes=0-0"),
+      ]);
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("retry-after")).toBe("60");
+      expect(new TextDecoder().decode(await differentIp.arrayBuffer())).toBe("the zip");
+      expect(new TextDecoder().decode(await differentLicense.arrayBuffer())).toBe("the zip");
+      expect(invalid.status).toBe(403);
+      const index = points[0]?.indexes?.[0];
+      expect(index).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+      expect(points).toHaveLength(124);
+      expect(points).toContainEqual({
+        indexes: [index],
+        blobs: ["signed", "GET", "range"],
+        doubles: [429, 250_000],
+      });
+      expect(points).toContainEqual({
+        indexes: [index],
+        blobs: ["signed", "GET", "plain"],
+        doubles: [200, 250_000],
+      });
+      expect(points).toContainEqual({
+        indexes: ["unattributed"],
+        blobs: ["signed", "GET", "range"],
+        doubles: [403, 0],
+      });
+    } finally {
+      await env.DB.prepare("UPDATE sellers SET plan = NULL WHERE id = ?")
+        .bind(seller.sellerId)
+        .run();
+    }
+  });
+
   it("serves a valid license whose plan grants the product, and a lapsed lifetime-downloads license", async () => {
     for (const licenseId of [
       await license(catalog.plan.id),
@@ -154,8 +257,9 @@ describe("rule-12: /download streams only what the license may download, and che
       .bind(iso(-1000), lapsed)
       .run();
     for (const url of [a.body.url, b.body.url]) {
-      const res = await fetchToken(url);
+      const res = await SELF.fetch(url, { headers: { range: "bytes=0-0" } });
       expect(res.status).toBe(403);
+      expect(res.headers.has("content-range")).toBe(false);
       expect(await res.json()).toEqual({
         error: { code: "forbidden", message: "This download link is not valid" },
       });

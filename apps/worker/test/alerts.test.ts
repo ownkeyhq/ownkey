@@ -102,6 +102,32 @@ describe("operational alert job", () => {
     vi.unstubAllGlobals();
   });
 
+  it("emails a delivery threshold alert without including seller data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async (input) =>
+          String(input).endsWith("/analytics_engine/sql")
+            ? Response.json({ data: [{ exceeded: 1 }] })
+            : analytics(0, 0),
+        ),
+    );
+    const send = sender();
+    const tick = Date.UTC(2026, 10, 23, 0, 20);
+    await run(bindings(send), tick);
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          to,
+          from,
+          subject: "Ownkey staging alert",
+          text: "A hosted seller reached the monthly download request alert threshold. Review release delivery usage in Cloudflare.",
+        },
+      ],
+    ]);
+  });
+
   it.each([
     ["operator inbox", { ALERTS_EMAIL_TO: undefined }],
     ["analytics token", { ALERTS_CF_ANALYTICS_TOKEN: undefined }],

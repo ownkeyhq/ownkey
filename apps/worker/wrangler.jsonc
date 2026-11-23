@@ -115,7 +115,15 @@
       "triggers": {
         "crons": ["*/10 * * * *", "0 3 * * *"]
       },
+      "analytics_engine_datasets": [
+        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_staging" }
+      ],
       "ratelimits": [
+        {
+          "name": "DOWNLOAD_LIMIT",
+          "namespace_id": "1006",
+          "simple": { "limit": 120, "period": 60 }
+        },
         {
           "name": "PUBLIC_IP_LIMIT",
           "namespace_id": "1001",
@@ -272,7 +280,15 @@
       "triggers": {
         "crons": ["*/10 * * * *", "0 3 * * *"]
       },
+      "analytics_engine_datasets": [
+        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_production" }
+      ],
       "ratelimits": [
+        {
+          "name": "DOWNLOAD_LIMIT",
+          "namespace_id": "2006",
+          "simple": { "limit": 120, "period": 60 }
+        },
         {
           "name": "PUBLIC_IP_LIMIT",
           "namespace_id": "2001",
