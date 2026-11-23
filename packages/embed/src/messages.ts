@@ -12,6 +12,7 @@ export type FrameMessage =
   | { type: "resize"; height: number }
   | { type: "close" }
   | { type: "purchase-ready" }
+  | { type: "purchase-completed"; reference: string }
   | { type: "browser-request"; request: BrowserRequest };
 export type ParentMessage =
   | { type: "code"; code: string }
@@ -62,6 +63,37 @@ export function withoutHash(href: string): string {
   return url.href;
 }
 
+function checkoutReference(value: unknown): string | null {
+  return typeof value === "string" && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(value) ? value : null;
+}
+
+export function prepareCheckoutReturn(href: string, saved: unknown) {
+  const url = new URL(href);
+  const references = url.searchParams.getAll("checkout");
+  const reference =
+    references.length === 0
+      ? checkoutReference(saved)
+      : references.length === 1
+        ? checkoutReference(references[0])
+        : null;
+  if (references.length === 0 && reference === null) {
+    return { reference, publicUrl: href, frameReturn: withoutHash(href) };
+  }
+  if (references.length > 0) {
+    const remaining = url.search
+      .slice(1)
+      .split("&")
+      .filter((part) => !new URLSearchParams(`&${part}`).has("checkout"));
+    url.search = remaining.join("&");
+  }
+  const publicUrl = url.href;
+  url.hash = "";
+  if (reference !== null) {
+    url.search += `${url.search ? "&" : "?"}checkout=${reference}`;
+  }
+  return { reference, publicUrl, frameReturn: url.href };
+}
+
 export function frameSrc(
   ownkeyOrigin: string,
   brand: string,
@@ -69,6 +101,7 @@ export function frameSrc(
   returnUrl: string,
   purchase = false,
   browserSession = false,
+  purchaseEvents = false,
 ): string {
   const url = new URL(`/account/${encodeURIComponent(brand)}`, ownkeyOrigin);
   url.searchParams.set("embed", "1");
@@ -76,6 +109,7 @@ export function frameSrc(
   url.searchParams.set("return", returnUrl);
   if (purchase) url.searchParams.set("purchase", "1");
   if (browserSession) url.searchParams.set("browser_session", "1");
+  if (purchaseEvents) url.searchParams.set("purchase_events", "1");
   return url.href;
 }
 
@@ -99,6 +133,10 @@ export function readFrameMessage(
   }
   if (data.type === "ownkey:close") return { type: "close" };
   if (data.type === "ownkey:purchase-ready") return { type: "purchase-ready" };
+  if (data.type === "ownkey:purchase-completed") {
+    const reference = checkoutReference(data.reference);
+    return reference === null ? null : { type: "purchase-completed", reference };
+  }
   if (data.type === "ownkey:browser-request") {
     const request = readBrowserRequest(data);
     return request === null ? null : { type: "browser-request", request };

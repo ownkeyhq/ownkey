@@ -137,15 +137,28 @@ export const api = {
       "GET",
       `/v1/account?brand=${id(brand)}`,
     ) as Promise<Account>,
-  checkoutStatus: async (brand: string, reference: string): Promise<CheckoutState> => {
+  checkoutStatus: async (
+    brand: string,
+    reference: string,
+    conversion: boolean,
+  ): Promise<{ state: CheckoutState; purchaseCompleted: boolean }> => {
     const result = await call(
       "GET",
-      `/app/account/${id(brand)}/checkout/status?checkout=${id(reference)}`,
+      `/app/account/${id(brand)}/checkout/status?checkout=${id(reference)}${conversion ? "&signal=purchase-completed" : ""}`,
       null,
     );
     if (typeof result === "object" && result !== null && "state" in result) {
       const { state } = result;
-      if (state === "processing" || state === "paid" || state === "unavailable") return state;
+      if (state === "processing" || state === "paid" || state === "unavailable") {
+        return {
+          state,
+          purchaseCompleted:
+            conversion &&
+            state === "paid" &&
+            "purchase_completed" in result &&
+            result.purchase_completed === true,
+        };
+      }
     }
     throw new Error("Invalid checkout status response");
   },

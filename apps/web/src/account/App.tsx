@@ -325,6 +325,7 @@ export function App({ page }: { page: Page }) {
         <CheckoutView
           brand={page.brand.id}
           reference={page.checkout.reference}
+          conversionOrigin={page.checkout.conversionOrigin}
           accountUrl={page.accountUrl}
           supportUrl={page.supportUrl}
         />

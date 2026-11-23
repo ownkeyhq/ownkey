@@ -23,7 +23,7 @@ export interface Page {
   initialPurchase: string | null;
   purchaseUrl: string | null;
   waitingForPurchase: boolean;
-  checkout: { reference: string | null } | null;
+  checkout: { reference: string | null; conversionOrigin: string | null } | null;
   accountUrl: string | null;
   supportUrl: string | null;
 }
@@ -87,6 +87,7 @@ export function readPage(): Page {
     checkout: checkoutPage
       ? {
           reference: checkoutReferences.length === 1 && reference?.length === 24 ? reference : null,
+          conversionOrigin: search.get("purchase_events") === "1" ? parentOrigin : null,
         }
       : null,
     accountUrl: text(config.buyer_account_url) || null,

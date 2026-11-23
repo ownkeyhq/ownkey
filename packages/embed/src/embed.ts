@@ -1,5 +1,11 @@
 import { type BrowserRequest, browserSessionPath } from "./browser-session.ts";
-import { frameSrc, readFrameMessage, takeAccountFragment, withoutHash } from "./messages.ts";
+import {
+  frameSrc,
+  prepareCheckoutReturn,
+  readFrameMessage,
+  takeAccountFragment,
+  withoutHash,
+} from "./messages.ts";
 
 const script = document.currentScript;
 const ownkeyOrigin = script instanceof HTMLScriptElement ? new URL(script.src).origin : "";
@@ -24,6 +30,17 @@ function takeCurrentFragment() {
 }
 
 const taken = takeCurrentFragment();
+const checkoutReturn =
+  script instanceof HTMLScriptElement && script.dataset.purchaseEvents === "1"
+    ? prepareCheckoutReturn(location.href, history.state?.ownkeyCheckoutReference)
+    : null;
+if (checkoutReturn !== null) {
+  history.replaceState(
+    { ...history.state, ownkeyCheckoutReference: checkoutReturn.reference },
+    "",
+    checkoutReturn.publicUrl,
+  );
+}
 let pendingCode = taken?.code ?? null;
 let pendingPurchase = taken?.purchase ?? null;
 
@@ -110,6 +127,15 @@ class OwnkeyAccount extends HTMLElement {
     if (message.type === "resize") this.#frame.style.height = `${message.height}px`;
     else if (message.type === "close") {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
+    } else if (message.type === "purchase-completed") {
+      if (message.reference === checkoutReturn?.reference) {
+        this.dispatchEvent(
+          new CustomEvent("ownkey:purchase-completed", {
+            bubbles: true,
+            detail: { reference: message.reference },
+          }),
+        );
+      }
     } else if (message.type === "browser-request") {
       const [reply] = event.ports;
       if (browserSession && reply !== undefined) void this.#reply(message.request, reply);
@@ -139,9 +165,10 @@ class OwnkeyAccount extends HTMLElement {
       ownkeyOrigin,
       brand,
       location.origin,
-      withoutHash(location.href),
+      checkoutReturn?.frameReturn ?? withoutHash(location.href),
       this.#purchase !== null,
       browserSession,
+      checkoutReturn?.reference != null,
     );
     frame.title = "Account";
     frame.allow = "clipboard-write";
