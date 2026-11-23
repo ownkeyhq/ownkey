@@ -5046,14 +5046,23 @@
     },
     {
       "id": "customers-list",
-      "title": "See the newest customers",
+      "title": "See customers ordered by last activity",
       "path": "/customers",
       "route": "/customers",
       "url": "^/customers$",
-      "steps": [],
+      "steps": [
+        {
+          "wait": "role=columnheader[name=\"Last activity\"s]"
+        },
+        {
+          "reload": true
+        }
+      ],
       "proof": [
         "role=columnheader[name=\"Since\"i]",
-        "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 01.*buyer@example\\.test/]"
+        "role=columnheader[name=\"Last activity\"s]",
+        "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 02/]",
+        "tr:has(button:has-text(\"Buyer 01\")) >> time[datetime]"
       ],
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
@@ -5075,7 +5084,7 @@
           "hidden": "role=button[name=\"Load more\"s]"
         }
       ],
-      "proof": "role=button[name=/Buyer 51.*buyer-51@example\\.test/]",
+      "proof": "tr:has(button:has-text(\"Buyer 51\")) >> time[datetime]",
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
     },
@@ -5101,6 +5110,12 @@
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
           "value": "tin@exa"
+        },
+        {
+          "wait": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]"
+        },
+        {
+          "hidden": "role=columnheader[name=\"Last activity\"s]"
         }
       ],
       "proof": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]",

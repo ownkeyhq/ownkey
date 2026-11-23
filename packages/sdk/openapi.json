@@ -14071,7 +14071,7 @@
     "/v1/customers": {
       "get": {
         "operationId": "customers.list",
-        "summary": "List customers, newest first.",
+        "summary": "List customers, newest registration first by default.",
         "tags": [
           "customers"
         ],
@@ -14089,6 +14089,17 @@
             }
           },
           {
+            "name": "before_activity_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "When paging with sort=activity, the activity_at of the last customer.",
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -14097,6 +14108,18 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Sort by latest activity, newest first.",
+              "type": "string",
+              "enum": [
+                "activity"
+              ]
             }
           }
         ],
@@ -14135,6 +14158,10 @@
                             "type": "string"
                           },
                           "updated_at": {
+                            "type": "string"
+                          },
+                          "activity_at": {
+                            "description": "With sort=activity, the latest recorded payment date or registration date.",
                             "type": "string"
                           }
                         },

@@ -1125,7 +1125,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List customers, newest first. */
+        /** List customers, newest registration first by default. */
         get: operations["customers.list"];
         put?: never;
         post?: never;
@@ -6109,7 +6109,9 @@ export interface operations {
         parameters: {
             query?: {
                 before?: string;
+                before_activity_at?: string;
                 limit?: number;
+                sort?: "activity";
             };
             header?: never;
             path?: never;
@@ -6131,6 +6133,8 @@ export interface operations {
                             country: string | null;
                             created_at: string;
                             updated_at: string;
+                            /** @description With sort=activity, the latest recorded payment date or registration date. */
+                            activity_at?: string;
                         }[];
                     };
                 };
