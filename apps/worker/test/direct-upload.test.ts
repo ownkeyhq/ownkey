@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { sweepStorageReservations } from "@ownkey/core";
 import { expect, it } from "vitest";
-import { api, callTool, seedCatalog, seedSeller } from "./helpers";
+import { api, callTool, seedCatalog, seedSeller, upload } from "./helpers";
 
 const contents = "fixture file";
 const sha256 = "bd5105fea71b97f08de59633869f764339a325a2e67f69b978a6023aadbc9704";
@@ -217,4 +217,37 @@ it("retries a reservation whose ambiguous admission was fenced", async () => {
   expect(await env.FILES.put(fenced, contents, { onlyIf: { etagDoesNotMatch: "*" } })).toBeNull();
   await env.FILES.put(available, contents);
   expect((await confirm(retry.body.asset_id)).body.sha256).toBe(sha256);
+});
+
+it("fences a retired transfer and refuses to reuse its request ID for a new file", async () => {
+  const { prepare, confirm, publish, seller, path } = await setup();
+  const request_id = crypto.randomUUID();
+  const { body } = await prepare({ request_id });
+  const key = objectKey(body.transfer.url);
+  await env.FILES.put(key, contents);
+  expect((await confirm(body.asset_id)).status).toBe(200);
+  const published = await publish([body.asset_id]);
+  expect(published.status).toBe(200);
+  const newer = await api(seller.admin, "POST", "/v1/releases", {
+    product: published.body.product_id,
+    version: "2.0.0",
+  });
+  const response = await upload(
+    seller.admin,
+    newer.body.id,
+    "file.zip",
+    new TextEncoder().encode("replacement"),
+  );
+  expect(response.status).toBe(200);
+  const removal = await api(seller.admin, "POST", `${path}/remove-asset`, {
+    asset: body.asset_id,
+    confirm: true,
+  });
+  expect(removal.status).toBe(200);
+  expect((await env.FILES.head(key))?.size).toBe(0);
+  expect(await env.FILES.put(key, contents, { onlyIf: { etagDoesNotMatch: "*" } })).toBeNull();
+  expect((await prepare({ request_id })).status).toBe(409);
+  const next = await prepare();
+  expect(next.status).toBe(200);
+  expect(objectKey(next.body.transfer.url)).not.toBe(key);
 });
