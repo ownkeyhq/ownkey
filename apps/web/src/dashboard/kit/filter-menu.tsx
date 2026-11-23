@@ -3,7 +3,13 @@ import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
 
-type FilterOption = { value: string; label: string; disabled?: boolean; icon?: ReactNode };
+export type FilterOption = {
+  value: string;
+  label: string;
+  disabled?: boolean;
+  icon?: ReactNode;
+  accessibleLabel?: string;
+};
 
 const gap = 6;
 const gutter = 16;
@@ -83,7 +89,7 @@ export function FilterMenu({
           "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
           showLabel ? "min-[760px]:max-w-[240px]" : "max-w-[min(240px,calc(100%-36px))] shrink-0",
         )}
-        aria-label={selected ? `${label}: ${selected.label}` : label}
+        aria-label={selected ? `${label}: ${selected.accessibleLabel ?? selected.label}` : label}
         onPointerDown={(event) => {
           if (event.button === 0) event.preventDefault();
         }}
@@ -169,12 +175,12 @@ export function FilterMenu({
                 key={option.value}
                 value={option.value}
                 textValue={option.label}
-                aria-label={option.label}
+                aria-label={option.accessibleLabel ?? option.label}
                 disabled={option.disabled}
                 onSelect={() => {
                   restoreFocus.current = true;
                 }}
-                className="flex h-9 cursor-pointer items-center gap-2 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
+                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
               >
                 {option.icon}
                 <span className="min-w-0 flex-1 truncate" title={option.label}>

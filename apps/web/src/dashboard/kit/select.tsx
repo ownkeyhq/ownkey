@@ -6,13 +6,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
-import { FilterMenu } from "./filter-menu.tsx";
+import { FilterMenu, type FilterOption } from "./filter-menu.tsx";
 
 type SelectProps = Pick<
   ComponentProps<typeof SelectTrigger>,
   "id" | "aria-label" | "aria-describedby" | "aria-invalid" | "title"
 > & {
-  options: readonly { value: string; label: string; disabled?: boolean }[];
+  options: readonly FilterOption[];
   value: string;
   onChange: (value: string) => void;
   label?: string;

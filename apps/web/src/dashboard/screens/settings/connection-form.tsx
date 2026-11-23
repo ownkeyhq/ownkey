@@ -9,6 +9,7 @@ import {
   DrawerForm,
   Field,
   Input,
+  ProviderLabel,
   RoleContext,
   Select,
   useBusyAction,
@@ -77,8 +78,16 @@ export function connectionFields(provider: string) {
 }
 
 const providerOptions = [
-  { value: "polar", label: "Polar", hint: "New purchases and subscriptions" },
-  { value: "paddle_classic", label: "Paddle Classic", hint: "Existing subscriptions only" },
+  {
+    value: "polar",
+    label: <ProviderLabel provider="polar" />,
+    hint: "New purchases and subscriptions",
+  },
+  {
+    value: "paddle_classic",
+    label: <ProviderLabel provider="paddle_classic" />,
+    hint: "Existing subscriptions only",
+  },
 ] as const;
 const modeOptions = [
   { value: "live", label: "Live", hint: "Real payments" },

@@ -5,6 +5,7 @@ import {
   Drawer,
   Empty,
   Page,
+  providerName,
   Section,
   Status,
   Table,
@@ -74,7 +75,7 @@ export function Imports() {
       ) : (
         <div className="[&>.ok-section:first-child]:mt-0">
           <Section
-            title="Lemon Squeezy"
+            title={providerName("lemonsqueezy")}
             aside={
               defaultBrand && (
                 <WriteButton size="sm" onClick={() => setAdding(true)}>
@@ -111,7 +112,7 @@ export function Imports() {
                     <div key="store">
                       <ConnectionName connection={store} />
                       {!sidebarBrand && (
-                        <span className="block pl-6 text-[13px] font-normal text-muted">
+                        <span className="block pl-[22px] text-[13px] font-normal text-muted">
                           <Truncate>
                             {allBrands.find(({ id }) => id === store.brand_id)?.name}
                           </Truncate>

@@ -56,7 +56,7 @@ export function Choice<T extends string>({
 }: {
   legend: string;
   value: NoInfer<T>;
-  options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
+  options: readonly { value: T; label: ReactNode; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   help?: ReactNode;
 }) {

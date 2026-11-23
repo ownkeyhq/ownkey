@@ -3,6 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { clsx } from "clsx";
 
 interface Mark {
+  name: string;
+  shortName?: string;
   viewBox: string;
   paths: string[];
   round?: true;
@@ -13,18 +15,21 @@ interface Mark {
 // ($icon-edd-cart in assets/src/scss/variables/_icons.scss), GPL-2.0.
 const marks = {
   lemonsqueezy: {
+    name: "Lemon Squeezy",
     viewBox: "0 0 24 24",
     paths: [
       "m7.4916 10.835 2.3748-6.5114a3.1497 3.1497 0 0 0-.065-2.3418C9.0315.183 6.9427-.398 5.2928.265 3.643.929 2.71 2.4348 3.512 4.3046l2.8197 6.5615c.219.509.97.489 1.16-.03m1.6798 1.0969 6.5334-2.7758c2.1699-.9219 2.7218-3.6907 1.022-5.2905l-.068-.063c-1.6669-1.5469-4.4217-1.002-5.3706 1.0359L8.3566 11.135c-.234.503.295 1.0199.8159.7979m.373.87 6.6454-2.5119c2.2078-.8349 4.6206.745 4.5886 3.0398l-.002.09c-.048 2.2358-2.3938 3.7376-4.5536 2.9467l-6.6724-2.4418a.595.595 0 0 1-.006-1.1229m-.386 1.9269 6.4375 2.9767a3.2997 3.2997 0 0 1 1.6658 1.6989c.769 1.7998-.283 3.6396-1.9328 4.3016-1.6499.662-3.4097.235-4.2097-1.6359l-2.8027-6.5694c-.217-.509.328-1.009.8419-.772",
     ],
   },
   paddle_classic: {
+    name: "Paddle Classic",
     viewBox: "0 0 24 24",
     paths: [
       "M2.363 7.904v.849a3.95 3.95 0 0 1 3.65 2.425c.198.476.3.987.299 1.502h.791c0-1.04.416-2.037 1.157-2.772a3.962 3.962 0 0 1 2.792-1.149V7.91a3.959 3.959 0 0 1-3.65-2.425 3.893 3.893 0 0 1-.299-1.502h-.791c0 1.04-.416 2.037-1.157 2.772a3.96 3.96 0 0 1-2.792 1.149M13.105 2.51H6.312V0h6.793c4.772 0 8.532 3.735 8.532 8.314 0 4.58-3.76 8.314-8.532 8.314H9.156V24H6.312v-9.882h6.793c3.319 0 5.688-2.352 5.688-5.804 0-3.451-2.37-5.804-5.688-5.804",
     ],
   },
   polar: {
+    name: "Polar",
     viewBox: "0 0 1510 1510",
     round: true,
     paths: [
@@ -33,6 +38,8 @@ const marks = {
     ],
   },
   edd: {
+    name: "Easy Digital Downloads",
+    shortName: "EDD",
     viewBox: "0 0 45 40",
     paths: [
       "M33.8344 0.793249L26.2129 23.4532C26.0533 23.9272 25.6092 24.2465 25.1103 24.2465H12.1939C11.665 24.2465 11.2027 23.8906 11.068 23.3784L10.9017 22.7465C10.7072 22.0081 11.2643 21.2864 12.0276 21.2864H15.2205C15.7211 21.2864 16.1634 20.9671 16.3231 20.4931L17.7233 16.3356C17.9778 15.5806 17.4157 14.8007 16.6208 14.8007H9.70603C9.1772 14.8007 8.71489 14.4448 8.58018 13.9326L8.45712 13.4636C8.26255 12.7252 8.81966 12.0035 9.58297 12.0035H21.0726C21.5715 12.0035 22.0155 11.6842 22.1752 11.2119L23.5787 7.05443C23.8332 6.29943 23.2727 5.51782 22.4762 5.51782H1.16489C0.40158 5.51782 -0.155522 6.23956 0.039048 6.97793L6.0674 29.8641C6.2021 30.3746 6.66442 30.7322 7.19325 30.7322H29.7701C30.2706 30.7322 30.7146 30.4129 30.8726 29.9389L38.4941 7.27893C38.6538 6.80498 39.0978 6.48569 39.5967 6.48569H41.4792C41.9781 6.48569 42.4221 6.16639 42.5818 5.69244L43.982 1.53494C44.2364 0.779944 43.6744 0 42.8794 0L34.9353 0C34.4348 0 33.9907 0.319295 33.8327 0.793249H33.8344Z",
@@ -42,40 +49,37 @@ const marks = {
   },
 } satisfies Record<string, Mark>;
 
-const names = {
-  lemonsqueezy: "Lemon Squeezy",
-  paddle_classic: "Paddle Classic",
-  polar: "Polar",
-  edd: "EDD",
-} satisfies Record<keyof typeof marks, string>;
-
 function isMarkedProvider(provider: string): provider is keyof typeof marks {
   return Object.hasOwn(marks, provider);
 }
 
-export function providerName(provider: string): string {
-  if (provider === "paddleclassic") return names.paddle_classic;
-  return isMarkedProvider(provider) ? names[provider] : provider;
+export function providerName(provider: string, format: "short" | "full" = "short"): string {
+  const key = provider === "paddleclassic" ? "paddle_classic" : provider;
+  if (!isMarkedProvider(key)) return provider;
+  const mark: Mark = marks[key];
+  return format === "short" ? (mark.shortName ?? mark.name) : mark.name;
 }
 
 export function ProviderMark({
   provider,
   size = 16,
   className,
+  fallback = true,
 }: {
   provider: string;
   size?: number;
   className?: string;
+  fallback?: boolean;
 }) {
   if (!isMarkedProvider(provider)) {
-    return (
+    return fallback ? (
       <HugeiconsIcon
         icon={Store01Icon}
         size={size}
         className={clsx("shrink-0", className)}
         aria-hidden="true"
       />
-    );
+    ) : null;
   }
 
   const mark: Mark = marks[provider];
