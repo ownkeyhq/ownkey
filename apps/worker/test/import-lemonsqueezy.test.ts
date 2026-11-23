@@ -18,7 +18,7 @@ class FakeLemonSqueezy {
   failing = new Set<string>();
   limited = new Map<string, number>();
   retryAfter: string | null = "0";
-  onDownload: (id: string) => void = () => {};
+  onDownload: (id: string) => Response | undefined = () => undefined;
 
   constructor() {
     for (const [path, page] of Object.entries(this.pages)) {
@@ -88,7 +88,8 @@ class FakeLemonSqueezy {
       if (url.host === "app.lemonsqueezy.com") {
         const id = url.pathname.split("/").pop() as string;
         this.downloads.push(id);
-        this.onDownload(id);
+        const override = this.onDownload(id);
+        if (override) return override;
         if (this.failing.has(id)) return new Response("gone", { status: 410 });
         const left = this.limited.get(id) ?? 0;
         if (left > 0) {
@@ -638,6 +639,7 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     fake.retryAfter = "45";
     fake.onDownload = (id) => {
       if (id === "300002") skew += 30_000;
+      return undefined;
     };
     const res = await api(seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
       connection: ghostKit,
@@ -774,21 +776,33 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(res.text + status.text).not.toContain("synthetic-transport-detail");
   });
 
-  it("records a failed file download without exposing the transport error", async () => {
-    fake.onDownload = (id) => {
-      if (id === "300003") throw new TypeError("synthetic-download-detail");
-    };
-    const result = await runUntilDone(ghostKit);
-    const files = result.runs[1];
-    expect(files.counts.files_failed).toBe(3);
-    expect(files.report.failed).toContainEqual(
-      expect.objectContaining({
-        ls_file_id: "300003",
-        error: "Lemon Squeezy could not be reached",
-      }),
-    );
-    const status = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
-    expect(status.body.phases[1].status).toBe("failed");
-    expect(JSON.stringify(result) + status.text).not.toContain("synthetic-download-detail");
-  });
+  it.each(["request", "body"])(
+    "records a failed file download %s without exposing the transport error",
+    async (stage) => {
+      fake.onDownload = (id) => {
+        if (id !== "300003") return;
+        const error = new TypeError("synthetic-download-detail");
+        if (stage === "request") throw error;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(error);
+            },
+          }),
+        );
+      };
+      const result = await runUntilDone(ghostKit);
+      const files = result.runs[1];
+      expect(files.counts.files_failed).toBe(3);
+      expect(files.report.failed).toContainEqual(
+        expect.objectContaining({
+          ls_file_id: "300003",
+          error: "Lemon Squeezy could not be reached",
+        }),
+      );
+      const status = await api(seller.read, "GET", `/v1/imports?connection=${ghostKit}`);
+      expect(status.body.phases[1].status).toBe("failed");
+      expect(JSON.stringify(result) + status.text).not.toContain("synthetic-download-detail");
+    },
+  );
 });

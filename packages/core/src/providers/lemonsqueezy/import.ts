@@ -382,7 +382,10 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
       `download answered ${res.status} from ${new URL(url).host}${why.length ? ` (${why.join(", ")})` : ""}`,
     );
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const data = await res.arrayBuffer().catch(() => {
+    throw new LemonSqueezyUnreachable();
+  });
+  const bytes = new Uint8Array(data);
   if (bytes.length !== file.size)
     throw new Error(`downloaded ${bytes.length} bytes, expected ${file.size}`);
   return bytes;
