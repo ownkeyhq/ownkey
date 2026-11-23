@@ -13,7 +13,10 @@ import { ref } from "./shared";
 const purchaseInput = z.object({ brand: ref("brand"), scope: z.string().max(600) });
 const product = z.object({ name: z.string(), ...buyerInstructionsOut });
 const linkState = z.enum(["ready", "expired", "unavailable"]);
-const checkoutStatus = z.object({ state: z.enum(["processing", "paid", "unavailable"]) });
+const checkoutStatus = z.object({
+  state: z.enum(["processing", "paid", "unavailable"]),
+  purchase_completed: z.literal(true).optional(),
+});
 
 async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>, now: Date) {
   const brand = await publicBrand(ctx, input.brand);
@@ -27,7 +30,11 @@ export const purchaseRegistry = createRegistry([
     name: "purchase.checkoutStatus",
     summary: "Read the public payment status of a branded Polar checkout.",
     scope: "public",
-    input: z.object({ brand: ref("brand"), checkout: z.string().optional() }),
+    input: z.object({
+      brand: ref("brand"),
+      checkout: z.string().optional(),
+      signal: z.literal("purchase-completed").optional(),
+    }),
     output: checkoutStatus,
     http: { method: "GET", path: "/app/account/{brand}/checkout/status" },
     handler: async (ctx, input): Promise<z.infer<typeof checkoutStatus>> => {
@@ -41,7 +48,7 @@ export const purchaseRegistry = createRegistry([
       const brand = await publicBrand(ctx, input.brand);
       if (brand === null || buyerStorefront(brand) === null) return { state: "unavailable" };
       const [checkout] = await ctx.db
-        .select({ status: checkouts.status, expiresAt: checkouts.expiresAt })
+        .select({ status: checkouts.status, expiresAt: checkouts.expiresAt, kind: checkouts.kind })
         .from(checkouts)
         .innerJoin(connections, eq(checkouts.connectionId, connections.id))
         .where(
@@ -53,7 +60,11 @@ export const purchaseRegistry = createRegistry([
           ),
         )
         .limit(1);
-      if (checkout?.status === "paid") return { state: "paid" };
+      if (checkout?.status === "paid") {
+        return input.signal && checkout.kind === "new"
+          ? { state: "paid", purchase_completed: true }
+          : { state: "paid" };
+      }
       return {
         state:
           checkout?.status === "open" &&

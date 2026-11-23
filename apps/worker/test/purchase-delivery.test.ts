@@ -216,15 +216,16 @@ it("returns from Polar to the registered purchase page and reports only applied 
     return_url: back,
     metadata: { ownkey_checkout_id: checkout },
   });
-  const status = (ref?: string, brand = world.brand.id) =>
+  const status = (ref?: string, brand = world.brand.id, signal = false) =>
     api(
       null,
       "GET",
-      `/app/account/${brand}/checkout/status${ref === undefined ? "" : `?checkout=${encodeURIComponent(ref)}`}`,
+      `/app/account/${brand}/checkout/status${ref === undefined ? "" : `?checkout=${encodeURIComponent(ref)}${signal ? "&signal=purchase-completed" : ""}`}`,
     );
   const pending = await status(checkout);
   expect(pending.status).toBe(200);
   expect(pending.body).toEqual({ state: "processing" });
+  expect((await status(checkout, world.brand.id, true)).body).toEqual({ state: "processing" });
   expect(pending.headers.get("Cache-Control")).toBe("no-store");
   expect(pending.headers.get("Referrer-Policy")).toBe("no-referrer");
 
@@ -244,6 +245,7 @@ it("returns from Polar to the registered purchase page and reports only applied 
     await status("chk_00000000000000000000"),
     await status("x".repeat(1024)),
     await status(checkout, other.brand.id),
+    await status(checkout, other.brand.id, true),
   ]) {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ state: "unavailable" });
@@ -268,6 +270,10 @@ it("returns from Polar to the registered purchase page and reports only applied 
   const applied = await status(checkout);
   expect(applied.status).toBe(200);
   expect(applied.body).toEqual({ state: "paid" });
+  expect((await status(checkout, world.brand.id, true)).body).toEqual({
+    state: "paid",
+    purchase_completed: true,
+  });
   expect(queued).toHaveLength(1);
   await consumeEmails(queued);
   const { link, scope } = mailLink();
@@ -292,6 +298,16 @@ it("returns from Polar to the registered purchase page and reports only applied 
     metadata: { ownkey_checkout_id: renewal.body.id },
   });
   expect((await status(renewal.body.id)).body).toEqual({ state: "processing" });
+  const renewalOrder = event(
+    "order.paid",
+    order("ord_checkout_return_renewal", {
+      email: buyer,
+      product: request.products[0],
+      metadata: { ownkey_checkout_id: renewal.body.id },
+    }),
+  );
+  await deliverPolar(world.connection, renewalOrder);
+  expect((await status(renewal.body.id, world.brand.id, true)).body).toEqual({ state: "paid" });
 });
 
 it("delivers the scoped email once from a signed Polar purchase and serves the exact ZIP on demand", async () => {
