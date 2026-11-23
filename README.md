@@ -12,6 +12,10 @@ packages/sdk     openapi.json dumped from the operation registry, its types, a f
 packages/cli     the ownkey command line, built from the SDK's operation list
 ```
 
+## Seller documentation
+
+[Connect to MCP and publish a release](docs/seller-mcp.md).
+
 ## Develop
 
 ```sh
