@@ -2,7 +2,6 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatDate } from "../../../../shared/format.ts";
 import {
-  count,
   Drawer,
   Empty,
   Page,
@@ -17,7 +16,7 @@ import { useBrandSelection } from "../../../shell/brand.ts";
 import { ConnectionName, distinguishConnections } from "../../activity/connections.tsx";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { EddStores } from "./edd.tsx";
-import { ConnectLemonSqueezy } from "./lemon-connection.tsx";
+import { ConnectLemonSqueezy, LemonLegacyStatus, lemonLegacyDate } from "./lemon-connection.tsx";
 import { LemonSqueezyImport } from "./lemonsqueezy.tsx";
 import { importProgress, useImportStatus } from "./progress.ts";
 
@@ -120,11 +119,9 @@ export function Imports() {
                       )}
                     </div>,
                     <LastImport key="last" connection={store.id} />,
-                    store.state === "active" ? (
-                      <Status key="status" tone="warn">
-                        Not set legacy
-                      </Status>
-                    ) : null,
+                    <span key="status" className="max-[760px]:[&>span]:whitespace-normal">
+                      <LemonLegacyStatus state={store.state} />
+                    </span>,
                   ],
                 }))}
               />
@@ -133,7 +130,7 @@ export function Imports() {
                 title="No Lemon Squeezy store connected"
                 text={
                   defaultBrand
-                    ? "Connect the store to import its customers, keys, sites, payments and files. Ownkey adds it as a legacy connection that closes on 31 March 2027."
+                    ? `Connect the store to import its customers, keys, sites, payments and files. Ownkey adds it as a legacy connection that closes on ${lemonLegacyDate}.`
                     : "Add a brand first, then connect its Lemon Squeezy store."
                 }
                 action={
@@ -187,15 +184,10 @@ function LastImport({ connection }: { connection: string }) {
         Loading imports…
       </span>
     );
-  const { failed, finishedAt, next, filesFailed } = importProgress(data.runs);
+  const { failed, finishedAt, next, stalled } = importProgress(data.phases ?? []);
   if (!data.runs.length) return <span className="text-muted">Not imported</span>;
-  if (finishedAt && filesFailed)
-    return (
-      <Status tone="warn">
-        Imported {formatDate(finishedAt)}, {count(filesFailed, "file")} failed
-      </Status>
-    );
   if (finishedAt) return <>Imported {formatDate(finishedAt)}</>;
   if (failed) return <Status tone="danger">Failed at {failed.label}</Status>;
+  if (stalled) return <Status tone="warn">Stalled at {stalled.label}</Status>;
   return next ? <Status tone="warn">Paused at {next.label}</Status> : null;
 }

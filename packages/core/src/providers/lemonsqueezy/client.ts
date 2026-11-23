@@ -26,6 +26,27 @@ const subscriptionLinkResponse = z.object({
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 
+export class LemonSqueezyUnreachable extends Error {
+  constructor() {
+    super("Lemon Squeezy could not be reached");
+  }
+}
+
+export class LemonSqueezyRateLimited extends Refusal {
+  constructor(
+    readonly headers: Headers,
+    message: string,
+  ) {
+    super("provider_error", message, 502);
+  }
+
+  seconds(): number {
+    const header = this.headers.get("retry-after");
+    const after = header === null ? Number.NaN : Number(header);
+    return Number.isFinite(after) && after >= 0 ? Math.min(Math.ceil(after), 3600) : 60;
+  }
+}
+
 export class LemonSqueezy {
   constructor(
     private readonly apiKey: string,
@@ -42,6 +63,8 @@ export class LemonSqueezy {
           Authorization: `Bearer ${this.apiKey}`,
           Accept: "application/vnd.api+json",
         },
+      }).catch(() => {
+        throw new LemonSqueezyUnreachable();
       });
       if (res.ok) return (await res.json()) as T;
       await res.body?.cancel();
@@ -54,6 +77,12 @@ export class LemonSqueezy {
       }
       if (res.status === 401) {
         throw new Refusal("provider_unauthorized", "Lemon Squeezy refused the API key", 502);
+      }
+      if (res.status === 429) {
+        throw new LemonSqueezyRateLimited(
+          res.headers,
+          `Lemon Squeezy answered 429 for ${path.split("?")[0]}`,
+        );
       }
       throw new Refusal(
         "provider_error",

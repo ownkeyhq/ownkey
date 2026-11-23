@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
-import { count, Drawer, useBusyAction, WriteButton } from "../../../kit/index.ts";
-import { queryClient, useOpMutation } from "../../../query.ts";
+import { count, Drawer, RoleContext, useBusyAction, WriteButton } from "../../../kit/index.ts";
+import { useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { importError } from "./import-error.ts";
 import { LegacyNotice } from "./lemon-connection.tsx";
+import { driveLemonImport } from "./lemon-loop.ts";
 import { DryRun, History, ProgressRows } from "./lemon-report.tsx";
 import {
   countsSummary,
+  failureReason,
   importProgress,
-  importStatusKey,
-  orderRuns,
+  skippedFiles,
   useImportStatus,
 } from "./progress.ts";
 
@@ -49,6 +50,7 @@ export function LemonSqueezyImport({
   onClose: () => void;
 }) {
   const id = connection.id;
+  const { canWrite } = useContext(RoleContext);
   const status = useImportStatus(id);
   const plan = useOpMutation("imports.lemonsqueezy.plan", { invalidates: [] });
   const run = useOpMutation("imports.lemonsqueezy.run", { invalidates: [] });
@@ -60,15 +62,16 @@ export function LemonSqueezyImport({
   useEffect(() => () => controller.current?.abort(), []);
 
   const runs = status.data?.runs ?? [];
-  const progress = importProgress(runs);
-  const finished = !progress.next;
+  const progress = importProgress(status.data?.phases ?? []);
+  const finished = Boolean(progress.finishedAt);
   const current = progress.next ?? (loop ? progress.rows[0] : undefined);
   const continuation = runs.length > 0 || attempted;
 
   async function dryRun() {
     const result = await action.run(async () => {
       try {
-        return await plan.mutateAsync({ connection: id });
+        const parts = progress.included.map(({ part }) => part);
+        return await plan.mutateAsync({ connection: id, ...(parts.length && { parts }) });
       } catch (error) {
         throw importError(error);
       }
@@ -81,31 +84,27 @@ export function LemonSqueezyImport({
       const active = new AbortController();
       controller.current = active;
       setAttempted(true);
-      let rerun = finished;
+      let rerun = progress.failed?.run?.status === "done";
+      const parts = progress.included.map(({ part }) => part);
       try {
-        while (!active.signal.aborted) {
-          setLoop({ phase: "calling" });
-          const result = await run.mutateAsync({ connection: id, ...(rerun && { rerun: true }) });
-          const key = importStatusKey(id);
-          if (rerun && !result.done) {
-            // The first rerun call opens later parts before it returns rows for them.
-            await status.refetch();
-          } else {
-            await queryClient.cancelQueries({ queryKey: key, exact: true });
-            queryClient.setQueryData<Output<"imports.status">>(key, (previous) => {
-              const merged = new Map(previous?.runs.map((run) => [run.id, run]));
-              for (const run of result.runs) merged.set(run.id, run);
-              return { runs: orderRuns([...merged.values()]).slice(0, 50) };
+        await driveLemonImport(
+          active.signal,
+          async () => {
+            setLoop({ phase: "calling" });
+            const result = await run.mutateAsync({
+              connection: id,
+              ...(parts.length && { parts }),
+              ...(rerun && { rerun: true }),
             });
-          }
-          rerun = false;
-          if (result.done || active.signal.aborted) break;
-          if (result.wait_seconds && result.wait_seconds > 0) {
-            await waitForProvider(result.wait_seconds, active.signal, (seconds) =>
+            await status.refetch();
+            rerun = false;
+            return result;
+          },
+          (wait) =>
+            waitForProvider(wait, active.signal, (seconds) =>
               setLoop({ phase: "waiting", seconds }),
-            );
-          }
-        }
+            ),
+        );
       } catch (error) {
         await status.refetch();
         throw importError(error);
@@ -122,21 +121,32 @@ export function LemonSqueezyImport({
   }
 
   const dryLabel = !continuation && report ? "Dry run again" : "Dry run";
-  const runLabel = finished ? "Import again" : continuation ? "Continue import" : "Run import";
+  const runLabel = continuation ? "Continue import" : "Run import";
   const showRun = continuation || Boolean(report);
   const summary = current?.run && countsSummary(current.run);
+  const files = progress.rows.find(({ part }) => part === "files")?.run;
+  const skipped = files ? skippedFiles(files) : 0;
 
   let message = "Start with a dry run. It reads the store and changes nothing.";
   if (loop?.phase === "waiting") {
     message = `Lemon Squeezy asked Ownkey to wait. Continuing in ${loop.seconds} s.`;
   } else if (loop && current) {
     message = `Importing ${current.label.toLowerCase()}…${summary ? ` ${summary}` : ""}`;
-  } else if (finished && progress.finishedAt) {
-    message = progress.filesFailed
-      ? `Imported ${formatDateTime(progress.finishedAt)}, but ${count(progress.filesFailed, "file")} failed. See the errors under Files, then import again. Nothing is created twice.`
-      : `Imported ${formatDateTime(progress.finishedAt)}. Import again to pick up changes in Lemon Squeezy. Nothing is created twice.`;
+  } else if (finished) {
+    message = "Import finished.";
+    if (progress.filesSkipped) message += " Files were skipped.";
+    else if (skipped)
+      message += ` ${count(skipped, "file")} ${skipped === 1 ? "was" : "were"} skipped.`;
+  } else if (progress.failed) {
+    const failed = progress.failed;
+    message = `${failed.label} failed. ${failureReason(failed)} Continue to retry from ${failed.label}.`;
+  } else if (progress.stalled) {
+    const stalled = progress.stalled;
+    message = stalled.last_progress_at
+      ? `No progress at ${stalled.label} since ${formatDateTime(stalled.last_progress_at)}. Continue to pick up where it stopped.`
+      : `${stalled.label} stalled. Continue to pick up where it stopped.`;
   } else if (continuation && current) {
-    message = `Stopped at ${current.label}. Continue to pick up where it stopped.`;
+    message = `Paused at ${current.label}. Continue to pick up where it stopped.`;
   }
 
   return (
@@ -148,7 +158,9 @@ export function LemonSqueezyImport({
         onClose();
       }}
       footer={
-        status.data && (
+        canWrite &&
+        status.data &&
+        (!finished || loop) && (
           <>
             {action.error && (
               <p className="ok-error min-w-0 flex-1 basis-[200px] wrap-anywhere" role="alert">

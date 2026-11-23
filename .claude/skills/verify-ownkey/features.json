@@ -264,7 +264,9 @@
       "route": "/overview",
       "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
       "steps": [
-        { "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]" }
+        {
+          "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
+        }
       ],
       "proof": [
         "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
@@ -297,7 +299,9 @@
       "route": "/overview",
       "url": "^/events\\?status=failed$",
       "steps": [
-        { "wait": "role=heading[name=\"Needs attention\"s]" },
+        {
+          "wait": "role=heading[name=\"Needs attention\"s]"
+        },
         {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
@@ -372,12 +376,12 @@
         }
       ],
       "proof": [
-        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
+        "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\"",
         "role=dialog >> [role=progressbar][aria-valuenow=\"3\"][aria-valuemax=\"6\"]",
         "role=dialog >> dl >> text=\"1,240 orders, 18 subscription payments\"",
-        "role=dialog >> text=\"starter.zip: no version and no stored file with its sha256\"",
+        "role=dialog >> text=\"Skipped starter.zip. It has no version, and no stored file matches its checksum.\"",
         "role=dialog >> role=heading[name=\"History\"s]",
-        "role=dialog >> tr:has-text(\"Lemon Squeezy could not be reached\") >> text=\"Failed\""
+        "role=dialog >> :is(tr, li):visible:has-text(\"Lemon Squeezy could not be reached\") >> text=\"Failed\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -391,11 +395,19 @@
       "path": "/settings/imports?id=con_verifylemon",
       "route": "/settings/imports",
       "url": "^/settings/imports\\?id=con_verifylemon$",
-      "steps": [],
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Dry run\"s]"
+        }
+      ],
       "proof": [
-        "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\"",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Continue import\")",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Dry run\")"
+        "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -504,116 +516,27 @@
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "advanced",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -626,12 +549,104 @@
         },
         {
           "shot": "waiting"
+        },
+        {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -654,116 +669,27 @@
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": false,
+                "progress": "waiting",
                 "wait_seconds": 2,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "running",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": null
-                  }
-                ]
+                "runs": []
               }
             },
             {
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -778,7 +704,7 @@
           "click": "role=dialog >> role=button[name=\"Pause\"s]"
         },
         {
-          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
         },
         {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
@@ -790,16 +716,108 @@
           "reload": true
         },
         {
-          "wait": "role=dialog >> text=\"Stopped at Payments. Continue to pick up where it stopped.\""
+          "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
+        },
+        {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
         },
         {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -831,62 +849,9 @@
               "status": 200,
               "body": {
                 "done": true,
+                "progress": "done",
                 "wait_seconds": null,
-                "runs": [
-                  {
-                    "id": "imp_verifypayments",
-                    "connection_id": "con_verifylemon",
-                    "part": "payments",
-                    "status": "done",
-                    "counts": {
-                      "orders_seen": 1241,
-                      "invoices_seen": 19
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifysubscriptions",
-                    "connection_id": "con_verifylemon",
-                    "part": "subscriptions",
-                    "status": "done",
-                    "counts": {
-                      "subscriptions_seen": 12
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  },
-                  {
-                    "id": "imp_verifylicenses",
-                    "connection_id": "con_verifylemon",
-                    "part": "licenses",
-                    "status": "done",
-                    "counts": {
-                      "licenses_seen": 640,
-                      "activations_seen": 736
-                    },
-                    "report": {
-                      "unmapped": [],
-                      "unplaced": [],
-                      "failed": []
-                    },
-                    "error": null,
-                    "started_at": "2026-01-02T10:00:00.000Z",
-                    "finished_at": "2026-01-02T10:01:00.000Z"
-                  }
-                ]
+                "runs": []
               }
             }
           ]
@@ -898,16 +863,108 @@
           "wait": "role=dialog >> role=alert >> text=\"Something went wrong. Try again.\""
         },
         {
+          "respond": "**/app/ops/imports.status",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "runs": [
+                  {
+                    "id": "imp_verifyfiles",
+                    "connection_id": "con_verifylemon",
+                    "part": "files",
+                    "status": "done",
+                    "counts": {
+                      "files_imported": 6,
+                      "files_unplaced": 1
+                    },
+                    "report": null,
+                    "error": null,
+                    "started_at": "2026-01-02T10:00:00.000Z",
+                    "finished_at": "2026-01-02T10:01:00.000Z"
+                  }
+                ],
+                "phases": [
+                  {
+                    "part": "catalog",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "files",
+                    "status": "done",
+                    "run": {
+                      "id": "imp_verifyfiles",
+                      "connection_id": "con_verifylemon",
+                      "part": "files",
+                      "status": "done",
+                      "counts": {
+                        "files_imported": 6,
+                        "files_unplaced": 1
+                      },
+                      "report": {
+                        "unmapped": [],
+                        "unplaced": [],
+                        "failed": []
+                      },
+                      "error": null,
+                      "started_at": "2026-01-02T10:00:00.000Z",
+                      "finished_at": "2026-01-02T10:01:00.000Z"
+                    },
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "customers",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "payments",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "subscriptions",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  },
+                  {
+                    "part": "licenses",
+                    "status": "done",
+                    "run": null,
+                    "last_progress_at": null,
+                    "failure": null
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
           "click": "role=dialog >> role=button[name=\"Continue import\"s]"
         },
         {
           "hidden": "role=dialog >> role=alert"
+        },
+        {
+          "wait": "role=dialog >> text=\"Import finished. 1 file was skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
         }
       ],
       "proof": [
         "role=dialog >> [role=progressbar][aria-valuenow=\"6\"]",
-        "role=dialog >> role=status >> text=/^Imported /",
-        "role=dialog >> role=button[name=\"Import again\"s]"
+        "role=dialog >> text=\"Import finished. 1 file was skipped.\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -950,7 +1007,7 @@
           "wait": "role=dialog >> text=\"Start with a dry run. It reads the store and changes nothing.\""
         },
         {
-          "hidden": "role=dialog >> role=button[name=\"Set legacy\"s]"
+          "hidden": "role=dialog >> role=button[name=\"Switch to legacy\"s]"
         }
       ],
       "proof": [
@@ -965,6 +1022,92 @@
       ],
       "role": "owner",
       "writes": true
+    },
+    {
+      "id": "imports-lemon-skipped-files",
+      "title": "Show a completed import with no Files run",
+      "path": "/settings/imports?id=con_verifyomittedfiles",
+      "route": "/settings/imports",
+      "url": "^/settings/imports\\?id=con_verifyomittedfiles$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Import finished. Files were skipped.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Continue import\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"Import finished. Files were skipped.\"",
+        "role=dialog >> dl >> div:has(> dt:text-is(\"Files\")) >> text=\"Skipped\"",
+        "role=dialog >> dl >> div:has(> dt:text-is(\"Files\")) >> text=\"No result\"",
+        "role=dialog >> [role=progressbar][aria-valuenow=\"5\"][aria-valuemax=\"5\"]",
+        "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-support",
+      "title": "Show the deadline to support without a legacy write control",
+      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "role": "support",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+        },
+        {
+          "hidden": "role=dialog >> role=button[name=\"Switch to legacy\"s]"
+        }
+      ],
+      "proof": "role=dialog >> role=heading[name=\"Switch this connection to legacy mode\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-owner",
+      "title": "Show the owner action to switch to legacy",
+      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "route": "/settings/connections",
+      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "role": "owner",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"This connection is active. It needs to be switched to legacy mode by Mar 31, 2027.\""
+        }
+      ],
+      "proof": [
+        "role=dialog >> role=heading[name=\"Switch this connection to legacy mode\"s]",
+        "role=dialog >> button:enabled:has-text(\"Switch to legacy\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connections.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/**",
+        "packages/core/src/ops/imports.ts",
+        "packages/core/src/providers/lemonsqueezy/**"
+      ]
+    },
+    {
+      "id": "imports-lemon-legacy-overview",
+      "title": "Link an active Lemon Squeezy connection from Needs attention",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "proof": "li:has-text(\"Lemon Squeezy · Test · Verification Workshop needs to be switched to legacy mode by Mar 31, 2027.\") >> role=link[name=\"Open connection\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/overview/attention.tsx",
+        "apps/web/src/dashboard/screens/overview/index.tsx",
+        "apps/web/src/dashboard/screens/settings/imports/lemon-connection.tsx"
+      ]
     },
     {
       "id": "imports-edd-table",
@@ -1364,7 +1507,11 @@
         },
         {
           "files": "role=dialog >> input[type=file]",
-          "value": [{ "fixture": "edd-envelope" }]
+          "value": [
+            {
+              "fixture": "edd-envelope"
+            }
+          ]
         },
         {
           "click": "role=dialog >> role=button[name=\"Upload\"s]"
@@ -1676,7 +1823,10 @@
       "route": "/licenses",
       "url": "^/licenses$",
       "proof": "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
-      "fitViewport": { "width": 320, "selector": ".ok-table" },
+      "fitViewport": {
+        "width": 320,
+        "selector": ".ok-table"
+      },
       "code": [
         ".claude/skills/verify-ownkey/features.json",
         ".claude/skills/verify-ownkey/verify.mjs",
@@ -3716,7 +3866,9 @@
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=releases$",
       "steps": [
-        { "click": "role=dialog >> role=button[name=\"2.0.0\"s]" },
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
         {
           "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Remove file…\"s] >> nth=0"
         },
@@ -3728,7 +3880,10 @@
         "role=alertdialog >> role=button[name=\"Cancel\"s]",
         "role=alertdialog >> role=button[name=\"Remove file\"s]"
       ],
-      "fitViewport": { "width": 320, "selector": "[role=alertdialog]" },
+      "fitViewport": {
+        "width": 320,
+        "selector": "[role=alertdialog]"
+      },
       "code": [
         "apps/web/src/dashboard/screens/products/releases.tsx",
         "packages/core/src/ops/releases.ts",
@@ -3744,12 +3899,18 @@
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=releases$",
       "steps": [
-        { "click": "role=dialog >> role=button[name=\"2.0.0\"s]" },
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
         {
           "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Remove file…\"s] >> nth=0"
         },
-        { "click": "role=alertdialog >> role=button[name=\"Cancel\"s]" },
-        { "hidden": "role=alertdialog" }
+        {
+          "click": "role=alertdialog >> role=button[name=\"Cancel\"s]"
+        },
+        {
+          "hidden": "role=alertdialog"
+        }
       ],
       "proof": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Copy 1-hour link\"s] >> nth=0",
       "code": [
