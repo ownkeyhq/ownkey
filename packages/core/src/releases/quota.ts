@@ -131,10 +131,11 @@ export async function reserveStorage(
   const expiresAt = new Date(+ctx.now() + lifetime).toISOString();
   const size = reservations.reduce((sum, reservation) => sum + reservation.size, 0);
   const largest = reservations.reduce((max, reservation) => Math.max(max, reservation.size), 0);
-  const [insert, snapshot] = await ctx.d1.batch<Quota>([
-    statement(
-      ctx.d1,
-      sql`
+  const [insert, snapshot] = await ctx.d1
+    .batch<Quota>([
+      statement(
+        ctx.d1,
+        sql`
       ${usageQuery(sellerId)}
       INSERT INTO storage_reservations (id, seller_id, product_id, r2_key, size, expires_at${directUpload === undefined ? sql`` : sql`, direct_upload`})
       SELECT json_extract(file.value, '$.id'), ${sellerId}, json_extract(file.value, '$.productId'),
@@ -151,9 +152,18 @@ export async function reserveStorage(
         )`
         }
     `,
-    ),
-    statement(ctx.d1, sql`${usageQuery(sellerId)} SELECT * FROM quota`),
-  ]);
+      ),
+      statement(ctx.d1, sql`${usageQuery(sellerId)} SELECT * FROM quota`),
+    ])
+    .catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        error.message.includes("release file reservation blocked by removal")
+      ) {
+        throw new Refusal("conflict", "Finish pending removal or use a new upload request ID", 409);
+      }
+      throw error;
+    });
   if (!insert || !snapshot) throw new Error("Storage reservation batch is incomplete");
   if (insert.meta.changes === reservations.length) return "reserved";
   const quota = snapshot.results[0];

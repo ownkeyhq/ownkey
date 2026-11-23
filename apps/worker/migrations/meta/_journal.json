@@ -176,6 +176,13 @@
       "when": 1795387264825,
       "tag": "0024_spooky_shatterstar",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1795404994307,
+      "tag": "0025_regular_harpoon",
+      "breakpoints": true
     }
   ]
 }
