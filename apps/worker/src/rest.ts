@@ -11,6 +11,7 @@ import {
 } from "@ownkey/core";
 import type { Context, Hono } from "hono";
 import { type AppEnv, opContext, publicOpContext, refusal, secretKeyAuth } from "./context";
+import { diagnoseSignInExchange } from "./sign-in-diagnostics";
 import { queryInput, uploadOf } from "./upload";
 
 const maxJsonBytes = 1_000_000;
@@ -98,6 +99,8 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
     if (which === "proxy") {
       const authorize = secretKeyAuth(op.name === "licenses.eddLegacy" ? "eddLegacy" : "shared");
       app.on(op.http.method, honoPath, authorize, handle);
+    } else if (op.name === "account.createSession") {
+      app.on(op.http.method, honoPath, diagnoseSignInExchange("bearer"), handle);
     } else app.on(op.http.method, honoPath, handle);
   }
 }

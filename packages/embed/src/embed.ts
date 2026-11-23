@@ -27,6 +27,16 @@ const taken = takeCurrentFragment();
 let pendingCode = taken?.code ?? null;
 let pendingPurchase = taken?.purchase ?? null;
 
+function failedBrowserRequest(code: string, observedStatus?: number) {
+  return {
+    status: 503,
+    body: {
+      error: { code, message: "Your account did not respond. Try again." },
+      ...(observedStatus === undefined ? {} : { observed_status: observedStatus }),
+    },
+  };
+}
+
 async function browserRequest(request: BrowserRequest) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 15_000);
@@ -45,8 +55,19 @@ async function browserRequest(request: BrowserRequest) {
           body: JSON.stringify(request),
           signal: controller.signal,
         });
-        return { status: response.status, body: (await response.json()) as unknown };
+        try {
+          return { status: response.status, body: (await response.json()) as unknown };
+        } catch {
+          return failedBrowserRequest(
+            controller.signal.aborted ? "storefront_timeout" : "storefront_invalid_reply",
+            response.status,
+          );
+        }
       },
+    );
+  } catch {
+    return failedBrowserRequest(
+      controller.signal.aborted ? "storefront_timeout" : "storefront_network",
     );
   } finally {
     window.clearTimeout(timer);
@@ -157,10 +178,7 @@ class OwnkeyAccount extends HTMLElement {
       }
       reply.postMessage(response);
     } catch {
-      reply.postMessage({
-        status: 503,
-        body: { error: { message: "Your account did not respond. Try again." } },
-      });
+      reply.postMessage(failedBrowserRequest("storefront_invalid_reply"));
     } finally {
       reply.close();
     }

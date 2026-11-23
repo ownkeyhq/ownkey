@@ -116,7 +116,8 @@
         "crons": ["*/10 * * * *", "0 3 * * *"]
       },
       "analytics_engine_datasets": [
-        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_staging" }
+        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_staging" },
+        { "binding": "SIGN_IN_METRICS", "dataset": "ownkey_sign_in_staging" }
       ],
       "ratelimits": [
         {
@@ -281,7 +282,8 @@
         "crons": ["*/10 * * * *", "0 3 * * *"]
       },
       "analytics_engine_datasets": [
-        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_production" }
+        { "binding": "DELIVERY_METRICS", "dataset": "ownkey_delivery_production" },
+        { "binding": "SIGN_IN_METRICS", "dataset": "ownkey_sign_in_production" }
       ],
       "ratelimits": [
         {

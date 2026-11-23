@@ -595,13 +595,112 @@ async function verify(engine, world) {
   }
 }
 
+async function verifySignInDiagnostics(engine, world) {
+  const browser = await playwright[engine].launch();
+  try {
+    const a = await browser.newPage({ ignoreHTTPSErrors: true });
+    a.setDefaultTimeout(10_000);
+    await a.goto(`${world.shop}/account/`);
+    await account(a).getByRole("textbox", { name: "Purchase email" }).waitFor();
+    const report = (transport = "storefront") =>
+      a.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/app/account/sign-in-diagnostics" &&
+          response.request().postDataJSON()?.transport === transport,
+      );
+    const storefrontSession = `${world.shop}${route}`;
+    const mockExchange = (handle) =>
+      a.route(storefrontSession, (request) =>
+        request.request().postDataJSON()?.operation === "browserSession.exchange"
+          ? handle(request)
+          : request.continue(),
+      );
+    const emptyExchange = a.waitForResponse(
+      (response) =>
+        response.url() === storefrontSession &&
+        response.request().postDataJSON()?.operation === "browserSession.exchange",
+    );
+    const emptyReport = report();
+    await a.goto(`${world.shop}/account/#ownkey_code=`);
+    const exchange = await emptyExchange;
+    assert.equal(exchange.status(), 400);
+    const empty = await emptyReport;
+    assert.equal(empty.status(), 204);
+    assert.deepEqual(empty.request().postDataJSON(), {
+      attempt: (await exchange.json()).sign_in_attempt,
+      transport: "storefront",
+      failure: "empty_code",
+      status: 400,
+    });
+
+    await mockExchange((request) => request.abort());
+    const interruptedReport = report();
+    await a.goto(`${world.shop}/account/#ownkey_code=okc_${"0".repeat(32)}`);
+    const interrupted = await interruptedReport;
+    assert.equal(interrupted.status(), 204);
+    const { attempt, ...reportData } = interrupted.request().postDataJSON();
+    assert.match(attempt, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(reportData, {
+      transport: "storefront",
+      failure: "network",
+      status: null,
+    });
+    await account(a)
+      .getByText("Something went wrong while signing you in.", { exact: false })
+      .waitFor();
+
+    await a.unroute(storefrontSession);
+    await mockExchange((request) =>
+      request.fulfill({ status: 502, contentType: "text/html", body: "<h1>Unavailable</h1>" }),
+    );
+    const brokenReply = report();
+    await a.goto(`${world.shop}/account/#ownkey_code=okc_${"1".repeat(32)}`);
+    const broken = await brokenReply;
+    assert.equal(broken.status(), 204);
+    assert.equal(broken.request().postDataJSON().failure, "invalid_reply");
+    assert.equal(broken.request().postDataJSON().status, 502);
+
+    await a.unroute(storefrontSession);
+    const workerAttempt = "dd60147a-27cf-4ffd-9f78-ae251ca9ba0f";
+    await mockExchange((request) =>
+      request.fulfill({
+        status: 429,
+        json: { error: { code: "exchange_limited" }, sign_in_attempt: workerAttempt },
+      }),
+    );
+    await a.route("**/v1/account/sessions", (request) =>
+      request.fulfill({ status: 200, json: {} }),
+    );
+    const failedFallback = Promise.all([report(), report("bearer")]);
+    await a.goto(`${world.shop}/account/#ownkey_code=okc_${"2".repeat(32)}`);
+    const [storefront, bearer] = await failedFallback;
+    assert.equal(storefront.status(), 204);
+    assert.deepEqual(storefront.request().postDataJSON(), {
+      attempt: workerAttempt,
+      transport: "storefront",
+      failure: "http",
+      status: 429,
+    });
+    assert.equal(bearer.status(), 204);
+    assert.equal(bearer.request().postDataJSON().failure, "invalid_reply");
+    assert.equal(bearer.request().postDataJSON().status, 200);
+    process.stdout.write(
+      `${engine}: sign-in diagnostics for empty code, network, invalid responses and fallback passed\n`,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
   const world = await fixture();
-  for (const engine of process.argv.slice(2).length
-    ? process.argv.slice(2)
-    : ["chromium", "webkit"]) {
+  const args = process.argv.slice(2);
+  const diagnosticsOnly = args.includes("--diagnostics-only");
+  const engines = args.filter((arg) => arg !== "--diagnostics-only");
+  for (const engine of engines.length ? engines : ["chromium", "webkit"]) {
     await world.reset();
-    await verify(engine, world);
+    await verifySignInDiagnostics(engine, world);
+    if (!diagnosticsOnly) await verify(engine, world);
   }
 } finally {
   for (const close of cleanup.reverse()) await close();

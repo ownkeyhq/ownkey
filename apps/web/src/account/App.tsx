@@ -18,6 +18,7 @@ import { type Brand, onParentMessage, type Page } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { PurchaseView } from "./PurchaseView.tsx";
+import { reportSignInFailure } from "./sign-in-diagnostics.ts";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
 type Session =
@@ -121,6 +122,7 @@ export function App({ page }: { page: Page }) {
       const attempt = ++generation.current;
       setLogout("idle");
       setSession((current) => (current.kind === "signedIn" ? current : { kind: "exchanging" }));
+      let storefrontFailure: ApiError | null = null;
       const signIn = async (): Promise<AccountAccess> => {
         if (browserOrigin !== null) {
           try {
@@ -135,9 +137,10 @@ export function App({ page }: { page: Page }) {
             ) {
               throw error;
             }
+            storefrontFailure = error;
           }
         }
-        return { kind: "bearer", token: (await api.createSession(code)).token };
+        return { kind: "bearer", token: await api.createSession(code) };
       };
       signIn().then(
         (access) => {
@@ -147,6 +150,13 @@ export function App({ page }: { page: Page }) {
           settleIntent();
         },
         (error: unknown) => {
+          const emptyCode = code === "";
+          if (storefrontFailure !== null) {
+            void reportSignInFailure("storefront", emptyCode, storefrontFailure).catch(() => {});
+          }
+          const transport =
+            browserOrigin !== null && storefrontFailure === null ? "storefront" : "bearer";
+          void reportSignInFailure(transport, emptyCode, error).catch(() => {});
           if (attempt !== generation.current) return;
           setSession((current) =>
             current.kind === "signedIn"

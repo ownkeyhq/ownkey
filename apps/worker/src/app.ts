@@ -5,6 +5,7 @@ import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
+import { mountSignInDiagnostics } from "./sign-in-diagnostics";
 import { mountDashboardPages, mountWeb } from "./web";
 import { lemonSqueezyWebhook, paddleClassicWebhook, polarWebhook } from "./webhooks";
 import { wordpress } from "./wp";
@@ -79,6 +80,7 @@ app.post("/webhooks/paddle-classic/:connection_id", paddleClassicWebhook);
 app.post("/webhooks/polar/:connection_id", polarWebhook);
 
 mountWeb(app);
+mountSignInDiagnostics(app);
 
 mountRest(app, registry, "public");
 mountRest(app, registry, "customer");
