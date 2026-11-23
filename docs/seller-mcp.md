@@ -185,7 +185,10 @@ see seller admin tools.
 
 The [live OpenAPI contract](https://api.ownkey.dev/openapi.json) describes the REST routes and
 fields. Seller MCP omits operations that require an authenticated buyer session and the
-registered proxy's `licenses.eddLegacy`. Public buyer sign-in operations and admin operations
-for sending sign-in links or creating embed sessions remain available to their respective scopes.
+registered proxy's `licenses.eddLegacy`. Buyers stop renewal reminders through the signed
+link in their email (`reminders.stop` in REST). Public buyer sign-in operations and admin
+operations for sending sign-in links or creating embed sessions remain available to their
+respective scopes.
 EDD snapshot uploads and cutover writes use REST. The CLI also supports snapshot uploads.
-MCP can reserve an EDD job and use its ID to check status, preflight, and continue. MCP's `apiKeys_create` accepts `read` and `admin` scopes.
+MCP can reserve an EDD job and use its ID to check status, preflight, and continue. MCP's
+`apiKeys_create` accepts `read` and `admin` scopes.
