@@ -8,9 +8,9 @@ type JsonBody<O> = O extends { requestBody: { content: { "application/json": inf
   ? B
   : object;
 
-export type Input<N extends OpName> = Part<Spec[N]["parameters"]["path"]> &
-  Part<Spec[N]["parameters"]["query"]> &
-  JsonBody<Spec[N]>;
+export type Input<N extends OpName> = N extends OpName
+  ? Part<Spec[N]["parameters"]["path"]> & Part<Spec[N]["parameters"]["query"]> & JsonBody<Spec[N]>
+  : never;
 export type Output<N extends OpName> = Spec[N]["responses"][200]["content"]["application/json"];
 
 export type JsonSchema = {
@@ -174,11 +174,7 @@ export function createClient(options: Omit<ClientOptions, "key"> & { key?: strin
     return body;
   }
 
-  return {
-    call<N extends OpName>(name: N, input: Input<N>, upload?: Upload): Promise<Output<N>> {
-      return request(name, input as Record<string, unknown>, upload) as Promise<Output<N>>;
-    },
-  };
+  return { call: request as unknown as Client["call"] };
 }
 
 type Transfer = NonNullable<Output<"releases.prepareUpload">["transfer"]>;

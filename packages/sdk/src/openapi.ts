@@ -215,6 +215,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/plans/{plan}/provider-prices/{mapping}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a specific provider price mapping if its revision still matches. */
+        delete: operations["plans.removeProviderPrice"];
+        options?: never;
+        head?: never;
+        /** Correct one or both external IDs of a specific provider price mapping. */
+        patch: operations["plans.correctProviderPriceIds"];
+        trace?: never;
+    };
+    "/v1/plans/{plan}/provider-prices/{mapping}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Move a specific provider price mapping to another plan in the same brand. */
+        put: operations["plans.replaceProviderPricePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections": {
         parameters: {
             query?: never;
@@ -2471,6 +2506,7 @@ export interface operations {
                                 interval_count: number | null;
                                 external_product_id: string | null;
                                 external_price_id: string | null;
+                                revision: string;
                             }[];
                             created_at: string;
                             updated_at: string;
@@ -2575,6 +2611,7 @@ export interface operations {
                             interval_count: number | null;
                             external_product_id: string | null;
                             external_price_id: string | null;
+                            revision: string;
                         }[];
                         created_at: string;
                         updated_at: string;
@@ -2665,6 +2702,7 @@ export interface operations {
                             interval_count: number | null;
                             external_product_id: string | null;
                             external_price_id: string | null;
+                            revision: string;
                         }[];
                         created_at: string;
                         updated_at: string;
@@ -2740,6 +2778,7 @@ export interface operations {
                             interval_count: number | null;
                             external_product_id: string | null;
                             external_price_id: string | null;
+                            revision: string;
                         }[];
                         created_at: string;
                         updated_at: string;
@@ -2828,9 +2867,147 @@ export interface operations {
                             interval_count: number | null;
                             external_product_id: string | null;
                             external_price_id: string | null;
+                            revision: string;
                         }[];
                         created_at: string;
                         updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "plans.removeProviderPrice": {
+        parameters: {
+            query: {
+                revision: string;
+            };
+            header?: never;
+            path: {
+                plan: string;
+                mapping: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "plans.correctProviderPriceIds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan: string;
+                mapping: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description revision from plans.list */
+                    revision: string;
+                    external_product_id?: string;
+                    external_price_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "plans.replaceProviderPricePlan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan: string;
+                mapping: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description revision from plans.list */
+                    revision: string;
+                    /** @description destination plan id */
+                    new_plan: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: boolean;
                     };
                 };
             };

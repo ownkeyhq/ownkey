@@ -1,6 +1,8 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { planGrants, plans, products, providerPrices } from "../db/schema";
+import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
@@ -12,6 +14,7 @@ import {
   findPlan,
   findProduct,
   id,
+  isUniqueViolation,
   money,
   nowIso,
   ref,
@@ -34,7 +37,21 @@ const providerPriceOut = z.object({
   interval_count: z.int().nullable(),
   external_product_id: z.string().nullable(),
   external_price_id: z.string().nullable(),
+  revision: z.string(),
 });
+
+const mappingInput = {
+  plan: id("current plan"),
+  mapping: id("provider price mapping"),
+  revision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .describe("revision from plans.list"),
+};
+
+const mappingPath = "/v1/plans/{plan}/provider-prices/{mapping}";
+const providerId = z.string().min(1).max(120);
+const correctedProviderId = z.string().trim().min(1).max(120);
 
 const planOut = z.object({
   id: z.string(),
@@ -74,7 +91,11 @@ const fields = {
 type PlanRow = typeof plans.$inferSelect;
 type PriceRow = typeof providerPrices.$inferSelect;
 
-function toPlan(row: PlanRow, grants: string[], prices: PriceRow[]): z.input<typeof planOut> {
+async function toPlan(
+  row: PlanRow,
+  grants: string[],
+  prices: PriceRow[],
+): Promise<z.input<typeof planOut>> {
   return {
     id: row.id,
     product_id: row.productId,
@@ -91,17 +112,20 @@ function toPlan(row: PlanRow, grants: string[], prices: PriceRow[]): z.input<typ
     renewal_amount: row.renewalAmount,
     currency: row.currency,
     grants,
-    provider_prices: prices.map((p) => ({
-      id: p.id,
-      connection_id: p.connectionId,
-      kind: p.kind,
-      amount: p.amount,
-      currency: p.currency,
-      interval: p.interval,
-      interval_count: p.intervalCount,
-      external_product_id: p.externalProductId,
-      external_price_id: p.externalPriceId,
-    })),
+    provider_prices: await Promise.all(
+      prices.map(async (p) => ({
+        id: p.id,
+        connection_id: p.connectionId,
+        kind: p.kind,
+        amount: p.amount,
+        currency: p.currency,
+        interval: p.interval,
+        interval_count: p.intervalCount,
+        external_product_id: p.externalProductId,
+        external_price_id: p.externalPriceId,
+        revision: await priceRevision(p),
+      })),
+    ),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -131,11 +155,13 @@ async function loadPlans(ctx: OpContext, rows: PlanRow[]) {
         .orderBy(asc(providerPrices.id))),
     );
   }
-  return rows.map((row) =>
-    toPlan(
-      row,
-      grants.filter((g) => g.planId === row.id).map((g) => g.productId),
-      prices.filter((p) => p.planId === row.id),
+  return Promise.all(
+    rows.map((row) =>
+      toPlan(
+        row,
+        grants.filter((g) => g.planId === row.id).map((g) => g.productId),
+        prices.filter((p) => p.planId === row.id),
+      ),
     ),
   );
 }
@@ -143,6 +169,166 @@ async function loadPlans(ctx: OpContext, rows: PlanRow[]) {
 async function loadPlan(ctx: OpContext, planId: string) {
   const [plan] = await loadPlans(ctx, [await findPlan(ctx, planId)]);
   return plan as z.input<typeof planOut>;
+}
+
+async function checkMappingBrand(ctx: OpContext, plan: PlanRow, brandId: string) {
+  const [product] = await ctx.db
+    .select({ brandId: products.brandId })
+    .from(products)
+    .where(and(eq(products.id, plan.productId), eq(products.sellerId, ctx.auth.sellerId)));
+  if (product?.brandId !== brandId) {
+    throw new Refusal("conflict", "The connection belongs to another brand", 409);
+  }
+}
+
+async function findMapping(ctx: OpContext, mapping: string) {
+  const [row] = await ctx.db
+    .select()
+    .from(providerPrices)
+    .where(and(eq(providerPrices.id, mapping), eq(providerPrices.sellerId, ctx.auth.sellerId)));
+  return row;
+}
+
+const mappingRevisionFields = [
+  "id",
+  "sellerId",
+  "connectionId",
+  "kind",
+  "planId",
+  "externalProductId",
+  "externalPriceId",
+  "amount",
+  "currency",
+  "interval",
+  "intervalCount",
+  "updatedAt",
+] as const;
+
+function priceRevision(row: PriceRow) {
+  return sha256Hex(JSON.stringify(mappingRevisionFields.map((field) => row[field])));
+}
+
+function sameMapping(row: PriceRow) {
+  return and(
+    ...mappingRevisionFields.map((field) => sql`${providerPrices[field]} IS ${row[field]}`),
+  );
+}
+
+function mappingChanged() {
+  return new Refusal("mapping_changed", "The mapping changed. Refresh and try again.", 409);
+}
+
+async function requireMappingRevision(row: PriceRow, input: { plan: string; revision: string }) {
+  if (row.planId !== input.plan || (await priceRevision(row)) !== input.revision) {
+    throw mappingChanged();
+  }
+}
+
+async function changeMapping(
+  ctx: OpContext,
+  input: { plan: string; mapping: string; revision: string },
+  change:
+    | { planId: string }
+    | { externalProductId: string | undefined; externalPriceId: string | undefined },
+) {
+  const row = await findMapping(ctx, input.mapping);
+  if (!row) throw new Refusal("not_found", "No provider price mapping", 404);
+  const plan = await findPlan(ctx, input.plan);
+  const connection = await findPaymentConnection(ctx, row.connectionId);
+  await checkMappingBrand(ctx, plan, connection.brandId);
+
+  const planId = "planId" in change ? change.planId : input.plan;
+  const productId =
+    "planId" in change
+      ? row.externalProductId
+      : (change.externalProductId ?? row.externalProductId);
+  const priceId =
+    "planId" in change ? row.externalPriceId : (change.externalPriceId ?? row.externalPriceId);
+  if (planId !== plan.id) {
+    await checkMappingBrand(ctx, await findPlan(ctx, planId), connection.brandId);
+  }
+  const alreadyApplied = (current: PriceRow) =>
+    current.planId === planId &&
+    current.externalProductId === productId &&
+    current.externalPriceId === priceId;
+  if (alreadyApplied(row)) return { updated: false };
+  await requireMappingRevision(row, input);
+
+  const otherPrice = alias(providerPrices, "other_price");
+  const moving = planId !== row.planId;
+  const polarConflict =
+    connection.provider === "polar" &&
+    row.kind === "new" &&
+    (moving || (productId !== null && productId !== row.externalProductId))
+      ? ctx.db
+          .select({ id: otherPrice.id })
+          .from(otherPrice)
+          .where(
+            and(
+              eq(otherPrice.sellerId, row.sellerId),
+              eq(otherPrice.connectionId, row.connectionId),
+              eq(otherPrice.kind, "new"),
+              ne(otherPrice.id, row.id),
+              or(
+                moving ? eq(otherPrice.planId, planId) : undefined,
+                productId === null
+                  ? undefined
+                  : and(eq(otherPrice.externalProductId, productId), ne(otherPrice.planId, planId)),
+              ),
+            ),
+          )
+      : undefined;
+  try {
+    const [updated] = await ctx.db
+      .update(providerPrices)
+      .set({
+        ...change,
+        updatedAt: new Date(
+          Math.max(ctx.now().getTime(), Date.parse(row.updatedAt) + 1),
+        ).toISOString(),
+      })
+      .where(and(sameMapping(row), polarConflict ? notExists(polarConflict) : undefined))
+      .returning({ id: providerPrices.id });
+    if (updated) return { updated: true };
+  } catch (error) {
+    if (!isUniqueViolation(error) || priceId === null) throw error;
+    const [other] = await ctx.db
+      .select({ planName: plans.name })
+      .from(providerPrices)
+      .innerJoin(plans, and(eq(plans.id, providerPrices.planId), eq(plans.sellerId, row.sellerId)))
+      .where(
+        and(
+          eq(providerPrices.sellerId, row.sellerId),
+          eq(providerPrices.connectionId, row.connectionId),
+          eq(providerPrices.kind, row.kind),
+          eq(providerPrices.externalPriceId, priceId),
+          ne(providerPrices.id, row.id),
+        ),
+      );
+    if (!other) throw mappingChanged();
+    throw new Refusal(
+      "duplicate_price_id",
+      `This price ID is already mapped to ${other.planName}.`,
+      409,
+    );
+  }
+  const current = await findMapping(ctx, input.mapping);
+  if (current && alreadyApplied(current)) return { updated: false };
+  if (current && polarConflict && (await priceRevision(current)) === input.revision) {
+    if (moving) {
+      throw new Refusal(
+        "ambiguous_plan_mapping",
+        "This change would leave a Polar plan or product with more than one mapping.",
+        409,
+      );
+    }
+    throw new Refusal(
+      "duplicate_product_id",
+      "This Polar product is already mapped to another plan.",
+      409,
+    );
+  }
+  throw mappingChanged();
 }
 
 function checkPrices(
@@ -326,21 +512,15 @@ export const planOps = [
       currency,
       interval: interval.nullable().default(null),
       interval_count: z.int().min(1).max(36).nullable().default(null),
-      external_product_id: z.string().min(1).max(120).nullable().default(null),
-      external_price_id: z.string().min(1).max(120).nullable().default(null),
+      external_product_id: providerId.nullable().default(null),
+      external_price_id: providerId.nullable().default(null),
     }),
     output: planOut,
     http: { method: "POST", path: "/v1/plans/{plan}/provider-prices" },
     handler: async (ctx, input) => {
       const plan = await findPlan(ctx, input.plan);
       const connection = await findPaymentConnection(ctx, input.connection_id);
-      const [product] = await ctx.db
-        .select({ brandId: products.brandId })
-        .from(products)
-        .where(eq(products.id, plan.productId));
-      if (product?.brandId !== connection.brandId) {
-        throw new Refusal("conflict", "The connection belongs to another brand", 409);
-      }
+      await checkMappingBrand(ctx, plan, connection.brandId);
       const values = {
         planId: plan.id,
         amount: input.amount,
@@ -371,6 +551,59 @@ export const planOps = [
         "This provider price is mapped already",
       );
       return loadPlan(ctx, plan.id);
+    },
+  }),
+  defineOp({
+    name: "plans.correctProviderPriceIds",
+    summary: "Correct one or both external IDs of a specific provider price mapping.",
+    scope: "admin",
+    input: z
+      .object({
+        ...mappingInput,
+        external_product_id: correctedProviderId.optional(),
+        external_price_id: correctedProviderId.optional(),
+      })
+      .refine(
+        (input) => input.external_product_id !== undefined || input.external_price_id !== undefined,
+        { message: "Give a product ID, a price ID, or both" },
+      ),
+    output: z.object({ updated: z.boolean() }),
+    http: { method: "PATCH", path: mappingPath },
+    handler: (ctx, input) =>
+      changeMapping(ctx, input, {
+        externalProductId: input.external_product_id,
+        externalPriceId: input.external_price_id,
+      }),
+  }),
+  defineOp({
+    name: "plans.replaceProviderPricePlan",
+    summary: "Move a specific provider price mapping to another plan in the same brand.",
+    scope: "admin",
+    input: z.object({ ...mappingInput, new_plan: id("destination plan") }),
+    output: z.object({ updated: z.boolean() }),
+    http: { method: "PUT", path: `${mappingPath}/plan` },
+    handler: (ctx, input) => changeMapping(ctx, input, { planId: input.new_plan }),
+  }),
+  defineOp({
+    name: "plans.removeProviderPrice",
+    summary: "Remove a specific provider price mapping if its revision still matches.",
+    scope: "admin",
+    input: z.object(mappingInput),
+    output: z.object({ removed: z.boolean() }),
+    http: { method: "DELETE", path: mappingPath },
+    handler: async (ctx, input) => {
+      const plan = await findPlan(ctx, input.plan);
+      const row = await findMapping(ctx, input.mapping);
+      if (!row) return { removed: false };
+      const connection = await findPaymentConnection(ctx, row.connectionId);
+      await checkMappingBrand(ctx, plan, connection.brandId);
+      await requireMappingRevision(row, input);
+      const [removed] = await ctx.db
+        .delete(providerPrices)
+        .where(sameMapping(row))
+        .returning({ id: providerPrices.id });
+      if (!removed && (await findMapping(ctx, input.mapping))) throw mappingChanged();
+      return { removed: Boolean(removed) };
     },
   }),
 ];

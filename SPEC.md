@@ -296,7 +296,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 |---|---|
 | brands | list, get, create, update, set checkout connection |
 | products | list, get, create, update |
-| plans | list, create, update, set granted products, map provider price |
+| plans | list, create, update, set granted products, map provider price, correct its external IDs, replace its plan, remove its mapping |
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, remove an obsolete asset with confirmation, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
 | imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |

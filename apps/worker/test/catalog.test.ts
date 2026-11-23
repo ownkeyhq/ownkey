@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { api, createFixtureConnection, type Seller, seedSeller } from "./helpers";
+import { api, createFixtureConnection, type Seller, seedCatalog, seedSeller } from "./helpers";
 
 let seller: Seller;
 beforeAll(async () => {
@@ -252,6 +252,353 @@ describe("products and plans", () => {
     });
     expect(twice.body.provider_prices).toHaveLength(1);
     expect(twice.body.provider_prices[0].amount).toBe(9900);
+  });
+});
+
+describe("provider price corrections", () => {
+  async function fixture(suffix: string) {
+    const { brand, product, plan } = await seedCatalog(seller, suffix);
+    const target = await api(seller.admin, "POST", "/v1/plans", {
+      product: product.id,
+      name: "Agency",
+      activation_limit: 10,
+      interval: "year",
+    });
+    const connection = await createFixtureConnection(seller.admin, {
+      brand: brand.id,
+      provider: "polar",
+      mode: "sandbox",
+      api_key: "synthetic-provider-key",
+      store_id: crypto.randomUUID(),
+    });
+    expect(connection.status, connection.text).toBe(200);
+    const map = async (
+      planId: string,
+      externalPrice: string | null,
+      externalProduct: string | null,
+      kind: "new" | "renewal" = "new",
+    ) => {
+      const response = await api(seller.admin, "POST", `/v1/plans/${planId}/provider-prices`, {
+        connection_id: connection.body.id,
+        kind,
+        amount: 4700,
+        currency: "EUR",
+        interval: "month",
+        interval_count: 2,
+        external_product_id: externalProduct,
+        external_price_id: externalPrice,
+      });
+      expect(response.status).toBe(200);
+      return response.body.provider_prices.find(
+        (price: { external_price_id: string | null }) => price.external_price_id === externalPrice,
+      );
+    };
+    const mapping = await map(plan.id, "fixture-original-price", null);
+    const path = `/v1/plans/${plan.id}/provider-prices/${mapping.id}`;
+    return { product, plan, target: target.body, mapping, path, map };
+  }
+
+  it("corrects one ID while preserving a missing ID on a legacy mapping", async () => {
+    const { plan, target, mapping, path, map } = await fixture("-mapping-partial");
+    const noPrice = await map(target.id, null, "fixture-product-before");
+    const partial = { revision: mapping.revision, external_price_id: "fixture-corrected-price" };
+    expect(await api(seller.admin, "PATCH", path, { revision: mapping.revision })).toMatchObject({
+      status: 400,
+    });
+    expect(await api(seller.admin, "PATCH", path, partial)).toMatchObject({
+      status: 200,
+      body: { updated: true },
+    });
+    expect(await api(seller.admin, "PATCH", path, partial)).toMatchObject({
+      status: 200,
+      body: { updated: false },
+    });
+    expect(
+      await api(seller.admin, "PATCH", `/v1/plans/${target.id}/provider-prices/${noPrice.id}`, {
+        revision: noPrice.revision,
+        external_product_id: "fixture-corrected-product",
+      }),
+    ).toMatchObject({ status: 200, body: { updated: true } });
+    const rows = await env.DB.prepare(
+      "SELECT plan_id, external_product_id, external_price_id FROM provider_prices WHERE id IN (?, ?) ORDER BY external_price_id",
+    )
+      .bind(mapping.id, noPrice.id)
+      .all();
+    expect(rows.results).toEqual([
+      {
+        plan_id: target.id,
+        external_product_id: "fixture-corrected-product",
+        external_price_id: null,
+      },
+      { plan_id: plan.id, external_product_id: null, external_price_id: "fixture-corrected-price" },
+    ]);
+  });
+
+  it("corrects only the IDs, moves the mapping, and removes it without changing issued licenses", async () => {
+    const { product, plan, target, mapping, path, map } = await fixture("-mapping");
+    const other = await map(target.id, "fixture-unrelated", "fixture-other-product", "renewal");
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO customers (id, seller_id, email) VALUES ('cus_price_fixture', ?, 'buyer@example.test')",
+      ).bind(seller.sellerId),
+      env.DB.prepare(
+        `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
+          locked_renewal_amount, locked_renewal_currency, source)
+         VALUES ('lic_price_fixture', ?, 'FIXTURE-MAPPING', 'FIXTURE-MAPPING', ?, ?, 'cus_price_fixture', 7500, 'USD', 'manual')`,
+      ).bind(seller.sellerId, product.id, plan.id),
+    ]);
+    const visiblePrices = async () =>
+      (await api(seller.read, "GET", `/v1/plans?product=${product.id}`)).body.plans;
+    const corrections = {
+      revision: mapping.revision,
+      external_product_id: `fixture-${"x".repeat(112)}`,
+      external_price_id: "fixture-new-price",
+    };
+    expect(await api(seller.admin, "PATCH", path, {})).toMatchObject({ status: 400 });
+    expect(
+      await api(seller.admin, "PATCH", path, { ...corrections, external_price_id: " " }),
+    ).toMatchObject({ status: 400 });
+    expect(await api(seller.admin, "PATCH", path, corrections)).toMatchObject({
+      status: 200,
+      body: { updated: true },
+    });
+    expect(await api(seller.admin, "PATCH", path, corrections)).toMatchObject({
+      status: 200,
+      body: { updated: false },
+    });
+    const [corrected] = (await visiblePrices()).find(
+      (row: { id: string }) => row.id === plan.id,
+    ).provider_prices;
+    expect(corrected).toEqual({
+      ...mapping,
+      external_product_id: corrections.external_product_id,
+      external_price_id: corrections.external_price_id,
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(corrected.revision).not.toBe(mapping.revision);
+    const move = { revision: corrected.revision, new_plan: target.id };
+    expect(await api(seller.admin, "PUT", `${path}/plan`, move)).toMatchObject({
+      status: 200,
+      body: { updated: true },
+    });
+    expect(await api(seller.admin, "PUT", `${path}/plan`, move)).toMatchObject({
+      status: 200,
+      body: { updated: false },
+    });
+    const afterMove = await visiblePrices();
+    expect(afterMove).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: plan.id, provider_prices: [] }),
+        expect.objectContaining({
+          id: target.id,
+          provider_prices: expect.arrayContaining([
+            other,
+            { ...corrected, revision: expect.stringMatching(/^[a-f0-9]{64}$/) },
+          ]),
+        }),
+      ]),
+    );
+    const moved = afterMove
+      .find((row: { id: string }) => row.id === target.id)
+      .provider_prices.find((price: { id: string }) => price.id === mapping.id);
+    const remove = `/v1/plans/${target.id}/provider-prices/${mapping.id}?revision=${moved.revision}`;
+    expect(
+      await api(seller.admin, "DELETE", `${path}?revision=${corrected.revision}`),
+    ).toMatchObject({ status: 409, body: { error: { code: "mapping_changed" } } });
+    expect(await api(seller.admin, "DELETE", remove)).toMatchObject({
+      status: 200,
+      body: { removed: true },
+    });
+    expect(await api(seller.admin, "DELETE", remove)).toMatchObject({
+      status: 200,
+      body: { removed: false },
+    });
+    expect(
+      (await visiblePrices()).find((row: { id: string }) => row.id === target.id).provider_prices,
+    ).toEqual([other]);
+    expect(
+      await env.DB.prepare(
+        "SELECT plan_id, locked_renewal_amount, locked_renewal_currency FROM licenses WHERE id = 'lic_price_fixture'",
+      ).first(),
+    ).toEqual({
+      plan_id: plan.id,
+      locked_renewal_amount: 7500,
+      locked_renewal_currency: "USD",
+    });
+  });
+
+  it("refuses duplicate prices and ambiguous Polar products without changing either row", async () => {
+    const { target, mapping, path, map } = await fixture("-mapping-duplicate");
+    const other = await map(target.id, "fixture-duplicate", "fixture-polar-product");
+    const correct = (product: string, price: string) =>
+      api(seller.admin, "PATCH", path, {
+        revision: mapping.revision,
+        external_product_id: product,
+        external_price_id: price,
+      });
+    expect(await correct("fixture-product", other.external_price_id)).toMatchObject({
+      status: 409,
+      body: {
+        error: {
+          code: "duplicate_price_id",
+          message: "This price ID is already mapped to Agency.",
+        },
+      },
+    });
+    expect(await correct(other.external_product_id, "fixture-unused")).toMatchObject({
+      status: 409,
+      body: { error: { code: "duplicate_product_id" } },
+    });
+    expect(
+      await api(seller.admin, "PUT", `${path}/plan`, {
+        revision: mapping.revision,
+        new_plan: target.id,
+      }),
+    ).toMatchObject({
+      status: 409,
+      body: { error: { code: "ambiguous_plan_mapping" } },
+    });
+    expect(
+      await env.DB.prepare(
+        "SELECT id, external_product_id, external_price_id FROM provider_prices WHERE id IN (?, ?) ORDER BY external_price_id",
+      )
+        .bind(mapping.id, other.id)
+        .all(),
+    ).toMatchObject({
+      results: [
+        {
+          id: other.id,
+          external_product_id: "fixture-polar-product",
+          external_price_id: "fixture-duplicate",
+        },
+        { id: mapping.id, external_product_id: null, external_price_id: "fixture-original-price" },
+      ],
+    });
+    expect(await correct("fixture-product", "fixture-unused")).toMatchObject({
+      status: 200,
+      body: { updated: true },
+    });
+  });
+
+  it("refuses read keys and plans outside the owning seller and brand", async () => {
+    const { plan, target, mapping, path } = await fixture("-mapping-scope");
+    const outsider = await seedSeller("Other synthetic seller");
+    const foreign = await seedCatalog(outsider, "-foreign");
+    const otherBrand = await seedCatalog(seller, "-other-brand");
+    const change = {
+      revision: mapping.revision,
+      external_product_id: "fixture-product",
+      external_price_id: "fixture-price",
+    };
+    const responses = await Promise.all([
+      api(seller.read, "PATCH", path, change),
+      api(outsider.admin, "PATCH", path, change),
+      api(outsider.admin, "PUT", `${path}/plan`, {
+        revision: mapping.revision,
+        new_plan: foreign.plan.id,
+      }),
+      api(seller.admin, "PUT", `${path}/plan`, {
+        revision: mapping.revision,
+        new_plan: foreign.plan.id,
+      }),
+      api(seller.admin, "PUT", `${path}/plan`, {
+        revision: mapping.revision,
+        new_plan: otherBrand.plan.id,
+      }),
+      api(seller.admin, "PATCH", `/v1/plans/${target.id}/provider-prices/${mapping.id}`, change),
+      api(seller.read, "DELETE", `${path}?revision=${mapping.revision}`),
+      api(outsider.admin, "DELETE", `${path}?revision=${mapping.revision}`),
+    ]);
+    expect(responses.map(({ status }) => status)).toEqual([403, 404, 404, 404, 409, 409, 403, 404]);
+    expect(
+      await api(
+        outsider.admin,
+        "DELETE",
+        `/v1/plans/${foreign.plan.id}/provider-prices/${mapping.id}?revision=${mapping.revision}`,
+      ),
+    ).toMatchObject({ status: 200, body: { removed: false } });
+    expect(
+      await env.DB.prepare(
+        "SELECT plan_id, external_product_id, external_price_id FROM provider_prices WHERE id = ?",
+      )
+        .bind(mapping.id)
+        .first(),
+    ).toEqual({
+      plan_id: plan.id,
+      external_product_id: null,
+      external_price_id: "fixture-original-price",
+    });
+  });
+
+  it("lets only one of two concurrent corrections use the same revision", async () => {
+    const { path, mapping } = await fixture("-mapping-race");
+    const request = (price: string) =>
+      api(seller.admin, "PATCH", path, {
+        revision: mapping.revision,
+        external_product_id: "fixture-product",
+        external_price_id: price,
+      });
+    const ids = ["fixture-race-a", "fixture-race-b"];
+    const results = await Promise.all(ids.map(request));
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const winner = results.findIndex(({ status }) => status === 200);
+    expect(await request(ids[winner] as string)).toMatchObject({
+      status: 200,
+      body: { updated: false },
+    });
+    expect(
+      await env.DB.prepare("SELECT external_price_id FROM provider_prices WHERE id = ?")
+        .bind(mapping.id)
+        .first(),
+    ).toEqual({ external_price_id: ids[winner] });
+  });
+
+  it("keeps the first write for every pair of requests from the same mapping revision", async () => {
+    const { plan, target, map } = await fixture("-mapping-replays");
+    const actions = ["correct-a", "correct-b", "replace", "remove"] as const;
+    type Action = (typeof actions)[number];
+    for (const first of actions) {
+      for (const second of actions) {
+        const original = `fixture-${first}-${second}`;
+        const row = await map(plan.id, original, null);
+        const path = `/v1/plans/${plan.id}/provider-prices/${row.id}`;
+        const revision = row.revision;
+        const perform = (action: Action) => {
+          switch (action) {
+            case "replace":
+              return api(seller.admin, "PUT", `${path}/plan`, { revision, new_plan: target.id });
+            case "remove":
+              return api(seller.admin, "DELETE", `${path}?revision=${revision}`);
+            default:
+              return api(seller.admin, "PATCH", path, { revision, external_price_id: action });
+          }
+        };
+        const expected =
+          first === "remove"
+            ? null
+            : {
+                plan_id: first === "replace" ? target.id : plan.id,
+                external_price_id: first === "replace" ? original : first,
+              };
+        const read = env.DB.prepare(
+          "SELECT plan_id, external_price_id FROM provider_prices WHERE id = ?",
+        ).bind(row.id);
+        const trace = `${first}, then ${second}`;
+        expect((await perform(first)).status, trace).toBe(200);
+        expect(await read.first(), trace).toEqual(expected);
+        const replay = await perform(second);
+        if (first === second) {
+          expect(replay, trace).toMatchObject({
+            status: 200,
+            body: first === "remove" ? { removed: false } : { updated: false },
+          });
+        } else {
+          expect(replay.status, trace).toBe(first === "remove" ? 404 : 409);
+        }
+        expect(await read.first(), trace).toEqual(expected);
+        await env.DB.prepare("DELETE FROM provider_prices WHERE id = ?").bind(row.id).run();
+      }
+    }
   });
 });
 
