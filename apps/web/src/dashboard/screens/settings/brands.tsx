@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
 import type { Output } from "../../api.ts";
+import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
   Button,
   Drawer,
@@ -29,6 +30,7 @@ import {
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PriceWarning } from "../price-warning.tsx";
 import { BrandForm, ColorSwatch, type EditableBrandField } from "./brand-form.tsx";
+import { BrandLogoField } from "./brand-logo-field.tsx";
 
 type Brand = Output<"brands.list">["brands"][number];
 const none = "none";
@@ -87,7 +89,10 @@ export function Brands() {
             key: item.id,
             onOpen: () => open(item.id),
             cells: [
-              <Truncate key="name">{item.name}</Truncate>,
+              <span key="name" className="flex min-w-0 items-center gap-2">
+                <BrandLogoTile brand={item} />
+                <Truncate>{item.name}</Truncate>
+              </span>,
               <Truncate key="domain">{item.domain ?? "—"}</Truncate>,
               item.checkout_connection_id ? (
                 <ConnectionName key="checkout" connection={byId.get(item.checkout_connection_id)} />
@@ -172,11 +177,7 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
                 <span className="whitespace-pre-line">{brand.embed_origins.join("\n")}</span>
               ) : null,
             ),
-            row(
-              "Logo",
-              "logo_url",
-              brand.logo_url && <BrandLogo key={brand.logo_url} url={brand.logo_url} />,
-            ),
+            { label: "Logo", value: <BrandLogoField brand={brand} /> },
             row(
               "Primary color",
               "primary",
@@ -195,7 +196,11 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
       <Section title="Email">
         <Rows
           items={[
-            row("Sender name", "from_name", brand.from_name),
+            row(
+              "Sender name",
+              "from_name",
+              brand.from_name ?? <span className="text-muted">{brand.name} (brand name)</span>,
+            ),
             row("Reply-to address", "from_email", brand.from_email),
           ]}
         />
@@ -209,29 +214,6 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
         />
       </Section>
     </>
-  );
-}
-
-function BrandLogo({ url }: { url: string }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-block underline underline-offset-3"
-    >
-      {failed ? (
-        "Open logo"
-      ) : (
-        <img
-          src={url}
-          alt="Open logo"
-          className="max-h-10 max-w-full object-contain"
-          onError={() => setFailed(true)}
-        />
-      )}
-    </a>
   );
 }
 

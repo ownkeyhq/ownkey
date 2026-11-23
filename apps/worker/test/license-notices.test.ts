@@ -334,7 +334,7 @@ it("delivers both notices through the shared outbox with a price, masked key and
       .find((value) => "to" in value && value.to === fixture.to);
     if (!mail || !("text" in mail)) throw new Error("missing synthetic notice");
     expect(mail).toMatchObject({
-      from: { email: sharedEmailFrom, name: "Lazy Blocks" },
+      from: { email: sharedEmailFrom, name: "Custom sender name" },
       replyTo: "support@lazyblocks.example",
       subject,
     });

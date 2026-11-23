@@ -2,6 +2,7 @@ import { instructionText } from "@ownkey/core/instruction-text";
 import type { ReactNode } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
+import { BrandLabel } from "../../kit/brand-logo.tsx";
 import { Drawer, Facts, Mono, Rows, Tabs, useDrawerView, WriteButton } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -119,7 +120,16 @@ function Overview({ product }: { product: Output<"products.get"> }) {
               <span className="text-muted">Not set</span>
             ),
           ),
-          { label: "Brand", value: brand?.name ?? (brands.data ? "Unknown brand" : "Loading…") },
+          {
+            label: "Brand",
+            value: brand ? (
+              <BrandLabel brand={brand} />
+            ) : brands.data ? (
+              "Unknown brand"
+            ) : (
+              "Loading…"
+            ),
+          },
         ]}
       />
       <Details>

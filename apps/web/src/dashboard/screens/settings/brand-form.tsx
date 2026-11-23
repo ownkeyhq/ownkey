@@ -21,7 +21,6 @@ const fieldMessages = {
   slug: "Use lower-case letters, digits and single dashes.",
   domain: "Enter a host name such as example.com.",
   account_url: "Enter an HTTPS address such as https://example.com/account.",
-  logo_url: "Enter an HTTPS image address.",
   primary: "Enter a hex color such as #1f6feb.",
   from_name: "Enter up to 120 characters.",
   from_email: "Enter an email address.",
@@ -39,7 +38,6 @@ const maxLengths = {
   slug: 64,
   domain: 253,
   account_url: 500,
-  logo_url: 500,
   from_name: 120,
   from_email: 254,
 } satisfies Record<Exclude<BrandField, "primary" | "embed_origins">, number>;
@@ -111,19 +109,6 @@ export function ColorSwatch({ color }: { color: string }) {
   );
 }
 
-function LogoPreview({ url }: { url: string }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? null : (
-    <img
-      src={url}
-      alt=""
-      referrerPolicy="no-referrer"
-      className="max-h-10 max-w-full object-contain"
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
 type BrandFormProps = { onClose: () => void } & (
   | { brand: Brand; focus: EditableBrandField }
   | { onCreated: (id: string) => void }
@@ -144,7 +129,6 @@ export function BrandForm(props: BrandFormProps) {
     domain: brand?.domain ?? "",
     account_url: brand?.account_url ?? "",
     embed_origins: brand?.embed_origins.join("\n") ?? "",
-    logo_url: brand?.logo_url ?? "",
     primary: brand?.colors?.primary ?? "",
     from_name: brand?.from_name ?? "",
     from_email: brand?.from_email ?? "",
@@ -202,7 +186,6 @@ export function BrandForm(props: BrandFormProps) {
       domain: draft.domain.trim() || null,
       account_url: draft.account_url.trim() || null,
       embed_origins: normalizedOrigins,
-      logo_url: draft.logo_url.trim() || null,
       colors: Object.keys(colors).length ? colors : null,
       from_name: draft.from_name.trim() || null,
       from_email: draft.from_email.trim() || null,
@@ -213,14 +196,7 @@ export function BrandForm(props: BrandFormProps) {
       if (changed) changes[field] = input[field];
     }
     if (brand) {
-      const fields = [
-        "name",
-        "domain",
-        "account_url",
-        "logo_url",
-        "from_name",
-        "from_email",
-      ] as const;
+      const fields = ["name", "domain", "account_url", "from_name", "from_email"] as const;
       for (const field of fields) {
         includeChange(field, (input[field] ?? "") !== (brand[field] ?? "").trim());
       }
@@ -241,8 +217,6 @@ export function BrandForm(props: BrandFormProps) {
     if (submitted.account_url && parseUrl(submitted.account_url)?.protocol !== "https:") {
       errors.account_url = fieldMessages.account_url;
     }
-    if (submitted.logo_url && parseUrl(submitted.logo_url)?.protocol !== "https:")
-      errors.logo_url = fieldMessages.logo_url;
     if (submitted.colors && primary && !colorPattern.test(primary)) {
       errors.primary = fieldMessages.primary;
     }
@@ -279,7 +253,11 @@ export function BrandForm(props: BrandFormProps) {
     name: keyof typeof maxLengths,
     label: string,
     help?: string,
-    { mono, type = "text" }: { mono?: boolean; type?: "text" | "email" } = {},
+    {
+      mono,
+      placeholder,
+      type = "text",
+    }: { mono?: boolean; placeholder?: string | undefined; type?: "text" | "email" } = {},
   ) {
     return (
       <Field label={label} help={help} error={fieldErrors[name]}>
@@ -291,6 +269,7 @@ export function BrandForm(props: BrandFormProps) {
             className={mono ? "font-mono" : undefined}
             data-autofocus={focus === name || undefined}
             value={draft[name]}
+            placeholder={placeholder}
             maxLength={maxLengths[name]}
             readOnly={busy}
             onChange={(event) => change(name, event.target.value)}
@@ -300,8 +279,8 @@ export function BrandForm(props: BrandFormProps) {
     );
   }
 
-  const preview = draft.logo_url.trim();
   const primary = draft.primary.trim();
+  const brandName = draft.name.trim() || brand?.name;
   const fields = (
     <div className="grid gap-5 wrap-anywhere">
       {field("name", "Name", "Shown to buyers in emails and on the account page.")}
@@ -333,12 +312,6 @@ export function BrandForm(props: BrandFormProps) {
           />
         )}
       </Field>
-      <div className="grid gap-2">
-        {field("logo_url", "Logo URL", "An HTTPS image shown at the top of the account page.")}
-        {parseUrl(preview)?.protocol === "https:" ? (
-          <LogoPreview key={preview} url={preview} />
-        ) : null}
-      </div>
       <Field
         label="Primary color"
         help="Buttons and links on the account page, such as #1f6feb. Leave empty for the default."
@@ -360,7 +333,12 @@ export function BrandForm(props: BrandFormProps) {
         )}
       </Field>
       <p className="mt-2 text-[13px] font-medium text-muted">Email</p>
-      {field("from_name", "Sender name", "Emails show the brand name as the sender.")}
+      {field(
+        "from_name",
+        "Sender name",
+        `Shown as the From name on emails to buyers. Leave empty to use the brand name${brandName ? `, ${brandName}` : ""}.`,
+        { placeholder: brandName },
+      )}
       {field("from_email", "Reply-to address", "Buyers' replies to license emails go here.", {
         type: "email",
       })}

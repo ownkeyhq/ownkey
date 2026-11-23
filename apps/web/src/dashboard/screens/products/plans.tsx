@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import {
@@ -8,6 +9,7 @@ import {
   ProviderMark,
   providerName,
   Section,
+  Status,
   Table,
   Truncate,
   useDrawerView,
@@ -17,6 +19,11 @@ import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { Details } from "./details.tsx";
 import { PlanForm } from "./plan-form.tsx";
+import {
+  type MappingAction,
+  PriceMappingDialog,
+  PriceMappingMenu,
+} from "./provider-price-actions.tsx";
 import { ProviderPriceForm } from "./provider-price-form.tsx";
 
 type Plan = Output<"plans.list">["plans"][number];
@@ -103,7 +110,7 @@ export function ProductPlans({ product }: { product: Output<"products.get"> }) {
             ]}
           />
           {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
-          <ProviderPrices plan={plan} brand={product.brand_id} />
+          <ProviderPrices plan={plan} plans={ownPlans} brand={product.brand_id} />
         </Section>
       ))}
     </div>
@@ -135,12 +142,38 @@ function Grants({ ids }: { ids: string[] }) {
   );
 }
 
-function ProviderPrices({ plan, brand }: { plan: Plan; brand: string }) {
+function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; brand: string }) {
   const { replace } = useDrawerView();
   const prices = plan.provider_prices;
-  const connections = useOp("connections.list", { brand }, { enabled: prices.length > 0 });
+  const [removedRows, setRemoved] = useState<Price[]>([]);
+  const removed = removedRows.filter(
+    (row) =>
+      !prices.some(
+        (price) =>
+          price.connection_id === row.connection_id &&
+          price.kind === row.kind &&
+          price.external_product_id === row.external_product_id &&
+          price.external_price_id === row.external_price_id,
+      ),
+  );
+  const [dialog, setDialog] = useState<{
+    action: MappingAction;
+    plan: Plan;
+    price: Price;
+    provider: string;
+    priceName: string;
+  } | null>(null);
+  const connections = useOp(
+    "connections.list",
+    { brand },
+    {
+      enabled: prices.length + removed.length > 0,
+    },
+  );
+  const connectionFor = (price: Price) =>
+    connections.data?.connections.find(({ id }) => id === price.connection_id);
   const name = (price: Price) => {
-    const connection = connections.data?.connections.find(({ id }) => id === price.connection_id);
+    const connection = connectionFor(price);
     if (!connection) return "Unknown connection";
     return (
       <span className="flex min-w-0 items-center gap-2">
@@ -152,20 +185,26 @@ function ProviderPrices({ plan, brand }: { plan: Plan; brand: string }) {
       </span>
     );
   };
+  const mapButton = `map-price-${plan.id}`;
+  const actionButton = (price: Price) => `price-actions-${price.id}`;
+  const remapButton = (price: Price) => `remap-price-${price.id}`;
 
   return (
     <div className="mt-5">
       <div className="mb-2 flex items-baseline justify-between gap-4">
         <h3 className="font-medium">Provider prices</h3>
-        <WriteButton
-          variant="ghost"
-          size="sm"
-          onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
-        >
-          Map price
-        </WriteButton>
+        {prices.length > 0 || removed.length === 0 ? (
+          <WriteButton
+            id={mapButton}
+            variant="ghost"
+            size="sm"
+            onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
+          >
+            {prices.length === 0 ? "Map to plan" : "Map price"}
+          </WriteButton>
+        ) : null}
       </div>
-      {prices.length === 0 ? (
+      {prices.length + removed.length === 0 ? (
         <p className="text-muted">
           No provider prices. Checkouts and webhooks can't find this plan yet.
         </p>
@@ -181,46 +220,110 @@ function ProviderPrices({ plan, brand }: { plan: Plan; brand: string }) {
         <>
           <Table
             head={[
-              { key: "connection", label: "Connection", wide: true },
-              { key: "kind", label: "Kind" },
-              { key: "amount", label: "Amount", className: "text-right tabular-nums" },
-              { key: "interval", label: "Interval" },
+              { key: "connection", label: "Connection", wide: true, className: "pr-2" },
+              { key: "amount", label: "Amount", className: "pr-2 text-right tabular-nums" },
+              {
+                key: "actions",
+                label: <span className="sr-only">Actions</span>,
+                className: "w-px",
+              },
             ]}
-            rows={prices.map((price) => ({
-              key: price.id,
-              cells: [
-                name(price),
-                priceKinds[price.kind],
-                formatMoney(price.amount, price.currency, "code"),
-                billing(price.interval, price.interval_count),
-              ],
-            }))}
+            rows={[
+              ...prices.map((price) => {
+                const connection = connectionFor(price);
+                const provider = connection ? providerName(connection.provider) : "Provider";
+                const amount = formatMoney(price.amount, price.currency, "code");
+                const priceName = `${provider} ${priceKinds[price.kind].toLowerCase()} (${amount})`;
+                return {
+                  key: price.id,
+                  cells: [
+                    <>
+                      {name(price)}
+                      <div className="text-[13px] text-muted">
+                        {priceKinds[price.kind]} · {billing(price.interval, price.interval_count)}
+                      </div>
+                    </>,
+                    amount,
+                    connection ? (
+                      <PriceMappingMenu
+                        key="actions"
+                        id={actionButton(price)}
+                        plan={plan}
+                        plans={plans}
+                        label={`Actions for ${priceName}`}
+                        onAction={(action) =>
+                          setDialog({ action, plan, price, provider, priceName })
+                        }
+                      />
+                    ) : null,
+                  ],
+                };
+              }),
+              ...removed.map((price) => ({
+                key: price.id,
+                cells: [
+                  <div key="status" className="grid gap-0.5">
+                    {name(price)}
+                    <Status tone="warn">Not mapped</Status>
+                  </div>,
+                  formatMoney(price.amount, price.currency, "code"),
+                  <WriteButton
+                    key="remap"
+                    id={remapButton(price)}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => replace(<ProviderPriceForm plan={plan} brand={brand} />)}
+                  >
+                    Map to plan
+                  </WriteButton>,
+                ],
+              })),
+            ]}
           />
-          <Details>
-            <ul className="grid gap-4">
-              {prices.map((price) => (
-                <li key={price.id}>
-                  <div className="mb-1 text-muted">
-                    {name(price)} {priceKinds[price.kind]}
-                  </div>
-                  <Facts
-                    items={[
-                      [
-                        "Provider product ID",
-                        <Mono key="product-id">{price.external_product_id ?? "—"}</Mono>,
-                      ],
-                      [
-                        "Provider price ID",
-                        <Mono key="price-id">{price.external_price_id ?? "—"}</Mono>,
-                      ],
-                    ]}
-                  />
-                </li>
-              ))}
-            </ul>
-          </Details>
+          {prices.length > 0 ? (
+            <Details>
+              <ul className="grid gap-4">
+                {prices.map((price) => (
+                  <li key={price.id}>
+                    <div className="mb-1 text-muted">
+                      {name(price)} {priceKinds[price.kind]}
+                    </div>
+                    <Facts
+                      items={[
+                        [
+                          "Provider product ID",
+                          <Mono key="product-id">{price.external_product_id ?? "—"}</Mono>,
+                        ],
+                        [
+                          "Provider price ID",
+                          <Mono key="price-id">{price.external_price_id ?? "—"}</Mono>,
+                        ],
+                      ]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </Details>
+          ) : null}
         </>
       )}
+      {dialog ? (
+        <PriceMappingDialog
+          {...dialog}
+          onClose={() => setDialog(null)}
+          onSuccess={() => {
+            if (dialog.action.kind === "remove") {
+              setRemoved((rows) => [...rows, dialog.price]);
+            }
+            setDialog(null);
+          }}
+          focusAfterClose={() =>
+            document.getElementById(actionButton(dialog.price)) ??
+            document.getElementById(remapButton(dialog.price)) ??
+            document.getElementById(mapButton)
+          }
+        />
+      ) : null}
     </div>
   );
 }
