@@ -131,12 +131,12 @@ async function deliveryUsage({ accountTag, environment, token }: AlertSettings) 
     {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
-      body: `SELECT 1 AS exceeded
+      body: `SELECT 1 AS exceeded, toStartOfMonth(timestamp) AS usage_month
         FROM ownkey_delivery_${environment}
         WHERE timestamp >= toStartOfMonth(now() - INTERVAL '1' DAY)
-        GROUP BY index1, toStartOfMonth(timestamp)
+        GROUP BY index1, usage_month
         HAVING argMax(double2, timestamp) > 0
-          AND sumIf(_sample_interval, blob2 = 'GET' AND double1 IN (200, 206))
+          AND sumIf(_sample_interval, blob2 = 'GET' AND double1 IN (200.0, 206.0))
             >= argMax(double2, timestamp)
         LIMIT 1
         FORMAT JSON`,

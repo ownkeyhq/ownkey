@@ -105,13 +105,14 @@ describe("operational alert job", () => {
   it("emails a delivery threshold alert without including seller data", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockImplementation(async (input) =>
-          String(input).endsWith("/analytics_engine/sql")
-            ? Response.json({ data: [{ exceeded: 1 }] })
-            : analytics(0, 0),
-        ),
+      vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        if (!String(input).endsWith("/analytics_engine/sql")) return analytics(0, 0);
+        const sql = String(init?.body);
+        if (/GROUP BY [^\n]*\(/.test(sql) || /double1 IN \(\d+,/.test(sql)) {
+          return new Response("Unsupported Analytics Engine SQL", { status: 422 });
+        }
+        return Response.json({ data: [{ exceeded: 1 }] });
+      }),
     );
     const send = sender();
     const tick = Date.UTC(2026, 10, 23, 0, 20);
