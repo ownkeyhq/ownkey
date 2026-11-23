@@ -1,5 +1,5 @@
 import type { BrowserOperation } from "@ownkey/embed";
-import type { Output } from "@ownkey/sdk";
+import type { Output } from "@ownkeyhq/sdk";
 import { ApiError, parseResponse } from "../shared/errors.ts";
 
 export type Account = Output<"account.get">;

@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@ownkey/sdk";
+import type { JsonSchema } from "@ownkeyhq/sdk";
 
 export class UsageError extends Error {}
 

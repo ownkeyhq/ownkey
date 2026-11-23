@@ -1,4 +1,4 @@
-import type { OpName, Output } from "@ownkey/sdk";
+import type { OpName, Output } from "@ownkeyhq/sdk";
 // The SDK's Input type keeps an empty body's Record<string, never>, which rejects the path
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
 import type { operations } from "../../../../packages/sdk/src/openapi.ts";

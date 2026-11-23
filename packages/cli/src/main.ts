@@ -1,4 +1,4 @@
-import { type JsonSchema, type Operation, OwnkeyError, operations } from "@ownkey/sdk";
+import { type JsonSchema, type Operation, OwnkeyError, operations } from "@ownkeyhq/sdk";
 import { flagOf, input, type Parsed, parse, typeLabel, UsageError } from "./args.ts";
 import { type Command, commands } from "./commands.ts";
 import { clientFor, Failure, type Io, print } from "./context.ts";

@@ -12,10 +12,10 @@ if [[ $# -gt 0 ]]; then
 fi
 
 version=$(node -p 'require("./packages/sdk/package.json").version')
-sdk="$artifacts/ownkey-sdk-$version.tgz"
-cli="$artifacts/ownkey-cli-$version.tgz"
-pnpm --filter @ownkey/sdk pack --out "$sdk"
-pnpm --filter @ownkey/cli pack --out "$cli"
+sdk="$artifacts/ownkeyhq-sdk-$version.tgz"
+cli="$artifacts/ownkeyhq-cli-$version.tgz"
+pnpm --filter @ownkeyhq/sdk pack --out "$sdk"
+pnpm --filter @ownkeyhq/cli pack --out "$cli"
 
 check_contents() {
   local archive="$1"
@@ -36,17 +36,17 @@ export NODE_OPTIONS=--no-experimental-strip-types
 export npm_config_cache="$PWD/.npm-cache"
 export npm_config_userconfig="$scratch/user-npmrc" npm_config_globalconfig=/dev/null
 npm install --offline --ignore-scripts --no-audit --no-fund "$sdk" "$cli"
-npx --offline --no @ownkey/cli login --help | grep -F 'Usage: ownkey login --key <key>'
-npx --offline --no @ownkey/cli imports edd upload --help | grep -Fx 'Usage: ownkey imports edd upload <job> <file>'
-npx --offline --no @ownkey/cli provider-events list --help | grep -Fx 'Usage: ownkey provider-events list'
-npx --offline --no @ownkey/cli provider-events get --help | grep -Fx 'Usage: ownkey provider-events get <event>'
-npx --offline --no @ownkey/cli provider-events replay --help | grep -Fx 'Usage: ownkey provider-events replay <event>'
+npx --offline --no @ownkeyhq/cli login --help | grep -F 'Usage: ownkey login --key <key>'
+npx --offline --no @ownkeyhq/cli imports edd upload --help | grep -Fx 'Usage: ownkey imports edd upload <job> <file>'
+npx --offline --no @ownkeyhq/cli provider-events list --help | grep -Fx 'Usage: ownkey provider-events list'
+npx --offline --no @ownkeyhq/cli provider-events get --help | grep -Fx 'Usage: ownkey provider-events get <event>'
+npx --offline --no @ownkeyhq/cli provider-events replay --help | grep -Fx 'Usage: ownkey provider-events replay <event>'
 
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
-import { run } from '@ownkey/cli';
-import { createClient, putReleaseFile } from '@ownkey/sdk';
-import spec from '@ownkey/sdk/openapi.json' with { type: 'json' };
+import { run } from '@ownkeyhq/cli';
+import { createClient, putReleaseFile } from '@ownkeyhq/sdk';
+import spec from '@ownkeyhq/sdk/openapi.json' with { type: 'json' };
 
 const baseUrl = 'https://example.invalid';
 const seller = createClient({
@@ -175,9 +175,9 @@ process.stdout.write('Installed CLI transmitted explicit release file removal co
 JS
 
 cat > types.mts <<'TS'
-import { run, type Io } from '@ownkey/cli';
-import { createClient, type Input, type Output } from '@ownkey/sdk';
-import type { operations, paths } from './node_modules/@ownkey/sdk/dist/src/openapi.js';
+import { run, type Io } from '@ownkeyhq/cli';
+import { createClient, type Input, type Output } from '@ownkeyhq/sdk';
+import type { operations, paths } from './node_modules/@ownkeyhq/sdk/dist/src/openapi.js';
 
 declare const io: Io;
 const exitCode: Promise<number> = run(['login', '--help'], io);

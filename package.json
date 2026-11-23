@@ -14,7 +14,7 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "ci:local": "bash scripts/ci-local.sh",
     "deploy:staging": "scripts/deploy.sh staging",
-    "openapi": "tsx scripts/openapi-dump.ts && pnpm --filter @ownkey/sdk types",
+    "openapi": "tsx scripts/openapi-dump.ts && pnpm --filter @ownkeyhq/sdk types",
     "ownkey": "node packages/cli/bin/ownkey.mjs",
     "ownkey-admin": "node scripts/ownkey-admin.ts"
   },

@@ -30,7 +30,7 @@
   "devDependencies": {
     "@ownkey/core": "workspace:*",
     "@ownkey/embed": "workspace:*",
-    "@ownkey/sdk": "workspace:*",
+    "@ownkeyhq/sdk": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",

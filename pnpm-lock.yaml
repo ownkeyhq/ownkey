@@ -84,7 +84,7 @@ importers:
       '@ownkey/embed':
         specifier: workspace:*
         version: link:../../packages/embed
-      '@ownkey/sdk':
+      '@ownkeyhq/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@tailwindcss/vite':
@@ -139,7 +139,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@ownkey/sdk':
+      '@ownkeyhq/sdk':
         specifier: workspace:*
         version: link:../sdk
 
