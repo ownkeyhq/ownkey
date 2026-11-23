@@ -79,10 +79,18 @@ export function prepareCheckoutReturn(href: string, saved: unknown) {
   if (references.length === 0 && reference === null) {
     return { reference, publicUrl: href, frameReturn: withoutHash(href) };
   }
-  url.searchParams.delete("checkout");
+  if (references.length > 0) {
+    const remaining = url.search
+      .slice(1)
+      .split("&")
+      .filter((part) => !new URLSearchParams(`&${part}`).has("checkout"));
+    url.search = remaining.join("&");
+  }
   const publicUrl = url.href;
   url.hash = "";
-  if (reference !== null) url.searchParams.set("checkout", reference);
+  if (reference !== null) {
+    url.search += `${url.search ? "&" : "?"}checkout=${reference}`;
+  }
   return { reference, publicUrl, frameReturn: url.href };
 }
 

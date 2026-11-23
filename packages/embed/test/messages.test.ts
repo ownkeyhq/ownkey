@@ -226,6 +226,13 @@ describe("verified purchase conversion messages", () => {
     });
   });
 
+  it("preserves other query fields when removing an encoded checkout key", () => {
+    const back = `${site}/purchase/?return=a%20b&path=/downloads`;
+    const expected = { reference, publicUrl: back, frameReturn: `${back}&checkout=${reference}` };
+    expect(prepareCheckoutReturn(`${back}&check%6fut=${reference}`, null)).toEqual(expected);
+    expect(prepareCheckoutReturn(back, reference)).toEqual(expected);
+  });
+
   it("drops ambiguous and invalid input without reviving an old history reference", () => {
     for (const invalid of ["other", `${reference}&checkout=${reference}`]) {
       expect(prepareCheckoutReturn(`${site}/purchase/?checkout=${invalid}`, reference)).toEqual({

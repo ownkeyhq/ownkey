@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type CheckoutState } from "./api.ts";
 
 type State = CheckoutState | "checking" | "failed";
@@ -28,13 +28,15 @@ export function CheckoutView({
 
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const [inFlight, setInFlight] = useState(reference !== null);
+  const checking = useRef(reference !== null);
   useEffect(() => {
     if (reference === null) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = retryUntil ?? Date.now() + 30_000;
+    const deadline = retryUntil ?? performance.now() + 30_000;
 
     async function check(checkout: string) {
+      checking.current = true;
       setInFlight(true);
       try {
         const result = await api.checkoutStatus(brand, checkout, conversionOrigin !== null);
@@ -48,16 +50,19 @@ export function CheckoutView({
         } else if (
           conversionOrigin !== null &&
           result.state === "processing" &&
-          Date.now() + 2_000 < deadline
+          performance.now() + 2_000 < deadline
         ) {
           timer = setTimeout(() => {
-            if (active && Date.now() < deadline) void check(checkout);
+            if (active && !checking.current && performance.now() < deadline) void check(checkout);
           }, 2_000);
         }
       } catch {
         if (active) setState("failed");
       } finally {
-        if (active) setInFlight(false);
+        if (active) {
+          checking.current = false;
+          setInFlight(false);
+        }
       }
     }
 
@@ -86,10 +91,12 @@ export function CheckoutView({
           <button
             type="button"
             className="btn"
-            disabled={state === "checking" || inFlight}
+            aria-disabled={state === "checking" || inFlight}
             onClick={() => {
+              if (checking.current) return;
+              checking.current = true;
               setState("checking");
-              setRetryUntil(Date.now() + 30_000);
+              setRetryUntil(performance.now() + 30_000);
             }}
           >
             Check again
