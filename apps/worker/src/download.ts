@@ -52,16 +52,19 @@ async function deliver(
   route: "signed" | "edd",
   authorize: (token: string, now: Date) => Promise<{ access: Access; buyer: string | null }>,
 ) {
+  if (route === "edd") c.header("Cache-Control", "private, no-store");
   const head = c.req.raw.method === "HEAD";
   const requestedRange = c.req.header("range");
   let attribution: Access["attribution"];
   let status = 500;
+  let phase = "authorization";
 
   try {
     const { access, buyer } = await authorize(c.req.param("token") ?? "", new Date());
     attribution = access.attribution;
     if (!access.ok) throw forbidden();
 
+    phase = "rate-limit";
     const ip = connectionIp(c);
     if (
       !head &&
@@ -69,19 +72,20 @@ async function deliver(
       !(await rateLimit(c.env, "download", `${route}/${ip}/${access.asset.assetId}/${buyer ?? ""}`))
     ) {
       c.header("Retry-After", "60");
+      c.header("Cache-Control", "private, no-store");
       throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
     }
 
+    phase = "storage";
     const response = await serveDownload(c, access.asset, head, requestedRange);
     status = response.status;
     return response;
   } catch (error) {
     if (error instanceof Refusal) {
       status = error.status;
-      if (route === "edd" || status === 429) c.header("Cache-Control", "private, no-store");
       return refusal(c, error);
     }
-    log("error", "download delivery failed");
+    log("error", "download delivery failed", { phase, route });
     return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
   } finally {
     try {
