@@ -4,7 +4,7 @@ import {
   OwnkeyError,
   putReleaseFile,
   releaseUploadRequestId,
-} from "@ownkey/sdk";
+} from "@ownkeyhq/sdk";
 import { input, type Parsed, UsageError } from "./args.ts";
 import { clientFor, defaultUrl, Failure, type Io, print } from "./context.ts";
 

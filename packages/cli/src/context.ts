@@ -1,4 +1,4 @@
-import { type Client, createClient, type Fetch } from "@ownkey/sdk";
+import { type Client, createClient, type Fetch } from "@ownkeyhq/sdk";
 import { render } from "./output.ts";
 
 export interface Config {

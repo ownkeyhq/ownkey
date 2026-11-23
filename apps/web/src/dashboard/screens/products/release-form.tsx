@@ -1,4 +1,4 @@
-import { releaseTransferUrl, releaseUploadRequestId } from "@ownkey/sdk";
+import { releaseTransferUrl, releaseUploadRequestId } from "@ownkeyhq/sdk";
 import { useBlocker } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";

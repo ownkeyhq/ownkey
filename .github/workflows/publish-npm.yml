@@ -37,8 +37,8 @@ jobs:
     steps:
       - name: Validate the tag name
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^npm-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'The tag must be npm-v<version>.' >&2
+          if [[ ! "$RELEASE_TAG" =~ ^npm-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-ownkeyhq)?$ ]]; then
+            echo 'The tag must be npm-v<version> or npm-v<version>-ownkeyhq.' >&2
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -58,11 +58,13 @@ jobs:
           test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$(git rev-parse HEAD)"
           version=$(node -p 'require("./packages/sdk/package.json").version')
           cli_version=$(node -p 'require("./packages/cli/package.json").version')
-          if [[ "$RELEASE_TAG" != "npm-v$version" || "$cli_version" != "$version" ]]; then
+          if [[ "$cli_version" != "$version" ||
+                ( "$RELEASE_TAG" != "npm-v$version" && "$RELEASE_TAG" != "npm-v$version-ownkeyhq" ) ]]; then
             echo 'The tag must match both package versions.' >&2
             exit 1
           fi
           for package in sdk cli; do
+            test "$(node -p 'require(`./packages/${process.argv[1]}/package.json`).name' "$package")" = "@ownkeyhq/$package"
             grep -Fx "## $version" "packages/$package/CHANGELOG.md"
           done
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -98,11 +100,11 @@ jobs:
         run: |
           metadata="$RUNNER_TEMP/npm-version.json"
           for package in sdk cli; do
-            archive="./npm-packages/ownkey-$package-$VERSION.tgz"
+            archive="./npm-packages/ownkeyhq-$package-$VERSION.tgz"
             expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
             status=$(curl --disable --silent --show-error --max-time 15 \
               --output "$metadata" --write-out '%{http_code}' \
-              "https://registry.npmjs.org/@ownkey%2f$package/$VERSION")
+              "https://registry.npmjs.org/@ownkeyhq%2f$package/$VERSION")
             case "$status" in
               404)
                 npm publish "$archive" --access public --ignore-scripts --provenance=false --logs-max=0
@@ -110,13 +112,13 @@ jobs:
               200)
                 integrity=$(node -p 'require(process.argv[1]).dist?.integrity' "$metadata")
                 if [[ "$integrity" != "$expected" ]]; then
-                  echo "@ownkey/$package@$VERSION is already published with different integrity." >&2
+                  echo "@ownkeyhq/$package@$VERSION is already published with different integrity." >&2
                   exit 1
                 fi
-                echo "@ownkey/$package@$VERSION is already published with matching integrity."
+                echo "@ownkeyhq/$package@$VERSION is already published with matching integrity."
                 ;;
               *)
-                echo "npm registry lookup failed for @ownkey/$package@$VERSION (HTTP $status)." >&2
+                echo "npm registry lookup failed for @ownkeyhq/$package@$VERSION (HTTP $status)." >&2
                 exit 1
                 ;;
             esac

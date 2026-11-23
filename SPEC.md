@@ -35,7 +35,7 @@ The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Unt
 * Web apps (seller dashboard and customer account) in React with Vite, built into the Worker's static assets.
 * Environments: `staging` and `production`, each with its own D1 and R2. API at `api.ownkey.dev`, dashboard at `app.ownkey.dev`.
 * The marketing site at `ownkey.dev` lives in a separate repository.
-* The CLI (`@ownkey/cli`) and TypeScript SDK (`@ownkey/sdk`) are published to npm from version tags in CI, with a changelog. The SDK covers the seller API and the public license and update operations. A clean machine can start with `npx @ownkey/cli login`.
+* The CLI (`@ownkeyhq/cli`) and TypeScript SDK (`@ownkeyhq/sdk`) are published to npm from version tags in CI, with a changelog. The SDK covers the seller API and the public license and update operations. A clean machine can start with `npx @ownkeyhq/cli login`.
 
 ```
 apps/worker      Hono: /v1, /download, /webhooks, /mcp, /account, cron, queues

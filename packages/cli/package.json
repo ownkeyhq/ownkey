@@ -1,5 +1,5 @@
 {
-  "name": "@ownkey/cli",
+  "name": "@ownkeyhq/cli",
   "version": "0.2.0",
   "type": "module",
   "engines": {
@@ -38,6 +38,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@ownkey/sdk": "workspace:*"
+    "@ownkeyhq/sdk": "workspace:*"
   }
 }

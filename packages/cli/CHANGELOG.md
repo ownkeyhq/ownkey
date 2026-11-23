@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- Run the Ownkey CLI with `npx @ownkeyhq/cli`.
 - Products now have an optional `install_instructions` field. The `kind` and `wp_slug` fields were removed.
 - Use `licenses.list`, `payments.list`, `payments.get` and `customers.search` for seller support, and read the license state and renewal eligibility in the `state` and `renewal` fields of `licenses.get`.
 - Read `periods[].origin` in `licenses.get` to see whether a payment, a person, or an EDD or Lemon Squeezy import created the period.
@@ -16,4 +17,4 @@
 
 ## 0.1.0
 
-- Install the Ownkey CLI from npm and sign in with `npx @ownkey/cli login`.
+- Install the Ownkey CLI from npm and sign in with `npx @ownkeyhq/cli login`.
