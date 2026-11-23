@@ -4072,7 +4072,7 @@
     "/v1/plans/{plan}/provider-prices/{mapping}": {
       "patch": {
         "operationId": "plans.correctProviderPriceIds",
-        "summary": "Correct the external IDs of a specific provider price mapping.",
+        "summary": "Correct one or both external IDs of a specific provider price mapping.",
         "tags": [
           "plans"
         ],
@@ -4125,9 +4125,7 @@
                   }
                 },
                 "required": [
-                  "revision",
-                  "external_product_id",
-                  "external_price_id"
+                  "revision"
                 ]
               }
             }

@@ -211,7 +211,7 @@ export interface paths {
         delete: operations["plans.removeProviderPrice"];
         options?: never;
         head?: never;
-        /** Correct the external IDs of a specific provider price mapping. */
+        /** Correct one or both external IDs of a specific provider price mapping. */
         patch: operations["plans.correctProviderPriceIds"];
         trace?: never;
     };
@@ -2799,8 +2799,8 @@ export interface operations {
                 "application/json": {
                     /** @description revision from plans.list */
                     revision: string;
-                    external_product_id: string;
-                    external_price_id: string;
+                    external_product_id?: string;
+                    external_price_id?: string;
                 };
             };
         };

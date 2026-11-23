@@ -227,7 +227,9 @@ async function requireMappingRevision(row: PriceRow, input: { plan: string; revi
 async function changeMapping(
   ctx: OpContext,
   input: { plan: string; mapping: string; revision: string },
-  change: { planId: string } | { externalProductId: string; externalPriceId: string },
+  change:
+    | { planId: string }
+    | { externalProductId: string | undefined; externalPriceId: string | undefined },
 ) {
   const row = await findMapping(ctx, input.mapping);
   if (!row) throw new Refusal("not_found", "No provider price mapping", 404);
@@ -237,8 +239,11 @@ async function changeMapping(
 
   const planId = "planId" in change ? change.planId : input.plan;
   const productId =
-    "externalProductId" in change ? change.externalProductId : row.externalProductId;
-  const priceId = "externalPriceId" in change ? change.externalPriceId : row.externalPriceId;
+    "planId" in change
+      ? row.externalProductId
+      : (change.externalProductId ?? row.externalProductId);
+  const priceId =
+    "planId" in change ? row.externalPriceId : (change.externalPriceId ?? row.externalPriceId);
   if (planId !== plan.id) {
     await checkMappingBrand(ctx, await findPlan(ctx, planId), connection.brandId);
   }
@@ -550,13 +555,18 @@ export const planOps = [
   }),
   defineOp({
     name: "plans.correctProviderPriceIds",
-    summary: "Correct the external IDs of a specific provider price mapping.",
+    summary: "Correct one or both external IDs of a specific provider price mapping.",
     scope: "admin",
-    input: z.object({
-      ...mappingInput,
-      external_product_id: correctedProviderId,
-      external_price_id: correctedProviderId,
-    }),
+    input: z
+      .object({
+        ...mappingInput,
+        external_product_id: correctedProviderId.optional(),
+        external_price_id: correctedProviderId.optional(),
+      })
+      .refine(
+        (input) => input.external_product_id !== undefined || input.external_price_id !== undefined,
+        { message: "Give a product ID, a price ID, or both" },
+      ),
     output: z.object({ updated: z.boolean() }),
     http: { method: "PATCH", path: mappingPath },
     handler: (ctx, input) =>

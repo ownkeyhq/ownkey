@@ -133,6 +133,12 @@ export function PriceMappingMenu({
 
 type FieldErrors = { product?: string; price?: string };
 
+function editedId(value: string, current: string | null) {
+  const original = current ?? "";
+  const trimmed = value.trim();
+  return value === original || trimmed === original ? undefined : trimmed;
+}
+
 export function PriceMappingDialog({
   action,
   plan,
@@ -161,9 +167,9 @@ export function PriceMappingDialog({
   const [priceId, setPriceId] = useState(price.external_price_id ?? "");
   const [fields, setFields] = useState<FieldErrors>({});
   const isCorrection = action.kind === "correct";
-  const changed =
-    productId.trim() !== (price.external_product_id ?? "") ||
-    priceId.trim() !== (price.external_price_id ?? "");
+  const nextProductId = editedId(productId, price.external_product_id);
+  const nextPriceId = editedId(priceId, price.external_price_id);
+  const changed = nextProductId !== undefined || nextPriceId !== undefined;
 
   useEffect(() => {
     // The drawer also sees Escape under a nested Radix AlertDialog (radix-ui 1.8.1).
@@ -214,14 +220,14 @@ export function PriceMappingDialog({
           await remove.mutateAsync(input);
         } else {
           const errors: FieldErrors = {};
-          if (!productId.trim()) errors.product = `Enter the ${provider} product ID.`;
-          if (!priceId.trim()) errors.price = `Enter the ${provider} price ID.`;
+          if (nextProductId === "") errors.product = `Enter the ${provider} product ID.`;
+          if (nextPriceId === "") errors.price = `Enter the ${provider} price ID.`;
           setFields(errors);
           if (errors.product || errors.price) return false;
           await correct.mutateAsync({
             ...input,
-            external_product_id: productId.trim(),
-            external_price_id: priceId.trim(),
+            ...(nextProductId === undefined ? {} : { external_product_id: nextProductId }),
+            ...(nextPriceId === undefined ? {} : { external_price_id: nextPriceId }),
           });
         }
       } catch (failure) {
@@ -229,6 +235,9 @@ export function PriceMappingDialog({
           if (failure.code === "mapping_changed") {
             void queryClient.invalidateQueries({ queryKey: ["plans.list"] });
             throw new Error("The mapping changed. Close this dialog and try again.");
+          }
+          if (action.kind === "replace" && failure.code === "ambiguous_plan_mapping") {
+            throw new Error(failure.message);
           }
           if (isCorrection && failure.code === "duplicate_price_id") {
             setFields({ price: failure.message });
