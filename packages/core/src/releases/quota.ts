@@ -2,17 +2,18 @@ import { sql } from "drizzle-orm";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
-import { withReleaseFileWrite } from "./pause";
+import { directWriterKey, withReleaseFileWrite } from "./pause";
 
 const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
-const clock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+const directReservationMs = 24 * 60 * 60 * 1000;
+export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 function sellerTier(sellerId: string) {
   return sql`SELECT CASE
       WHEN plan IN ('start', 'grow', 'pro', 'scale') THEN plan
       WHEN plan IS NULL AND trial_ends_at IS NULL THEN 'operator_managed'
-      WHEN plan IS NULL AND trial_ends_at > ${clock} THEN 'trial'
+      WHEN plan IS NULL AND trial_ends_at > ${storageClock} THEN 'trial'
       ELSE 'inactive'
     END AS tier FROM sellers WHERE id = ${sellerId}`;
 }
@@ -114,7 +115,11 @@ export interface Reservation {
   size: number;
 }
 
-export async function reserveStorage(ctx: OpContext, reservations: readonly Reservation[]) {
+export async function reserveStorage(
+  ctx: OpContext,
+  reservations: readonly Reservation[],
+  directUpload?: string,
+) {
   if (reservations.length === 0) return "reserved";
   const sellerId = ctx.auth.sellerId;
   if (!(await storageReady(ctx.d1))) {
@@ -122,7 +127,8 @@ export async function reserveStorage(ctx: OpContext, reservations: readonly Rese
     if (seller?.tier === "operator_managed") return "legacy";
     throw storageUnavailable();
   }
-  const expiresAt = new Date(+ctx.now() + reservationMs).toISOString();
+  const lifetime = directUpload === undefined ? reservationMs : directReservationMs;
+  const expiresAt = new Date(+ctx.now() + lifetime).toISOString();
   const size = reservations.reduce((sum, reservation) => sum + reservation.size, 0);
   const largest = reservations.reduce((max, reservation) => Math.max(max, reservation.size), 0);
   const [insert, snapshot] = await ctx.d1.batch<Quota>([
@@ -130,13 +136,20 @@ export async function reserveStorage(ctx: OpContext, reservations: readonly Rese
       ctx.d1,
       sql`
       ${usageQuery(sellerId)}
-      INSERT INTO storage_reservations (id, seller_id, product_id, r2_key, size, expires_at)
+      INSERT INTO storage_reservations (id, seller_id, product_id, r2_key, size, expires_at${directUpload === undefined ? sql`` : sql`, direct_upload`})
       SELECT json_extract(file.value, '$.id'), ${sellerId}, json_extract(file.value, '$.productId'),
-        json_extract(file.value, '$.r2Key'), json_extract(file.value, '$.size'), ${expiresAt}
+        json_extract(file.value, '$.r2Key'), json_extract(file.value, '$.size'), ${expiresAt}${directUpload === undefined ? sql`` : sql`, ${directUpload}`}
       FROM quota CROSS JOIN json_each(${JSON.stringify(reservations)}) AS file
       WHERE tier <> 'inactive' AND ${largest} <= coalesce(file_limit_bytes, ${largest})
         AND committed_bytes + reserved_bytes + ${size}
           <= coalesce(storage_limit_bytes, committed_bytes + reserved_bytes + ${size})
+        ${
+          directUpload === undefined
+            ? sql``
+            : sql`AND NOT EXISTS (
+          SELECT 1 FROM release_assets WHERE id = json_extract(file.value, '$.id')
+        )`
+        }
     `,
     ),
     statement(ctx.d1, sql`${usageQuery(sellerId)} SELECT * FROM quota`),
@@ -176,6 +189,7 @@ export async function commitStorage(
     sha256: string;
     planIds: string[] | null;
     replaces: string | null;
+    reservationKey?: string;
   },
 ): Promise<boolean> {
   const [insert] = await ctx.d1.batch([
@@ -187,7 +201,8 @@ export async function commitStorage(
         ${asset.sha256}, size, ${asset.planIds === null ? null : JSON.stringify(asset.planIds)}, ${asset.replaces}
       FROM storage_reservations
       WHERE id = ${id} AND seller_id = ${ctx.auth.sellerId}
-        AND reclaiming = 0 AND expires_at > ${clock}
+        AND reclaiming = 0 AND expires_at > ${storageClock}
+        ${asset.reservationKey === undefined ? sql`` : sql`AND r2_key = ${asset.reservationKey}`}
       ON CONFLICT DO NOTHING
     `,
     ),
@@ -196,6 +211,7 @@ export async function commitStorage(
       sql`
       DELETE FROM storage_reservations WHERE id = ${id}
       AND EXISTS (SELECT 1 FROM release_assets WHERE id = ${id})
+      ${asset.reservationKey === undefined ? sql`` : sql`AND r2_key = ${asset.reservationKey}`}
     `,
     ),
   ]);
@@ -210,15 +226,22 @@ interface Reclaimable {
 async function fenceStorage(d1: D1Database, files: R2Bucket, reservation: Reclaimable) {
   // R2 may finish an in-flight PUT after a delete. An empty object blocks its create-only commit.
   await files.put(reservation.r2_key, "");
-  await statement(d1, sql`DELETE FROM storage_reservations WHERE id = ${reservation.id}`).run();
+  const writer = directWriterKey(reservation.r2_key);
+  if (writer) await files.delete(writer);
+  await statement(
+    d1,
+    sql`DELETE FROM storage_reservations WHERE id = ${reservation.id} AND r2_key = ${reservation.r2_key}`,
+  ).run();
 }
 
-export async function abandonStorage(ctx: OpContext, id: string) {
+export async function abandonStorage(ctx: OpContext, id: string, key?: string) {
   const row = await statement(
     ctx.d1,
     sql`
-    UPDATE storage_reservations SET reclaiming = 1, expires_at = ${clock}
-    WHERE id = ${id} AND seller_id = ${ctx.auth.sellerId} RETURNING id, r2_key
+    UPDATE storage_reservations SET reclaiming = 1, expires_at = ${storageClock}
+    WHERE id = ${id} AND seller_id = ${ctx.auth.sellerId}
+      ${key === undefined ? sql`` : sql`AND r2_key = ${key}`}
+    RETURNING id, r2_key
   `,
   ).first<Reclaimable>();
   if (row) await fenceStorage(ctx.d1, ctx.files, row);
@@ -242,7 +265,7 @@ export async function sweepStorageReservations(d1: D1Database, files: R2Bucket) 
     sql`
     UPDATE storage_reservations SET reclaiming = 1
     WHERE id IN (
-      SELECT id FROM storage_reservations WHERE expires_at <= ${clock} ORDER BY expires_at LIMIT 100
+      SELECT id FROM storage_reservations WHERE expires_at <= ${storageClock} ORDER BY expires_at LIMIT 100
     ) RETURNING id, r2_key
   `,
   ).all<Reclaimable>();

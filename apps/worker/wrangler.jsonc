@@ -11,6 +11,9 @@
   "logpush": false,
   "env": {
     "staging": {
+      "limits": {
+        "cpu_ms": 120000
+      },
       "workers_dev": false,
       "assets": {
         "directory": "../web/dist",
@@ -165,6 +168,9 @@
       ]
     },
     "production": {
+      "limits": {
+        "cpu_ms": 120000
+      },
       "workers_dev": false,
       "assets": {
         "directory": "../web/dist",

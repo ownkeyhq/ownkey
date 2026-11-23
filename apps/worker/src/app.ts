@@ -88,7 +88,11 @@ app.use("/v1/*", requireSecretKey);
 mountRest(app, registry, "secret");
 
 app.use("/mcp", requireSecretKey);
-app.all("/mcp", (c) => handleMcp(c.req.raw, registry, opContext(c, c.get("auth"))));
+app.all("/mcp", async (c) => {
+  const response = await handleMcp(c.req.raw, registry, opContext(c, c.get("auth")));
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+});
 
 mountDashboardPages(app);
 

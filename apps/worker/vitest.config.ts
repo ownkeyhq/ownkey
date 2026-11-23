@@ -11,6 +11,12 @@ export default defineConfig(async () => {
           d1Databases: ["TEST_MIGRATION_DB"],
           bindings: {
             COMMIT_SHA: "test-commit",
+            R2_DIRECT_UPLOAD_SIGNER: JSON.stringify({
+              account: "a".repeat(32),
+              bucket: "fixture",
+              accessKeyId: "b".repeat(32),
+              secretAccessKey: "c".repeat(64),
+            }),
             TEST_MIGRATIONS: migrations,
             CREDENTIALS_KEY: "dGVzdC1jcmVkZW50aWFscy1rZXktMzItYnl0ZXMhISE=",
             DOWNLOAD_HMAC_KEY: "dGVzdC1kb3dubG9hZC1obWFjLWtleS0zMi1ieXRlcyE=",

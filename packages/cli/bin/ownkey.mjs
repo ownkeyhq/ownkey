@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -36,6 +37,11 @@ const io = {
     await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  async hashFile(path) {
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    return hash.digest("hex");
+  },
   async openFile(path) {
     const { size } = await stat(path);
     return { stream: Readable.toWeb(createReadStream(path)), size };

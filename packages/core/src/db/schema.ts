@@ -592,6 +592,7 @@ export const storageReservations = sqliteTable(
     size: integer("size").notNull(),
     expiresAt: text("expires_at").notNull(),
     reclaiming: integer("reclaiming", { mode: "boolean" }).notNull().default(false),
+    directUpload: text("direct_upload"),
   },
   (t) => [
     index("storage_reservations_seller_idx").on(t.sellerId),

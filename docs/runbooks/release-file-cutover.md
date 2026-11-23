@@ -56,6 +56,9 @@ between its preliminary check and registration can still briefly appear and then
 Cloudflare R2 provides strongly consistent object operations and listing.
 [R2 consistency](https://developers.cloudflare.com/r2/reference/consistency/).
 
+Direct R2 grants hold an active registration until confirmation or the reservation sweep.
+See [Direct release uploads](direct-release-upload.md#pause-and-expiry) for their drain behavior.
+
 If a registration remains, keep the pause. A crashed invocation or failed cleanup can leave a
 registration behind. Its age alone gives no proof of completion. Remove that exact registration
 only with independent confirmation that the invocation and its storage operations have terminated.
