@@ -306,6 +306,25 @@ describe("Polar plan selection", () => {
     expect(checkoutCall()).toBeUndefined();
   });
 
+  it("refuses attribution metadata that would replace a reserved Ownkey key", async () => {
+    const res = await createCheckout({ metadata: { ownkey_checkout_id: "chk_forged" } });
+    expect(res.status).toBe(400);
+    expect(checkoutCall()).toBeUndefined();
+  });
+
+  it("copies attribution metadata to the Polar checkout next to the Ownkey checkout id", async () => {
+    const res = await createCheckout({
+      metadata: { umami_distinct_id: "visitor-1", datafast_visitor_id: "df-2" },
+    });
+    expect(res.status).toBe(200);
+    expect(checkoutCall()?.body.metadata).toEqual({
+      umami_distinct_id: "visitor-1",
+      datafast_visitor_id: "df-2",
+      ownkey_checkout_id: res.body.id,
+      ownkey_checkout_offers: 1,
+    });
+  });
+
   it("issues the selected plan at its saved recurring base after catalog edits, coupon and tax", async () => {
     const discountId = crypto.randomUUID();
     const returnUrl = "https://storefront.example/pricing?from=checkout#plans";
