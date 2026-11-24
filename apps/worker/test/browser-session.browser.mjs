@@ -205,7 +205,7 @@ async function fixture() {
       response.writeHead(result.status).end(Buffer.from(await result.arrayBuffer()));
       return;
     }
-    if (!["/account/", "/purchase/", "/legacy/"].includes(url.pathname)) {
+    if (!["/account/", "/hydrated/", "/purchase/", "/legacy/"].includes(url.pathname)) {
       response.writeHead(404).end();
       return;
     }
@@ -213,13 +213,18 @@ async function fixture() {
     const sessionPath =
       url.origin === staging ? ` data-browser-session-path="${sessionRoute}"` : "";
     const base = url.searchParams.has("foreign-base") ? `<base href="${apiOrigin}/">` : "";
+    // React re-creates server markup that gained children before hydration.
+    const hydration =
+      url.pathname === "/hydrated/"
+        ? `<script type="module">const element = document.querySelector("ownkey-account"); if (element.childNodes.length > 0) element.replaceWith(document.createElement("ownkey-account"));</script>`
+        : "";
     response
       .writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Referrer-Policy": "no-referrer",
       })
       .end(
-        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">${base}<ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}${sessionPath}></script>`,
+        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">${base}<ownkey-account></ownkey-account><script src="${apiOrigin}/embed.js" data-brand="${brand}"${optIn}${sessionPath}></script>${hydration}`,
       );
   }
 
@@ -355,11 +360,13 @@ function account(page) {
 }
 
 async function signedIn(page) {
-  await account(page).getByText(email, { exact: true }).waitFor();
+  await account(page).getByRole("button", { name: "Your account" }).waitFor();
 }
 
 async function signedOut(page) {
-  await account(page).getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+  await account(page)
+    .getByRole("heading", { name: /^Sign in\. / })
+    .waitFor();
 }
 
 async function signInLink(page, world) {
@@ -402,9 +409,10 @@ async function verify(engine, world) {
   context.setDefaultTimeout(10_000);
   try {
     const page = context.pages()[0] ?? (await context.newPage());
-    await page.goto(`${world.shop}/account/`);
+    await page.goto(`${world.shop}/hydrated/`);
     await signedOut(page);
     const link = await signInLink(page, world);
+    await page.goto("about:blank");
     await page.goto(link);
     await signedIn(page);
     assert.equal(new URL(page.url()).hash, "");
