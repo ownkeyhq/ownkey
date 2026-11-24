@@ -355,11 +355,11 @@ function account(page) {
 }
 
 async function signedIn(page) {
-  await account(page).getByText(email, { exact: true }).waitFor();
+  await account(page).getByRole("button", { name: "Your account" }).waitFor();
 }
 
 async function signedOut(page) {
-  await account(page).getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+  await account(page).getByRole("heading", { name: /^Sign in\. / }).waitFor();
 }
 
 async function signInLink(page, world) {
