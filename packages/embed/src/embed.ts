@@ -182,7 +182,7 @@ class OwnkeyAccount extends HTMLElement {
       pendingCode = null;
     }
     this.#frame = frame;
-    this.append(frame);
+    this.attachShadow({ mode: "open" }).append(frame);
   }
 
   disconnectedCallback() {

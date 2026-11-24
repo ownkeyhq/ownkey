@@ -505,7 +505,9 @@ opt-in markup. The script needs Web Locks and BroadcastChannel for first-party m
 the ordinary inline flow where these APIs are unavailable.
 
 The embed resolves the proxy path against the storefront's origin and uses Fetch mode
-`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`.
+`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`. It renders the frame in an
+open shadow root of `<ownkey-account>`, so a framework that hydrates server-rendered markup
+finds the element empty and keeps it, along with the code taken from the URL.
 
 The store serves only `POST /ownkey/session` without query parameters. If the storefront
 requires a trailing slash, serve `POST /ownkey/session/` and put
