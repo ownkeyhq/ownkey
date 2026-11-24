@@ -482,7 +482,9 @@ The account opens a purchases list or the only license. A license page shows the
 activation usage, billing and payments. The `license` query parameter identifies the open
 license in the account document, including inside the iframe. The iframe reports its height and
 close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Brand settings provide
-the logo and accent.
+the logo and accent. The inline embed renders the iframe in an open shadow root of
+`<ownkey-account>`, so a framework that hydrates server-rendered markup finds the element empty
+and keeps it, along with the code taken from the URL.
 
 `account.get` returns the buyer's licenses for that brand, including the latest downloadable
 release, subscription provider, payments tied to that license and customer, sites, and devices.
@@ -505,9 +507,7 @@ opt-in markup. The script needs Web Locks and BroadcastChannel for first-party m
 the ordinary inline flow where these APIs are unavailable.
 
 The embed resolves the proxy path against the storefront's origin and uses Fetch mode
-`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`. It renders the frame in an
-open shadow root of `<ownkey-account>`, so a framework that hydrates server-rendered markup
-finds the element empty and keeps it, along with the code taken from the URL.
+`cors` to preserve `Origin` under `Referrer-Policy: no-referrer`.
 
 The store serves only `POST /ownkey/session` without query parameters. If the storefront
 requires a trailing slash, serve `POST /ownkey/session/` and put
