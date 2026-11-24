@@ -364,7 +364,9 @@ async function signedIn(page) {
 }
 
 async function signedOut(page) {
-  await account(page).getByRole("heading", { name: /^Sign in\. / }).waitFor();
+  await account(page)
+    .getByRole("heading", { name: /^Sign in\. / })
+    .waitFor();
 }
 
 async function signInLink(page, world) {
