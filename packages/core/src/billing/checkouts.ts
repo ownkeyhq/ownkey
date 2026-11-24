@@ -429,6 +429,7 @@ export async function createPlanCheckout(
   options: {
     alternatePlanIds?: string[] | undefined;
     discountId?: string | undefined;
+    metadata?: Readonly<Record<string, string>> | undefined;
     returnUrl?: string | undefined;
     buyer?: { email: string; name: string | null } | undefined;
   },
@@ -491,6 +492,7 @@ export async function createPlanCheckout(
     offers,
     snapshot,
     discountId: options.discountId,
+    metadata: options.metadata,
     customer,
     ownkeyCheckoutId: id,
     successUrl: await successUrl(ctx, brand, id),

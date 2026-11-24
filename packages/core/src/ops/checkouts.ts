@@ -68,6 +68,13 @@ export const checkoutOps = [
           .optional()
           .describe("Ordered alternative plans of the same product. Exclude the default plan."),
         discount_id: z.uuidv4().optional().describe("Polar discount to apply to the new checkout."),
+        metadata: z
+          .record(z.string().regex(/^(?!ownkey_)[a-z][a-z0-9_]{0,39}$/), z.string().min(1).max(200))
+          .refine((value) => Object.keys(value).length <= 5, "Provide at most 5 metadata keys")
+          .optional()
+          .describe(
+            "Up to 5 attribution values, such as an analytics visitor id, copied to the provider checkout metadata. Keys starting with ownkey_ are reserved.",
+          ),
         return_url: z
           .url({ protocol: /^https$/ })
           .max(500)
@@ -93,6 +100,7 @@ export const checkoutOps = [
         await createPlanCheckout(ctx, input.plan, {
           alternatePlanIds: input.alternate_plan_ids,
           discountId: input.discount_id,
+          metadata: input.metadata,
           returnUrl: input.return_url,
           buyer:
             input.email === undefined

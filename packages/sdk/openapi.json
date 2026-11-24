@@ -17534,6 +17534,19 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
                   },
+                  "metadata": {
+                    "description": "Up to 5 attribution values, such as an analytics visitor id, copied to the provider checkout metadata. Keys starting with ownkey_ are reserved.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^(?!ownkey_)[a-z][a-z0-9_]{0,39}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
                   "return_url": {
                     "description": "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
                     "type": "string",

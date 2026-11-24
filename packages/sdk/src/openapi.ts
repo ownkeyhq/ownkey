@@ -7289,6 +7289,10 @@ export interface operations {
                      * @description Polar discount to apply to the new checkout.
                      */
                     discount_id?: string;
+                    /** @description Up to 5 attribution values, such as an analytics visitor id, copied to the provider checkout metadata. Keys starting with ownkey_ are reserved. */
+                    metadata?: {
+                        [key: string]: string;
+                    };
                     /**
                      * Format: uri
                      * @description URL on the brand domain or a configured HTTPS origin for Polar's Back button.

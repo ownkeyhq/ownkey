@@ -11,6 +11,7 @@ export interface PolarCheckoutInput {
   offers: readonly { productId: string; amount: number; currency: string }[];
   snapshot?: boolean;
   discountId?: string | undefined;
+  metadata?: Readonly<Record<string, string>> | undefined;
   customer?: { id: string; email: string; name: string | null } | undefined;
   ownkeyCheckoutId: string;
   successUrl: string | null;
@@ -42,6 +43,7 @@ export async function createPolarCheckout(
       ]),
     ),
     metadata: {
+      ...input.metadata,
       ownkey_checkout_id: input.ownkeyCheckoutId,
       ...(input.snapshot ? { [checkoutOffersMetadataKey]: 1 } : {}),
     },
