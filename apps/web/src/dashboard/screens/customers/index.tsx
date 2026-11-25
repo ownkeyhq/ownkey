@@ -1,11 +1,10 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
-import { Country } from "../../kit/country.tsx";
+import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import { Button, Empty, Mono, Page, SearchField, Table, Truncate } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOp } from "../../query.ts";
@@ -328,10 +327,13 @@ function CustomerTable({
                   </span>
                 ) : null}
               </span>
-              <span className="ok-customer-avatar order-1 flex shrink-0 items-center">
-                <Avatar name={name} email={email} size={22} />
-                <Country code={country} compact />
-              </span>
+              <CustomerAvatar
+                name={name}
+                email={email}
+                country={country}
+                size={22}
+                className="order-1"
+              />
             </span>,
             name ? <Truncate key="email">{email}</Truncate> : null,
             ...(showActivity

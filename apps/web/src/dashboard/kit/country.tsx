@@ -1,6 +1,14 @@
 const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 
-export function Country({ code, compact = false }: { code: string | null; compact?: boolean }) {
+export function Country({
+  code,
+  compact = false,
+  size = 16,
+}: {
+  code: string | null;
+  compact?: boolean;
+  size?: number;
+}) {
   const region = code?.trim().toUpperCase();
   if (!region || !/^[A-Z]{2}$/.test(region) || region === "ZZ") return null;
   const name = regions.of(region);
@@ -13,12 +21,12 @@ export function Country({ code, compact = false }: { code: string | null; compac
     >
       <img
         src={`/assets/flags/${region.toLowerCase()}.svg`}
-        width={16}
-        height={16}
+        width={size}
+        height={size}
         alt=""
         loading="lazy"
         decoding="async"
-        className="size-4 rounded-full"
+        className="rounded-full"
         onError={(event) => {
           event.currentTarget.hidden = true;
         }}

@@ -228,6 +228,7 @@ export function Emails({ customer }: { customer: string }) {
 
   return (
     <Table
+      hideHead
       head={[
         { key: "template", label: "Email", wide: true },
         { key: "status", label: "Status" },

@@ -264,7 +264,7 @@ export function DrawerSection({
   return (
     <section
       id={id}
-      className="border-t border-border -mx-7 px-7 py-4 max-[760px]:-mx-4 max-[760px]:px-4"
+      className="ok-drawer-section border-t border-border -mx-7 px-7 py-4 max-[760px]:-mx-4 max-[760px]:px-4"
     >
       {title ? <h2 className="mb-2 text-[15px] font-medium">{title}</h2> : null}
       {children}

@@ -63,7 +63,13 @@ export function ConnectionName({
   connection: Pick<ActivityConnection, "provider" | "suffix"> | undefined;
   compact?: boolean;
 }) {
-  if (!connection) return <span className="text-muted">Unknown connection</span>;
+  if (!connection) {
+    return compact ? (
+      <ProviderIcon provider="Unknown connection" />
+    ) : (
+      <span className="text-muted">Unknown connection</span>
+    );
+  }
   const Label = compact ? ProviderIcon : ProviderLabel;
   return <Label provider={connection.provider} suffix={connection.suffix} />;
 }

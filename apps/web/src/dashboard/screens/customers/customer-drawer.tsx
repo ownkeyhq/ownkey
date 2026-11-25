@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
-import { Avatar } from "../../../shared/Avatar.tsx";
 import type { Output } from "../../api.ts";
 import { Country } from "../../kit/country.tsx";
+import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import { DrawerSection } from "../../kit/drawer.tsx";
 import {
   Drawer,
@@ -93,10 +93,13 @@ export function CustomerDrawer({
       title={data?.name || data?.email || "Customer"}
       identity={
         data ? (
-          <span className="ok-customer-avatar flex shrink-0 items-center" aria-hidden="true">
-            <Avatar name={data.name} email={data.email} size={28} />
-            <Country code={data.country} compact />
-          </span>
+          <CustomerAvatar
+            name={data.name}
+            email={data.email}
+            country={data.country}
+            size={28}
+            decorative
+          />
         ) : null
       }
       metadata={

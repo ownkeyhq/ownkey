@@ -13,9 +13,10 @@ type Props = {
   label: string;
   trigger: ReactNode;
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  triggerClassName?: string;
 } & (
   | { role: "menu"; items: Item[]; metadata?: ReactNode }
-  | { role: "dialog"; children: ReactNode }
+  | { role: "dialog"; children: ReactNode | ((close: () => void) => ReactNode) }
 );
 
 export function Menu(props: Props) {
@@ -84,7 +85,7 @@ export function Menu(props: Props) {
       <button
         type="button"
         ref={button}
-        className="icon-button menu-trigger"
+        className={props.triggerClassName ?? "icon-button menu-trigger"}
         aria-label={label}
         aria-haspopup={role}
         aria-expanded={open !== null}
@@ -112,7 +113,7 @@ export function Menu(props: Props) {
             className="account-menu"
             onKeyDown={keyboard}
           >
-            {props.children}
+            {typeof props.children === "function" ? props.children(close) : props.children}
           </div>
         ) : (
           <div

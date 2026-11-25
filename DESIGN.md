@@ -89,8 +89,9 @@ uses the kit and adds no parallel component.
   Top-align cells and center an avatar or logomark against its row's first line. Long values
   truncate with the full value in `title`. Keys and emails wrap mid-token only with
   `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
-  for nonwhole amounts.
-- Customer country flags overlap the right side of the round avatar. Cut a small gap out of the
+  for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
+  Adjacent drawer sections use a single separator.
+- Customer country flags match the avatar diameter and overlap its right side. Cut a small gap out of the
   avatar where the flag overlaps. Serve flags with dashboard assets. Show relative time in
   activity lists and include the exact UTC time in the tooltip.
 - Settings are plain rows (label and one line of help on the left, value or control on the
@@ -179,7 +180,9 @@ and keys and versions use monospace.
   An assistive click confirms once. Confirmation and failure appear next to the action. On
   large screens with a fine pointer, reveal an idle deactivation action on row hover or
   focus without moving text. Site rows use the same component in the account and dashboard,
-  with visible actions on narrow and touch layouts.
+  with visible actions on narrow and touch layouts. Below 640px, use a square icon next to
+  the site address. In the account, the icon opens an anchored confirmation with Cancel
+  and a separate action button. Keep the hold action for sites on wider screens and for devices.
 - Use anchored menus with a 32px trigger, radius 14px, 4px padding, 36px items and a 1px gap.
   Pointer opening leaves items neutral. Arrow keys move focus. Escape returns focus to the trigger. Tab and an outside click dismiss the menu.
   The account popover shares the menu surface and is non-modal.

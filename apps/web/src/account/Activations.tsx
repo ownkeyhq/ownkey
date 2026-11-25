@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { Unplug } from "lucide-react";
+import { useRef, useState } from "react";
 import { HoldButton } from "../shared/HoldButton.tsx";
+import { Menu } from "../shared/Menu.tsx";
 import { SiteRow } from "../shared/SiteRow.tsx";
 import type { License } from "./api.ts";
 import { activationUsage, siteLabel, usageText } from "./license-state.ts";
@@ -30,6 +32,8 @@ export function Activations({
   errorFor: (id: string) => string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const confirming = useRef(false);
   const isSite = noun === "site";
   const { paidSites, devices, free } = activationUsage(license);
   const limit = license.activation_limit;
@@ -74,7 +78,9 @@ export function Activations({
   return (
     <section className="section-stack">
       <div className="spread activation-heading">
-        <h2>{isSite ? "Sites" : "Devices"}</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          {isSite ? "Sites" : "Devices"}
+        </h2>
         {(showUsage || showFree) && (
           <div className="row small muted activation-usage">
             {showUsage && <span>{usage}</span>}
@@ -125,7 +131,55 @@ export function Activations({
                 label={row.label}
                 labelId={labelId}
                 detail={row.detail}
-                trailing={action}
+                trailing={
+                  <>
+                    {action}
+                    <div className="site-mobile-action">
+                      <Menu
+                        role="dialog"
+                        label="Deactivate site"
+                        triggerClassName="icon-button site-deactivate-trigger"
+                        trigger={<Unplug size={16} aria-hidden="true" />}
+                      >
+                        {(close) => (
+                          <div className="site-confirmation">
+                            <p>Deactivate this site?</p>
+                            <p className="small muted">
+                              {row.label} will stop receiving updates until activated again.
+                            </p>
+                            <div className="row site-confirmation-actions">
+                              <button type="button" className="btn btn-small" onClick={close}>
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-small btn-primary"
+                                aria-disabled={busy}
+                                onClick={async (event) => {
+                                  if (busy || confirming.current) return;
+                                  const panel = event.currentTarget.closest('[role="dialog"]');
+                                  confirming.current = true;
+                                  try {
+                                    const done = await onDeactivate(row.id);
+                                    if (panel?.contains(document.activeElement)) {
+                                      if (done) heading.current?.focus({ preventScroll: true });
+                                      else close();
+                                    }
+                                    if (done) onDone(row.id);
+                                  } finally {
+                                    confirming.current = false;
+                                  }
+                                }}
+                              >
+                                {busy ? "Deactivating…" : "Deactivate site"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </Menu>
+                    </div>
+                  </>
+                }
               >
                 {message}
               </SiteRow>

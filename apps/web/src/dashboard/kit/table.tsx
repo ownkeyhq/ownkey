@@ -42,11 +42,13 @@ export function Table({
   groups,
   chevron = false,
   quiet = false,
+  hideHead = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
   chevron?: boolean;
   quiet?: boolean;
+  hideHead?: boolean;
   openColumn?: Key;
 } & (
   | { rows: readonly TableRow[]; groups?: never }
@@ -136,15 +138,16 @@ export function Table({
                 key={key}
                 scope="col"
                 className={cn(
-                  "border-b pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
+                  !hideHead &&
+                    "border-b pr-4 pb-2 text-left text-[13px] font-normal whitespace-nowrap text-muted last:pr-0",
                   className,
                 )}
               >
-                {label}
+                {hideHead ? <span className="sr-only">{label}</span> : label}
               </th>
             ))}
             {chevron ? (
-              <th scope="col" className="relative border-b">
+              <th scope="col" className={hideHead ? undefined : "relative border-b"}>
                 <span className="sr-only">Open</span>
               </th>
             ) : null}

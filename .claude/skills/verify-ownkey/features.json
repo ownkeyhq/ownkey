@@ -184,6 +184,73 @@
       ]
     },
     {
+      "id": "buyer-site-deactivation-confirmation",
+      "title": "Offer a narrow site confirmation and keep the site when deactivation fails",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccountbundle",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountbundle$",
+      "steps": [
+        {
+          "click": "li.site-row:has-text(\"studio.example.test\") >> role=button[name=\"Deactivate site\"s]"
+        },
+        {
+          "wait": "role=dialog[name=\"Deactivate site\"s] >> button:focus:text-is(\"Cancel\")"
+        },
+        {
+          "key": "Escape"
+        },
+        {
+          "wait": "li.site-row:has-text(\"studio.example.test\") >> button[aria-label=\"Deactivate site\"]:focus"
+        },
+        {
+          "click": "li.site-row:has-text(\"studio.example.test\") >> role=button[name=\"Deactivate site\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Deactivate site\"s] >> role=button[name=\"Cancel\"s]"
+        },
+        {
+          "hidden": "role=dialog[name=\"Deactivate site\"s]"
+        },
+        {
+          "respond": "**/v1/account/activations/*/deactivate",
+          "with": [
+            {
+              "status": 409,
+              "body": {
+                "error": {
+                  "code": "conflict",
+                  "message": "Could not deactivate the site. Try again."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "click": "li.site-row:has-text(\"studio.example.test\") >> role=button[name=\"Deactivate site\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Deactivate site\"s] >> role=button[name=\"Deactivate site\"s]"
+        },
+        {
+          "hidden": "role=dialog[name=\"Deactivate site\"s]"
+        }
+      ],
+      "proof": [
+        "li.site-row:has-text(\"studio.example.test\") >> role=alert >> text=\"Could not deactivate the site. Try again.\"",
+        "li.site-row:has-text(\"studio.example.test\") >> button[aria-label=\"Deactivate site\"]:focus"
+      ],
+      "fitViewport": {
+        "width": 320,
+        "selector": ".activation-list"
+      },
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/Activations.tsx",
+        "apps/web/src/shared/Menu.tsx",
+        "apps/web/src/shared/SiteRow.tsx",
+        "apps/web/src/shared/site-row.css"
+      ]
+    },
+    {
       "id": "buyer-account-bundle-limit",
       "title": "Count activations across products and show the limit per product",
       "path": "/account/brd_verifystudio",

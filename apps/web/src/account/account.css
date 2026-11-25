@@ -482,3 +482,35 @@
     opacity: 0;
   }
 }
+
+.site-mobile-action {
+  display: none;
+}
+
+.site-deactivate-trigger {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu-item);
+  color: var(--fg);
+}
+
+.site-confirmation {
+  width: min(260px, calc(100vw - 64px));
+  padding: 8px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.site-confirmation-actions {
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+@media (max-width: 640px) {
+  .site-row-trailing > .hold-button {
+    display: none;
+  }
+
+  .site-mobile-action {
+    display: block;
+  }
+}
