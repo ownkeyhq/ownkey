@@ -386,6 +386,12 @@
     grid-row: 1;
   }
 
+  @media (width > 420px) {
+    .ok-drawer-header:has(> .ok-drawer-status) > [aria-haspopup="menu"] {
+      grid-column: 3;
+    }
+  }
+
   .ok-section {
     margin-top: var(--gap-section);
   }

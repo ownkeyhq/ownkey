@@ -1,14 +1,6 @@
 import { takeAccountFragment } from "@ownkey/embed";
 import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "lucide-react";
-import {
-  type FormEvent,
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
@@ -405,7 +397,6 @@ function SignInForm({
   notice: Notice;
   purchaseReturn?: string;
 }) {
-  const emailId = useId();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "resending" | "resent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -485,10 +476,11 @@ function SignInForm({
   const inline = purchaseReturn !== undefined;
   const input = (
     <input
-      id={emailId}
       className="input"
       type="email"
       name="email"
+      aria-label="Email"
+      placeholder="Email"
       autoComplete="email"
       required
       disabled={state === "sending"}
@@ -517,9 +509,6 @@ function SignInForm({
           {notices[notice]}
         </p>
       )}
-      <label htmlFor={emailId} className="small muted">
-        Purchase email
-      </label>
       {inline ? (
         <div className="keybox">
           {input}

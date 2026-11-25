@@ -10,6 +10,7 @@ import {
   Field,
   Menu,
   RoleContext,
+  Stats,
   useBusyAction,
   useDrawerView,
   writeItem,
@@ -30,7 +31,7 @@ import {
   Payments,
 } from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
-import { CustomerCounts, CustomerRevenue, CustomerStatus } from "./summary.tsx";
+import { CustomerRevenue, CustomerStatus } from "./summary.tsx";
 
 type Customer = Output<"customers.get">;
 type Tab = "profile" | "licenses" | "payments" | "emails";
@@ -107,30 +108,9 @@ export function CustomerDrawer({
         ) : null
       }
       metadata={
-        data ? (
-          <>
-            <CustomerMetadata customer={data} connections={records.connectionNames} />
-            {totals ? (
-              <div className="mt-3 grid gap-1.5">
-                <div>
-                  <CustomerStatus status={totals.status} />
-                </div>
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
-                  <dt className="text-muted">Lifetime revenue</dt>
-                  <dd className="font-medium text-fg">
-                    <CustomerRevenue revenue={totals.revenue} />
-                  </dd>
-                </dl>
-                <CustomerCounts payments={totals.payment_count} licenses={totals.license_count} />
-              </div>
-            ) : summary.error ? (
-              <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
-            ) : summary.isPending ? (
-              <Skeleton label="Loading customer summary…" />
-            ) : null}
-          </>
-        ) : null
+        data ? <CustomerMetadata customer={data} connections={records.connectionNames} /> : null
       }
+      headerStatus={totals ? <CustomerStatus status={totals.status} /> : null}
       actions={data ? <CustomerActions customer={data} /> : null}
       detail={detail}
       onClose={onClose}
@@ -143,6 +123,20 @@ export function CustomerDrawer({
         )
       ) : (
         <div ref={section}>
+          {totals ? (
+            <Stats
+              compact
+              items={[
+                { label: "Revenue", value: <CustomerRevenue revenue={totals.revenue} /> },
+                { label: "Payments", value: totals.payment_count.toLocaleString("en") },
+                { label: "Licenses", value: totals.license_count.toLocaleString("en") },
+              ]}
+            />
+          ) : summary.error ? (
+            <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
+          ) : summary.isPending ? (
+            <Skeleton label="Loading customer summary…" />
+          ) : null}
           <DrawerSection id="customer-licenses" title="Licenses">
             {licenses.error && !licenses.data ? (
               <LoadFailure error={licenses.error} retry={() => void licenses.refetch()} />

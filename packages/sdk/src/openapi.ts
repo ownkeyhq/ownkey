@@ -517,7 +517,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation. */
+        /** Permanently remove one file with explicit confirmation. If the release has not been yanked, a newer stable release must provide a verified equivalent file. */
         post: operations["releases.removeAsset"];
         delete?: never;
         options?: never;

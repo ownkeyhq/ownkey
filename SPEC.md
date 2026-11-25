@@ -442,6 +442,11 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 * A signed-in buyer with a valid single-product license can list the stable releases that have
   an asset for its plan and request a download link for one of those versions. Yanked releases
   and beta releases are excluded. The ordinary latest-download path keeps the plan's download policy.
+* Yanking a release keeps its files in storage. A seller admin can permanently remove one file
+  with explicit confirmation via `releases.removeAsset`. On a release that has not been yanked,
+  every affected buyer must have a verified equivalent file in a newer stable release. A seller
+  can remove a file from a yanked release without a replacement. Each removal keeps the release
+  record and its other files.
 
 ## 12. Email
 

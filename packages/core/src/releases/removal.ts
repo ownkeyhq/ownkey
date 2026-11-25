@@ -52,6 +52,9 @@ function conflict(
 }
 
 function retirementReplacements(releases: Release[], source: Release, file: ReleaseFile) {
+  const replacements = new Set<ReleaseFile>();
+  if (source.yanked_at !== null) return replacements;
+
   const stable = releases.filter(
     (r) => r.channel === "stable" && r.yanked_at === null && r.assets.length,
   );
@@ -69,9 +72,8 @@ function retirementReplacements(releases: Release[], source: Release, file: Rele
   const planIds = file.plan_ids ?? [...new Set(["", ...files.flatMap((a) => a.plan_ids ?? [])])];
   const platforms = new Set([undefined, ...files.flatMap((a) => a.platform ?? [])]);
   const arches = new Set([undefined, ...files.flatMap((a) => a.arch ?? [])]);
-  const replacements = new Set<ReleaseFile>();
   const remaining = source.assets.filter((asset) => asset.id !== file.id);
-  const archiveIsDownloadable = source.channel === "stable" && source.yanked_at === null;
+  const archiveIsDownloadable = source.channel === "stable";
   for (const planId of planIds) {
     const matches = visibleTo(latest.assets, planId).filter((a) => sameBuild(file, a));
     const [replacement] = matches;

@@ -171,17 +171,19 @@
     },
     {
       "id": "buyer-account-sign-in",
-      "title": "Keep a visible label on the buyer's email field after typing",
+      "title": "Show an Email placeholder and retain the field's accessible name after typing",
       "path": "/account/brd_verifystudio",
       "route": "/account/:brand",
       "url": "^/account/brd_verifystudio$",
       "session": false,
       "steps": [
-        { "fill": "role=textbox[name=\"Purchase email\"s]", "value": "buyer@example.test" }
+        { "wait": "form.sign-in input[placeholder=\"Email\"]" },
+        { "hidden": "form.sign-in label" },
+        { "fill": "role=textbox[name=\"Email\"s]", "value": "buyer@example.test" }
       ],
       "proof": [
         "role=heading[name=\"Sign in. Your keys and downloads.\"s]",
-        "form.sign-in label:text-is(\"Purchase email\")"
+        "role=textbox[name=\"Email\"s]"
       ],
       "fitViewport": { "width": 320, "selector": "form.sign-in" },
       "code": ["apps/web/src/account/App.tsx", "apps/web/src/account/account.css"]
@@ -2501,6 +2503,8 @@
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
         "role=columnheader[name=\"Pre-tax amount\"s]",
+        "role=columnheader[name=\"Date\"s]",
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][title$=\"UTC\"]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button",
         "tr:has-text(\"Buyer 01\") >> .sr-only:has-text(\"Chargeback\")"
       ],

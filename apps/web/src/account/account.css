@@ -207,6 +207,10 @@
 .sign-in .input {
   min-height: 48px;
 }
+.sign-in .input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 .sign-in .btn-large {
   width: 100%;
 }

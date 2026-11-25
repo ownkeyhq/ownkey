@@ -38,6 +38,7 @@ type DrawerPanelProps = {
   metadata?: ReactNode;
   identity?: ReactNode;
   badge?: ReactNode;
+  headerStatus?: ReactNode;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -188,6 +189,7 @@ export function DrawerPanel({
   metadata,
   identity,
   badge,
+  headerStatus,
   actions,
   tabs,
   children,
@@ -210,13 +212,21 @@ export function DrawerPanel({
       ) : null}
       <header
         className={cn(
-          "ok-drawer-header grid shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-1 gap-y-2 px-7 max-[760px]:px-4",
+          "ok-drawer-header grid shrink-0 items-start gap-x-1 gap-y-2 px-7 max-[760px]:px-4",
+          headerStatus
+            ? "grid-cols-[minmax(0,1fr)_auto_auto_auto] max-[420px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+            : "grid-cols-[minmax(0,1fr)_auto_auto]",
           nested ? "pt-3" : "pt-6 max-[760px]:pt-5",
           !tabs && "pb-4",
         )}
       >
         {!hidden ? (
-          <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-3 pr-2">
+          <div
+            className={cn(
+              "col-start-1 row-start-1 flex min-w-0 items-start gap-3 pr-2",
+              headerStatus && "max-[420px]:row-span-2",
+            )}
+          >
             {identity}
             <div className="min-w-0">
               <SheetTitle className="min-w-0 pt-0.5 text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
@@ -234,8 +244,18 @@ export function DrawerPanel({
             </div>
           </div>
         ) : null}
+        {headerStatus ? (
+          <div className="ok-drawer-status col-start-2 row-start-1 mr-1.5 pt-1.5 max-[420px]:col-span-2 max-[420px]:row-start-2 max-[420px]:mr-0 max-[420px]:justify-self-end max-[420px]:pt-0">
+            {headerStatus}
+          </div>
+        ) : null}
         {actions}
-        <div className="col-start-3 row-start-1">
+        <div
+          className={cn(
+            "row-start-1",
+            headerStatus ? "col-start-4 max-[420px]:col-start-3" : "col-start-3",
+          )}
+        >
           <CloseButton onClick={close} disabled={blocked} />
         </div>
       </header>

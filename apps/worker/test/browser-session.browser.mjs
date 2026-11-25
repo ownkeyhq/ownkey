@@ -370,7 +370,7 @@ async function signedOut(page) {
 }
 
 async function signInLink(page, world) {
-  await account(page).getByRole("textbox", { name: "Purchase email" }).fill(email);
+  await account(page).getByRole("textbox", { name: "Email" }).fill(email);
   await account(page).getByRole("button", { name: "Email me a sign-in link" }).click();
   await account(page).getByRole("heading", { name: "Check your email" }).waitFor();
   return world.latestLink();
@@ -627,7 +627,7 @@ async function verifySignInDiagnostics(engine, world) {
       assert.equal((await response.json()).error.code, "invalid_session");
     }
     process.stdout.write(`${engine}: no-referrer storefront proxy keeps its origin and path\n`);
-    await account(a).getByRole("textbox", { name: "Purchase email" }).waitFor();
+    await account(a).getByRole("textbox", { name: "Email" }).waitFor();
     const report = (transport = "storefront") =>
       a.waitForResponse(
         (response) =>

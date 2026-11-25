@@ -60,17 +60,38 @@ export type Stat = {
   trend?: ReactNode;
 };
 
-export function Stats({ items }: { items: readonly [Stat?, Stat?, Stat?, Stat?] }) {
+export function Stats({
+  items,
+  compact = false,
+}: {
+  items: readonly [Stat?, Stat?, Stat?, Stat?];
+  compact?: boolean;
+}) {
   return (
-    <dl className="ok-stats mb-(--gap-section) flex flex-wrap gap-px overflow-hidden rounded-frame border border-border bg-border max-[760px]:mb-7">
+    <dl
+      className={cn(
+        "ok-stats flex gap-px overflow-hidden rounded-frame border border-border bg-border",
+        compact ? "mb-4" : "mb-(--gap-section) flex-wrap max-[760px]:mb-7",
+      )}
+    >
       {items.map((item) =>
         item ? (
           <div
             key={item.label}
-            className="flex min-w-0 flex-[1_1_160px] flex-col bg-bg px-5 py-4 max-[760px]:flex-[1_1_45%] max-[760px]:px-3"
+            className={cn(
+              "flex min-w-0 flex-col bg-bg",
+              compact
+                ? "flex-1 px-2.5 py-3 sm:px-3.5"
+                : "flex-[1_1_160px] px-5 py-4 max-[760px]:flex-[1_1_45%] max-[760px]:px-3",
+            )}
           >
             <dt className="order-2 mt-1.5 text-[13px] text-muted">{item.label}</dt>
-            <dd className="order-1 text-(length:--stat-size) leading-[1.1] tracking-[-0.03em] wrap-anywhere tabular-nums max-[760px]:text-2xl">
+            <dd
+              className={cn(
+                "order-1 leading-[1.1] tracking-[-0.03em] wrap-anywhere tabular-nums",
+                compact ? "text-lg" : "text-(length:--stat-size) max-[760px]:text-2xl",
+              )}
+            >
               {item.href ? (
                 <a href={item.href} className="hover:text-muted">
                   {item.value}

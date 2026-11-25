@@ -5,10 +5,11 @@ import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
-import { PaymentKindDot, PaymentProductNames } from "../payments/payment-summary.tsx";
+import { PaymentKindLabel, PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
@@ -161,12 +162,14 @@ export function Payments({
             <ProviderIcon
               provider={connections.get(payment.connection_id)?.provider ?? "unknown"}
             />
-            <span className="flex min-w-0 items-start gap-2 font-medium text-fg">
-              <PaymentKindDot kind={payment.kind} />
+            <span className="min-w-0 font-medium text-fg">
               <PaymentProductNames products={payment.products} />
             </span>
-            <span className="col-start-2 text-[13px] text-muted">
-              {formatDate(payment.paid_at)}
+            <span className="col-start-2 flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted">
+              <PaymentKindLabel kind={payment.kind} />
+              <span className="whitespace-nowrap">
+                <RelativeDate value={payment.paid_at} />
+              </span>
             </span>
           </span>
         </RecordRow>
