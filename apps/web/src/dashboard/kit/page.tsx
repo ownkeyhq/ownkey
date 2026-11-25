@@ -56,15 +56,15 @@ export type Stat = { value: ReactNode; label: string; href?: string; hint?: Reac
 
 export function Stats({ items }: { items: readonly [Stat?, Stat?, Stat?, Stat?] }) {
   return (
-    <dl className="ok-stats mb-(--gap-section) flex flex-wrap gap-x-16 gap-y-5 max-[760px]:mb-9 max-[760px]:gap-x-6">
+    <dl className="ok-stats mb-(--gap-section) flex flex-wrap gap-px overflow-hidden rounded-frame border border-border bg-border max-[760px]:mb-7">
       {items.map((item) =>
         item ? (
           <div
             key={item.label}
-            className="flex min-w-0 flex-col max-[760px]:flex-[1_1_calc(50%-24px)]"
+            className="flex min-w-0 flex-[1_1_160px] flex-col bg-bg px-5 py-4 max-[760px]:flex-[1_1_45%] max-[760px]:px-3"
           >
             <dt className="order-2 mt-1.5 text-[13px] text-muted">{item.label}</dt>
-            <dd className="order-1 text-(length:--stat-size) leading-[1.1] tracking-[-0.03em] tabular-nums max-[760px]:text-[28px]">
+            <dd className="order-1 text-(length:--stat-size) leading-[1.1] tracking-[-0.03em] wrap-anywhere tabular-nums max-[760px]:text-2xl">
               {item.href ? (
                 <a href={item.href} className="hover:text-muted">
                   {item.value}

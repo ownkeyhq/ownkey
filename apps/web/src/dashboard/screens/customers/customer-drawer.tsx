@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import type { Output } from "../../api.ts";
 import {
   Drawer,
@@ -49,6 +50,7 @@ export function CustomerDrawer({
   return (
     <Drawer
       title={data?.name || data?.email || "Customer"}
+      identity={data ? <Avatar name={data.name} email={data.email} /> : null}
       actions={data ? <CustomerActions customer={data} /> : null}
       tabs={
         data && nextTab ? (
@@ -95,7 +97,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
   }
 
   return (
-    <div className="grid justify-items-end gap-1">
+    <>
       <Menu
         label="Customer actions"
         items={[
@@ -124,16 +126,16 @@ function CustomerActions({ customer }: { customer: Customer }) {
         ]}
       />
       {copy.error ? (
-        <p className="ok-error max-w-52 text-right wrap-anywhere" role="alert">
+        <p className="ok-drawer-feedback ok-error wrap-anywhere" role="alert">
           {copy.error}
         </p>
       ) : null}
       {notice ? (
-        <p className="text-[13px] text-muted" role="status">
+        <p className="ok-drawer-feedback text-[13px] text-muted" role="status">
           {notice}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }
 

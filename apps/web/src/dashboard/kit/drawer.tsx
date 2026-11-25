@@ -28,6 +28,8 @@ export function useDrawerView() {
 type DrawerProps = {
   title: string;
   rest?: ReactNode;
+  identity?: ReactNode;
+  badge?: ReactNode;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -41,7 +43,18 @@ export function Drawer({ open = true, ...props }: DrawerProps) {
   return open ? <DrawerFrame {...props} /> : null;
 }
 
-function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, busy }: DrawerProps) {
+function DrawerFrame({
+  title,
+  rest,
+  identity,
+  badge,
+  actions,
+  tabs,
+  children,
+  footer,
+  onClose,
+  busy,
+}: DrawerProps) {
   const [view, setView] = useState<ReactElement | null>(null);
   const [formBusy, setFormBusy] = useState(false);
   const dismissalBlocked = busy || formBusy;
@@ -127,22 +140,32 @@ function DrawerFrame({ title, rest, actions, tabs, children, footer, onClose, bu
             hidden={view !== null}
             className="ok-drawer-detail min-h-0 flex-1 flex-col [&:not([hidden])]:flex"
           >
-            <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 pt-6 pr-5 pl-7 max-[760px]:px-4 max-[760px]:pt-5">
+            <header className="ok-drawer-header grid shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-1 gap-y-2 px-7 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
               {!view ? (
-                <SheetTitle className="min-w-0 flex-[1_1_240px] text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
-                  <span className="after:content-['.']">{title}</span>
-                  {rest ? <span className="ok-text-links text-muted"> {rest}</span> : null}
-                </SheetTitle>
+                <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-3 pr-2">
+                  {identity}
+                  <SheetTitle className="min-w-0 pt-0.5 text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>{title}</span>
+                      {badge}
+                    </span>
+                    {rest ? (
+                      <span className="ok-text-links mt-1 block text-sm tracking-normal text-muted">
+                        {rest}
+                      </span>
+                    ) : null}
+                  </SheetTitle>
+                </div>
               ) : null}
-              <div className="ml-auto flex flex-wrap items-center gap-2">
-                {actions}
+              {actions}
+              <div className="col-start-3 row-start-1">
                 <CloseButton onClick={close} disabled={Boolean(dismissalBlocked)} />
               </div>
             </header>
-            {tabs ? <div className="shrink-0 pr-5 pl-7 max-[760px]:px-4">{tabs}</div> : null}
+            {tabs ? <div className="shrink-0 px-7 max-[760px]:px-4">{tabs}</div> : null}
             <div
               className={cn(
-                "ok-drawer-body min-h-0 flex-1 overflow-auto pr-5 pb-12 pl-7 max-[760px]:px-4 max-[760px]:pb-10",
+                "ok-drawer-body min-h-0 flex-1 overflow-auto px-7 pb-10 max-[760px]:px-4",
                 tabs ? "pt-6" : "pt-5",
               )}
             >

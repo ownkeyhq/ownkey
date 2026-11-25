@@ -1,4 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import type { ReactNode } from "react";
 import { formatDate, fractionDigits } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { Stats } from "../../kit/index.ts";
@@ -39,12 +41,41 @@ function formatWholeMoney(amount: number, currency: string) {
   }).format(decimal);
 }
 
+function Trend({
+  delta,
+  suffix,
+  children,
+}: {
+  delta: number;
+  suffix?: string;
+  children: ReactNode;
+}) {
+  if (!delta) return <>{children}</>;
+  const Arrow = delta > 0 ? ArrowUp : ArrowDown;
+  return (
+    <>
+      <span
+        className={
+          delta > 0
+            ? "inline-flex items-center gap-0.5 text-ok"
+            : "inline-flex items-center gap-0.5 text-danger"
+        }
+      >
+        <Arrow size={12} aria-hidden="true" />
+        {signedCount.format(delta).replace("-", "−")}
+        {suffix}
+      </span>
+      {children}
+    </>
+  );
+}
+
 function change(current: number, previous: number, period: string) {
   if (previous === 0) return current === 0 ? null : `None in the previous ${period}`;
   const difference = ((current - previous) / Math.abs(previous)) * 100;
   const percent = Math.sign(difference) * Math.round(Math.abs(difference));
   if (percent === 0) return `Same as the previous ${period}`;
-  return `${signedCount.format(percent).replace("-", "−")}% from the previous ${period}`;
+  return <Trend delta={percent} suffix="%">{` from the previous ${period}`}</Trend>;
 }
 
 export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]) {
@@ -113,11 +144,12 @@ export function OverviewStats({
               {allProviders}
               {licenses.at_period_start === null ? null : (
                 <div>
-                  {signedCount.format(licenses.count - licenses.at_period_start).replace("-", "−")}{" "}
-                  since{" "}
-                  <time dateTime={summary.from.slice(0, 10)} title={formatDate(summary.from)}>
-                    {formatShortDate(summary.from)}
-                  </time>
+                  <Trend delta={licenses.count - licenses.at_period_start}>
+                    {licenses.count === licenses.at_period_start ? "0 " : " "}since{" "}
+                    <time dateTime={summary.from.slice(0, 10)} title={formatDate(summary.from)}>
+                      {formatShortDate(summary.from)}
+                    </time>
+                  </Trend>
                 </div>
               )}
               <div>{tierHint(licenses.tier, hasBrand)}</div>

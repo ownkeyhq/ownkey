@@ -4,7 +4,7 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
-type TableCells = { key: Key; cells: readonly ReactNode[] };
+type TableCells = { key: Key; cells: readonly ReactNode[]; title?: string };
 export type TableRow = TableCells & { related?: readonly TableCells[] } & (
     | { onOpen?: never; disclosure?: never }
     | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
@@ -34,10 +34,12 @@ export function Table({
   rows = [],
   groups,
   chevron = false,
+  quiet = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
   chevron?: boolean;
+  quiet?: boolean;
   openColumn?: Key;
 } & (
   | { rows: readonly TableRow[]; groups?: never }
@@ -48,11 +50,11 @@ export function Table({
   );
   const grouped = rows.some((row) => row.related?.length);
 
-  function renderRow({ key, cells, onOpen, disclosure, related }: TableRow) {
+  function renderRow({ key, cells, title, onOpen, disclosure, related }: TableRow) {
     const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
     return (
       <Fragment key={key}>
-        <tr className={cn("relative", onOpen && "ok-action-row")}>
+        <tr title={title} className={cn("relative", onOpen && "ok-action-row")}>
           {head.map(({ key, className, wide }, index) => (
             <td
               key={key}
@@ -97,7 +99,12 @@ export function Table({
 
   return (
     <div className={cn("overflow-x-auto", interactive ? "ok-table-bleed" : "max-w-full")}>
-      <table className="ok-table w-full border-separate border-spacing-0">
+      <table
+        className={cn(
+          "ok-table w-full border-separate border-spacing-0",
+          quiet && "ok-table-quiet",
+        )}
+      >
         <thead>
           <tr>
             {head.map(({ key, label, className }) => (

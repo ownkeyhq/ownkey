@@ -43,7 +43,6 @@ export function Overview() {
   const items = attention.data
     ? attentionItems(attention.data, labeledConnections, selected?.id)
     : undefined;
-  const notice = items ? attentionNotice(items.length) : undefined;
 
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
   if (eddSources.data?.sources.length) connected.add("edd");
@@ -53,7 +52,7 @@ export function Overview() {
   return (
     <Page
       title={setup ? `Set up ${seller}` : (selected?.name ?? seller)}
-      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : notice}
+      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : undefined}
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -134,12 +133,6 @@ export function Overview() {
       )}
     </Page>
   );
-}
-
-function attentionNotice(total: number) {
-  if (total === 0) return "Nothing needs your attention.";
-  if (total === 1) return "1 thing needs your attention.";
-  return `${total.toLocaleString("en")} things need your attention.`;
 }
 
 function TopProducts({ products }: { products: Output<"overview.summary">["top_products"] }) {

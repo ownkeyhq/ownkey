@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
+import { DetailSection } from "../../kit/detail-section.tsx";
 import {
   count,
   Empty,
@@ -8,7 +9,6 @@ import {
   Mono,
   ProviderMark,
   providerName,
-  Section,
   Status,
   Table,
   Truncate,
@@ -17,7 +17,6 @@ import {
 } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { Details } from "./details.tsx";
 import { PlanForm } from "./plan-form.tsx";
 import {
   type MappingAction,
@@ -62,14 +61,14 @@ export function ProductPlans({ product }: { product: Output<"products.get"> }) {
   }
 
   return (
-    <div className="wrap-anywhere [&>.ok-section:nth-child(2)]:mt-0">
+    <div className="wrap-anywhere">
       <div className="mb-4 flex justify-end">
         <WriteButton size="sm" onClick={create}>
           Create plan
         </WriteButton>
       </div>
       {ownPlans.map((plan) => (
-        <Section
+        <DetailSection
           key={plan.id}
           title={plan.name}
           aside={
@@ -111,7 +110,7 @@ export function ProductPlans({ product }: { product: Output<"products.get"> }) {
           />
           {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
           <ProviderPrices plan={plan} plans={ownPlans} brand={product.brand_id} />
-        </Section>
+        </DetailSection>
       ))}
     </div>
   );
@@ -281,7 +280,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
             ]}
           />
           {prices.length > 0 ? (
-            <Details>
+            <DetailSection title="Details" collapsible>
               <ul className="grid gap-4">
                 {prices.map((price) => (
                   <li key={price.id}>
@@ -303,7 +302,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
                   </li>
                 ))}
               </ul>
-            </Details>
+            </DetailSection>
           ) : null}
         </>
       )}

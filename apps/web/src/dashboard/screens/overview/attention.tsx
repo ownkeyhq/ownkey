@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { Output } from "../../api.ts";
 import { count, providerName, Section } from "../../kit/index.ts";
 import { rowPress } from "../../kit/table.tsx";
+import { cn } from "../../lib/utils.ts";
 import type { ActivityConnection } from "../activity/connections.tsx";
 import { lemonLegacyDate } from "../settings/imports/lemon-connection.tsx";
 
@@ -143,15 +144,20 @@ export function Attention({ items }: { items: AttentionItem[] }) {
         {items.map(({ id, text, action, link }) => (
           <li
             key={id}
-            className="ok-action-row relative flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-(--radius-row) border-b py-(--row-pad) max-[760px]:flex-col max-[760px]:items-start"
+            className="ok-action-row relative flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b py-(--row-pad) max-[760px]:flex-col max-[760px]:items-start"
           >
-            <span className="min-w-0 flex-[1_1_340px] wrap-anywhere max-[760px]:flex-auto">
+            <span
+              className={cn(
+                "min-w-0 flex-[1_1_340px] wrap-anywhere before:mr-2.5 before:mb-px before:inline-block before:size-1.5 before:rounded-full max-[760px]:flex-auto",
+                id === "failed" ? "before:bg-danger" : "before:bg-warn",
+              )}
+            >
               {text}
             </span>
             <Link
               {...link}
               {...rowPress}
-              className="ok-row-link inline-flex shrink-0 items-center gap-1 text-muted hover:text-fg"
+              className="ok-row-link inline-flex shrink-0 items-center gap-1 text-muted hover:text-fg max-[760px]:pl-4"
             >
               {action}
               <ChevronRight size={16} aria-hidden="true" />

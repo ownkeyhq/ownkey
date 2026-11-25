@@ -53,6 +53,8 @@ for (const { slug, brandName, productName, primary } of brands) {
       slug === "priority-vision"
         ? null
         : "In WordPress, open Plugins → Add New → Upload Plugin. Choose the ZIP and press Install Now.",
+    activateInstructions:
+      slug === "priority-vision" ? null : "Open the plugin settings and paste your license key.",
   };
   const renewal = {
     ...identity,

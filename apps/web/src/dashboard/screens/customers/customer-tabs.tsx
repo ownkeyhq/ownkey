@@ -1,16 +1,15 @@
-import { formatDate, formatDateTime, formatMoney } from "../../../shared/format.ts";
-import type { DashboardOutput, Output } from "../../api.ts";
 import {
-  Empty,
-  Facts,
-  Mono,
-  ProviderLabel,
-  Section,
-  Status,
-  Table,
-  type Tone,
-} from "../../kit/index.ts";
+  formatDate,
+  formatDateTime,
+  formatMaskedKey,
+  formatMoney,
+} from "../../../shared/format.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
+import { Country } from "../../kit/country.tsx";
+import { DetailSection } from "../../kit/detail-section.tsx";
+import { Empty, Facts, Mono, ProviderLabel, Status, Table, type Tone } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
+import { PaymentRefundStatus, RefundList } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
 export type Payment = DashboardOutput<"payments.listByCustomerWithMoney">["payments"][number];
@@ -22,17 +21,6 @@ export type Connections = ReadonlyMap<string, Connection>;
 export function ConnectionLabel({ connection }: { connection: Connection | undefined }) {
   if (!connection) return "Unknown provider";
   return <ProviderLabel provider={connection.provider} />;
-}
-
-const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
-
-function countryName(country: string | null) {
-  if (!country) return "Unknown";
-  try {
-    return regions.of(country);
-  } catch {
-    return country;
-  }
 }
 
 export function Profile({
@@ -47,12 +35,37 @@ export function Profile({
   const firstPurchase = payments.findLast((payment) => payment.kind === "new");
   return (
     <>
-      <div className="max-[760px]:[&>dl>div:first-child]:col-span-2">
+      <div className="mb-5 grid gap-4">
+        <dl className="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
+          <dt className="text-muted">Email</dt>
+          <dd className="wrap-anywhere">{customer.email}</dd>
+          {customer.country ? (
+            <>
+              <dt className="text-muted">Country</dt>
+              <dd>
+                <Country code={customer.country} />
+              </dd>
+            </>
+          ) : null}
+          <dt className="text-muted">Provider</dt>
+          <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {customer.accounts.length ? (
+              customer.accounts.map((account) => (
+                <ConnectionLabel
+                  key={`${account.connection_id}:${account.external_customer_id}`}
+                  connection={connections.get(account.connection_id)}
+                />
+              ))
+            ) : (
+              <span className="text-muted">No provider accounts</span>
+            )}
+          </dd>
+        </dl>
+      </div>
+      <DetailSection title="Details" collapsible>
         <Facts
           items={[
-            ["Email", customer.email],
-            ["Name", customer.name || "—"],
-            ["Country", countryName(customer.country)],
+            ["Customer ID", <Mono key="id">{customer.id}</Mono>],
             ["Added to Ownkey", formatDate(customer.created_at)],
             ...(customer.edd_created_on
               ? [["EDD customer since", formatDate(customer.edd_created_on)] as const]
@@ -62,25 +75,6 @@ export function Profile({
               : []),
           ]}
         />
-      </div>
-      <Section title="Provider accounts">
-        {customer.accounts.length === 0 ? (
-          <Empty
-            title="No provider accounts"
-            text="An account is linked when this customer pays through a provider."
-          />
-        ) : (
-          <ul className="grid gap-2">
-            {customer.accounts.map((account) => (
-              <li key={`${account.connection_id}:${account.external_customer_id}`}>
-                <ConnectionLabel connection={connections.get(account.connection_id)} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <Section title="Details">
-        <Facts items={[["Customer ID", <Mono key="id">{customer.id}</Mono>]]} />
         {customer.accounts.length > 0 ? (
           <div className="mt-4 grid gap-4 border-t border-border pt-4">
             {customer.accounts.map((account) => (
@@ -103,7 +97,7 @@ export function Profile({
             ))}
           </div>
         ) : null}
-      </Section>
+      </DetailSection>
     </>
   );
 }
@@ -139,124 +133,76 @@ export function Payments({
   }
   const keys = new Map(licenses.map((license) => [license.id, license.key]));
   return (
-    <>
-      <Table
-        head={[
-          { key: "date", label: "Date", className: "pr-2 tabular-nums max-[480px]:align-top" },
-          {
-            key: "provider",
-            label: "Provider",
-            className: "pr-2 max-[480px]:align-top",
-            wide: true,
-          },
-          {
-            key: "amount",
-            label: "Pre-tax amount",
-            className: "pr-2 text-right tabular-nums max-[480px]:pr-0",
-          },
-          ...paymentBreakdown.map(({ key, label }) => ({
-            key,
-            label,
-            className: "pr-2 text-right tabular-nums max-[480px]:hidden",
-          })),
-        ]}
-        rows={payments.flatMap((payment) => {
-          const key = payment.license_id === null ? undefined : keys.get(payment.license_id);
-          return [
-            {
-              key: payment.id,
-              cells: [
-                <>
-                  {formatDate(payment.paid_at)}
-                  <span className="block text-[13px] text-muted">{paymentKind[payment.kind]}</span>
-                </>,
-                <>
-                  <ConnectionLabel connection={connections.get(payment.connection_id)} />
-                  {key ? (
-                    <span className="block text-[13px] text-muted">
-                      <Mono>{key.length > 4 ? `•••• ${key.slice(-4)}` : "••••"}</Mono>
-                    </span>
-                  ) : null}
-                </>,
-                <>
-                  {money(payment.amount, payment.currency)}
-                  <dl className="hidden gap-y-0.5 pt-1 text-[13px] max-[480px]:grid">
-                    {paymentBreakdown.map(({ key, label }) => (
-                      <div key={key} className="flex justify-end gap-2">
-                        <dt className="text-muted">{label}</dt>
-                        <dd>{money(payment[key], payment.currency)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </>,
-                ...paymentBreakdown.map(({ key }) => money(payment[key], payment.currency)),
-              ],
-            },
-            ...payment.refunds.map((refund) => ({
-              key: refund.id,
-              cells: [
-                <span key="date" className="pl-3 text-muted">
-                  {formatDate(refund.refunded_at)}
-                </span>,
-                <Status key="refund-kind" tone={refund.kind === "chargeback" ? "danger" : "muted"}>
-                  {refund.kind === "chargeback" ? "Chargeback" : "Refund"}
-                </Status>,
-                `−${formatMoney(refund.amount, refund.currency, "code")}`,
-              ],
-            })),
-          ];
-        })}
-      />
-      <Section title="Details">
-        <div className="divide-y divide-border border-y border-border">
-          {payments.map((payment) => (
-            <div key={payment.id} className="grid gap-4 py-4">
-              <p className="text-muted">
-                {formatDate(payment.paid_at)} ·{" "}
-                {formatMoney(payment.amount, payment.currency, "code")}
-              </p>
-              <Facts
-                items={[
-                  ["Payment ID", <Mono key="id">{payment.id}</Mono>],
-                  [
-                    "External payment ID",
-                    <Mono key="external-id">{payment.external_payment_id}</Mono>,
-                  ],
-                  ...(payment.external_order_id
-                    ? [
-                        [
-                          "External order ID",
-                          <Mono key="order">{payment.external_order_id}</Mono>,
-                        ] as const,
-                      ]
-                    : []),
-                  ...(payment.external_subscription_id
-                    ? [
-                        [
-                          "External subscription ID",
-                          <Mono key="subscription">{payment.external_subscription_id}</Mono>,
-                        ] as const,
-                      ]
-                    : []),
-                  ...(payment.license_id
-                    ? [["License ID", <Mono key="license">{payment.license_id}</Mono>] as const]
-                    : []),
-                  ...payment.refunds.map(
-                    (refund, index) =>
-                      [
-                        payment.refunds.length === 1
-                          ? "External refund ID"
-                          : `External refund ID ${index + 1}`,
-                        <Mono key="refund">{refund.external_refund_id}</Mono>,
-                      ] as const,
-                  ),
-                ]}
-              />
-            </div>
-          ))}
-        </div>
-      </Section>
-    </>
+    <ul className="grid gap-1">
+      {payments.map((payment) => {
+        const key = payment.license_id === null ? undefined : keys.get(payment.license_id);
+        return (
+          <li key={payment.id} className="min-w-0">
+            <DetailSection
+              title={
+                <span className="grid gap-0.5">
+                  <span>{paymentKind[payment.kind]}</span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] font-normal text-muted">
+                    <span>{formatDate(payment.paid_at)}</span>
+                    <ConnectionLabel connection={connections.get(payment.connection_id)} />
+                  </span>
+                </span>
+              }
+              aside={
+                <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right">
+                  <PaymentRefundStatus payment={payment} />
+                  <span className="whitespace-nowrap text-fg tabular-nums">
+                    {money(payment.amount, payment.currency)}
+                  </span>
+                </span>
+              }
+              collapsible
+            >
+              <div className="grid gap-3">
+                <Facts
+                  items={[
+                    ["Before tax", money(payment.amount, payment.currency)],
+                    ...paymentBreakdown.map(
+                      ({ key, label }) => [label, money(payment[key], payment.currency)] as const,
+                    ),
+                    ...(key
+                      ? ([
+                          ["License key", <Mono key="license-key">{formatMaskedKey(key)}</Mono>],
+                        ] as const)
+                      : []),
+                  ]}
+                />
+                {payment.refunds.length > 0 ? <RefundList refunds={payment.refunds} /> : null}
+                <DetailSection title="Details" collapsible>
+                  <Facts
+                    items={[
+                      ...[
+                        ["Payment ID", payment.id],
+                        ["External payment ID", payment.external_payment_id],
+                        ["External order ID", payment.external_order_id],
+                        ["External subscription ID", payment.external_subscription_id],
+                        ["License ID", payment.license_id],
+                      ].flatMap(([label, value]) =>
+                        label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
+                      ),
+                      ...payment.refunds.map(
+                        (refund, index) =>
+                          [
+                            payment.refunds.length === 1
+                              ? "External refund ID"
+                              : `External refund ID ${index + 1}`,
+                            <Mono key={refund.id}>{refund.external_refund_id}</Mono>,
+                          ] as const,
+                      ),
+                    ]}
+                  />
+                </DetailSection>
+              </div>
+            </DetailSection>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

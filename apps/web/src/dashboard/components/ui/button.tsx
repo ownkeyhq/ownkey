@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.ts";
 
 const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-bg font-medium leading-none whitespace-nowrap transition-[background-color,opacity] duration-[120ms] enabled:hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40",
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-bg font-(--button-weight) leading-none whitespace-nowrap transition-[background-color,opacity] duration-[120ms] enabled:hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40",
   {
     variants: {
       variant: {

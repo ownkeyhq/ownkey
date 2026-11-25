@@ -20,6 +20,7 @@ export function licenseState(license: License) {
 
   let status: Status | null = null;
   let notice: string | null = null;
+  let billingNotice: string | null = null;
   let billing: string;
 
   if (license.status === "disabled") {
@@ -52,7 +53,7 @@ export function licenseState(license: License) {
     if (days <= 30)
       status = { label: `Ends in ${days} ${days === 1 ? "day" : "days"}`, tone: "warn" };
     if (license.renewable) {
-      notice = `This license does not renew by itself. Renew before ${end} to keep updates. Renewing early loses nothing.`;
+      billingNotice = `This license does not renew by itself. Renew before ${end} to keep updates. Renewing early loses nothing.`;
     }
     billing =
       subscription?.status === "canceled" || subscription?.cancel_at_period_end
@@ -66,6 +67,7 @@ export function licenseState(license: License) {
     status,
     notice,
     billing,
+    billingNotice,
     term:
       license.status === "expired" && end !== null
         ? `Expired ${end}`

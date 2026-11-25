@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { BrandLabel } from "../../kit/brand-logo.tsx";
+import { DetailSection } from "../../kit/detail-section.tsx";
 import { Drawer, Facts, Mono, Rows, Tabs, useDrawerView, WriteButton } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { Details } from "./details.tsx";
 import { ProductPlans } from "./plans.tsx";
 import { type EditableProductField, ProductForm } from "./product-form.tsx";
 import { ProductReleases } from "./releases.tsx";
@@ -63,6 +63,10 @@ function Overview({ product }: { product: Output<"products.get"> }) {
   const { replace, back } = useDrawerView();
   const brands = useOp("brands.list", {});
   const brand = brands.data?.brands.find(({ id }) => id === product.brand_id);
+  const instructions = [
+    ["Install", product.install_instructions],
+    ["Activate", product.activate_instructions],
+  ].flatMap(([label, text]) => (text?.trim() ? [[label, instructionText(text)]] : []));
 
   if (brands.error && !brands.data) {
     return <LoadFailure error={brands.error} retry={() => void brands.refetch()} />;
@@ -101,21 +105,18 @@ function Overview({ product }: { product: Output<"products.get"> }) {
           row(
             "Buyer instructions",
             "instructions",
-            product.install_instructions?.trim() || product.activate_instructions?.trim() ? (
-              <div className="grid gap-2">
-                {product.install_instructions?.trim() && (
-                  <p className="whitespace-pre-line">
-                    <span className="font-medium">Install</span>{" "}
-                    {instructionText(product.install_instructions)}
-                  </p>
-                )}
-                {product.activate_instructions?.trim() && (
-                  <p className="whitespace-pre-line">
-                    <span className="font-medium">Activate</span>{" "}
-                    {instructionText(product.activate_instructions)}
-                  </p>
-                )}
-              </div>
+            instructions.length ? (
+              <details>
+                <summary className="w-fit cursor-pointer">Read instructions</summary>
+                <dl className="mt-2 grid gap-2">
+                  {instructions.map(([label, text]) => (
+                    <div key={label}>
+                      <dt className="font-medium">{label}</dt>
+                      <dd className="whitespace-pre-line">{text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
             ) : (
               <span className="text-muted">Not set</span>
             ),
@@ -132,7 +133,7 @@ function Overview({ product }: { product: Output<"products.get"> }) {
           },
         ]}
       />
-      <Details>
+      <DetailSection title="Details" collapsible>
         <Facts
           items={[
             ["Slug", <Mono key="slug">{product.slug}</Mono>],
@@ -140,7 +141,7 @@ function Overview({ product }: { product: Output<"products.get"> }) {
             ["Created", formatDate(product.created_at)],
           ]}
         />
-      </Details>
+      </DetailSection>
     </>
   );
 }

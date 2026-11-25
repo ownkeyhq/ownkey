@@ -57,7 +57,7 @@ export function SelectContent({
         <SelectPrimitive.ScrollUpButton className="grid place-items-center text-muted">
           <ChevronUp size={14} strokeWidth={1.5} aria-hidden="true" />
         </SelectPrimitive.ScrollUpButton>
-        <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="space-y-px p-1">{children}</SelectPrimitive.Viewport>
         <SelectPrimitive.ScrollDownButton className="grid place-items-center text-muted">
           <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
         </SelectPrimitive.ScrollDownButton>
@@ -75,7 +75,7 @@ export function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-[7px] outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted",
+        "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-[7px] outline-none hover:bg-hover focus-visible:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted",
         className,
       )}
       {...props}

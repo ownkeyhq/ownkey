@@ -78,8 +78,8 @@
   gap: 16px;
 }
 .account-popover .menu-trigger {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
 }
 .account-popover .account-menu {
   width: 280px;
@@ -87,10 +87,6 @@
 }
 .account-popover .avatar {
   flex: 0 0 auto;
-}
-.account-menu .avatar {
-  width: 40px;
-  height: 40px;
 }
 .account-menu .account-identity {
   display: flex;
@@ -198,6 +194,24 @@
 }
 .sign-in .btn-large {
   width: 100%;
+}
+.sign-in-hint {
+  text-align: center;
+}
+.sign-in-help {
+  color: var(--muted);
+}
+.sign-in-help summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.sign-in-help > :not(summary) {
+  margin-top: 10px;
+}
+.billing-note {
+  max-width: 68ch;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border);
 }
 .inline-sign-in .input {
   min-height: 32px;
@@ -307,9 +321,15 @@
   flex-shrink: 0;
 }
 
+.activation-heading {
+  flex-wrap: wrap;
+}
+.activation-usage {
+  gap: 6px 10px;
+}
 .usage-meter {
   display: block;
-  width: 100%;
+  width: 64px;
   height: 4px;
   border: 0;
   border-radius: 999px;
@@ -340,9 +360,27 @@
 }
 .activation-row > div {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.activation-site {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 .activation-message {
   margin-top: 4px;
+}
+@media (max-width: 380px) {
+  .activation-list {
+    padding-inline: 16px;
+  }
+  .activation-row {
+    column-gap: 8px;
+  }
+  .activation-row > .hold-button {
+    padding-inline: 6px;
+  }
 }
 .show-all {
   justify-self: start;
@@ -407,18 +445,6 @@
   }
 }
 
-@media (max-width: 380px) {
-  .activation-row {
-    flex-wrap: wrap;
-  }
-  .activation-row > div {
-    flex-basis: 100%;
-  }
-  .activation-row > .hold-button {
-    margin-left: -10px;
-  }
-}
-
 .purchase-item-term,
 .payment-refund {
   display: block;
@@ -437,5 +463,27 @@
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+}
+
+.account-skeleton {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 420px);
+  margin: 22px auto 0;
+}
+.account-skeleton > span[aria-hidden="true"] {
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--well);
+}
+.account-skeleton > span:nth-child(2) {
+  width: 56%;
+  height: 26px;
+  margin-bottom: 8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .activation-list .list-row:not(:hover, :focus-within) .hold-button[data-state="idle"] {
+    opacity: 0;
   }
 }

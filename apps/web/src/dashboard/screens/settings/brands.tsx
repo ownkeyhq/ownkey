@@ -1,5 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
+import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
 import type { Output } from "../../api.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import {
@@ -93,7 +94,7 @@ export function Brands() {
                 <BrandLogoTile brand={item} />
                 <Truncate>{item.name}</Truncate>
               </span>,
-              <Truncate key="domain">{item.domain ?? "—"}</Truncate>,
+              item.domain ? <BrandDomain key="domain" domain={item.domain} /> : "—",
               item.checkout_connection_id ? (
                 <ConnectionName key="checkout" connection={byId.get(item.checkout_connection_id)} />
               ) : (
@@ -120,12 +121,7 @@ export function Brands() {
           }}
         />
       ) : id ? (
-        <Drawer
-          key={id}
-          title={selected?.name ?? "Brand"}
-          rest={selected?.domain}
-          onClose={() => open(undefined)}
-        >
+        <Drawer key={id} title={selected?.name ?? "Brand"} onClose={() => open(undefined)}>
           {!all || !named ? (
             loading
           ) : selected ? (
@@ -136,6 +132,15 @@ export function Brands() {
         </Drawer>
       ) : null}
     </Page>
+  );
+}
+
+function BrandDomain({ domain }: { domain: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <SiteFavicon site={domain} />
+      <Truncate>{domain}</Truncate>
+    </span>
   );
 }
 
@@ -168,7 +173,7 @@ function BrandDetails({ brand, connections }: { brand: Brand; connections: Activ
         <Rows
           items={[
             row("Name", "name", brand.name),
-            row("Domain", "domain", brand.domain),
+            row("Domain", "domain", brand.domain ? <BrandDomain domain={brand.domain} /> : null),
             row("Account URL", "account_url", brand.account_url),
             row(
               "Embed origins",

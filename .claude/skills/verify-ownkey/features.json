@@ -1813,8 +1813,8 @@
       "proof": [
         "role=columnheader[name=\"Paid until\"s]",
         "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
-        "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
-        "tr:has-text(\"Buyer 08\") >> text=\"Lifetime\""
+        "tr:has-text(\"Buyer 07\") >> :text-is(\"Disabled\"):visible",
+        "tr:has-text(\"Buyer 08\") >> :text-is(\"Lifetime\"):visible"
       ],
       "code": [
         "apps/web/src/dashboard/screens/licenses/**",
@@ -1873,7 +1873,7 @@
         }
       ],
       "proof": [
-        "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> text=\"Expiring\"",
+        "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> :text-is(\"Expiring\"):visible",
         "role=button[name=\"Status: Expiring\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
@@ -1891,7 +1891,7 @@
         }
       ],
       "proof": [
-        "tr:has-text(\"Alexandria\") >> text=\"Past due\"",
+        "tr:has-text(\"Alexandria\") >> :text-is(\"Past due\"):visible",
         "role=button[name=\"Status: Past due\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
@@ -1909,7 +1909,7 @@
         }
       ],
       "proof": [
-        "tr:has-text(\"Buyer 07\") >> text=\"Disabled\"",
+        "tr:has-text(\"Buyer 07\") >> :text-is(\"Disabled\"):visible",
         "role=button[name=\"Status: Disabled\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
@@ -1935,7 +1935,7 @@
           "click": "role=menuitemradio[name=\"Publisher Bundle\"s]"
         },
         {
-          "wait": "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
+          "wait": "tr:has-text(\"Buyer 06\") >> :text-is(\"Expired\"):visible"
         },
         {
           "reload": true
@@ -1944,7 +1944,7 @@
       "proof": [
         "role=button[name=\"Status: Expired\"s]",
         "role=button[name=\"Product: Publisher Bundle\"s]",
-        "tr:has-text(\"Buyer 06\") >> text=\"Expired\""
+        "tr:has-text(\"Buyer 06\") >> :text-is(\"Expired\"):visible"
       ],
       "code": [
         "apps/web/src/dashboard/screens/licenses/**",
@@ -1996,7 +1996,7 @@
       ],
       "proof": [
         "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> text=\"VERIFY-DEMO-06\"",
-        "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> role=heading[name=\"Periods\"s]"
+        "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> summary:has-text(\"Periods\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/licenses/**",
@@ -2474,17 +2474,19 @@
       "url": "^/payments\\?id=pay_verifychargeback$",
       "steps": [
         {
-          "wait": "role=dialog[name=/^Payment from Buyer 01/]"
+          "wait": "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\""
         },
         {
           "reload": true
+        },
+        {
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> summary:has-text(\"Details\")"
         }
       ],
       "proof": [
         "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
         "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\"",
-        "role=dialog[name=/^Payment from Buyer 01/] >> role=heading >> text=\"USD 49.00 before tax\"",
-        "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Pre-tax amount\") + dd:text-is(\"USD 49.00\")"
+        "role=dialog[name=/^Payment from Buyer 01/] >> p:has-text(\"USD 49.00\") >> :text-is(\"Before tax\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2510,11 +2512,13 @@
       "steps": [
         {
           "click": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
+        },
+        {
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> summary:has-text(\"Refunds\")"
         }
       ],
       "proof": [
-        "role=dialog[name=/^Payment from Buyer 01/] >> text=/^Chargeback on /",
-        "role=dialog[name=/^Payment from Buyer 01/] >> text=\"−USD 49.00\""
+        "role=dialog[name=/^Payment from Buyer 01/] >> details[open] >> li:has-text(\"Chargeback\") >> text=\"−USD 49.00\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2543,12 +2547,14 @@
         },
         {
           "click": "role=button[name=\"No customer New purchase\"s]"
+        },
+        {
+          "click": "role=dialog[name=\"Payment\"s] >> summary:has-text(\"Refunds\")"
         }
       ],
       "proof": [
-        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> text=/^Refund on /",
-        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> text=\"−EUR 2.00\"",
-        "role=dialog[name=/^Payment\\.? EUR 39\\.00 before tax/] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
+        "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−EUR 2.00\"",
+        "role=dialog[name=\"Payment\"s] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2601,6 +2607,12 @@
       "steps": [
         {
           "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open customer\"s]"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Upgrade\"):has-text(\"USD 49.00\")"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01$/] >> details[open] >> summary:has-text(\"Details\")"
         }
       ],
       "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
@@ -3064,6 +3076,9 @@
         },
         {
           "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "click": "role=dialog >> summary:text-is(\"Read instructions\")"
         },
         {
           "wait": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> text=Paste the key."
@@ -4655,8 +4670,8 @@
       "url": "^/settings/connections$",
       "steps": [],
       "proof": [
-        "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
-        "section:has(h2:text-is(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=\"Lemon Squeezy\"s] >> svg[aria-hidden=\"true\"]"
+        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
+        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=\"Lemon Squeezy\"s] >> svg[aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -4680,8 +4695,8 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^Polar · Test\\. Checkout for Verification Studio/] >> text=\"Webhook secret\"",
-        "role=dialog[name=/^Polar · Test\\./] >> text=/Ownkey recorded a tax-inclusive default/"
+        "role=dialog[name=/^Polar · Test.*Checkout for Verification Studio/] >> text=\"Webhook secret\"",
+        "role=dialog[name=/^Polar · Test/] >> text=/Ownkey recorded a tax-inclusive default/"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -4958,7 +4973,7 @@
           "reload": true
         }
       ],
-      "proof": "section:has(h2:text-matches(\"^Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
+      "proof": "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
         "apps/web/src/dashboard/screens/settings/connection-form.tsx",
@@ -5332,7 +5347,7 @@
       "url": "^/customers\\?id=cus_verify01$",
       "steps": [
         {
-          "click": "role=button[name=/Buyer 01.*buyer@example\\.test/]"
+          "click": "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]"
         },
         {
           "wait": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\""
@@ -5368,10 +5383,10 @@
         }
       ],
       "proof": [
-        "role=columnheader[name=\"Since\"i]",
+        "role=columnheader[name=\"Email\"s]",
         "role=columnheader[name=\"Last activity\"s]",
         "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 02/]",
-        "tr:has(button:has-text(\"Buyer 01\")) >> time[datetime]"
+        "tr:has(button:has-text(\"Buyer 01\")) >> time[datetime][title$=\"UTC\"]"
       ],
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
@@ -5384,7 +5399,7 @@
       "url": "^/customers$",
       "steps": [
         {
-          "hidden": "role=button[name=/Buyer 51.*buyer-51@example\\.test/]"
+          "hidden": "tr:has-text(\"buyer-51@example.test\") >> role=button[name=/^Buyer 51(?: |$)/]"
         },
         {
           "click": "role=button[name=\"Load more\"s]"
@@ -5421,13 +5436,13 @@
           "value": "tin@exa"
         },
         {
-          "wait": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]"
+          "wait": "tr:has-text(\"orders.martin@example.test\") >> role=button[name=/^Maria Chen(?: |$)/]"
         },
         {
           "hidden": "role=columnheader[name=\"Last activity\"s]"
         }
       ],
-      "proof": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]",
+      "proof": "tr:has-text(\"orders.martin@example.test\") >> role=button[name=/^Maria Chen(?: |$)/]",
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
     },
@@ -5443,7 +5458,7 @@
           "value": "yer@exa"
         },
         {
-          "click": "role=button[name=/Buyer 01.*buyer@example\\.test/]"
+          "click": "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]"
         },
         {
           "wait": "role=dialog[name=/^Buyer 01\\.?$/]"
@@ -5455,7 +5470,7 @@
           "hidden": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "button:focus:has-text(\"buyer@example.test\")",
+      "proof": "tr:has-text(\"buyer@example.test\") >> button:focus:has-text(\"Buyer 01\")",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -5545,7 +5560,7 @@
           "value": "ArIa"
         }
       ],
-      "proof": "role=button[name=/Maria Chen.*orders\\.martin@example\\.test/]",
+      "proof": "tr:has-text(\"orders.martin@example.test\") >> role=button[name=/^Maria Chen(?: |$)/]",
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
     },
@@ -5589,7 +5604,7 @@
       ],
       "proof": [
         "text=\"Type at least 3 characters.\"",
-        "role=button[name=/Buyer 01.*buyer@example\\.test/]"
+        "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]"
       ],
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
@@ -5621,6 +5636,9 @@
       "steps": [
         {
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Profile\"s]"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> summary:has-text(\"Details\")"
         }
       ],
       "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"First recorded purchase\"",
@@ -5641,11 +5659,14 @@
       "steps": [
         {
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Licenses\"s]"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01$/] >> article:has-text(\"K@1\") >> summary:has-text(\"Periods\")"
         }
       ],
       "proof": [
         "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> tbody tr:nth-child(2) >> text=\"site-02.example.test\"",
+        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> section:has(h2:text-is(\"Sites\")) >> li:nth-child(2) >> text=\"site-02.example.test\"",
         "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"K@1\") >> text=\"1 of 3\"",
         "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"K@1\") >> text=\"EDD\""
       ],
@@ -5672,15 +5693,22 @@
         },
         {
           "hidden": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"K@1\""
+        },
+        {
+          "wait": "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\")) >> summary:has-text(\"New purchase\")"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\")) >> summary:has-text(\"USD 129.00\")"
+        },
+        {
+          "click": "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Renewal\"):has-text(\"EDD\")"
         }
       ],
       "proof": [
-        "role=dialog[name=/^Buyer 01\\.?$/] >> role=columnheader[name=\"Pre-tax amount\"s]",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> :text-is(\"USD 122.80\"):visible",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Refund\") >> text=\"−USD 2.00\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"••••\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> text=\"EDD\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> tr:has-text(\"Renewal\") >> role=cell[name=/^Easy Digital Downloads/] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
+        "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\"))[open] >> dt:text-is(\"Net\") + dd:text-is(\"USD 122.80\")",
+        "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\"))[open] >> li:has-text(\"Refund\") >> text=\"−USD 2.00\"",
+        "role=dialog[name=/^Buyer 01$/] >> details[open]:has(> summary:has-text(\"Renewal\"):has-text(\"EDD\")) >> dt:text-is(\"License key\")",
+        "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Renewal\"):has-text(\"EDD\") >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5867,7 +5895,7 @@
       "url": "^/customers\\?id=cus_verify01$",
       "steps": [
         {
-          "click": "tr:has-text(\"site-01.example.test\") >> role=button[name=\"Deactivate\"s]"
+          "click": "li:has-text(\"site-01.example.test\") >> role=button[name=\"Deactivate\"s]"
         }
       ],
       "proof": "role=alertdialog[name=\"Deactivate this site?\"s] >> text=\"site-01.example.test\"",
@@ -5918,7 +5946,7 @@
       "url": "^/customers\\?id=cus_verify01$",
       "steps": [
         {
-          "wait": "tr:has-text(\"site-01.example.test\") >> button:disabled"
+          "wait": "li:has-text(\"site-01.example.test\") >> button:disabled"
         },
         {
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
@@ -6102,7 +6130,7 @@
           "hidden": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "role=button[name=/Buyer 01.*buyer@example\\.test/]",
+      "proof": "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]",
       "code": [
         "apps/web/src/dashboard/kit/drawer.tsx",
         "apps/web/src/dashboard/screens/customers/**",

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import {
   formatDate,
@@ -6,10 +7,12 @@ import {
   formatMaskedKey,
   formatMoney,
 } from "../../../shared/format.ts";
-import { Drawer, Facts, Mono, providerName, Section, Status } from "../../kit/index.ts";
+import { DetailSection } from "../../kit/detail-section.tsx";
+import { Drawer, Facts, Mono, ProviderLabel, Status } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { PaymentRefundStatus, RefundList } from "./refund-list.tsx";
 
 export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const query = useOp("payments.get", { payment: id });
@@ -20,11 +23,7 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
   const title = customer ? `Payment from ${customer}` : "Payment";
 
   return (
-    <Drawer
-      title={missing ? "Payment not found" : title}
-      rest={amount ? `${amount} before tax` : undefined}
-      onClose={onClose}
-    >
+    <Drawer title={missing ? "Payment not found" : title} onClose={onClose}>
       {missing ? (
         <div className="ok-text-links grid gap-4 justify-items-start text-muted">
           <p>It may have been removed, or the link is from another account.</p>
@@ -38,49 +37,50 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
           </Link>
         </div>
       ) : payment ? (
-        <>
-          <p className="mb-5 wrap-anywhere text-muted">
-            {paymentKind[payment.kind]}, paid {formatDate(payment.paid_at)} through{" "}
-            {providerName(payment.provider)}.
-          </p>
-          <Facts
-            items={[
-              ["Pre-tax amount", amount],
-              ...paymentBreakdown.map(
-                ({ key, label }) =>
-                  [
-                    label,
-                    payment[key] === null
-                      ? "Not reported"
-                      : formatMoney(payment[key], payment.currency, "code"),
-                  ] as const,
-              ),
-              ["Paid", formatDateTime(payment.paid_at)],
-            ]}
-          />
+        <div className="grid gap-2">
+          <div className="mb-3 grid gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="grid gap-0.5 wrap-anywhere">
+                <span className="text-[22px] leading-tight tracking-tight tabular-nums">
+                  {amount}
+                </span>
+                <span className="text-[13px] text-muted">Before tax</span>
+              </p>
+              {payment.refunds.length ? (
+                <PaymentRefundStatus payment={payment} />
+              ) : (
+                <Status tone="ok">Paid</Status>
+              )}
+            </div>
+            <Facts
+              items={[
+                ["Payment type", paymentKind[payment.kind]],
+                ["Provider", <ProviderLabel key="provider" provider={payment.provider} />],
+                ["Paid", formatDateTime(payment.paid_at)],
+                ...paymentBreakdown.map(
+                  ({ key, label }) =>
+                    [
+                      label,
+                      payment[key] === null
+                        ? "Not reported"
+                        : formatMoney(payment[key], payment.currency, "code"),
+                    ] as const,
+                ),
+              ]}
+            />
+          </div>
           {payment.refunds.length ? (
-            <Section title="Refunds">
-              <ul className="divide-y divide-border border-y border-border">
-                {payment.refunds.map((refund) => (
-                  <li
-                    key={refund.id}
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
-                  >
-                    <Status tone={refund.kind === "chargeback" ? "danger" : "muted"}>
-                      {refund.kind === "chargeback" ? "Chargeback" : "Refund"} on{" "}
-                      {formatDate(refund.refunded_at)}
-                    </Status>
-                    <span className="tabular-nums">
-                      −{formatMoney(refund.amount, refund.currency, "code")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
+            <DetailSection
+              title="Refunds"
+              aside={payment.refunds.length.toLocaleString("en")}
+              collapsible
+            >
+              <RefundList refunds={payment.refunds} />
+            </DetailSection>
           ) : null}
           {payment.license_id ? <PaymentLicense id={payment.license_id} /> : null}
           {payment.customer_id ? (
-            <Section
+            <DetailSection
               title="Customer"
               aside={
                 <Link to="/customers" search={{ id: payment.customer_id, tab: "payments" }}>
@@ -88,24 +88,33 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
                 </Link>
               }
             >
-              <p className="wrap-anywhere">{payment.customer_email}</p>
-            </Section>
+              <div className="flex min-w-0 items-center gap-2">
+                {payment.customer_email ? (
+                  <Avatar name={payment.customer_name} email={payment.customer_email} size={28} />
+                ) : null}
+                <p className="min-w-0 wrap-anywhere">{payment.customer_email}</p>
+              </div>
+            </DetailSection>
           ) : null}
-          <Section title="Details">
+          <DetailSection title="Details" collapsible>
             <Facts
               items={[
-                ["Payment ID", payment.id],
-                ["External payment ID", payment.external_payment_id],
-                ["External order ID", payment.external_order_id],
-                ["External subscription ID", payment.external_subscription_id],
-                ["Connection ID", payment.connection_id],
-                ["Imported on", payment.imported_at ? formatDateTime(payment.imported_at) : null],
-              ].flatMap(([label, value]) =>
-                label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
-              )}
+                ...[
+                  ["Payment ID", payment.id],
+                  ["External payment ID", payment.external_payment_id],
+                  ["External order ID", payment.external_order_id],
+                  ["External subscription ID", payment.external_subscription_id],
+                  ["Connection ID", payment.connection_id],
+                ].flatMap(([label, value]) =>
+                  label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
+                ),
+                ...(payment.imported_at
+                  ? ([["Imported on", formatDateTime(payment.imported_at)]] as const)
+                  : []),
+              ]}
             />
-          </Section>
-        </>
+          </DetailSection>
+        </div>
       ) : query.error ? (
         <LoadFailure error={query.error} retry={() => void query.refetch()} />
       ) : (
@@ -127,7 +136,7 @@ function PaymentLicense({ id }: { id: string }) {
   const plan = plans.data?.plans.find(({ id }) => id === license.data?.plan_id);
   const failed = [license, product, plans].find((query) => query.error && !query.data);
   return (
-    <Section
+    <DetailSection
       title="License"
       aside={
         <Link to="/licenses" search={{ id }}>
@@ -154,6 +163,6 @@ function PaymentLicense({ id }: { id: string }) {
           Loading license…
         </p>
       )}
-    </Section>
+    </DetailSection>
   );
 }

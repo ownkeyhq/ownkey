@@ -861,12 +861,12 @@ describe("a new purchase on Polar", () => {
     const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
     expect(message.html).toContain(`href="${accountUrl}"`);
     expect(message.text).toContain(accountUrl);
-    expect(message.text).toContain("2. Activate\nPaste the **key**.");
+    expect(message.text).toContain("Activate\nPaste the **key**.");
     expect(message.html).toContain("Paste the <strong>key</strong>.");
+    expect(message.text).toContain("Sent by Lazy Blocks");
+    expect(message.html).toContain("You received this because you bought Lazy Blocks Pro.");
     for (const body of [message.text, message.html.replaceAll("<wbr>", "")]) {
-      expect(body).toContain("Sent by Lazy Blocks");
-      expect(body).toContain("Sign in with the email address you used at checkout.");
-      expect(body).toContain("download your files from the account page.");
+      expect(body).toContain("Sign in with the email you used at checkout to download your files.");
       expect(body).toContain(p.license.key);
     }
     const [row] = await rows("SELECT status, attempts, sent_at FROM emails WHERE id = ?", email.id);

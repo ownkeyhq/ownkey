@@ -63,3 +63,4 @@ export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { sweepStorageReservations } from "./releases/quota";
 export { contentTypeOf } from "./releases/store";
+export { faviconDomain } from "./sites/patterns";

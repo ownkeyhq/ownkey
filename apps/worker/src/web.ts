@@ -23,6 +23,7 @@ import type { Context, Hono } from "hono";
 import { mountBrowserSession } from "./browser-session";
 import {
   type AppEnv,
+  connectionIp,
   directUploadSigner,
   mailOf,
   opContext,
@@ -31,6 +32,7 @@ import {
   signupEnabled,
 } from "./context";
 import { mountRest } from "./rest";
+import { siteIcon } from "./site-icon";
 import { queryInput, uploadOf } from "./upload";
 
 const cookieName = "ownkey_session";
@@ -177,6 +179,13 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  app.get("/app/site-icon/:domain", async (c) => {
+    if (!onApp(c) && !onApi(c)) return notFound(c);
+    if (!(await rateLimit(c.env, "ip", `site-icon:${connectionIp(c) ?? "unknown"}`))) {
+      return c.body(null, 429);
+    }
+    return siteIcon(c.req.param("domain"));
+  });
 
   app.get(`${brandLogoPath}/:brand/:version`, async (c) => {
     c.header("Cache-Control", "no-store");

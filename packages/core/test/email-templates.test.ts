@@ -34,7 +34,6 @@ it("shows the purchase action, key, instructions and recovery in reading order",
     `Studio & Co
 
 Studio Toolkit is ready.
-Thank you for your purchase. Here is everything you need.
 
 Download Studio Toolkit
 ${purchaseUrl}
@@ -42,22 +41,21 @@ ${purchaseUrl}
 License key
 DEMO-SYNTHETIC-KEY
 
-Next steps
-1. Download the file with the button above.
-2. Install
+Install
 Unpack the ZIP.
 Restart the plugin.
-3. Activate
+
+Activate
 - Enter the **key** & run the app.
 
-The download link works for one hour. After that, sign in to your account at studio.example.test/account/ with this email.
+The download link works for one hour. After that, sign in to your account with this email to download your files.
 
 Questions? Reply to this email or write to support@example.test.
 Sent by Studio & Co to buyer@example.test because you bought Studio Toolkit.
 https://studio.example.test/account/`,
   );
   expect(html).toMatch(
-    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+>Install<\/p><p[^>]*>Unpack the ZIP\.<br>Restart the plugin\.<\/p><\/li>[\s\S]+>Activate<\/p><ul[^>]*><li>Enter the <strong>key<\/strong> &amp; run the app\.<\/li><\/ul>[\s\S]+The download link works for one hour\.[\s\S]+href="mailto:support@example\.test"/,
+    /Studio Toolkit is ready\.<\/h1>[\s\S]+href="https:\/\/studio\.example\.test\/purchase\/#example-grant"[^>]+>Download Studio Toolkit<\/a>[\s\S]+DEMO-<wbr>SYNTHETIC-<wbr>KEY[\s\S]+>Install<\/h2><p[^>]*>Unpack the ZIP\.<br>Restart the plugin\.<\/p>[\s\S]+>Activate<\/h2><ul[^>]*><li>Enter the <strong>key<\/strong> &amp; run the app\.<\/li><\/ul>[\s\S]+The download link works for one hour\.[\s\S]+href="https:\/\/studio\.example\.test\/account\/"[^>]+>sign in to your account<\/a>[\s\S]+href="mailto:support@example\.test"/,
   );
   expect(html).toContain('bgcolor="#2e1645"');
   expect(html).toContain(".button-cell{background-color:#f4f4f5!important}");
@@ -74,10 +72,10 @@ it("shows bundle downloads and omits absent instructions and support contact", (
     timedDownload: true,
   });
   expect(text).toContain(`View downloads\n${purchaseUrl}`);
-  expect(text).toContain("1. Download each product from the page the button opens.");
-  expect(text).not.toMatch(/^2\.|Questions\?/m);
+  expect(text).toContain("Download each product separately.");
+  expect(text).not.toMatch(/^(?:Install|Activate)$|Questions\?/m);
   expect(html).toContain(">View downloads</a>");
-  expect(html).not.toMatch(/Questions\?|mailto:/);
+  expect(html).not.toMatch(/(?:Install|Activate)<\/h2>|Questions\?|mailto:/);
 });
 
 it("escapes untrusted display text and attributes in the license email", () => {
@@ -93,7 +91,7 @@ it("escapes untrusted display text and attributes in the license email", () => {
   });
   expect(subject).toBe("Your <Studio> license key");
   expect(html).toContain("A &amp; B");
-  expect(html).toContain("buyer&amp;friend@example.test");
+  expect(html).toContain("You received this because you bought &lt;Studio&gt;.");
   expect(html).toContain(
     'href="https://studio.example.test/account/?a=1&amp;label=&quot;two&quot;"',
   );
@@ -101,7 +99,7 @@ it("escapes untrusted display text and attributes in the license email", () => {
   expect(html).toContain(">Open your account</a>");
   expect(html).toContain("Your &lt;Studio&gt; license key.");
   expect(html).toContain("DEMO-<wbr>&lt;&amp;&quot;&#39;&gt;");
-  expect(html).toContain("&lt;b&gt;Unpack&lt;/b&gt;</p></li>");
+  expect(html).toContain("&lt;b&gt;Unpack&lt;/b&gt;</p>");
   expect(html).toContain("Paste the <strong>key</strong>.");
   expect(html).not.toContain("<Studio>");
   expect(html).not.toContain("<b>Unpack</b>");
@@ -109,7 +107,7 @@ it("escapes untrusted display text and attributes in the license email", () => {
 
 it.each([
   ["buyer", "Sign in to Studio & Co", "Sign in", "Your Studio & Co keys, downloads and sites."],
-  ["seller", "Sign in to Ownkey", "Sign in", "Open this link to sign in to your Ownkey account."],
+  ["seller", "Sign in to Ownkey", "Sign in", "Access your Ownkey dashboard."],
   ["signup", "Start your Ownkey trial", "Start trial", "start your 14-day trial."],
 ] as const)(
   "renders the %s login email with its original destination",
@@ -124,7 +122,7 @@ it.each([
     expect(mail.subject).toBe(subject);
     expect(mail.text).toContain(lead);
     expect(mail.text).toContain(`${label}\n${link}\n\n`);
-    expect(mail.text).toContain("works once, for 15 minutes.");
+    expect(mail.text).toContain("works once and expires after 15 minutes.");
     expect(mail.html).toContain(
       `href="https://studio.example.test/account/#code=example&amp;extra=one"`,
     );
@@ -132,15 +130,18 @@ it.each([
   },
 );
 
-it("keeps a white brand name and action visible against the light plate", () => {
+it.each([
+  ["#ffffff", "#0b0b0c"],
+  ["#808080", "#767676"],
+])("keeps the name and action visible for brand color %s", (primary, buttonColor) => {
   const { html } = loginLink({
     ...brand,
-    primary: "#ffffff",
+    primary,
     link: brand.accountUrl,
     kind: "buyer",
   });
   expect(html).toMatch(/<td class="brand" style="[^"]*color:#0b0b0c">Studio &amp; Co<\/td>/);
-  expect(html).toContain('class="button-cell" bgcolor="#0b0b0c"');
+  expect(html).toContain(`class="button-cell" bgcolor="${buttonColor}"`);
 });
 
 const renewal = {
@@ -190,3 +191,15 @@ it.each([String.raw`\\server\share`, String.raw`\\\\server\\share`])(
     expect(email.html).toContain(String.raw`Copy to \\server\share.</p>`);
   },
 );
+
+it("keeps a configured logo next to the sender and uses contrasting white text on red", () => {
+  const logoUrl = "https://studio.example.test/logo.png?a=1&b=2";
+  const { html } = licenseIssued({ ...brand, ...license, logoUrl, primary: "#ef442d" });
+  expect(html).toContain(
+    '<img src="https://studio.example.test/logo.png?a=1&amp;b=2" width="22" height="22" alt=""',
+  );
+  expect(html).toMatch(/bgcolor="#d23c28"[^>]*>[\s\S]*?class="button-link"[^>]*color:#ffffff/);
+  expect(
+    licenseIssued({ ...brand, ...license, logoUrl: "javascript:alert(1)" }).html,
+  ).not.toContain("<img");
+});

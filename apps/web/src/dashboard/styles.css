@@ -2,16 +2,17 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "../shared/palette.css" layer(base);
+@import "../shared/controls.css" layer(components);
 
 :root {
   --primary: var(--fg);
   --primary-fg: var(--bg);
   --chart: #2f6fed;
   --page-pad: 40px;
-  --page-top: 48px;
-  --gap-section: 48px;
-  --row-pad: 13px;
-  --stat-size: 36px;
+  --page-top: 40px;
+  --gap-section: 32px;
+  --row-pad: 12px;
+  --stat-size: 30px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -117,6 +118,21 @@
   padding-inline-end: var(--row-bleed);
 }
 
+.ok-table-bleed tr > :first-child:not(:last-child) {
+  --divider-width: calc(100% - var(--row-bleed));
+  --divider-align: right;
+}
+
+.ok-table-bleed tr > :last-child:not(:first-child) {
+  --divider-width: calc(100% - var(--row-bleed));
+}
+
+.ok-table-bleed tr > :only-child,
+.ok-action-list > li {
+  --divider-width: calc(100% - 2 * var(--row-bleed));
+  --divider-align: center;
+}
+
 .ok-row-group {
   position: relative;
 }
@@ -148,12 +164,28 @@
   --row-radius: 0px;
 }
 
-.ok-table :is(td, th),
-.ok-action-row > td,
-.ok-row-group > tr > td,
+.ok-table :is(td, th).border-b,
 .ok-action-list > li {
-  background: var(--row-bg);
-  border-bottom-color: var(--row-divider, var(--border));
+  border-bottom-color: transparent;
+  background-color: var(--row-bg);
+  background-image: linear-gradient(
+    var(--row-divider, var(--border)),
+    var(--row-divider, var(--border))
+  );
+  background-position: var(--divider-align, left) bottom;
+  background-repeat: no-repeat;
+  background-size: var(--divider-width, 100%) 1px;
+}
+
+.ok-action-list > li {
+  border-radius: var(--row-radius);
+}
+
+@media (forced-colors: active) {
+  .ok-table :is(td, th).border-b,
+  .ok-action-list > li {
+    border-bottom-color: CanvasText;
+  }
 }
 
 :is(.ok-action-row, .ok-row-group):has(:focus-visible, .ok-row-link[data-pressed]) {
@@ -179,7 +211,7 @@
   .ok-table :is(thead, tbody):has(+ .ok-row-group:hover) > tr:last-child > *,
   .ok-table :is(thead, tbody):has(+ tbody > .ok-action-row:first-child:hover) > tr:last-child > *,
   .ok-action-list > li:has(+ li:hover) {
-    border-bottom-color: transparent;
+    --row-divider: transparent;
   }
 }
 
@@ -190,7 +222,7 @@
   > tr:last-child
   > *,
 .ok-action-list > li:has(+ li :focus-visible) {
-  border-bottom-color: transparent;
+  --row-divider: transparent;
 }
 
 .ok-action-row > :where(td:first-child),
@@ -246,11 +278,11 @@
   }
 
   .ok-page-head + * {
-    margin-top: 40px;
+    margin-top: 28px;
   }
 
   .ok-page-head + .ok-stats {
-    margin-top: 36px;
+    margin-top: 28px;
   }
 
   .ok-error::before {
@@ -265,7 +297,17 @@
   }
 
   .ok-drawer-detail {
-    --tabs-top: 24px;
+    --tabs-top: 20px;
+  }
+
+  .ok-drawer-header .ok-drawer-feedback {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .ok-drawer-header [aria-haspopup="menu"] {
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .ok-section {
@@ -277,7 +319,59 @@
   }
 
   .ok-drawer-body > * + .ok-section {
-    margin-top: 40px;
+    margin-top: 28px;
+  }
+
+  .ok-detail-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    border-radius: var(--radius-input);
+    font-weight: 500;
+  }
+
+  .ok-detail-heading::-webkit-details-marker {
+    display: none;
+  }
+
+  summary.ok-detail-heading {
+    margin-inline: -8px;
+    padding: 6px 8px;
+    color: var(--muted);
+  }
+
+  summary.ok-detail-heading:hover,
+  .ok-detail-section[open] > summary {
+    background: var(--hover);
+    color: var(--fg);
+  }
+
+  .ok-detail-section[open] > summary > .ok-detail-chevron {
+    rotate: 180deg;
+  }
+
+  .ok-detail-content {
+    min-width: 0;
+  }
+
+  details > .ok-detail-content {
+    padding-block: 10px;
+  }
+
+  .ok-site-row:hover,
+  .ok-site-row:focus-within {
+    background: var(--hover);
+  }
+
+  .ok-table-quiet tbody > tr > td {
+    --row-divider: transparent;
+  }
+
+  @media (forced-colors: active) {
+    .ok-table-quiet tbody > tr > td {
+      border-bottom-color: transparent;
+    }
   }
 
   @media (width > 760px) {
@@ -347,7 +441,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 32px;
+    min-height: 34px;
     padding: 0 8px;
     border-radius: 8px;
     color: var(--muted);
@@ -358,9 +452,14 @@
     color: var(--fg);
   }
 
+  .sb-nav-item:hover {
+    background: var(--hover);
+  }
+
   .sb-nav-item[aria-current="page"] {
     background: var(--well);
     color: var(--fg);
+    font-weight: 500;
   }
 
   .sb-nav-sub {

@@ -2,10 +2,10 @@
 
 Two surfaces: the seller dashboard (`app.ownkey.dev`), used by the seller's team all day, and
 the customer account (`/account/{brand}`, hosted or in an iframe on the brand's site), used by a
-buyer for a minute to copy a key, free a site or renew. They share the direction below and keep
-separate stylesheets: the dashboard loads `apps/web/src/dashboard/styles.css` (Tailwind, Geist),
-the account loads `apps/web/src/shared/base.css` and `account.css`, and no dashboard CSS reaches
-the account page (`apps/worker/test/web-assets.test.ts`).
+buyer for a minute to copy a key, free a site or renew. Both load `shared/palette.css` and
+`shared/controls.css` for design tokens, status, avatars and site icons. The dashboard compiles
+Tailwind in `dashboard/styles.css`. The account builds `shared/base.css` and `account/account.css`
+without Tailwind (`apps/worker/test/web-assets.test.ts`).
 
 ## Direction
 
@@ -23,9 +23,8 @@ the account page (`apps/worker/test/web-assets.test.ts`).
 
 ### Tokens
 
-CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overridden under
-`@media (prefers-color-scheme: dark)`, and mapped into Tailwind with `@theme inline` (`bg-bg`,
-`text-muted`, `border-border`, ...). There is no theme toggle.
+Shared CSS custom properties live in `apps/web/src/shared/palette.css`, with light and dark values.
+The dashboard maps them into Tailwind with `@theme inline` (`bg-bg`, `text-muted`, `border-border`).
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -33,7 +32,7 @@ CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overrid
 | `--fg` | `#0b0b0c` | `#f4f4f5` | body and headings |
 | `--muted` | `#6b6b73` | `#9b9ba3` | secondary values, labels, the second half of a heading |
 | `--border` | `#e6e6e9` | `#26262b` | 1px dividers, inputs, frames |
-| `--plate` | `#f4f4f5` | `#121214` | the sidebar |
+| `--plate` | `#fafafa` | `#121214` | the sidebar |
 | `--frame` | `#ffffff` | `#18181b` | menus, palette, dialogs |
 | `--subtle` | `#f7f7f8` | `#1c1c1f` | notices, the key plate, filled inputs |
 | `--hover` | `#f4f4f5` | `#232327` | row and menu-item hover, the current nav item |
@@ -51,8 +50,8 @@ CSS custom properties on `:root` in `apps/web/src/dashboard/styles.css`, overrid
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
 | `--chart` | `#2f6fed` | `#6b9bff` | the bars of the overview chart |
 
-Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 48px, `--gap-section` 48px,
-`--row-pad` 13px, `--title-size` 30px, `--stat-size` 36px.
+Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 40px, `--gap-section` 32px,
+`--row-pad` 12px, `--title-size` 30px, `--stat-size` 30px.
 
 - Type: Geist (`--font`) and Geist Mono (`--mono`), self-hosted from `@fontsource-variable` because the dashboard CSP
   allows fonts only from `'self'`. Weights 400 and 500 only. Body 14px/1.5; page title 30px,
@@ -73,32 +72,37 @@ uses the kit and adds no parallel component.
 - Raised surfaces use the 0.5px ring and a two-layer shadow without a border. Use
   `shadow-raised-md` for menus, select content, popovers, tooltips and the palette, and
   `shadow-raised-lg` for dialogs, drawers and sheets. In forced-colors mode, a system outline
-  marks their edges. Cards, tables and settings rows stay flat with 1px borders or dividers.
+  marks their edges. Detail disclosures and their lists have flat edges. Use spacing and a light
+  hover fill to group related rows. Keep the full border for controls and for groups of stats.
 - Heading: two-tone. The lead is `--fg`, an optional rest is `--muted`, and a title ends with a
   period ("Customers.").
-- Buttons: primary (pill, `--primary` fill), secondary (1px border), ghost, danger (text in
+- Buttons use `--button-weight` (400). Primary (pill, `--primary` fill), secondary (1px border), ghost, danger (text in
   `--danger`). One primary per view. A write shows its busy label ("Saving…", "Replaying…"),
   ignores a second click while busy, and keeps the user's input with the error beside the
   control when it fails. `WriteButton` is disabled for the support role with the title "View
   only. Ask an owner or admin to make changes."
-- Status: a word with a 6px dot in its tone, never color alone. Healthy states are silent: a
-  valid license, an active connection and a processed event show no status in lists.
-- Tables for lists the seller scans: a 1px divider per row, rounded hover on the whole row, the
-  whole row opens the drawer, a chevron at the end. Long values truncate with the full value in
+- Status pairs a word with a 6px dot in a lightly tinted pill. Healthy states are silent in
+  lists where the default state is already clear. Detail views can confirm that a payment is
+  paid or a license is valid.
+- Tables for lists the seller scans: a straight 1px divider aligned with the content edges,
+  a rounded hover that extends past those edges, and a chevron when the row opens a drawer. Long values truncate with the full value in
   `title`; keys and emails never wrap mid-token without `overflow-wrap: anywhere`.
+- Customer country flags are round and served with the dashboard assets. Show relative time
+  in activity lists and include the exact UTC time in the tooltip.
 - Settings are plain rows (label and one line of help on the left, value or control on the
   right), not cards.
-- At most four stats on a page.
+- Group up to four stats in one divided surface.
 - A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
-  period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers. A change
-  is not a status, so it has no color.
+  period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.
+  Pair positive and negative changes with an up or down arrow and the corresponding foreground
+  tone. Neutral hints use `--muted`.
 - Charts: one series at a time, bars by UTC day, horizontal grid lines in `--border`, muted 12px
   axis labels, no animation, and a visually hidden caption that states the total and the peak.
   The bars use `--chart`, or the selected brand's `colors.primary` when one brand is selected and
   that color keeps a 3:1 contrast with `--bg` in the current scheme.
-- Ids and technical fields (ids, external ids, sha256, raw reasons) live in a drawer's Details
-  section, never in lists or headers. License keys are masked in lists and shown in full with
-  Copy in the drawer.
+- A drawer shows the current state and actions first. Put history and technical fields in
+  disclosures with clear labels. A customer payment row opens its tax, fee, refunds and IDs.
+  License keys are masked in lists and shown in full with Copy in the drawer.
 - Empty states say what is missing and name the next action. Errors keep the user's input and
   say how to recover.
 - Copy buttons change their label to "Copied" for 1.5 s and keep their width.
@@ -106,7 +110,7 @@ uses the kit and adds no parallel component.
 
 ### Layout
 
-- A 240px sidebar on `--plate`: wordmark, seller name with the brand switcher ("All brands"),
+- A 240px sidebar on `--plate`. Active navigation uses the existing `--well` fill. The sidebar contains wordmark, seller name with the brand switcher ("All brands"),
   Search with `⌘K` (Ctrl K off macOS), the navigation (Overview, Customers, Licenses, Payments, Products, Activity with a count
   of failed events and open match items, Settings with its sub-pages), and the signed-in email
   with the role and Sign out at the bottom.
@@ -152,7 +156,8 @@ and keys and versions use monospace.
 
 - Keep one column up to 760px wide, with 16px side gutters and 40px top padding. Leave 56px
   between sections, or 40px below 640px. Sign-in content is 440px wide with 72px top padding.
-  The hosted view shows the brand mark. The embedded view reports its height to the parent.
+  The hosted view shows the brand mark. The embed reserves its 480px baseline while the account
+  shows a static loading skeleton, then grows with content as needed.
 - Key and download cards are raised with 28px padding, or 20px below 640px. Keep lists in
   plain bordered cards with 6px vertical and 22px horizontal padding. Rows use 14px vertical
   padding and extend 16px past the content edge. Inset dividers align with text and disappear
@@ -165,12 +170,15 @@ and keys and versions use monospace.
   announcement.
 - Site and device deactivation uses a 1200ms hold with a left-to-right fill. Release, leave,
   cancel, blur and Escape cancel an unfinished hold. Space and Enter work without repeat.
-  An assistive click confirms once. Confirmation and failure appear next to the action.
-- Use anchored menus with a 32px trigger, radius 14px, 4px padding and 36px items. Arrow keys
-  move focus. Escape returns focus to the trigger. Tab and an outside click dismiss the menu.
+  An assistive click confirms once. Confirmation and failure appear next to the action. On
+  hover-capable pointer devices, reveal an idle deactivation action on row hover or focus.
+- Use anchored menus with a 32px trigger, radius 14px, 4px padding, 36px items and a 1px gap.
+  Pointer opening leaves items neutral. Arrow keys move focus. Escape returns focus to the trigger. Tab and an outside click dismiss the menu.
   The account popover shares the menu surface and is non-modal.
-- The 36px avatar shows Gravatar with a no-referrer image and falls back to initials. The
-  account popover shows identity, the purchase count and sign-out.
+- The 26px account trigger avatar and compact dashboard customer avatars show Gravatar with a
+  no-referrer image over a deterministic Marble fallback. Use the shared site icon before a
+  site address. Local, staging and unavailable icons use a globe. The account popover shows
+  identity, the purchase count and sign-out.
 - Open installation steps and versions in sibling cards beneath the key and download card.
   Keep one panel open. Escape closes it and returns focus to the trigger. Use inline
   feedback and disclosure in the iframe, with no fixed overlays or modal dialogs.
@@ -191,5 +199,5 @@ and keys and versions use monospace.
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 
 A visible status has a 6px dot and a text label. Notice boxes use radius 14px, a tone at 35%
-for the border and at 7% for the fill. License expiry copy explains renewal without promising
+for the border and at 7% for the fill. Routine manual-renewal guidance belongs in Billing. License expiry copy explains renewal without promising
 what the product does after expiry.

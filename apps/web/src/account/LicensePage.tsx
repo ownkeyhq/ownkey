@@ -5,6 +5,7 @@ import { ApiError } from "../shared/errors.ts";
 import { formatDate, formatMoney } from "../shared/format.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { ProviderMark, providerName } from "../shared/provider-mark.tsx";
+import { Status } from "../shared/Status.tsx";
 import { Activations } from "./Activations.tsx";
 import { type AccountAccess, api, type License, type Release } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
@@ -227,9 +228,7 @@ export function LicensePage({
             <h1 className="wrap">
               {license.product.name}. <span className="muted">{license.plan.name}.</span>
             </h1>
-            {state.status && (
-              <span className={`status status-${state.status.tone}`}>{state.status.label}</span>
-            )}
+            {state.status && <Status tone={state.status.tone}>{state.status.label}</Status>}
           </div>
           {!back && avatar}
         </div>
@@ -286,8 +285,14 @@ export function LicensePage({
                           triggerRef={trigger}
                           trigger={<Ellipsis size={16} strokeWidth={1.75} aria-hidden="true" />}
                           metadata={
-                            showDownload &&
-                            `Version ${release.version} · Released ${formatDate(release.released_at)}`
+                            showDownload && (
+                              <>
+                                <div>
+                                  Version <span className="mono">{release.version}</span>
+                                </div>
+                                <div>Released {formatDate(release.released_at)}</div>
+                              </>
+                            )
                           }
                           items={menuItems}
                         />
@@ -420,6 +425,9 @@ export function LicensePage({
       <section className="section-stack billing">
         <h2>Billing</h2>
         <p className="wrap">{state.billing}</p>
+        {state.billingNotice && (
+          <p className="billing-note small muted wrap">{state.billingNotice}</p>
+        )}
         {(subscription || license.support_until) && (
           <div className="row small muted provider-line">
             {subscription && (

@@ -15,6 +15,7 @@ import {
   Table,
   Truncate,
 } from "../../kit/index.ts";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -108,6 +109,7 @@ export function MatchQueue() {
               ]}
               rows={items.map((item) => ({
                 key: item.id,
+                title: formatDateTime(item.created_at),
                 onOpen: () =>
                   void navigate({ search: (previous) => ({ ...previous, id: item.id }) }),
                 cells: [
@@ -124,7 +126,7 @@ export function MatchQueue() {
                     </span>
                   </>,
                   <Truncate key="reason">{reasonLabel(item.reason)}</Truncate>,
-                  formatDateTime(item.created_at),
+                  <RelativeDate key="date" value={item.created_at} />,
                 ],
               }))}
             />

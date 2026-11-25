@@ -22,6 +22,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -201,6 +202,7 @@ function EventsTable({
         const connection = connections?.get(event.connection_id);
         return {
           key: event.id,
+          title: formatDateTime(event.received_at),
           onOpen: () => onOpen(event),
           cells: [
             <>
@@ -212,7 +214,7 @@ function EventsTable({
               </span>
             </>,
             <ConnectionName key="connection" connection={connection} />,
-            formatDateTime(event.received_at),
+            <RelativeDate key="date" value={event.received_at} />,
             event.status === "processed" ? null : (
               <EventStatus key="status" status={event.status} />
             ),

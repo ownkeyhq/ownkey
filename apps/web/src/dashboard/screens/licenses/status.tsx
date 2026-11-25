@@ -17,7 +17,13 @@ export function parseLicenseState(value: unknown): LicenseState | undefined {
     : undefined;
 }
 
-export function LicenseStatus({ state }: { state: LicenseState }) {
+export function LicenseStatus({
+  state,
+  showValid = false,
+}: {
+  state: LicenseState;
+  showValid?: boolean;
+}) {
   const { label, tone } = licenseStates[state];
-  return state === "valid" ? null : <Status tone={tone}>{label}</Status>;
+  return state === "valid" && !showValid ? null : <Status tone={tone}>{label}</Status>;
 }

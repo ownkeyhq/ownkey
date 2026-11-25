@@ -1,10 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
-import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
+import { formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
+import { Country } from "../../kit/country.tsx";
 import { Button, Empty, Mono, Page, SearchField, Table, Truncate } from "../../kit/index.ts";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOp } from "../../query.ts";
 import { CustomerDrawer } from "./customer-drawer.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -22,12 +25,6 @@ type SearchInput = {
   nextSource?: string;
 };
 const pageSize = 50;
-const shortActivityDate = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-
 export function useCustomerSearch(query: string) {
   const [settled, setSettled] = useState(query);
   useEffect(() => {
@@ -232,81 +229,70 @@ function CustomerTable({
   const navigate = useNavigate({ from: "/customers" });
   return (
     <Table
+      quiet
       chevron
       head={[
-        {
-          key: "customer",
-          label: "Customer",
-          wide: true,
-          ...(showActivity && { className: "max-[480px]:max-w-32" }),
-        },
-        { key: "since", label: "Since", className: "w-[1%] tabular-nums" },
+        { key: "customer", label: "Customer", wide: true, className: "w-[42%] max-[640px]:w-full" },
+        { key: "email", label: "Email", wide: true, className: "max-[640px]:hidden" },
         ...(showActivity
           ? [
               {
                 key: "activity",
-                label: "Last activity",
-                className: "w-[1%] tabular-nums max-[480px]:pr-2",
+                label: (
+                  <span className="inline-block max-[400px]:max-w-[56px] max-[400px]:whitespace-normal">
+                    Last activity
+                  </span>
+                ),
+                className: "w-[1%] text-right tabular-nums",
               },
             ]
           : []),
       ]}
       rows={rows.map(
         ({
-          customer: { id, name, email, created_at, activity_at },
+          customer: { id, name, email, country, activity_at },
           matched,
           license_id: licenseId,
           license_key: key,
         }) => ({
           key: id,
+          ...(activity_at ? { title: formatDateTime(activity_at) } : {}),
           onOpen: () =>
             matched === "key" && licenseId
               ? void navigate({ to: "/licenses", search: { id: licenseId } })
               : void navigate({ search: (previous) => ({ ...previous, id, tab: undefined }) }),
           cells: [
-            <>
-              <Truncate>{name || email}</Truncate>
-              {matched === "key" && key ? (
-                <span className="text-[13px] font-normal text-muted">
-                  Key <Mono>{formatMaskedKey(key)}</Mono>
+            <span key="customer" className="flex items-center gap-2">
+              <Avatar name={name} email={email} size={22} />
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0">
+                  <Truncate>{name || email}</Truncate>
+                  {matched === "key" && key ? (
+                    <span className="block truncate text-[13px] font-normal text-muted">
+                      Key <Mono>{formatMaskedKey(key)}</Mono>
+                    </span>
+                  ) : name ? (
+                    <span className="hidden text-[13px] font-normal text-muted max-[640px]:block">
+                      <Truncate>{email}</Truncate>
+                    </span>
+                  ) : null}
                 </span>
-              ) : name ? (
-                <span className="text-[13px] font-normal text-muted">
-                  <Truncate>{email}</Truncate>
-                </span>
-              ) : null}
-            </>,
-            formatDate(created_at),
-            ...(showActivity ? [<ActivityDate key="activity" value={activity_at} />] : []),
+                <Country code={country} compact />
+              </span>
+            </span>,
+            name ? <Truncate key="email">{email}</Truncate> : null,
+            ...(showActivity
+              ? [
+                  activity_at ? (
+                    <span key="activity" className="text-muted">
+                      <RelativeDate value={activity_at} />
+                    </span>
+                  ) : null,
+                ]
+              : []),
           ],
         }),
       )}
     />
-  );
-}
-
-function ActivityDate({ value }: { value: string | undefined }) {
-  if (value === undefined) {
-    return (
-      <>
-        <span aria-hidden="true">—</span>
-        <span className="sr-only">No activity</span>
-      </>
-    );
-  }
-
-  const date = new Date(value);
-  const currentYear = date.getUTCFullYear() === new Date().getUTCFullYear();
-  return (
-    <time dateTime={value}>
-      {currentYear ? (
-        <>
-          <span className="max-[760px]:hidden">{formatDate(value)}</span>
-          <span className="hidden max-[760px]:inline">{shortActivityDate.format(date)}</span>
-        </>
-      ) : (
-        formatDate(value)
-      )}
-    </time>
   );
 }

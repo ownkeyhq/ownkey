@@ -147,6 +147,7 @@ async function render(
 ): Promise<Rendered> {
   const identity = {
     brandName: brand?.name ?? "Ownkey",
+    logoUrl: brand?.logoUrl,
     primary: brand?.colors?.primary,
     replyTo: brand?.fromEmail,
     recipient: row.to,

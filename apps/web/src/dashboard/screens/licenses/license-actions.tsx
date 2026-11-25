@@ -41,12 +41,14 @@ export function LicenseActions({
   plan,
   priceWarning,
   showRenewal = false,
+  inline = false,
 }: {
   license: License;
   activeSites: number;
   plan: Plan | undefined;
   priceWarning: boolean;
   showRenewal?: boolean;
+  inline?: boolean;
 }) {
   const { canWrite } = useContext(RoleContext);
   const { replace } = useDrawerView();
@@ -123,9 +125,10 @@ export function LicenseActions({
   }
 
   return (
-    <div className="contents">
+    <>
       <Menu
         label="License actions"
+        inline={inline}
         items={items.map((item) =>
           writeItem(canWrite, {
             ...item,
@@ -138,11 +141,11 @@ export function LicenseActions({
         )}
       />
       {quick.error ? (
-        <p role="alert" className="ok-error basis-full wrap-anywhere">
+        <p role="alert" className="ok-drawer-feedback ok-error wrap-anywhere">
           {quick.error}
         </p>
       ) : quick.busy || notice ? (
-        <p role="status" className="basis-full wrap-anywhere text-muted">
+        <p role="status" className="ok-drawer-feedback wrap-anywhere text-muted">
           {renewal.isPending ? "Creating link…" : quick.busy ? "Working…" : notice}
         </p>
       ) : null}
@@ -155,7 +158,7 @@ export function LicenseActions({
         onOpenChange={setConfirming}
         onConfirm={() => disable.mutateAsync(input)}
       />
-    </div>
+    </>
   );
 }
 

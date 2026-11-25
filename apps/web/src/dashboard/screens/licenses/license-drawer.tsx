@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { Drawer } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
@@ -6,6 +7,7 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
 import { activeSiteCount, LicenseBlock } from "./license-block.tsx";
 import { useLicenseRecords } from "./license-records.ts";
+import { LicenseStatus } from "./status.tsx";
 
 export function LicenseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const record = useOp("licenses.get", { license: id }, { retry: false });
@@ -23,12 +25,17 @@ export function LicenseDrawer({ id, onClose }: { id: string; onClose: () => void
   return (
     <Drawer
       title={missing ? "License not found" : (details?.product?.name ?? "License")}
+      badge={license ? <LicenseStatus state={license.state} showValid /> : null}
       rest={
         customer.data && details ? (
           <>
             {details.plan?.name ? `${details.plan.name} · ` : null}
-            for{" "}
-            <Link to="/customers" search={{ id: customer.data.id, tab: "licenses" }}>
+            <Link
+              to="/customers"
+              search={{ id: customer.data.id, tab: "licenses" }}
+              className="inline-flex max-w-full items-center gap-1.5 align-middle"
+            >
+              <Avatar name={customer.data.name} email={customer.data.email} size={18} />
               {customer.data.name || customer.data.email}
             </Link>
           </>
@@ -65,7 +72,6 @@ export function LicenseDrawer({ id, onClose }: { id: string; onClose: () => void
         <LicenseBlock
           license={license}
           activeSites={activeSites}
-          state={license.state}
           connections={connectionNames}
           payments={byPayment}
         />
