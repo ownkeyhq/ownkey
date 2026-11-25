@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { newId } from "@ownkey/core";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, seedSeller } from "./helpers";
 
@@ -341,4 +341,119 @@ it("keeps the existing REST HTTPS logo input and accepts a versioned binary uplo
     ).status,
   ).toBe(409);
   expect(await savedLogo(brand.body.id)).toBeNull();
+});
+
+it("publishes a seller's product logo, rejects stale updates, and removes the published image", async () => {
+  const owner = await fixture();
+  const foreign = await fixture();
+  const support = await fixture("support");
+  const created = await dashboard("/app/ops/products.create", {
+    cookie: owner.cookie,
+    body: {
+      brand: owner.id,
+      slug: "synthetic-product",
+      name: "Synthetic product",
+      install_instructions: "Open the ZIP.",
+    },
+  });
+  expect(created.status).toBe(200);
+  const product = await created.json<{ id: string; updated_at: string; logo_url: string | null }>();
+  expect(product.logo_url).toBeNull();
+  const upload = (cookie: string, revision: string, bytes: Uint8Array) => {
+    const query = new URLSearchParams({ product: product.id, expected_updated_at: revision });
+    return dashboard(`/app/uploads/products.uploadLogo?${query}`, {
+      cookie,
+      body: new Blob([new Uint8Array(bytes)]).stream(),
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(bytes.length),
+      },
+    });
+  };
+  const remove = (revision: string, cookie = owner.cookie) =>
+    dashboard("/app/ops/products.removeLogo", {
+      cookie,
+      body: { product: product.id, expected_updated_at: revision },
+    });
+
+  expect((await upload(foreign.cookie, product.updated_at, png)).status).toBe(404);
+  expect((await remove(product.updated_at, foreign.cookie)).status).toBe(404);
+  expect((await upload(support.cookie, product.updated_at, png)).status).toBe(403);
+  expect((await upload(owner.cookie, product.updated_at, png.subarray(0, -12))).status).toBe(422);
+  const response = await upload(owner.cookie, product.updated_at, png);
+  expect(response.status).toBe(200);
+  const saved = await response.json<{ updated_at: string; logo_url: string }>();
+  expect(saved).toMatchObject({ id: product.id, install_instructions: "Open the ZIP." });
+  expect(saved.logo_url).toContain(`/product-logos/${product.id}/`);
+  expect(await bytesAt(saved.logo_url, "image/png")).toEqual(png);
+  expect(await returnedLogo(await upload(owner.cookie, product.updated_at, png))).toBe(
+    saved.logo_url,
+  );
+  expect((await upload(owner.cookie, product.updated_at, jpeg)).status).toBe(409);
+  expect((await remove(product.updated_at)).status).toBe(409);
+  expect(await savedLogo(owner.id)).toBe(externalUrl);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await remove(saved.updated_at);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ logo_url: null });
+  }
+  expect((await SELF.fetch(saved.logo_url)).status).toBe(404);
+  expect((await env.FILES.list({ prefix: `product-logos/${owner.sellerId}/` })).objects).toEqual(
+    [],
+  );
+  vi.setSystemTime(Date.parse(product.updated_at));
+  try {
+    const edited = await dashboard("/app/ops/products.update", {
+      cookie: owner.cookie,
+      body: { product: product.id, name: "Renamed product" },
+    });
+    expect(edited.status).toBe(200);
+    expect((await upload(owner.cookie, product.updated_at, png)).status).toBe(409);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps product reads, ordinary writes and resets usable before the logo migration", async () => {
+  const seller = await seedSeller();
+  const brand = await api(seller.admin, "POST", "/v1/brands", {
+    name: "Synthetic brand",
+    slug: "synthetic-brand",
+  });
+  await env.DB.prepare("ALTER TABLE products DROP COLUMN logo_url").run();
+  const { body: product, status } = await api(seller.admin, "POST", "/v1/products", {
+    brand: brand.body.id,
+    name: "Synthetic product",
+    slug: "synthetic-product",
+    activate_instructions: "Paste the key.",
+  });
+  expect(status).toBe(200);
+  expect(product).toMatchObject({ logo_url: null, activate_instructions: "Paste the key." });
+  const path = `/v1/products/${product.id}`;
+  expect(
+    await api(seller.admin, "PATCH", path, { install_instructions: "Open the ZIP." }),
+  ).toMatchObject({
+    status: 200,
+    body: { logo_url: null, install_instructions: "Open the ZIP." },
+  });
+  const read = await api(seller.read, "GET", path);
+  expect(read).toMatchObject({ status: 200, body: { logo_url: null } });
+  const query = new URLSearchParams({ expected_updated_at: read.body.updated_at });
+  const upload = await SELF.fetch(`${env.API_ORIGIN}${path}/logo?${query}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${seller.admin}`,
+      "Content-Type": "application/octet-stream",
+    },
+    body: png,
+  });
+  expect(upload.status).toBe(503);
+  expect(await upload.json()).toMatchObject({ error: { code: "product_logo_unavailable" } });
+  expect(await api(seller.admin, "DELETE", `${path}/logo?${query}`)).toMatchObject({
+    status: 200,
+    body: { logo_url: null },
+  });
+  expect((await env.FILES.list({ prefix: `product-logos/${seller.sellerId}/` })).objects).toEqual(
+    [],
+  );
 });

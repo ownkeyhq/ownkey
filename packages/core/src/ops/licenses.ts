@@ -319,94 +319,116 @@ async function updateLicense(
 
 const licenseInput = z.object({ license: id("license") });
 
+const licenseListInput = z.object({
+  status: licenseState.optional(),
+  product: id("product").optional(),
+  brand: id("brand").optional(),
+  before: id("license").optional(),
+  limit: z.int().min(1).max(200).default(50),
+});
+const dashboardLicenseListInput = licenseListInput.extend({
+  sort: z.enum(["newest", "oldest", "expires"]).optional(),
+});
+
+async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLicenseListInput>) {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const sort = input.sort ?? "newest";
+  const expiration = sql`coalesce(${licenses.paidUntil}, '9999-12-31')`;
+  const cursor =
+    sort === "expires"
+      ? sql`(${expiration}, ${licenses.id}) > (SELECT coalesce(l.paid_until, '9999-12-31'), l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
+      : sort === "oldest"
+        ? sql`(${licenses.createdAt}, ${licenses.id}) > (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
+        : sql`(${licenses.createdAt}, ${licenses.id}) < (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`;
+  const ordering =
+    sort === "expires"
+      ? [asc(expiration), asc(licenses.id)]
+      : sort === "oldest"
+        ? [asc(licenses.createdAt), asc(licenses.id)]
+        : [desc(licenses.createdAt), desc(licenses.id)];
+  const now = nowIso(ctx);
+  const state = licenseStateAt(now);
+  const validatesNow = sql`${licenses.disabledAt} IS NULL AND
+    (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
+  const catalog = and(
+    eq(licenses.sellerId, sellerId),
+    input.product === undefined ? undefined : eq(licenses.productId, input.product),
+    input.brand === undefined ? undefined : eq(products.brandId, input.brand),
+  );
+  const status =
+    input.status === "valid"
+      ? validatesNow
+      : input.status === undefined
+        ? undefined
+        : eq(state, input.status);
+  const [[counts], rows] = await db.batch([
+    db
+      .select({
+        valid: sql<number>`count(*) FILTER (WHERE ${validatesNow})`,
+        expiring: sql<number>`count(*) FILTER (WHERE ${state} = 'expiring')`,
+        past_due: sql<number>`count(*) FILTER (WHERE ${state} = 'past_due')`,
+        disabled: sql<number>`count(*) FILTER (WHERE ${state} = 'disabled')`,
+      })
+      .from(licenses)
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+      )
+      .where(catalog),
+    db
+      .select({
+        license: licenses,
+        state,
+        customer_email: sql<string>`${customers.email}`.as("customer_email"),
+        customer_name: sql<string | null>`${customers.name}`.as("customer_name"),
+        product_name: sql<string>`${products.name}`.as("product_name"),
+        plan_name: sql<string>`${plans.name}`.as("plan_name"),
+      })
+      .from(licenses)
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+      )
+      .innerJoin(plans, and(eq(plans.id, licenses.planId), eq(plans.sellerId, licenses.sellerId)))
+      .innerJoin(
+        customers,
+        and(eq(customers.id, licenses.customerId), eq(customers.sellerId, licenses.sellerId)),
+      )
+      .where(and(catalog, status, input.before === undefined ? undefined : cursor))
+      .orderBy(...ordering)
+      .limit(input.limit),
+  ]);
+  return {
+    licenses: rows.map(({ license, ...details }) => ({ ...toLicense(license), ...details })),
+    counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
+  };
+}
+
+export const dashboardLicenseOps = [
+  defineOp({
+    name: "licenses.listForDashboard",
+    summary: "List licenses with a selected sort order.",
+    scope: "read",
+    input: dashboardLicenseListInput,
+    output: licenseListOut,
+    http: { method: "POST", path: "/app/ops/licenses.listForDashboard" },
+    handler: listLicenses,
+  }),
+];
+
 export const licenseOps = [
   defineOp({
     name: "licenses.list",
     summary:
       "List the seller's licenses and count their states for the selected product and brand.",
     scope: "read",
-    input: z.object({
-      status: licenseState.optional(),
-      product: id("product").optional(),
-      brand: id("brand").optional(),
-      before: id("license").optional(),
-      limit: z.int().min(1).max(200).default(50),
-    }),
+    input: licenseListInput,
     output: licenseListOut,
     http: { method: "GET", path: "/v1/licenses" },
-    handler: async (ctx, input) => {
-      const {
-        db,
-        auth: { sellerId },
-      } = ctx;
-      const now = nowIso(ctx);
-      const state = licenseStateAt(now);
-      const validatesNow = sql`${licenses.disabledAt} IS NULL AND
-        (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
-      const catalog = and(
-        eq(licenses.sellerId, sellerId),
-        input.product === undefined ? undefined : eq(licenses.productId, input.product),
-        input.brand === undefined ? undefined : eq(products.brandId, input.brand),
-      );
-      const status =
-        input.status === "valid"
-          ? validatesNow
-          : input.status === undefined
-            ? undefined
-            : eq(state, input.status);
-      const [[counts], rows] = await db.batch([
-        db
-          .select({
-            valid: sql<number>`count(*) FILTER (WHERE ${validatesNow})`,
-            expiring: sql<number>`count(*) FILTER (WHERE ${state} = 'expiring')`,
-            past_due: sql<number>`count(*) FILTER (WHERE ${state} = 'past_due')`,
-            disabled: sql<number>`count(*) FILTER (WHERE ${state} = 'disabled')`,
-          })
-          .from(licenses)
-          .innerJoin(
-            products,
-            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
-          )
-          .where(catalog),
-        db
-          .select({
-            license: licenses,
-            state,
-            customer_email: sql<string>`${customers.email}`.as("customer_email"),
-            customer_name: sql<string | null>`${customers.name}`.as("customer_name"),
-            product_name: sql<string>`${products.name}`.as("product_name"),
-            plan_name: sql<string>`${plans.name}`.as("plan_name"),
-          })
-          .from(licenses)
-          .innerJoin(
-            products,
-            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
-          )
-          .innerJoin(
-            plans,
-            and(eq(plans.id, licenses.planId), eq(plans.sellerId, licenses.sellerId)),
-          )
-          .innerJoin(
-            customers,
-            and(eq(customers.id, licenses.customerId), eq(customers.sellerId, licenses.sellerId)),
-          )
-          .where(
-            and(
-              catalog,
-              status,
-              input.before === undefined
-                ? undefined
-                : sql`(${licenses.createdAt}, ${licenses.id}) < (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`,
-            ),
-          )
-          .orderBy(desc(licenses.createdAt), desc(licenses.id))
-          .limit(input.limit),
-      ]);
-      return {
-        licenses: rows.map(({ license, ...details }) => ({ ...toLicense(license), ...details })),
-        counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
-      };
-    },
+    handler: listLicenses,
   }),
   defineOp({
     name: "licenses.find",

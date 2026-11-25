@@ -64,7 +64,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
 | `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null) |
-| `products` | brand_id, slug, name, key_prefix, install_instructions, activate_instructions (nullable Markdown, max 2,000 characters each) |
+| `products` | brand_id, slug, name, key_prefix, logo_url (nullable), install_instructions, activate_instructions (nullable Markdown, max 2,000 characters each) |
 | `plans` | product_id, name, kind (`single`, `bundle`), activation_limit (null = unlimited, applied per granted product), free_sites (default 10), interval (`month`, `year`, null = lifetime), interval_count, downloads (`while_paid`, `lifetime`), support_interval, support_interval_count (null = no support period), price_amount, renewal_amount, currency |
 | `plan_grants` | plan_id, product_id. Every plan grants its own product; a bundle plan grants several |
 | `provider_prices` | connection_id, plan_id, kind (`new`, `renewal`, `locked`), amount, currency, interval, interval_count, external_product_id, external_price_id |
@@ -296,7 +296,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | Group | Operations |
 |---|---|
 | brands | list, get, create, update, set checkout connection |
-| products | list, get, create, update |
+| products | list, get, create, update, upload or remove a product logo |
 | plans | list, create, update, set granted products, map provider price, correct its external IDs, replace its plan, remove its mapping |
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, remove an obsolete asset with confirmation, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
@@ -442,6 +442,11 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 * A signed-in buyer with a valid single-product license can list the stable releases that have
   an asset for its plan and request a download link for one of those versions. Yanked releases
   and beta releases are excluded. The ordinary latest-download path keeps the plan's download policy.
+* Yanking a release keeps its files in storage. A seller admin can permanently remove one file
+  with explicit confirmation via `releases.removeAsset`. On a release that has not been yanked,
+  every affected buyer must have a verified equivalent file in a newer stable release. A seller
+  can remove a file from a yanked release without a replacement. Each removal keeps the release
+  record and its other files.
 
 ## 12. Email
 
@@ -461,7 +466,7 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 ### Purchase delivery (OWNKEY-229)
 
 * A brand opts in with an HTTPS `account_url` on its configured `domain` or the matching `www` host, with no credentials or fragment, and its exact origin in `embed_origins`. The purchase email and recovery link return to that exact URL. The page loads the usual `embed.js` with the intended brand ID and an `<ownkey-account>` before analytics or navigation code reads the URL. Other brands keep the account-link email and current hosted or configured account URL.
-* The plain-text and HTML purchase email show the brand, product, one action that opens the branded page, and the license key. The action reads “Download {product}” for a single product and “View downloads” for a bundle. The reply line appears when the brand has a support reply address. The queue builds the link at each send attempt, including manual resend. The `ownkey_purchase` fragment carries a sealed brand-bound license reference. For a single product it also carries the existing one-hour token if an eligible ZIP exists. For a bundle it carries a versioned one-hour grant sealed for that brand and license with a distinct purpose. The URL carries no license key, customer session, or API key.
+* The plain-text and HTML purchase email show the brand, product, one action that opens the branded page, and the license key. HTML license and renewal emails use the product logo when set, with the brand logo as a fallback. The action reads “Download {product}” for a single product and “View downloads” for a bundle. The reply line appears when the brand has a support reply address. The queue builds the link at each send attempt, including manual resend. The `ownkey_purchase` fragment carries a sealed brand-bound license reference. For a single product it also carries the existing one-hour token if an eligible ZIP exists. For a bundle it carries a versioned one-hour grant sealed for that brand and license with a distinct purpose. The URL carries no license key, customer session, or API key.
 * The embed script strips the fragment field before creating the iframe and when a new purchase link opens in the same document. The iframe asks for the scope only when the registered parent origin and configured return URL match. Both sides check the exact message origin and source window. A scanner visit performs no download or sign-in exchange. Downloads start only after an explicit action and use the existing download route and its revocation, expiry, plan and seller checks.
 * The payment status and purchase email views link to All purchases. The four branded purchase pages use their storefront's `/account/` page. The sign-in confirmation can resend through the ordinary rate-limited request. An empty account offers sign-in with another email and links to verified storefront support when available.
 * Before sign-in the purchase view shows the public brand identity, the matching product's name and available downloads or a recovery prompt. When a single product ZIP or an included bundle ZIP is available, the view shows the product's Install step if it has installation instructions. The final step is Activate when activation instructions are set and License key otherwise. It exposes no key, customer identity, plan, sites, or other purchases. A single-file proof, including a previously issued bundle archive proof, stays valid only for its exact signed ZIP and original expiry. A bare reference shows purchase metadata. Unavailable or expired links can start the ordinary email sign-in flow with that reference. After sign-in, the account checks that the authenticated customer owns that exact license in the brand before showing its key or offering fresh downloads through the normal customer account operation.

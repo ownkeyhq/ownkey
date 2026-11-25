@@ -175,6 +175,21 @@
 .purchase-item-title {
   font-size: 16px;
 }
+
+.product-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.product-logo {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: contain;
+}
 .purchase-item-meta {
   text-align: end;
   display: grid;
@@ -191,6 +206,10 @@
 }
 .sign-in .input {
   min-height: 48px;
+}
+.sign-in .input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 .sign-in .btn-large {
   width: 100%;

@@ -1,29 +1,25 @@
-import { and, asc, desc, eq, isNotNull, or, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
-import { normalizeKey } from "../licenses/access";
 import { isoOf } from "../licenses/dates";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
+import {
+  containsText,
+  customerMatch,
+  customerOut,
+  customerQuery,
+  customerSearchTerms,
+  dashboardCustomersInput,
+  dashboardCustomersOutput,
+  readCustomerSummaries,
+} from "./customer-summary";
 import { defineOp, Refusal } from "./registry";
-import { id, isoTime, timestamps } from "./shared";
-
-const customerOut = z.object({
-  id: z.string(),
-  email: z.string(),
-  name: z.string().nullable(),
-  country: z.string().nullable(),
-  ...timestamps,
-});
+import { id, isoTime } from "./shared";
 
 type CustomerRow = typeof customers.$inferSelect;
-const customerMatch = z.enum(["email", "name", "key"]);
-
-function containsText(column: SQLWrapper, value: string) {
-  return sql`instr(lower(${column}), lower(${value})) > 0`;
-}
 
 function toCustomer(row: CustomerRow): z.input<typeof customerOut> {
   return {
@@ -45,6 +41,19 @@ export async function findCustomer(ctx: OpContext, customerId: string): Promise<
   if (!row) throw new Refusal("not_found", `No customer "${customerId}"`, 404);
   return row;
 }
+
+export const dashboardCustomerOps = [
+  defineOp({
+    name: "customers.listSummaries",
+    summary:
+      "Read customer subscription status and lifetime payments, revenue, and license counts.",
+    scope: "read",
+    input: dashboardCustomersInput,
+    output: dashboardCustomersOutput,
+    http: { method: "POST", path: "/app/ops/customers.listSummaries" },
+    handler: readCustomerSummaries,
+  }),
+];
 
 export const customerOps = [
   defineOp({
@@ -157,7 +166,7 @@ export const customerOps = [
     name: "customers.search",
     summary: "Find up to 20 customers by part of an email address, name, or license key.",
     scope: "read",
-    input: z.object({ q: z.string().trim().min(3).max(320) }),
+    input: z.object({ q: customerQuery }),
     output: z.object({
       results: z.array(
         z.object({
@@ -170,14 +179,8 @@ export const customerOps = [
     }),
     http: { method: "GET", path: "/v1/customers/search" },
     handler: async (ctx, { q }) => {
-      const lower = q.toLowerCase();
-      const titleAfterFirst = lower.replace(/[\s-]\p{L}/gu, (wordStart) => wordStart.toUpperCase());
-      const title = titleAfterFirst.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
-      const nameForms = new Set([q, lower, q.toUpperCase(), title, titleAfterFirst]);
-      const normalizedKey = normalizeKey(q);
+      const { email, name, normalizedKey } = customerSearchTerms(q);
       const matchingLicense = alias(licenses, "matching_license");
-      const email = containsText(customers.email, lower);
-      const name = or(...Array.from(nameForms, (form) => containsText(customers.name, form)));
       const keyMatch = ctx.db
         .select({ id: licenses.id })
         .from(licenses)

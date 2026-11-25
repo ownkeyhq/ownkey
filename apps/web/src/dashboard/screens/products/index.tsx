@@ -1,8 +1,10 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Output } from "../../api.ts";
-import { BrandLabel } from "../../kit/brand-logo.tsx";
-import { count, Empty, Page, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
+import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import type { TableRow } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -11,7 +13,7 @@ import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 
 export function Products() {
-  const { id, tab } = useSearch({ from: "/products" });
+  const { id, tab, sort } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
@@ -35,25 +37,36 @@ export function Products() {
           search: (previous) => ({ ...previous, id: product.id, tab: undefined }),
         }),
       cells: [
-        <>
-          <Truncate>{product.name}</Truncate>
-          <span className="text-[13px] font-normal text-muted">
-            <Truncate>{product.slug}</Truncate>
+        <span key="product" className="flex min-w-0 items-start gap-2">
+          {product.logo_url ? <BrandLogoTile brand={product} /> : null}
+          <span className="min-w-0">
+            <Truncate>{product.name}</Truncate>
+            <span className="text-[13px] font-normal text-muted">
+              <Truncate>{product.slug}</Truncate>
+            </span>
           </span>
-        </>,
+        </span>,
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };
   }
 
   const rowsByBrand = new Map<string, TableRow[]>();
-  const productRows = (list.data?.products ?? []).map((product) => {
-    const row = productRow(product);
-    const rows = rowsByBrand.get(product.brand_id);
-    if (rows) rows.push(row);
-    else rowsByBrand.set(product.brand_id, [row]);
-    return row;
-  });
+  const productRows = (list.data?.products ?? [])
+    .toSorted((a, b) => {
+      if (sort === "newest")
+        return b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
+      if (sort === "oldest")
+        return a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+      return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    })
+    .map((product) => {
+      const row = productRow(product);
+      const rows = rowsByBrand.get(product.brand_id);
+      if (rows) rows.push(row);
+      else rowsByBrand.set(product.brand_id, [row]);
+      return row;
+    });
   const tableRows =
     !selected &&
     allBrands &&
@@ -96,13 +109,30 @@ export function Products() {
         </WriteButton>
       }
     >
+      {list.data?.products.length ? (
+        <ListFilters
+          sort={
+            <Select
+              label="Sort"
+              options={[{ value: "name", label: "Name A–Z" }, ...dateSortOptions]}
+              value={sort ?? "name"}
+              onChange={(value) =>
+                void navigate({
+                  search: (previous) => ({
+                    ...previous,
+                    sort: value === "oldest" || value === "newest" ? value : undefined,
+                  }),
+                })
+              }
+            />
+          }
+        />
+      ) : null}
       {!list.data ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading products…
-          </p>
+          <Skeleton label="Loading products…" />
         )
       ) : list.data.products.length === 0 ? (
         allBrands ? (
@@ -124,9 +154,7 @@ export function Products() {
         ) : brands.error ? (
           <LoadFailure error={brands.error} retry={() => void brands.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading brands…
-          </p>
+          <Skeleton label="Loading brands…" />
         )
       ) : (
         <div>
@@ -162,7 +190,6 @@ export function Products() {
           key={id}
           id={id}
           tab={tab ?? "overview"}
-          onTab={(tab) => void navigate({ search: (previous) => ({ ...previous, tab }) })}
           onClose={() =>
             void navigate({
               search: (previous) => ({ ...previous, id: undefined, tab: undefined }),

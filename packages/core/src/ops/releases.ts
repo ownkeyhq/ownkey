@@ -579,7 +579,7 @@ export const releaseOps = [
   defineOp({
     name: "releases.removeAsset",
     summary:
-      "Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation.",
+      "Permanently remove one file with explicit confirmation. If the release has not been yanked, a newer stable release must provide a verified equivalent file.",
     scope: "admin",
     input: z.object({ release: id("release"), asset: id("asset"), confirm: z.literal(true) }),
     output: z.object({ ok: z.literal(true) }),

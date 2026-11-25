@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   getTableColumns,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -39,6 +40,7 @@ import {
 import { afterPolarOrder } from "../providers/polar/follow-up";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
+import { paymentProductFilter, readPaymentProducts } from "./payment-products";
 import { defineOp, Refusal } from "./registry";
 import { chunks, id, isoTime, timestamps } from "./shared";
 
@@ -294,6 +296,7 @@ const paymentWithMoneyOut = paymentOut.extend({
   net_amount: z.int().nullable(),
 });
 const paymentMoneyOut = z.object({ payments: z.array(paymentWithMoneyOut) });
+const paymentProducts = z.array(z.object({ id: z.string(), name: z.string() }));
 const sellerPaymentOut = paymentWithMoneyOut.extend({
   provider: z.string(),
   customer_email: z.string().nullable(),
@@ -420,7 +423,12 @@ function toPayment(p: PaymentRow, paymentRefunds: z.input<typeof refundOut>[]) {
   };
 }
 
-async function sellerPayments(ctx: OpContext, limit: number, filters: (SQL | undefined)[]) {
+async function sellerPayments(
+  ctx: OpContext,
+  limit: number,
+  filters: (SQL | undefined)[],
+  order = desc,
+) {
   const {
     db,
     auth: { sellerId },
@@ -442,7 +450,7 @@ async function sellerPayments(ctx: OpContext, limit: number, filters: (SQL | und
       and(eq(customers.id, payments.customerId), eq(customers.sellerId, sellerId)),
     )
     .where(and(eq(payments.sellerId, sellerId), ...filters))
-    .orderBy(desc(payments.paidAt), desc(payments.id))
+    .orderBy(order(payments.paidAt), order(payments.id))
     .limit(limit);
   const byPayment = groupRefunds(await readRefunds(ctx, rows));
   return rows.map(({ provider, customer_email, customer_name, ...p }) => ({
@@ -456,6 +464,35 @@ async function sellerPayments(ctx: OpContext, limit: number, filters: (SQL | und
 function paidAtBoundary(time: string) {
   const fraction = time.split(".")[1]?.slice(0, -1) ?? "";
   return new Date(Date.parse(time) + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0)).toISOString();
+}
+
+const sellerPaymentListInput = z.object({
+  brand: id("brand").optional(),
+  provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
+  from: isoTime.optional().describe("Include payments on or after this time."),
+  to: isoTime.optional().describe("Include payments before this time."),
+  before: id("payment").optional(),
+  limit: z.int().min(1).max(200).default(50),
+});
+
+function sellerPaymentFilters(
+  ctx: OpContext,
+  input: z.output<typeof sellerPaymentListInput>,
+  oldestFirst = false,
+) {
+  const compare = oldestFirst ? gt : lt;
+  return [
+    input.brand === undefined ? undefined : eq(connections.brandId, input.brand),
+    input.provider === undefined ? undefined : eq(connections.provider, input.provider),
+    input.from === undefined ? undefined : gte(payments.paidAt, paidAtBoundary(input.from)),
+    input.to === undefined ? undefined : lt(payments.paidAt, paidAtBoundary(input.to)),
+    input.before === undefined
+      ? undefined
+      : compare(
+          sql`(${payments.paidAt}, ${payments.id})`,
+          sql`(SELECT p.paid_at, p.id FROM payments p WHERE p.seller_id = ${ctx.auth.sellerId} AND p.id = ${input.before})`,
+        ),
+  ];
 }
 
 async function listCustomerPayments(
@@ -477,15 +514,109 @@ async function listCustomerPayments(
   };
 }
 
+const matchListInput = z.object({ resolved: z.boolean().default(false) });
+const dashboardMatchListInput = matchListInput.extend({
+  brand: id("brand").optional(),
+  connection: id("connection").optional(),
+  sort: z.enum(["newest", "oldest"]).optional(),
+});
+const matchListOutput = z.object({ items: z.array(matchOut) });
+
+async function listMatches(ctx: OpContext, input: z.output<typeof dashboardMatchListInput>) {
+  const seller = ctx.auth.sellerId;
+  const order = input.sort === "oldest" ? asc : desc;
+  const rows = await ctx.db
+    .select()
+    .from(matchQueue)
+    .where(
+      and(
+        eq(matchQueue.sellerId, seller),
+        input.resolved ? isNotNull(matchQueue.resolvedAt) : isNull(matchQueue.resolvedAt),
+        input.connection ? eq(matchQueue.connectionId, input.connection) : undefined,
+        input.brand
+          ? sql`EXISTS (SELECT 1 FROM ${connections}
+        WHERE ${connections.sellerId} = ${seller}
+          AND ${connections.id} = ${matchQueue.connectionId}
+          AND ${connections.brandId} = ${input.brand})`
+          : undefined,
+      ),
+    )
+    .orderBy(order(matchQueue.createdAt), order(matchQueue.id))
+    .limit(200);
+  return { items: rows.map(toMatch) };
+}
+
 export const dashboardPaymentOps = [
+  defineOp({
+    name: "matchQueue.listForDashboard",
+    summary: "List provider subscription matches by brand, connection, and date order.",
+    scope: "read",
+    input: dashboardMatchListInput,
+    output: matchListOutput,
+    http: { method: "POST", path: "/app/ops/matchQueue.listForDashboard" },
+    handler: listMatches,
+  }),
+  defineOp({
+    name: "payments.listDashboard",
+    summary: "List the seller's payments with their products, money amounts, and refunds.",
+    scope: "read",
+    input: sellerPaymentListInput.extend({
+      product: id("product").optional(),
+      sort: z.enum(["newest", "oldest"]).default("newest"),
+    }),
+    output: z.object({
+      payments: z.array(
+        sellerPaymentOut.extend({
+          products: paymentProducts,
+        }),
+      ),
+    }),
+    http: { method: "POST", path: "/app/ops/payments.listDashboard" },
+    handler: async (ctx, input) => {
+      const oldestFirst = input.sort === "oldest";
+      const rows = await sellerPayments(
+        ctx,
+        input.limit,
+        [
+          ...sellerPaymentFilters(ctx, input, oldestFirst),
+          input.product === undefined ? undefined : paymentProductFilter(input.product),
+        ],
+        oldestFirst ? asc : desc,
+      );
+      const byPayment = await readPaymentProducts(
+        ctx,
+        rows.map(({ id }) => id),
+      );
+      return {
+        payments: rows.map((payment) => ({
+          ...payment,
+          products: byPayment.get(payment.id) ?? [],
+        })),
+      };
+    },
+  }),
   defineOp({
     name: "payments.listByCustomerWithMoney",
     summary: "List a customer's payments and their recorded tax, fee, and net amounts.",
     scope: "read",
     input: z.object({ customer: id("customer") }),
-    output: paymentMoneyOut,
+    output: z.object({
+      payments: z.array(paymentWithMoneyOut.extend({ products: paymentProducts })),
+    }),
     http: { method: "POST", path: "/app/ops/payments.listByCustomerWithMoney" },
-    handler: (ctx, input) => listCustomerPayments(ctx, input.customer, true),
+    handler: async (ctx, input) => {
+      const { payments } = await listCustomerPayments(ctx, input.customer, true);
+      const products = await readPaymentProducts(
+        ctx,
+        payments.map(({ id }) => id),
+      );
+      return {
+        payments: payments.map((payment) => ({
+          ...payment,
+          products: products.get(payment.id) ?? [],
+        })),
+      };
+    },
   }),
 ];
 
@@ -494,26 +625,11 @@ export const paymentOps = [
     name: "payments.list",
     summary: "List the seller's payments, newest first, with money amounts and refunds.",
     scope: "read",
-    input: z.object({
-      brand: id("brand").optional(),
-      provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
-      from: isoTime.optional().describe("Include payments on or after this time."),
-      to: isoTime.optional().describe("Include payments before this time."),
-      before: id("payment").optional(),
-      limit: z.int().min(1).max(200).default(50),
-    }),
+    input: sellerPaymentListInput,
     output: z.object({ payments: z.array(sellerPaymentOut) }),
     http: { method: "GET", path: "/v1/payments" },
     handler: async (ctx, input) => ({
-      payments: await sellerPayments(ctx, input.limit, [
-        input.brand === undefined ? undefined : eq(connections.brandId, input.brand),
-        input.provider === undefined ? undefined : eq(connections.provider, input.provider),
-        input.from === undefined ? undefined : gte(payments.paidAt, paidAtBoundary(input.from)),
-        input.to === undefined ? undefined : lt(payments.paidAt, paidAtBoundary(input.to)),
-        input.before === undefined
-          ? undefined
-          : sql`(${payments.paidAt}, ${payments.id}) < (SELECT p.paid_at, p.id FROM payments p WHERE p.seller_id = ${ctx.auth.sellerId} AND p.id = ${input.before})`,
-      ]),
+      payments: await sellerPayments(ctx, input.limit, sellerPaymentFilters(ctx, input)),
     }),
   }),
   defineOp({
@@ -561,23 +677,10 @@ export const paymentOps = [
     summary:
       "List provider subscriptions that could not be matched to a license, newest first. By default only the unresolved ones.",
     scope: "read",
-    input: z.object({ resolved: z.boolean().default(false) }),
-    output: z.object({ items: z.array(matchOut) }),
+    input: matchListInput,
+    output: matchListOutput,
     http: { method: "GET", path: "/v1/match-queue" },
-    handler: async (ctx, input) => {
-      const rows = await ctx.db
-        .select()
-        .from(matchQueue)
-        .where(
-          and(
-            eq(matchQueue.sellerId, ctx.auth.sellerId),
-            input.resolved ? isNotNull(matchQueue.resolvedAt) : isNull(matchQueue.resolvedAt),
-          ),
-        )
-        .orderBy(desc(matchQueue.createdAt), desc(matchQueue.id))
-        .limit(200);
-      return { items: rows.map(toMatch) };
-    },
+    handler: listMatches,
   }),
   defineOp({
     name: "matchQueue.resolve",

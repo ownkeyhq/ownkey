@@ -12,7 +12,7 @@ import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
-import { withProductInstructions } from "../ops/shared";
+import { withProductFields } from "../ops/shared";
 import { reminderOptOutUrl } from "./opt-out";
 import {
   currentNoticePeriod,
@@ -178,6 +178,7 @@ async function render(
     const currency = period.currency ?? period.plan.currency;
     const input = {
       ...identity,
+      logoUrl: period.productLogoUrl ?? identity.logoUrl,
       licenseUrl: target.href,
       optOutUrl,
       productName: period.productName,
@@ -214,13 +215,13 @@ async function render(
     const licenseId = row.licenseId;
     if (licenseId === null || !brand)
       throw new PermanentMailError("license email without a license");
-    const [license] = await withProductInstructions((instructions) =>
+    const [license] = await withProductFields((fields) =>
       ctx.db
         .select({
           license: licenses,
           productName: products.name,
           planKind: plans.kind,
-          ...instructions,
+          ...fields,
         })
         .from(licenses)
         .innerJoin(products, eq(products.id, licenses.productId))
@@ -239,6 +240,7 @@ async function render(
     const destination = purchaseAccountUrl(brand);
     const input = {
       ...identity,
+      logoUrl: license.logoUrl ?? identity.logoUrl,
       productName: license.productName,
       key: license.license.key,
       installInstructions: license.installInstructions,

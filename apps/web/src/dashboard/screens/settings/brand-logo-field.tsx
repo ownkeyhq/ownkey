@@ -14,13 +14,19 @@ import { handleError, queryClient } from "../../query.ts";
 import { formatBytes } from "../products/format-bytes.ts";
 
 type Brand = Output<"brands.get">;
+export type CatalogLogoOwner = {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  updated_at: string;
+};
+type CatalogKind = "brand" | "product";
 type Candidate = { file: File; expected: string };
 
 const imageTypes = ["image/png", "image/jpeg", "image/webp"];
 const maxSize = 1_000_000;
 const invalidImage = "This file couldn't be read as an image. Try another file.";
 const uploadFailed = "Upload failed. Your current logo is unchanged.";
-const conflict = "The brand logo changed. Check the current logo and try again.";
 
 async function previewOf(file: File) {
   const url = await new Promise<string>((resolve, reject) => {
@@ -54,6 +60,11 @@ async function showSavedLogo(saved: Brand) {
 }
 
 export function BrandLogoField({ brand }: { brand: Brand }) {
+  return <CatalogLogoField kind="brand" owner={brand} />;
+}
+
+export function CatalogLogoField({ kind, owner }: { kind: CatalogKind; owner: CatalogLogoOwner }) {
+  const conflict = `The ${kind} logo changed. Check the current logo and try again.`;
   const { canWrite } = useContext(RoleContext);
   const { setFormBusy } = useDrawerView();
   const input = useRef<HTMLInputElement>(null);
@@ -63,13 +74,13 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [broken, setBroken] = useState<string | null>(null);
-  const currentUrl = brand.logo_url ?? "";
+  const currentUrl = owner.logo_url ?? "";
   const link = URL.parse(currentUrl);
   const source =
     link &&
     !(
       link.origin === readConfig().api_origin &&
-      link.pathname.startsWith(`/brand-logos/${brand.id}/`)
+      link.pathname.startsWith(`/${kind}-logos/${owner.id}/`)
     )
       ? link.host
       : null;
@@ -79,6 +90,23 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
     return () => setFormBusy(false);
   }, [busy, confirming, setFormBusy]);
 
+  function refresh() {
+    return kind === "brand"
+      ? queryClient.invalidateQueries({ queryKey: brandsListKey })
+      : queryClient.invalidateQueries({
+          predicate: ({ queryKey: [key] }) =>
+            typeof key === "string" && key.startsWith("products."),
+        });
+  }
+
+  async function showSaved(saved: Output<"brands.uploadLogo"> | Output<"products.uploadLogo">) {
+    if ("domain" in saved) await showSavedLogo(saved);
+    else {
+      queryClient.setQueryData(["products.get", { product: saved.id }], saved);
+      await refresh();
+    }
+  }
+
   async function save(next: Candidate) {
     const result = await run(async () => {
       try {
@@ -87,16 +115,19 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
         throw new Error(invalidImage);
       }
       try {
-        await showSavedLogo(
-          await upload(
-            "brands.uploadLogo",
-            {
-              brand: brand.id,
-              expected_updated_at: next.expected,
-            },
-            next.file,
-          ),
-        );
+        const saved =
+          kind === "brand"
+            ? await upload(
+                "brands.uploadLogo",
+                { brand: owner.id, expected_updated_at: next.expected },
+                next.file,
+              )
+            : await upload(
+                "products.uploadLogo",
+                { product: owner.id, expected_updated_at: next.expected },
+                next.file,
+              );
+        await showSaved(saved);
       } catch (failure) {
         handleError(failure);
         if (failure instanceof ApiError) {
@@ -104,7 +135,7 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
           if (failure.code === "unsupported_image")
             throw new Error("Use a PNG, JPEG or WebP file.");
           if (failure.status === 409) {
-            await queryClient.invalidateQueries({ queryKey: brandsListKey });
+            await refresh();
             throw new Error(conflict);
           }
         }
@@ -120,16 +151,21 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
     setError(null);
     setCandidate(null);
     try {
-      await showSavedLogo(
-        await op("brands.removeLogo", {
-          brand: brand.id,
-          expected_updated_at: brand.updated_at,
-        }),
-      );
+      const saved =
+        kind === "brand"
+          ? await op("brands.removeLogo", {
+              brand: owner.id,
+              expected_updated_at: owner.updated_at,
+            })
+          : await op("products.removeLogo", {
+              product: owner.id,
+              expected_updated_at: owner.updated_at,
+            });
+      await showSaved(saved);
     } catch (failure) {
       handleError(failure);
       if (failure instanceof ApiError && failure.status === 409) {
-        await queryClient.invalidateQueries({ queryKey: brandsListKey });
+        await refresh();
         throw new Error(conflict);
       }
       throw new Error("Couldn't remove the logo. Try again.");
@@ -147,12 +183,12 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
       setError(`This file is ${formatBytes(file.size, 1000)}. Use a file up to 1 MB.`);
       return;
     }
-    const next = { file, expected: brand.updated_at };
+    const next = { file, expected: owner.updated_at };
     setCandidate(next);
     void save(next);
   }
 
-  const displayed = { name: brand.name, logo_url: preview ?? brand.logo_url };
+  const displayed = { name: owner.name, logo_url: preview ?? owner.logo_url };
 
   return (
     <div className="grid gap-3">
@@ -210,7 +246,11 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
         </WriteButton>
         <Confirm
           title="Remove logo?"
-          text="Buyers and this admin will show the brand initial instead."
+          text={
+            kind === "brand"
+              ? "Buyers and this admin will show the brand initial instead."
+              : "The product will use its brand logo where available."
+          }
           confirm="Remove logo"
           busyLabel="Removing…"
           variant="danger"
@@ -244,7 +284,7 @@ export function BrandLogoField({ brand }: { brand: Brand }) {
             size="sm"
             onClick={() =>
               void save(
-                error === conflict ? { ...candidate, expected: brand.updated_at } : candidate,
+                error === conflict ? { ...candidate, expected: owner.updated_at } : candidate,
               )
             }
           >

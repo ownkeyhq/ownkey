@@ -22,6 +22,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import {
   type ActivityConnection,
@@ -62,9 +63,7 @@ export function Brands() {
       }}
     />
   ) : (
-    <p className="text-muted" role="status">
-      Loading brands…
-    </p>
+    <Skeleton label="Loading brands…" />
   );
 
   return (

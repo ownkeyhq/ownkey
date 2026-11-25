@@ -4,7 +4,7 @@ export { browserSessionSeconds } from "./auth/browser-sessions";
 export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
-export { brandLogoPath, readBrandLogo } from "./brands/logo";
+export { brandLogoPath, productLogoPath, readBrandLogo, readProductLogo } from "./brands/logo";
 export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload, checkEddDownload, type Downloadable } from "./downloads/access";
 export { openEddDownloadGrant, sealEddDownloadGrant } from "./downloads/edd-grant";

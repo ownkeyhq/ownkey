@@ -315,12 +315,20 @@ it("delivers both notices through the shared outbox with a price, masked key and
   const send = outbox();
   const reminder = await seedLicense(world);
   const expired = await seedLicense(world, { until: expiredOn });
+  const brandLogo = "https://example.test/brand-logo.png";
+  const productLogo = "https://example.test/product-logo.png";
+  await env.DB.prepare("UPDATE brands SET logo_url = ? WHERE id = ?")
+    .bind(brandLogo, world.brand.id)
+    .run();
   await env.DB.prepare("UPDATE connections SET closes_at = ? WHERE id = ?")
     .bind(cutoff, world.lsConnection)
     .run();
   await subscribe(world, reminder.license, { connection: world.lsConnection });
   await tick();
   for (const row of await rows(world)) {
+    await env.DB.prepare("UPDATE products SET logo_url = ? WHERE id = ?")
+      .bind(row.license_id === reminder.license ? productLogo : null, world.product.id)
+      .run();
     await deliver({ emailId: row.id });
     await deliver({ emailId: row.id }, 2);
   }
@@ -351,6 +359,7 @@ it("delivers both notices through the shared outbox with a price, masked key and
     const accountUrl = `${origin}/account/${world.brand.slug}?license=${fixture.license}`;
     expect(mail.text).toContain(`Renew for $39.00/year\n${accountUrl}`);
     expect(mail.html).toContain(`href="${accountUrl}"`);
+    expect(mail.html).toContain(`src="${fixture === reminder ? productLogo : brandLogo}"`);
     expect(mail.text).toContain(`Key: •••• ${fixture.key.slice(-4)}`);
     expect(mail.text).toContain(date);
     expect(mail.text).toContain(fact);

@@ -12,6 +12,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { optionalReceiptUrl } from "../receipt-url";
 import { lemonSqueezyPaymentMoney } from "./money";
 
@@ -98,7 +99,7 @@ export const lsCustomer = z.object({
   id,
   email: z.string(),
   name: z.string().nullable(),
-  country: z.string().nullable(),
+  country: countryCode,
 });
 export type LsCustomer = z.output<typeof lsCustomer>;
 
@@ -133,9 +134,7 @@ export function email(value: string | null | undefined): string | null {
 
 function customerOf(s: Scope, externalCustomerId: number | null, mail: string | null): SQL {
   const byAccount =
-    externalCustomerId === null
-      ? sql`NULL`
-      : sql`(SELECT customer_id FROM customer_accounts WHERE connection_id = ${s.connectionId} AND external_customer_id = ${String(externalCustomerId)})`;
+    externalCustomerId === null ? sql`NULL` : linkedCustomerId(s, String(externalCustomerId));
   const byEmail =
     mail === null
       ? sql`NULL`
@@ -149,21 +148,19 @@ export function upsertCustomer(
     externalId: number | string | null;
     email: string | null;
     name: string | null;
-    country: string | null;
+    country?: string | undefined;
   },
 ): Statement[] {
   if (c.email === null) return [];
   const out = [
     statement(
       s.d1,
-      sql`INSERT INTO customers (id, seller_id, email, name, country, created_at, updated_at)
-        VALUES (${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${c.country}, ${s.now}, ${s.now})
+      sql`INSERT INTO customers (id, seller_id, email, name, created_at, updated_at)
+        VALUES (${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${s.now}, ${s.now})
         ON CONFLICT (seller_id, email) DO UPDATE SET
-          name = coalesce(customers.name, excluded.name),
-          country = coalesce(customers.country, excluded.country),
+          name = excluded.name,
           updated_at = excluded.updated_at
-        WHERE (customers.name IS NULL AND excluded.name IS NOT NULL)
-          OR (customers.country IS NULL AND excluded.country IS NOT NULL)`,
+        WHERE customers.name IS NULL AND excluded.name IS NOT NULL`,
     ),
   ];
   if (c.externalId !== null) {
@@ -175,6 +172,7 @@ export function upsertCustomer(
           FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email}
           ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
       ),
+      ...fillCustomerCountry(s, linkedCustomerId(s, String(c.externalId)), c.country),
     );
   }
   return out;
@@ -227,7 +225,6 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
       externalId: order.customer_id,
       email: mail,
       name: order.user_name,
-      country: null,
     }),
     insertPayment(
       s.d1,
@@ -451,7 +448,6 @@ export function licenseRecords(
       externalId: key.customer_id,
       email: mail,
       name: key.user_name,
-      country: null,
     }),
     statement(
       s.d1,

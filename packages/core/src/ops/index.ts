@@ -4,17 +4,17 @@ import { apiKeyOps } from "./api-keys";
 import { brandOps } from "./brands";
 import { checkoutOps } from "./checkouts";
 import { connectionOps, dashboardConnectionOps } from "./connections";
-import { customerOps } from "./customers";
+import { customerOps, dashboardCustomerOps } from "./customers";
 import { eddLegacyOp } from "./edd-legacy";
 import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
-import { licenseOps } from "./licenses";
+import { dashboardLicenseOps, licenseOps } from "./licenses";
 import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
 import { dashboardPaymentOps, paymentOps } from "./payments";
 import { planOps } from "./plans";
 import { productOps } from "./products";
-import { providerEventOps } from "./provider-events";
+import { dashboardEventOps, providerEventOps } from "./provider-events";
 import { publicLicenseOps } from "./public-licenses";
 import { createRegistry } from "./registry";
 import { releaseOps } from "./releases";
@@ -44,6 +44,9 @@ export const registry = createRegistry([
 export const dashboardRegistry = createRegistry([
   ...registry.values(),
   ...dashboardConnectionOps,
+  ...dashboardCustomerOps,
+  ...dashboardEventOps,
+  ...dashboardLicenseOps,
   ...dashboardOverviewOps,
   ...dashboardPaymentOps,
 ]);

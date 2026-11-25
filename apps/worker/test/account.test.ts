@@ -345,6 +345,7 @@ describe("the customer account", () => {
         product: {
           id: world.product.id,
           name: "Lazy Blocks Pro",
+          logo_url: null,
           install_instructions: null,
           activate_instructions: null,
           install_html: null,

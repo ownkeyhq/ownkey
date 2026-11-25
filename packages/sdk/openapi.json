@@ -2072,6 +2072,17 @@
                               "null"
                             ]
                           },
+                          "logo_url": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -2087,6 +2098,7 @@
                           "key_prefix",
                           "install_instructions",
                           "activate_instructions",
+                          "logo_url",
                           "created_at",
                           "updated_at"
                         ],
@@ -2247,6 +2259,17 @@
                         "null"
                       ]
                     },
+                    "logo_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2262,6 +2285,7 @@
                     "key_prefix",
                     "install_instructions",
                     "activate_instructions",
+                    "logo_url",
                     "created_at",
                     "updated_at"
                   ],
@@ -2362,6 +2386,17 @@
                         "null"
                       ]
                     },
+                    "logo_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2377,6 +2412,7 @@
                     "key_prefix",
                     "install_instructions",
                     "activate_instructions",
+                    "logo_url",
                     "created_at",
                     "updated_at"
                   ],
@@ -2526,6 +2562,17 @@
                         "null"
                       ]
                     },
+                    "logo_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -2541,6 +2588,290 @@
                     "key_prefix",
                     "install_instructions",
                     "activate_instructions",
+                    "logo_url",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product}/logo": {
+      "put": {
+        "operationId": "products.uploadLogo",
+        "summary": "Upload a PNG, JPEG or WebP logo, up to 1 MB, if the product still has the supplied updated_at.",
+        "tags": [
+          "products"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id or slug"
+            }
+          },
+          {
+            "name": "expected_updated_at",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "key_prefix": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "install_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activate_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "logo_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "brand_id",
+                    "slug",
+                    "name",
+                    "key_prefix",
+                    "install_instructions",
+                    "activate_instructions",
+                    "logo_url",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "products.removeLogo",
+        "summary": "Remove the current product logo if the product still has the supplied updated_at.",
+        "tags": [
+          "products"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "product id or slug"
+            }
+          },
+          {
+            "name": "expected_updated_at",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "key_prefix": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "install_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activate_instructions": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "logo_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "brand_id",
+                    "slug",
+                    "name",
+                    "key_prefix",
+                    "install_instructions",
+                    "activate_instructions",
+                    "logo_url",
                     "created_at",
                     "updated_at"
                   ],
@@ -7292,7 +7623,7 @@
     "/v1/releases/{release}/remove-asset": {
       "post": {
         "operationId": "releases.removeAsset",
-        "summary": "Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation.",
+        "summary": "Permanently remove one file with explicit confirmation. If the release has not been yanked, a newer stable release must provide a verified equivalent file.",
         "tags": [
           "releases"
         ],
@@ -18222,6 +18553,17 @@
                               "name": {
                                 "type": "string"
                               },
+                              "logo_url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uri"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "install_instructions": {
                                 "type": [
                                   "string",
@@ -18250,6 +18592,7 @@
                             "required": [
                               "id",
                               "name",
+                              "logo_url",
                               "install_instructions",
                               "activate_instructions",
                               "install_html",

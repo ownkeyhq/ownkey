@@ -4,6 +4,7 @@ import { ApiError } from "../shared/errors.ts";
 import { type AccountAccess, api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import { InstructionText } from "./InstructionText.tsx";
+import { ProductLogo } from "./ProductLogo.tsx";
 
 type Load =
   | { kind: "loading" }
@@ -157,17 +158,20 @@ export function PurchaseView({
     <section className="account-view">
       <div className="section-stack">
         <p className="muted small">Thank you for your purchase</p>
-        <h1 className="wrap">
-          {available ? (
-            <>
-              {product.name} is ready. <span className="muted">Here is how to set it up.</span>
-            </>
-          ) : (
-            <>
-              Your purchase. <span className="muted">{product.name}.</span>
-            </>
-          )}
-        </h1>
+        <div className="product-identity">
+          <ProductLogo url={product.logo_url} />
+          <h1 className="wrap">
+            {available ? (
+              <>
+                {product.name} is ready. <span className="muted">Here is how to set it up.</span>
+              </>
+            ) : (
+              <>
+                Your purchase. <span className="muted">{product.name}.</span>
+              </>
+            )}
+          </h1>
+        </div>
       </div>
       <ol className="list-card">
         <li className="list-row step-row">

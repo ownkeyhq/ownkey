@@ -115,6 +115,64 @@ it("removes only the confirmed obsolete file and keeps licensed updates and quot
   expect(await (await env.FILES.get(await f.key(reupload)))?.text()).toBe("new archive");
 });
 
+it("removes a yanked release's last file without a newer release and retains the release", async () => {
+  const f = await fixture();
+  const key = await f.key(f.replacement);
+  const usage = await f.usage();
+  expect((await f.remove(f.stable, f.replacement)).status).toBe(409);
+
+  const yank = await api(f.seller.admin, "POST", `/v1/releases/${f.stable}/yank`);
+  expect(yank.status).toBe(200);
+  expect(yank.body.yanked_at).toEqual(expect.any(String));
+  const other = await seedSeller();
+  expect((await f.remove(f.stable, f.replacement, false)).status).toBe(400);
+  expect((await f.remove(f.stable, f.replacement, true, f.seller.read)).status).toBe(403);
+  expect((await f.remove(f.stable, f.replacement, true, other.admin)).status).toBe(404);
+  expect((await f.remove(f.stable, f.asset)).status).toBe(404);
+  expect(await (await env.FILES.get(key))?.text()).toBe("new build");
+  expect(await f.usage()).toBe(usage);
+
+  const removal = await f.remove(f.stable, f.replacement);
+  expect(removal.status).toBe(200);
+  expect(removal.body).toEqual({ ok: true });
+  expect((await f.remove(f.stable, f.replacement)).body).toEqual({ ok: true });
+  expect(await env.FILES.head(key)).toBeNull();
+  expect(await f.usage()).toBe(usage - "new build".length);
+  expect(await (await env.FILES.get(await f.key(f.asset)))?.text()).toBe("old build");
+  const releases = await api(f.seller.read, "GET", `/v1/releases?product=${f.product.id}`);
+  expect(releases.body.releases[0]).toMatchObject({
+    id: f.stable,
+    version: "2.0.0",
+    yanked_at: yank.body.yanked_at,
+    assets: [],
+  });
+});
+
+it("keeps the removal claim and charge when storage fails for a yanked release", async () => {
+  const f = await fixture();
+  const key = await f.key(f.extra);
+  const usage = await f.usage();
+  expect((await api(f.seller.admin, "POST", `/v1/releases/${f.old}/yank`)).status).toBe(200);
+  const ctx = backgroundContext(env, f.seller.sellerId, () => {});
+  const files = {
+    delete: async () => {
+      throw new Error("Synthetic storage failure");
+    },
+  } as unknown as R2Bucket;
+  await expect(
+    removeReleaseAsset({ ...ctx, files }, { id: f.old, productId: f.product.id }, f.extra),
+  ).rejects.toMatchObject({ status: 503 });
+  expect(await (await env.FILES.get(key))?.text()).toBe("extra");
+  expect(await f.key(f.extra)).toBe(key);
+  expect(await f.usage()).toBe(usage);
+  expect((await f.remove(f.old, f.asset)).status).toBe(409);
+  expect((await f.remove(f.old, f.extra)).status).toBe(200);
+  expect(await f.key(f.extra)).toBeNull();
+  expect(await env.FILES.head(key)).toBeNull();
+  expect(await (await env.FILES.get(await f.key(f.asset)))?.text()).toBe("old build");
+  expect(await f.usage()).toBe(usage - "extra".length);
+});
+
 it("refuses to record a Lemon Squeezy import pointing to a retired file", async () => {
   const f = await fixture();
   await env.DB.prepare(

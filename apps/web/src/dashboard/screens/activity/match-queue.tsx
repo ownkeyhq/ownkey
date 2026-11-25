@@ -8,6 +8,7 @@ import {
   Facts,
   Mono,
   Page,
+  providerFilterOption,
   providerName,
   Section,
   Select,
@@ -15,9 +16,12 @@ import {
   Table,
   Truncate,
 } from "../../kit/index.ts";
+import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
 import { FindLicense, type LinkTarget, MatchLicenseById } from "./match-licenses.tsx";
@@ -39,15 +43,46 @@ function reasonLabel(reason: string) {
 }
 
 export function MatchQueue() {
-  const { id, resolved = false } = useSearch({ from: "/match-queue" });
+  const { id, resolved = false, connection, sort } = useSearch({ from: "/match-queue" });
   const navigate = useNavigate({ from: "/match-queue" });
-  const list = useOp("matchQueue.list", { resolved });
+  const { filter: brand, filterReady } = useBrandSelection();
+  const list = useOp(
+    "matchQueue.listForDashboard",
+    {
+      resolved,
+      ...(brand && { brand }),
+      ...(connection && { connection }),
+      ...(sort && { sort }),
+    },
+    { enabled: filterReady },
+  );
   const connections = useActivityConnections();
+  const available = Array.from(connections.data?.values() ?? []).filter(
+    (item) => !brand || item.brand_id === brand,
+  );
 
   return (
     <Page title="Activity">
       <ActivityTabs />
-      <div className="mt-5 mb-4">
+      <ListFilters
+        className="mt-5"
+        sort={
+          <Select
+            label="Sort"
+            options={dateSortOptions}
+            value={sort ?? "newest"}
+            onChange={(value) => {
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  sort: value === "oldest" ? value : undefined,
+                  id: undefined,
+                }),
+              });
+            }}
+          />
+        }
+      >
         <Select
           label="Status"
           options={matchStates}
@@ -62,7 +97,29 @@ export function MatchQueue() {
             })
           }
         />
-      </div>
+        <Select
+          label="Connection"
+          value={connection ?? "all"}
+          options={[
+            { value: "all", label: "All" },
+            ...available.map(({ id, provider, suffix }) =>
+              providerFilterOption(provider, id, suffix),
+            ),
+            ...(connection && !available.some(({ id }) => id === connection)
+              ? [{ value: connection, label: "Unknown connection" }]
+              : []),
+          ]}
+          onChange={(value) => {
+            void navigate({
+              search: (previous) => ({
+                ...previous,
+                connection: value === "all" ? undefined : value,
+                id: undefined,
+              }),
+            });
+          }}
+        />
+      </ListFilters>
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
       ) : null}
@@ -70,12 +127,15 @@ export function MatchQueue() {
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading match queue…
-          </p>
+          <Skeleton label="Loading match queue…" />
         )
       ) : list.data.items.length === 0 ? (
-        resolved ? (
+        connection || brand ? (
+          <Empty
+            title="No matches for these filters"
+            text="Pick another status, connection or brand."
+          />
+        ) : resolved ? (
           <Empty
             title="No resolved matches"
             text="Choose Open to see subscriptions waiting for a match."
@@ -260,9 +320,7 @@ function MatchDrawer({
       ) : current.data && other.data ? (
         <Empty title="Match item not found" />
       ) : (
-        <p className="text-muted" role="status">
-          Loading match…
-        </p>
+        <Skeleton label="Loading match…" />
       )}
       <Confirm
         open={target !== null}

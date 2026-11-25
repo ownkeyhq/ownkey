@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
 import { api, type Json, seedCatalog } from "./helpers";
 import { periods, seedLicense, seedWorld, type World } from "./lemonsqueezy";
 
@@ -77,11 +78,17 @@ describe("licenses.list and renewal eligibility", () => {
   const now = "2026-12-01T00:00:00.000Z";
   let catalog: World;
   let second: Awaited<ReturnType<typeof seedCatalog>>;
+  let dashboardCookie: string;
 
   beforeAll(async () => {
     catalog = await seedWorld();
     second = await seedCatalog(catalog.seller, "-second");
     const { sellerId } = catalog.seller;
+    const user = await seedDashboardUser();
+    await env.DB.prepare("UPDATE seller_users SET seller_id = ? WHERE id = ?")
+      .bind(sellerId, user.membershipId)
+      .run();
+    dashboardCookie = await signIn({ sellerId, userId: user.userId });
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO customers (id, seller_id, email, name) VALUES ('cus_states', ?, 'states@example.test', 'Test Buyer')",
@@ -186,6 +193,31 @@ describe("licenses.list and renewal eligibility", () => {
     const ids = async (query: string) => (await list(query)).licenses.map((row: Json) => row.id);
     expect(await ids("?limit=1")).toEqual(["lic_valid"]);
     expect(await ids("?limit=2&before=lic_valid")).toEqual(["lic_lifetime", "lic_past_due_paid"]);
+  });
+
+  it("sorts before paging by creation or expiry while leaving lifetime last", async () => {
+    async function ids(body: Record<string, unknown>) {
+      const response = await dashboard("/app/ops/licenses.listForDashboard", {
+        cookie: dashboardCookie,
+        body,
+      });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { licenses: { id: string }[] }).licenses.map(
+        ({ id }) => id,
+      );
+    }
+    expect(await ids({ sort: "oldest", limit: 1 })).toEqual(["lic_disabled"]);
+    expect(await ids({ sort: "oldest", limit: 1, before: "lic_disabled" })).toEqual([
+      "lic_expired",
+    ]);
+    expect(await ids({ sort: "expires", limit: 2 })).toEqual([
+      "lic_past_due_lapsed",
+      "lic_expired",
+    ]);
+    expect(await ids({ sort: "expires", before: "lic_valid" })).toEqual([
+      "lic_disabled",
+      "lic_lifetime",
+    ]);
   });
 
   it("counts all states independently of the status, cursor and page size", async () => {

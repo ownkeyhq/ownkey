@@ -146,6 +146,24 @@ export interface paths {
         patch: operations["products.update"];
         trace?: never;
     };
+    "/v1/products/{product}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a PNG, JPEG or WebP logo, up to 1 MB, if the product still has the supplied updated_at. */
+        put: operations["products.uploadLogo"];
+        post?: never;
+        /** Remove the current product logo if the product still has the supplied updated_at. */
+        delete: operations["products.removeLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plans": {
         parameters: {
             query?: never;
@@ -499,7 +517,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Permanently remove an obsolete file. Downloads for that file and version will stop. Requires a verified replacement and explicit confirmation. */
+        /** Permanently remove one file with explicit confirmation. If the release has not been yanked, a newer stable release must provide a verified equivalent file. */
         post: operations["releases.removeAsset"];
         delete?: never;
         options?: never;
@@ -2279,6 +2297,7 @@ export interface operations {
                             key_prefix: string | null;
                             install_instructions: string | null;
                             activate_instructions: string | null;
+                            logo_url: string | null;
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -2336,6 +2355,7 @@ export interface operations {
                         key_prefix: string | null;
                         install_instructions: string | null;
                         activate_instructions: string | null;
+                        logo_url: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2382,6 +2402,7 @@ export interface operations {
                         key_prefix: string | null;
                         install_instructions: string | null;
                         activate_instructions: string | null;
+                        logo_url: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -2437,6 +2458,109 @@ export interface operations {
                         key_prefix: string | null;
                         install_instructions: string | null;
                         activate_instructions: string | null;
+                        logo_url: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.uploadLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                product: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        slug: string;
+                        name: string;
+                        key_prefix: string | null;
+                        install_instructions: string | null;
+                        activate_instructions: string | null;
+                        logo_url: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "products.removeLogo": {
+        parameters: {
+            query: {
+                expected_updated_at: string;
+            };
+            header?: never;
+            path: {
+                product: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        brand_id: string;
+                        slug: string;
+                        name: string;
+                        key_prefix: string | null;
+                        install_instructions: string | null;
+                        activate_instructions: string | null;
+                        logo_url: string | null;
                         created_at: string;
                         updated_at: string;
                     };
@@ -7567,6 +7691,7 @@ export interface operations {
                             product: {
                                 id: string;
                                 name: string;
+                                logo_url: string | null;
                                 install_instructions: string | null;
                                 activate_instructions: string | null;
                                 install_html: string | null;

@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `logo_url` text;

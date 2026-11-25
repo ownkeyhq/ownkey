@@ -150,6 +150,45 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lemon Squeezy import, parts customers, payments, subscriptions and licenses", () => {
+  it("imports valid country codes and keeps customers with invalid country data", async () => {
+    all[`/v1/customers?filter[store_id]=${store}&page[size]=100`] = {
+      data: [
+        {
+          type: "customers",
+          id: "11",
+          attributes: { name: null, email: "a@example.test", country: " gb " },
+        },
+        {
+          type: "customers",
+          id: "12",
+          attributes: { name: null, email: "b@example.test", country: "ZZ" },
+        },
+        {
+          type: "customers",
+          id: "13",
+          attributes: { name: null, email: "c@example.test", country: 123 },
+        },
+      ],
+      links: { next: null },
+    };
+    expect(
+      await api(world.seller.admin, "POST", "/v1/imports/lemonsqueezy/run", {
+        connection: world.connection,
+        parts: ["customers"],
+      }),
+    ).toMatchObject({ status: 200, body: { done: true } });
+    const { results } = await env.DB.prepare(
+      "SELECT email, country FROM customers WHERE seller_id = ? ORDER BY email",
+    )
+      .bind(world.seller.sellerId)
+      .all();
+    expect(results).toEqual([
+      { email: "a@example.test", country: "GB" },
+      { email: "b@example.test", country: null },
+      { email: "c@example.test", country: null },
+    ]);
+  });
+
   it("lets exactly one same-store connection write orders on concurrent first calls", async () => {
     const sandbox = await createFixtureConnection(world.seller.admin, {
       brand: "lazy-blocks",

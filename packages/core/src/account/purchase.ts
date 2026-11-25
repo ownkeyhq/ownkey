@@ -3,7 +3,7 @@ import { open, seal } from "../crypto/secretbox";
 import { type brands, licenses, plans, products } from "../db/schema";
 import { downloadLinkSeconds, signDownload, verifyDownload } from "../downloads/token";
 import type { OpContext } from "../ops/context";
-import { withProductInstructions } from "../ops/shared";
+import { withProductFields } from "../ops/shared";
 import { purchaseAccountUrl } from "./brand";
 import { latestZip } from "./downloads";
 
@@ -32,9 +32,9 @@ export async function findPurchase(
   licenseId: string,
   customerId?: string,
 ) {
-  const [row] = await withProductInstructions((instructions) =>
+  const [row] = await withProductFields((fields) =>
     ctx.db
-      .select({ license: licenses, plan: plans, name: products.name, ...instructions })
+      .select({ license: licenses, plan: plans, name: products.name, ...fields })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
       .innerJoin(plans, eq(plans.id, licenses.planId))

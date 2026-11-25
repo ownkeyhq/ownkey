@@ -3,20 +3,36 @@ import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tansta
 import { useEffect, useState } from "react";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
-import { type Output, op } from "../../api.ts";
+import { type DashboardInput, op } from "../../api.ts";
 import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
-import { Button, Empty, Mono, Page, SearchField, Table, Truncate } from "../../kit/index.ts";
+import {
+  Button,
+  Empty,
+  Mono,
+  Page,
+  SearchField,
+  Select,
+  Table,
+  Truncate,
+} from "../../kit/index.ts";
+import { ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { CustomerDrawer } from "./customer-drawer.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
-type SearchMatch = Output<"customers.search">["results"][number];
-type ActivityCustomer = Output<"customers.list">["customers"][number];
-type CustomerRow = { customer: ActivityCustomer } & Partial<
-  Pick<SearchMatch, "matched" | "license_id" | "license_key">
->;
-type ActivityCursor = { before: string; before_activity_at: string };
+import {
+  CustomerCounts,
+  CustomerRevenue,
+  CustomerStatus,
+  type CustomerSummary,
+  parseSubscriptionStatus,
+  subscriptionOptions,
+} from "./summary.tsx";
+
+type ListInput = DashboardInput<"customers.listSummaries">;
 type SearchInput = {
   source: string;
   value: string;
@@ -24,13 +40,18 @@ type SearchInput = {
   nextSource?: string;
 };
 const pageSize = 50;
-export function useCustomerSearch(query: string) {
+function useSettledSearch(query: string) {
   const [settled, setSettled] = useState(query);
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(query), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  return settled;
+}
+
+export function useCustomerSearch(query: string) {
+  const settled = useSettledSearch(query);
   const canSearch = query.length >= 3 && query.length <= 320;
   const ready = settled === query;
   const lookup = useOp("customers.search", { q: settled }, { enabled: canSearch && ready });
@@ -42,12 +63,11 @@ export function useCustomerSearch(query: string) {
   };
 }
 
-function normalizedKey(value: string) {
-  return value.replace(/\s+/g, "").toUpperCase();
-}
-
 export function Customers() {
-  const { q, id, tab, license, payment } = useSearch({ from: "/customers" });
+  const { q, id, tab, license, payment, product, status, sort, currency } = useSearch({
+    from: "/customers",
+  });
+  const { filter: brand, filterReady } = useBrandSelection();
   const router = useRouter();
   const navigate = useNavigate({ from: "/customers" });
   const legacy = useRouterState({ select: (state) => state.location.state.legacyCustomerKey });
@@ -65,25 +85,47 @@ export function Customers() {
     );
   }
   const query = input.value.trim();
-  const lookup = useCustomerSearch(query);
-  const keyQuery = normalizedKey(query);
-  const exactMatches = lookup.results?.filter(
-    ({ license_key }) => license_key !== null && normalizedKey(license_key) === keyQuery,
-  );
-  const wholeLicense = exactMatches?.length === 1 ? exactMatches[0]?.license_id : null;
+  const settled = useSettledSearch(query);
+  const searching = query.length >= 3;
+  const queryTooLong = query.length > 320;
+  const ready = filterReady && !queryTooLong && (!searching || settled === query);
+  const filters: ListInput = {
+    ...(brand && { brand }),
+    ...(product && { product }),
+    ...(status && { status }),
+    ...(sort && { sort }),
+    ...(currency && { currency }),
+    ...(searching && ready && { q: settled }),
+  };
+  const list = useInfiniteQuery({
+    queryKey: ["customers.listSummaries", filters],
+    enabled: ready,
+    initialPageParam: undefined as ListInput["before"],
+    queryFn: ({ pageParam }) =>
+      op("customers.listSummaries", {
+        ...filters,
+        limit: pageSize,
+        ...(pageParam && { before: pageParam }),
+      }),
+    getNextPageParam: ({ next_cursor }) => next_cursor ?? undefined,
+  });
+  const products = useOp("products.list", brand ? { brand } : {}, { enabled: filterReady });
+  const catalog = products.data?.products ?? [];
+  const firstPage = ready ? list.data?.pages[0] : undefined;
+  const wholeLicense = firstPage?.exact_license_id;
+  const currencies = new Set(firstPage?.currencies);
+  if (currency) currencies.add(currency);
   const urlQuery =
-    !input.fromLegacy &&
-    lookup.results?.length &&
-    lookup.results.every(({ matched }) => matched === "email" || matched === "name")
+    searching && !input.fromLegacy && firstPage?.customers.length && !firstPage.query_has_key_match
       ? query
       : undefined;
 
   useEffect(() => {
-    if (lookup.searching || lookup.error) return;
+    if ((searching && !queryTooLong && !firstPage) || list.error) return;
     if (wholeLicense) {
       void navigate({
         to: "/licenses",
-        search: { id: wholeLicense },
+        search: { id: wholeLicense, ...(brand && { brand }) },
         replace: input.fromLegacy || query === q,
       });
     } else if (legacy !== undefined || urlQuery !== q) {
@@ -99,20 +141,32 @@ export function Customers() {
       });
     }
   }, [
+    brand,
+    firstPage,
     input.fromLegacy,
     legacy,
-    lookup.error,
-    lookup.searching,
+    list.error,
     navigate,
     q,
     query,
+    queryTooLong,
+    searching,
     urlQuery,
     wholeLicense,
   ]);
 
   function detailOrigin() {
     const search = router.state.location.search;
-    return JSON.stringify([search.id, search.brand, search.q, search.tab]);
+    return JSON.stringify([
+      search.id,
+      search.brand,
+      search.q,
+      search.tab,
+      search.product,
+      search.status,
+      search.sort,
+      search.currency,
+    ]);
   }
 
   function openDetail(kind: "license" | "payment", value: string) {
@@ -158,23 +212,120 @@ export function Customers() {
           <p className="text-[13px] text-muted">Type at least 3 characters.</p>
         ) : null}
       </div>
-      {query.length < 3 ? (
-        <CustomerList />
-      ) : lookup.error ? (
-        <LoadFailure error={lookup.error} retry={() => void lookup.retry()} />
-      ) : lookup.searching || wholeLicense ? (
-        <p role="status" className="text-muted">
-          Searching…
-        </p>
-      ) : lookup.results?.length ? (
-        <CustomerTable rows={lookup.results} />
-      ) : (
-        <div className="wrap-anywhere">
-          <Empty
-            title={`No customer matches “${query}”`}
-            action={<Button onClick={() => changeInput("")}>Clear search</Button>}
+      <ListFilters
+        sort={
+          <Select
+            label="Sort"
+            value={currency ? `revenue-${currency}` : (sort ?? "activity")}
+            options={[
+              { value: "activity", label: "Last activity" },
+              { value: "payments", label: "Most payments" },
+              { value: "licenses", label: "Most licenses" },
+              ...[...currencies].sort().map((code) => ({
+                value: `revenue-${code}`,
+                label: `Revenue (${code})`,
+              })),
+            ]}
+            onChange={(value) => {
+              const code = /^revenue-([A-Z]{3})$/.exec(value)?.[1];
+              const order = code
+                ? "revenue"
+                : value === "payments" || value === "licenses"
+                  ? value
+                  : undefined;
+              void navigate({
+                search: (previous) => ({ ...previous, sort: order, currency: code }),
+              });
+            }}
           />
-        </div>
+        }
+      >
+        <Select
+          label="Subscription status"
+          value={status ?? "all"}
+          options={subscriptionOptions}
+          onChange={(value) =>
+            void navigate({
+              search: (previous) => ({ ...previous, status: parseSubscriptionStatus(value) }),
+            })
+          }
+        />
+        {product || catalog.length > 0 ? (
+          <Select
+            label="Product"
+            value={product ?? "all"}
+            options={[
+              { value: "all", label: "All" },
+              ...catalog.map(({ id, name }) => ({ value: id, label: name })),
+              ...(product && !catalog.some(({ id }) => id === product)
+                ? [{ value: product, label: "Unknown product" }]
+                : []),
+            ]}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  product: value === "all" ? undefined : value,
+                }),
+              })
+            }
+          />
+        ) : null}
+      </ListFilters>
+      {products.error && !products.data ? (
+        <LoadFailure error={products.error} retry={() => void products.refetch()} />
+      ) : null}
+      {queryTooLong ? (
+        <p className="text-muted">Use 320 characters or fewer.</p>
+      ) : !firstPage || wholeLicense ? (
+        ready && list.error ? (
+          <LoadFailure error={list.error} retry={() => void list.refetch()} />
+        ) : (
+          <Skeleton label={searching ? "Searching customers…" : "Loading customers…"} />
+        )
+      ) : firstPage.customers.length === 0 ? (
+        searching ? (
+          <div className="wrap-anywhere">
+            <Empty
+              title={`No customer matches “${query}”`}
+              action={<Button onClick={() => changeInput("")}>Clear search</Button>}
+            />
+          </div>
+        ) : product || status || brand ? (
+          <Empty
+            title="No customers match"
+            text="Pick another subscription status, product or brand."
+          />
+        ) : (
+          <Empty
+            title="No customers yet"
+            text="Customers appear after their first purchase. Connect a checkout in Settings."
+            action={<Link to="/settings/connections">Connections</Link>}
+          />
+        )
+      ) : (
+        <>
+          <CustomerTable
+            rows={list.data?.pages.flatMap((page) => page.customers) ?? []}
+            showActivity={!searching}
+          />
+          {list.hasNextPage ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                busy={list.isFetchingNextPage}
+                busyLabel="Loading…"
+                onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
+              >
+                Load more
+              </Button>
+              {list.isFetchNextPageError ? (
+                <p className="ok-error wrap-anywhere" role="alert">
+                  {errorText(list.error)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </>
       )}
       {id ? (
         <CustomerDrawer
@@ -204,150 +355,145 @@ export function Customers() {
   );
 }
 
-function CustomerList() {
-  const list = useInfiniteQuery({
-    queryKey: ["customers.list", "activity", pageSize],
-    initialPageParam: undefined as ActivityCursor | undefined,
-    queryFn: ({ pageParam }) =>
-      op("customers.list", {
-        sort: "activity",
-        limit: pageSize + 1,
-        ...pageParam,
-      }),
-    getNextPageParam: ({ customers }) => {
-      const last = customers[pageSize - 1];
-      if (customers.length <= pageSize || last?.activity_at === undefined) return undefined;
-      return { before: last.id, before_activity_at: last.activity_at };
-    },
-  });
-  if (!list.data) {
-    return list.error ? (
-      <LoadFailure error={list.error} retry={() => void list.refetch()} />
-    ) : (
-      <p role="status" className="text-muted">
-        Loading customers…
-      </p>
-    );
-  }
-  const customers = list.data.pages.flatMap((page) => page.customers.slice(0, pageSize));
-  if (customers.length === 0) {
-    return (
-      <Empty
-        title="No customers yet"
-        text="Customers appear after their first purchase. Connect a checkout in Settings."
-        action={<Link to="/settings/connections">Connections</Link>}
-      />
-    );
-  }
-  return (
-    <>
-      <CustomerTable rows={customers.map((customer) => ({ customer }))} showActivity />
-      {list.hasNextPage ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button
-            busy={list.isFetchingNextPage}
-            busyLabel="Loading…"
-            onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
-          >
-            Load more
-          </Button>
-          {list.isFetchNextPageError ? (
-            <p className="ok-error" role="alert">
-              {errorText(list.error)}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 function CustomerTable({
   rows,
   showActivity = false,
 }: {
-  rows: CustomerRow[];
+  rows: CustomerSummary[];
   showActivity?: boolean;
 }) {
   const navigate = useNavigate({ from: "/customers" });
   return (
-    <Table
-      quiet
-      chevron
-      head={[
-        { key: "customer", label: "Customer", wide: true, className: "w-[42%] max-[640px]:w-full" },
-        { key: "email", label: "Email", wide: true, className: "max-[640px]:hidden" },
-        ...(showActivity
-          ? [
-              {
-                key: "activity",
-                label: (
-                  <span className="inline-block max-[400px]:max-w-[56px] max-[400px]:whitespace-normal">
-                    Last activity
-                  </span>
-                ),
-                className: "w-[1%] text-right tabular-nums",
-              },
-            ]
-          : []),
-      ]}
-      rows={rows.map(
-        ({
-          customer: { id, name, email, country, activity_at },
-          matched,
-          license_id: licenseId,
-          license_key: key,
-        }) => ({
-          key: id,
-          ...(activity_at ? { title: formatDateTime(activity_at) } : {}),
-          onOpen: () =>
-            matched === "key" && licenseId
-              ? void navigate({ to: "/licenses", search: { id: licenseId } })
-              : void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    id,
-                    tab: undefined,
-                    license: undefined,
-                    payment: undefined,
+    <div className="[&_table]:table-fixed [&_.ok-row-chevron]:w-8">
+      <Table
+        quiet
+        chevron
+        head={[
+          {
+            key: "customer",
+            label: "Customer",
+            wide: true,
+            className: "max-[960px]:w-[54%]",
+          },
+          { key: "email", label: "Email", wide: true, className: "max-[1180px]:hidden" },
+          { key: "status", label: "Subscription", className: "w-[136px] max-[960px]:hidden" },
+          {
+            key: "revenue",
+            label: "Revenue",
+            wide: true,
+            className: "w-[120px] text-right max-[960px]:w-auto",
+          },
+          {
+            key: "payments",
+            label: "Payments",
+            className: "w-[74px] text-right tabular-nums max-[960px]:hidden",
+          },
+          {
+            key: "licenses",
+            label: "Licenses",
+            className: "w-[68px] text-right tabular-nums max-[960px]:hidden",
+          },
+          ...(showActivity
+            ? [
+                {
+                  key: "activity",
+                  label: "Last activity",
+                  className: "w-[92px] text-right tabular-nums max-[960px]:hidden",
+                },
+              ]
+            : []),
+        ]}
+        rows={rows.map(
+          ({
+            id,
+            name,
+            email,
+            country,
+            activity_at,
+            status,
+            revenue,
+            payment_count,
+            license_count,
+            matched,
+            license_id: licenseId,
+            license_key: key,
+          }) => ({
+            key: id,
+            ...(activity_at ? { title: formatDateTime(activity_at) } : {}),
+            onOpen: () =>
+              matched === "key" && licenseId
+                ? void navigate({ to: "/licenses", search: { id: licenseId } })
+                : void navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      id,
+                      tab: undefined,
+                      license: undefined,
+                      payment: undefined,
+                    }),
+                    state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
                   }),
-                  state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
-                }),
-          cells: [
-            <span key="customer" className="flex items-start gap-2">
-              <span className="order-2 min-w-0">
-                <Truncate>{name || email}</Truncate>
-                {matched === "key" && key ? (
-                  <span className="block truncate text-[13px] font-normal text-muted">
-                    Key <Mono>{formatMaskedKey(key)}</Mono>
-                  </span>
-                ) : name ? (
-                  <span className="hidden text-[13px] font-normal text-muted max-[640px]:block">
-                    <Truncate>{email}</Truncate>
+            cells: [
+              <span
+                key="customer"
+                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2"
+              >
+                <span className="col-start-2 row-start-1 min-w-0 max-[400px]:pr-2.5">
+                  <Truncate>{name || email}</Truncate>
+                  {matched === "key" && key ? (
+                    <span className="block truncate text-[13px] font-normal text-muted">
+                      Key <Mono>{formatMaskedKey(key)}</Mono>
+                    </span>
+                  ) : name ? (
+                    <span className="hidden text-[13px] font-normal text-muted max-[1180px]:block">
+                      <Truncate>{email}</Truncate>
+                    </span>
+                  ) : null}
+                </span>
+                <CustomerAvatar
+                  name={name}
+                  email={email}
+                  country={country}
+                  size={22}
+                  className="col-start-1 row-start-1"
+                  reserveFlagSpace
+                />
+                <span
+                  className="col-start-2 mt-1 hidden max-[960px]:block max-[400px]:col-span-2 max-[400px]:col-start-1"
+                  data-customer-mobile-status
+                >
+                  <CustomerStatus status={status} />
+                </span>
+                {showActivity ? (
+                  <span className="col-start-2 mt-1 hidden text-[13px] font-normal text-muted max-[960px]:block max-[400px]:col-span-2 max-[400px]:col-start-1">
+                    <RelativeDate value={activity_at} />
                   </span>
                 ) : null}
-              </span>
-              <CustomerAvatar
-                name={name}
-                email={email}
-                country={country}
-                size={22}
-                className="order-1"
-              />
-            </span>,
-            name ? <Truncate key="email">{email}</Truncate> : null,
-            ...(showActivity
-              ? [
-                  activity_at ? (
+              </span>,
+              name ? <Truncate key="email">{email}</Truncate> : null,
+              <CustomerStatus key="status" status={status} />,
+              <span key="revenue" className="block">
+                <CustomerRevenue revenue={revenue} />
+                <span
+                  className="mt-1 hidden max-[960px]:block [&>span]:justify-end"
+                  data-customer-mobile-counts
+                >
+                  <CustomerCounts payments={payment_count} licenses={license_count} />
+                </span>
+              </span>,
+              payment_count.toLocaleString("en"),
+              license_count.toLocaleString("en"),
+              ...(showActivity
+                ? [
                     <span key="activity" className="text-muted">
                       <RelativeDate value={activity_at} />
-                    </span>
-                  ) : null,
-                ]
-              : []),
-          ],
-        }),
-      )}
-    />
+                    </span>,
+                  ]
+                : []),
+            ],
+          }),
+        )}
+      />
+    </div>
   );
 }

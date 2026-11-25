@@ -1,0 +1,230 @@
+import { or, type SQLWrapper, sql } from "drizzle-orm";
+import { z } from "zod";
+import { customers } from "../db/schema";
+import { normalizeKey } from "../licenses/access";
+import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
+import type { OpContext } from "./context";
+import { currency, id, timestamps } from "./shared";
+
+export const customerOut = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string().nullable(),
+  country: z.string().nullable(),
+  ...timestamps,
+});
+
+export const customerMatch = z.enum(["email", "name", "key"]);
+export const customerQuery = z.string().trim().min(3).max(320);
+
+export function containsText(column: SQLWrapper, value: string) {
+  return sql`instr(lower(${column}), lower(${value})) > 0`;
+}
+
+export function customerSearchTerms(q: string) {
+  const lower = q.toLowerCase();
+  const titleAfterFirst = lower.replace(/[\s-]\p{L}/gu, (wordStart) => wordStart.toUpperCase());
+  const title = titleAfterFirst.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
+  const nameForms = new Set([q, lower, q.toUpperCase(), title, titleAfterFirst]);
+  return {
+    normalizedKey: normalizeKey(q),
+    email: containsText(customers.email, lower),
+    name: or(...Array.from(nameForms, (form) => containsText(customers.name, form))),
+  };
+}
+
+const customerStatus = z.enum(["active", "past_due", "paused", "canceled", "ended", "none"]);
+const sortOrder = z.enum(["activity", "payments", "licenses", "revenue"]);
+const cursor = z.object({ id: id("customer"), value: z.union([z.string(), z.int()]) });
+
+export const dashboardCustomersInput = z
+  .object({
+    customer: id("customer").optional(),
+    brand: id("brand").optional(),
+    product: id("product").optional(),
+    status: customerStatus.optional(),
+    q: customerQuery.optional(),
+    sort: sortOrder.default("activity"),
+    currency: currency.optional(),
+    before: cursor.optional(),
+    limit: z.int().min(1).max(200).default(50),
+  })
+  .refine(({ sort, currency }) => (sort === "revenue") === (currency !== undefined), {
+    path: ["currency"],
+    message: "Specify a currency when sorting by revenue.",
+  })
+  .refine(
+    ({ sort, before }) =>
+      before === undefined || (typeof before.value === "string") === (sort === "activity"),
+    { path: ["before"], message: "The cursor must match the sort order." },
+  );
+
+const summary = customerOut.extend({
+  status: customerStatus,
+  activity_at: z.string(),
+  payment_count: z.int().nonnegative(),
+  license_count: z.int().nonnegative(),
+  revenue: z.array(z.object({ currency, amount: z.int() })),
+  matched: customerMatch.nullable(),
+  license_id: z.string().nullable(),
+  license_key: z.string().nullable(),
+});
+
+export const dashboardCustomersOutput = z.object({
+  customers: z.array(summary),
+  currencies: z.array(currency),
+  next_cursor: cursor.nullable(),
+  exact_license_id: z.string().nullable(),
+  query_has_key_match: z.boolean(),
+});
+
+export type DashboardCustomersInput = z.input<typeof dashboardCustomersInput>;
+export type DashboardCustomersOutput = z.output<typeof dashboardCustomersOutput>;
+
+type CustomerSummaryRow = Omit<z.output<typeof summary>, "revenue"> & {
+  revenue_json: string;
+  sort_value: string | number;
+};
+
+export async function readCustomerSummaries(
+  ctx: OpContext,
+  {
+    customer,
+    brand,
+    product,
+    status,
+    q,
+    sort,
+    currency,
+    before,
+    limit,
+  }: z.output<typeof dashboardCustomersInput>,
+): Promise<DashboardCustomersOutput> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const search = q === undefined ? undefined : customerSearchTerms(q);
+  const key = search && search.normalizedKey.length >= 3 ? search.normalizedKey : undefined;
+  const paymentScope = sql`
+    JOIN connections c ON c.id = p.connection_id AND c.seller_id = p.seller_id
+    WHERE p.seller_id = ${sellerId} ${brand ? sql`AND c.brand_id = ${brand}` : sql.empty()}`;
+  const scoped = sql`
+    scoped_licenses AS NOT MATERIALIZED (
+      SELECT l.* FROM licenses l
+      JOIN products p ON p.id = l.product_id AND p.seller_id = l.seller_id
+      WHERE l.seller_id = ${sellerId} ${brand ? sql`AND p.brand_id = ${brand}` : sql.empty()}
+    ),
+    scoped_payments AS NOT MATERIALIZED (
+      SELECT p.id, p.seller_id, p.customer_id, p.paid_at, p.amount, p.currency
+      FROM payments p ${paymentScope}
+    )`;
+  const productClause = product ? sql`AND l.product_id = ${product}` : sql.empty();
+  const licenseMatch = key ? sql`instr(l.key_normalized, ${key}) > 0 ${productClause}` : sql`0`;
+  const matchingLicense = key
+    ? sql`SELECT l.id FROM scoped_licenses l
+          WHERE l.customer_id = customers.id AND ${licenseMatch}
+          ORDER BY (l.key_normalized = ${key}) DESC, l.created_at DESC, l.id DESC LIMIT 1`
+    : sql`NULL`;
+
+  const archive = (await hasHistoricalPaddleAdjustments(ctx.d1))
+    ? sql`- coalesce((SELECT sum(h.amount) FROM historical_paddle_adjustments h
+        WHERE h.payment_id = p.id AND h.seller_id = p.seller_id AND h.currency = p.currency), 0)`
+    : sql.empty();
+  // Without statistics, SQLite can choose the seller-wide paid-time index for MAX.
+  const activityAt = sql`coalesce((SELECT max(p.paid_at) FROM payments p
+    INDEXED BY payments_customer_idx ${paymentScope} AND p.customer_id = customers.id),
+    customers.created_at)`;
+  const sortValue = {
+    activity: sql`activity_at`,
+    payments: sql`payment_count`,
+    licenses: sql`license_count`,
+    revenue: sql`coalesce((SELECT sum(p.net_amount) FROM net_payments p
+      WHERE p.customer_id = eligible.id AND p.currency = ${currency ?? null}), 0)`,
+  }[sort];
+
+  const [rows, currencies, keyMatches] = await Promise.all([
+    db.all<CustomerSummaryRow>(sql`
+      WITH ${scoped},
+      net_payments AS NOT MATERIALIZED (
+        SELECT p.customer_id, p.currency, max(0, p.amount - coalesce((SELECT sum(r.amount)
+          FROM refunds r
+          WHERE r.payment_id = p.id AND r.seller_id = p.seller_id AND r.currency = p.currency
+        ), 0) ${archive}) AS net_amount
+        FROM scoped_payments p
+      ),
+      eligible AS NOT MATERIALIZED (
+        SELECT customers.id, customers.email, customers.name, customers.country,
+          customers.created_at, customers.updated_at, ${activityAt} AS activity_at,
+          (SELECT count(*) FROM scoped_payments p WHERE p.customer_id = customers.id) AS payment_count,
+          (SELECT count(*) FROM scoped_licenses l WHERE l.customer_id = customers.id) AS license_count,
+          coalesce((SELECT s.status FROM scoped_licenses l
+            JOIN subscriptions s ON s.license_id = l.id AND s.seller_id = ${sellerId}
+            WHERE l.customer_id = customers.id
+            ORDER BY CASE s.status
+              WHEN 'active' THEN 0 WHEN 'past_due' THEN 1 WHEN 'paused' THEN 2
+              WHEN 'canceled' THEN 3 WHEN 'ended' THEN 4 END
+            LIMIT 1), 'none') AS status,
+          ${
+            search
+              ? sql`CASE WHEN ${search.email} THEN 'email' WHEN ${search.name} THEN 'name'
+            ELSE 'key' END`
+              : sql`NULL`
+          } AS matched,
+          m.id AS license_id, m.key AS license_key
+        FROM customers
+        LEFT JOIN licenses m ON m.id = (${matchingLicense})
+        WHERE customers.seller_id = ${sellerId}
+          ${customer ? sql`AND customers.id = ${customer}` : sql.empty()}
+          ${
+            product
+              ? sql`AND EXISTS (SELECT 1 FROM scoped_licenses l
+            WHERE l.customer_id = customers.id ${productClause})`
+              : sql.empty()
+          }
+          ${
+            brand && !customer && !product
+              ? sql`AND (
+            EXISTS (SELECT 1 FROM scoped_licenses l WHERE l.customer_id = customers.id)
+            OR EXISTS (SELECT 1 FROM scoped_payments p WHERE p.customer_id = customers.id)
+          )`
+              : sql.empty()
+          }
+          ${search ? sql`AND (${search.email} OR ${search.name} OR m.id IS NOT NULL)` : sql.empty()}
+      ),
+      ordered AS NOT MATERIALIZED (
+        SELECT eligible.*, ${sortValue} AS sort_value FROM eligible
+        ${status ? sql`WHERE status = ${status}` : sql.empty()}
+      ),
+      page AS (
+        SELECT * FROM ordered
+        ${before ? sql`WHERE (sort_value, id) < (${before.value}, ${before.id})` : sql.empty()}
+        ORDER BY sort_value DESC, id DESC LIMIT ${limit + 1}
+      )
+      SELECT page.*, (SELECT json_group_array(json_object('currency', currency, 'amount', amount))
+        FROM (SELECT p.currency, sum(p.net_amount) AS amount FROM net_payments p
+          WHERE p.customer_id = page.id GROUP BY p.currency ORDER BY p.currency)
+      ) AS revenue_json
+      FROM page ORDER BY sort_value DESC, id DESC`),
+    before || customer
+      ? []
+      : db.all<{ currency: string }>(sql`WITH ${scoped}
+        SELECT DISTINCT currency FROM scoped_payments WHERE customer_id IS NOT NULL ORDER BY currency`),
+    key && !before
+      ? db.get<{ exact: string | null; matches: number }>(sql`WITH ${scoped}
+        SELECT max(CASE WHEN l.key_normalized = ${key} THEN l.id END) AS exact, count(*) AS matches
+        FROM scoped_licenses l WHERE ${licenseMatch}`)
+      : undefined,
+  ]);
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  return {
+    customers: rows.slice(0, limit).map(({ revenue_json, sort_value: _sortValue, ...row }) => ({
+      ...row,
+      revenue: JSON.parse(revenue_json),
+    })),
+    currencies: currencies.map(({ currency }) => currency),
+    next_cursor: last ? { id: last.id, value: last.sort_value } : null,
+    exact_license_id: keyMatches?.exact ?? null,
+    query_has_key_match: (keyMatches?.matches ?? 0) > 0,
+  };
+}

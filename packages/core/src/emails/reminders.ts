@@ -18,6 +18,7 @@ import {
 import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
+import { withProductFields } from "../ops/shared";
 import { hasReminderOptOut } from "./opt-out";
 
 const schedule = [
@@ -55,7 +56,13 @@ async function renewablePeriods(
   ctx: OpContext,
   now: Date,
   filters: SQL[],
-  cancelingSubscription?: string,
+  {
+    cancelingSubscription,
+    productLogoUrl = sql<string | null>`null`,
+  }: {
+    cancelingSubscription?: string;
+    productLogoUrl?: SQL<string | null>;
+  } = {},
 ) {
   const rows = await ctx.db
     .select({
@@ -69,6 +76,7 @@ async function renewablePeriods(
       to: customers.email,
       brandId: brands.id,
       productName: products.name,
+      productLogoUrl,
       plan: {
         name: plans.name,
         interval: plans.interval,
@@ -304,7 +312,7 @@ export async function cancellationNotice(
     ctx,
     now,
     [eq(licenses.id, subscription.licenseId), eq(licenses.sellerId, ctx.auth.sellerId)],
-    subscription.id,
+    { cancelingSubscription: subscription.id },
   );
   if (!period) return [];
   const today = Date.parse(dayOf(now.getTime()));
@@ -333,11 +341,14 @@ export async function currentNoticePeriod(
 ) {
   const now = ctx.now();
   const hasColumn = await hasReminderOptOut(ctx.d1);
-  const [period] = await renewablePeriods(ctx, now, [
+  const filters = [
     eq(licenses.id, licenseId),
     eq(licenses.sellerId, sellerId),
     ...(hasColumn ? [sql`licenses.reminders_opted_out_at IS NULL`] : []),
-  ]);
+  ];
+  const [period] = await withProductFields(({ logoUrl }) =>
+    renewablePeriods(ctx, now, filters, { productLogoUrl: logoUrl }),
+  );
   if (
     period &&
     applicableTime(template, Date.parse(period.paidUntil), now.getTime()) &&

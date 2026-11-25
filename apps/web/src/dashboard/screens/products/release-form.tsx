@@ -17,6 +17,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { handleError, queryClient, useOp, useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -628,9 +629,7 @@ export function ReleaseForm({
           plansQuery.error ? (
             <LoadFailure error={plansQuery.error} retry={() => void plansQuery.refetch()} />
           ) : (
-            <p className="text-muted" role="status">
-              Loading plans…
-            </p>
+            <Skeleton label="Loading plans…" />
           )
         ) : null}
         {files.length > 0 ? (

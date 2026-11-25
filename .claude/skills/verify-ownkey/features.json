@@ -170,6 +170,25 @@
       "seller": "full"
     },
     {
+      "id": "buyer-account-sign-in",
+      "title": "Show an Email placeholder and retain the field's accessible name after typing",
+      "path": "/account/brd_verifystudio",
+      "route": "/account/:brand",
+      "url": "^/account/brd_verifystudio$",
+      "session": false,
+      "steps": [
+        { "wait": "form.sign-in input[placeholder=\"Email\"]" },
+        { "hidden": "form.sign-in label" },
+        { "fill": "role=textbox[name=\"Email\"s]", "value": "buyer@example.test" }
+      ],
+      "proof": [
+        "role=heading[name=\"Sign in. Your keys and downloads.\"s]",
+        "role=textbox[name=\"Email\"s]"
+      ],
+      "fitViewport": { "width": 320, "selector": "form.sign-in" },
+      "code": ["apps/web/src/account/App.tsx", "apps/web/src/account/account.css"]
+    },
+    {
       "id": "buyer-account-site-paths",
       "title": "Show different site paths on the same host",
       "path": "/account/brd_verifystudio?license=lic_verifyaccountbundle",
@@ -424,6 +443,9 @@
       "steps": [
         {
           "wait": "role=heading[name=\"Needs attention\"s]"
+        },
+        {
+          "hidden": "section:has(h2:text-is(\"Needs attention\")) >> text=/past-due subscription/i"
         },
         {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
@@ -1931,10 +1953,17 @@
         },
         {
           "click": "role=navigation[name=\"Main\"s] >> a[href=\"/licenses\"]"
+        },
+        {
+          "minWidth": 481,
+          "wait": "role=columnheader[name=\"Paid until\"s]"
+        },
+        {
+          "maxWidth": 480,
+          "wait": "tr:has-text(\"Buyer 08\") >> :text-is(\"Lifetime\"):visible"
         }
       ],
       "proof": [
-        "role=columnheader[name=\"Paid until\"s]",
         "tr >> role=button[name=/Buyer 09.*Publisher Bundle/]",
         "tr:has-text(\"Buyer 07\") >> :text-is(\"Disabled\"):visible",
         "tr:has-text(\"Buyer 08\") >> :text-is(\"Lifetime\"):visible"
@@ -2037,6 +2066,35 @@
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],
       "seller": "full"
+    },
+    {
+      "id": "licenses-sort-reload",
+      "title": "Keep the license sort order after reload on a narrow screen",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?sort=expires$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Sort: Newest first\"s]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"Expires first\"s]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": ["role=button[name=\"Sort: Expires first\"s]", ".ok-table tbody tr >> nth=0"],
+      "fitViewport": {
+        "width": 320,
+        "selector": ".ok-table"
+      },
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/index.tsx",
+        "apps/web/src/dashboard/kit/list-filters.tsx",
+        "apps/web/src/dashboard/router.tsx",
+        "packages/core/src/ops/licenses.ts"
+      ]
     },
     {
       "id": "licenses-filters-reload",
@@ -2445,7 +2503,9 @@
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
         "role=columnheader[name=\"Pre-tax amount\"s]",
-        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]",
+        "role=columnheader[name=\"Date\"s]",
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][title$=\"UTC\"]",
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button",
         "tr:has-text(\"Buyer 01\") >> .sr-only:has-text(\"Chargeback\")"
       ],
       "code": [
@@ -2457,6 +2517,64 @@
         "packages/core/src/ops/brands.ts"
       ],
       "seller": "full"
+    },
+    {
+      "id": "payments-product-sort",
+      "title": "Filter payments to a product and sort by oldest paid date",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?(?=.*product=prd_verifybundle)(?=.*sort=oldest).+$",
+      "steps": [
+        {
+          "click": "role=button[name=\"Product: All\"s]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"Publisher Bundle\"s]"
+        },
+        {
+          "click": "role=button[name=\"Sort: Newest first\"s]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"Oldest first\"s]"
+        },
+        {
+          "reload": true
+        }
+      ],
+      "proof": [
+        "role=button[name=\"Sort: Oldest first\"s]",
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> [title=\"Publisher Bundle\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "packages/core/src/ops/payment-products.ts"
+      ]
+    },
+    {
+      "id": "payment-drawer-loading",
+      "title": "Render a skeleton while a payment loads",
+      "pending": true,
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?id=pay_verifychargeback$",
+      "steps": [
+        {
+          "respond": "**/app/ops/payments.get",
+          "with": [
+            {
+              "hold": true
+            }
+          ]
+        },
+        {
+          "click": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
+        }
+      ],
+      "proof": "role=dialog[name=\"Payment\"s] >> .ok-skeleton",
+      "code": [
+        "apps/web/src/dashboard/screens/payments/payment-drawer.tsx",
+        "apps/web/src/dashboard/kit/skeleton.tsx"
+      ]
     },
     {
       "id": "payments-provider-filter",
@@ -2475,12 +2593,12 @@
           "click": "role=menuitemradio[name=\"Easy Digital Downloads\"s]"
         },
         {
-          "hidden": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
+          "hidden": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
         }
       ],
       "proof": [
         "role=button[name=\"Provider: Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]",
-        "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
+        "tr:has([data-payment-kind=\"renewal\"]):has-text(\"Buyer 01\") >> role=button"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2506,12 +2624,12 @@
           "click": "role=menuitemradio[name=\"Last 7 days\"s]"
         },
         {
-          "hidden": "role=button[name=/^Buyer 01 Renewal(?: |$)/]"
+          "hidden": "tr:has([data-payment-kind=\"renewal\"]):has-text(\"Buyer 01\") >> role=button"
         }
       ],
       "proof": [
         "role=button[name=\"Period: Last 7 days\"s]",
-        "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2634,7 +2752,7 @@
       "url": "^/payments\\?id=pay_verifychargeback$",
       "steps": [
         {
-          "click": "role=button[name=/^Buyer 01 Upgrade(?: |$)/]"
+          "click": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
         },
         {
           "click": "role=dialog[name=/^Payment from Buyer 01/] >> summary:has-text(\"Refunds\")"
@@ -2669,7 +2787,7 @@
           "wait": "tr:has-text(\"No customer\") >> .sr-only:has-text(\"Partly refunded\")"
         },
         {
-          "click": "role=button[name=\"No customer New purchase\"s]"
+          "click": "tr:has([data-payment-kind=\"new\"]):has-text(\"No customer\") >> role=button"
         },
         {
           "click": "role=dialog[name=\"Payment\"s] >> summary:has-text(\"Refunds\")"
@@ -2831,19 +2949,19 @@
     {
       "id": "product-drawer-plans",
       "title": "See bundle grants and provider prices",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products?id=prd_verifybundle&tab=plans",
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=plans$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=button[name=\"Plans\"s]"
+          "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
         }
       ],
       "proof": [
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Publisher Annual\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Layout Blocks\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Studio Themes\"",
-        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"$129\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> dd:text-is(\"$129\")",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=table >> svg[aria-hidden=true] >> nth=0"
       ],
       "code": [
@@ -2859,14 +2977,10 @@
     {
       "id": "product-drawer-releases",
       "title": "See the bundle releases",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products?id=prd_verifybundle&tab=releases",
       "route": "/products",
       "url": "^/products\\?id=prd_verifybundle&tab=releases$",
-      "steps": [
-        {
-          "click": "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=button[name=\"Releases\"s]"
-        }
-      ],
+      "steps": [],
       "proof": [
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"2.1.0-beta.1\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Yanked\""
@@ -2911,6 +3025,42 @@
       "seller": "full"
     },
     {
+      "id": "product-logo-owner",
+      "title": "Upload a product logo, see it in the drawer, and remove it",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle$",
+      "steps": [
+        { "click": "role=dialog >> role=button[name=\"Edit logo\"s]" },
+        {
+          "files": "role=dialog[name=\"Product logo\"s] >> input[type=file]",
+          "value": [{ "name": "product-logo.png", "fixture": "brand-logo" }]
+        },
+        {
+          "wait": "role=dialog[name=\"Product logo\"s] >> img[src*=\"/product-logos/\"]:visible >> nth=0"
+        },
+        {
+          "press": "role=dialog[name=\"Product logo\"s] >> role=button[name=\"Back\"s]",
+          "value": "Enter"
+        },
+        { "wait": ".ok-drawer-header img[src*=\"/product-logos/\"]" },
+        { "shot": "uploaded" },
+        { "click": "role=dialog >> role=button[name=\"Edit logo\"s]" },
+        { "click": "role=dialog[name=\"Product logo\"s] >> role=button[name=\"Remove\"s]" },
+        { "click": "role=alertdialog >> role=button[name=\"Remove logo\"s]" },
+        { "hidden": "role=alertdialog" }
+      ],
+      "proof": "role=dialog[name=\"Product logo\"s] >> role=button[name=\"Upload logo\"s]",
+      "code": [
+        "apps/web/src/dashboard/screens/products/product-drawer.tsx",
+        "apps/web/src/dashboard/screens/settings/brand-logo-field.tsx",
+        "packages/core/src/ops/products.ts"
+      ],
+      "writes": true,
+      "seller": "full",
+      "role": "owner"
+    },
+    {
       "id": "product-no-plans",
       "title": "Read a product with no plans",
       "path": "/products?id=prd_verifythemes&tab=plans",
@@ -2933,7 +3083,7 @@
       "title": "Create a product for the second brand and land on its plans",
       "path": "/products",
       "route": "/products",
-      "url": "^/products\\?id=prd_[^&]+&tab=overview$",
+      "url": "^/products\\?id=prd_[^&]+&tab=plans$",
       "steps": [
         {
           "click": "role=button[name=\"Create product\"s] >> nth=0"
@@ -2951,7 +3101,7 @@
           "value": "vct"
         },
         {
-          "fill": "role=dialog >> role=textbox[name=\"Installation instructions\"s]",
+          "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
           "value": "Run the installer, then sign in."
         },
         {
@@ -2962,14 +3112,11 @@
         },
         {
           "reload": true
-        },
-        {
-          "click": "role=dialog >> role=button[name=\"Overview\"s]"
         }
       ],
       "proof": [
         "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:has-text(\"Key prefix\")) >> text=\"VCT\"",
-        "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:has-text(\"Brand\")) >> text=\"Verification Workshop\""
+        "role=dialog[name=/^Verify catalog tool/] >> .ok-drawer-header >> text=\"Verification Workshop\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3270,7 +3417,7 @@
       "url": "^/products\\?id=prd_verifybundle$",
       "steps": [],
       "proof": [
-        "role=dialog >> div:has(> dt:has-text(\"Name\")) >> role=button[name=\"Edit\"s][disabled]",
+        "role=dialog >> role=button[name=\"Edit name\"s][disabled]",
         "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s][disabled]"
       ],
       "code": [
@@ -3303,15 +3450,15 @@
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
         },
         {
-          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog single\"))"
+          "reload": true
         },
         {
-          "reload": true
+          "click": "#product-plans >> role=button[name=/^Verify catalog single(?: |$)/]"
         }
       ],
       "proof": [
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29\")",
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"Yearly\")"
+        "#product-plans >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29\")",
+        "#product-plans >> dd:text-is(\"Yearly\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3351,15 +3498,18 @@
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
         },
         {
-          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\"))"
+          "wait": "#product-plans >> role=button[name=/^Verify catalog bundle(?: |$)/]"
         },
         {
           "reload": true
+        },
+        {
+          "click": "#product-plans >> role=button[name=/^Verify catalog bundle(?: |$)/]"
         }
       ],
       "proof": [
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> li:text-is(\"Publisher Bundle\")",
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> li:text-is(\"Layout Blocks\")"
+        "#product-plans >> li:text-is(\"Publisher Bundle\")",
+        "#product-plans >> li:text-is(\"Layout Blocks\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3414,15 +3564,15 @@
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
         },
         {
-          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\"))"
+          "reload": true
         },
         {
-          "reload": true
+          "click": "#product-plans >> role=button[name=/^Verify catalog lifetime(?: |$)/]"
         }
       ],
       "proof": [
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\")) >> dd:text-is(\"¥4,900\")",
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog lifetime\")) >> dd:text-is(\"Lifetime\")"
+        "#product-plans >> dd:text-is(\"¥4,900\")",
+        "#product-plans >> dd:text-is(\"Lifetime\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3442,7 +3592,10 @@
       "url": "^/products\\?id=prd_verifybundle&tab=plans$",
       "steps": [
         {
-          "click": "role=dialog >> section:has(h2:text-is(\"Publisher Annual\")) >> role=button[name=\"Edit\"s]"
+          "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
+        },
+        {
+          "click": "#product-plans >> role=button[name=\"Edit plan\"s]"
         },
         {
           "hidden": "role=dialog >> text=\"Applies to new buyers. Existing licenses renew at their locked price.\""
@@ -3482,11 +3635,25 @@
       "route": "/products",
       "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
       "steps": [
-        { "click": "#price-actions-ppr_verifymonthlynew" },
-        { "click": "role=menuitem[name=\"Correct provider IDs…\"s]" },
-        { "wait": "role=alertdialog >> role=button[name=\"Save IDs\"s][disabled]" },
-        { "press": "role=alertdialog >> role=button[name=\"Cancel\"s]", "value": "Escape" },
-        { "hidden": "role=alertdialog" }
+        {
+          "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
+        },
+        {
+          "click": "#price-actions-ppr_verifymonthlynew"
+        },
+        {
+          "click": "role=menuitem[name=\"Correct provider IDs…\"s]"
+        },
+        {
+          "wait": "role=alertdialog >> role=button[name=\"Save IDs\"s][disabled]"
+        },
+        {
+          "press": "role=alertdialog >> role=button[name=\"Cancel\"s]",
+          "value": "Escape"
+        },
+        {
+          "hidden": "role=alertdialog"
+        }
       ],
       "proof": "#price-actions-ppr_verifymonthlynew:focus",
       "code": [
@@ -3503,17 +3670,25 @@
       "path": "/products?id=prd_verifyblocks&tab=plans",
       "route": "/products",
       "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
-      "proof": [
-        "#price-actions-ppr_verifymonthlynew[disabled]",
-        "role=dialog >> section:has(h2:text-is(\"Blocks Lifetime\")) >> role=button[name=\"Map to plan\"s][disabled]"
-      ],
+      "proof": "#product-plans >> role=button[name=\"Map to plan\"s][disabled]",
       "code": [
         "apps/web/src/dashboard/screens/products/plans.tsx",
         "apps/web/src/dashboard/screens/products/provider-price-actions.tsx",
         "packages/core/src/ops/plans.ts"
       ],
       "seller": "full",
-      "role": "support"
+      "role": "support",
+      "steps": [
+        {
+          "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
+        },
+        {
+          "wait": "#price-actions-ppr_verifymonthlynew[disabled]"
+        },
+        {
+          "click": "#product-plans >> role=button[name=/^Blocks Lifetime(?: |$)/]"
+        }
+      ]
     },
     {
       "id": "plan-map-price",
@@ -3523,7 +3698,10 @@
       "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
       "steps": [
         {
-          "click": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> role=button[name=\"Map price\"s]"
+          "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
+        },
+        {
+          "click": "#product-plans >> role=button[name=\"Map price\"s]"
         },
         {
           "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
@@ -3537,13 +3715,16 @@
           "click": "role=dialog >> role=button[name=\"Map price\"s]"
         },
         {
-          "wait": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\")"
+          "wait": "#product-plans >> tr tr:has-text(\"Polar\")"
         },
         {
           "reload": true
+        },
+        {
+          "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
         }
       ],
-      "proof": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\") >> text=\"€19\"",
+      "proof": "#product-plans >> tr tr:has-text(\"Polar\") >> text=\"€19\"",
       "code": [
         "apps/web/src/dashboard/screens/products/**",
         "packages/core/src/ops/plans.ts",
@@ -3562,7 +3743,10 @@
       "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
       "steps": [
         {
-          "click": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> role=button[name=\"Edit\"s]"
+          "click": "#product-plans >> role=button[name=/^Verify catalog bundle(?: |$)/]"
+        },
+        {
+          "click": "#product-plans >> role=button[name=\"Edit plan\"s]"
         },
         {
           "click": "role=dialog >> label:has-text(\"A key for Layout Blocks\")"
@@ -3580,13 +3764,13 @@
           "hidden": "role=alertdialog"
         },
         {
-          "wait": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> dd:text-is(\"Single\")"
+          "wait": "#product-plans >> role=button[name=/^Verify catalog bundle Single/]"
         },
         {
           "reload": true
         }
       ],
-      "proof": "role=dialog >> section:has(h2:text-is(\"Verify catalog bundle\")) >> dd:text-is(\"Single\")",
+      "proof": "#product-plans >> role=button[name=/^Verify catalog bundle Single/]",
       "code": [
         "apps/web/src/dashboard/screens/products/**",
         "packages/core/src/ops/plans.ts",
@@ -3605,7 +3789,10 @@
       "url": "^/products\\?id=prd_verifybundle&tab=plans$",
       "steps": [
         {
-          "click": "role=dialog >> section:has(h2:text-is(\"Publisher Annual\")) >> role=button[name=\"Map price\"s]"
+          "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
+        },
+        {
+          "click": "#product-plans >> role=button[name=\"Map price\"s]"
         },
         {
           "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
@@ -3856,7 +4043,7 @@
       "writes": true,
       "steps": [
         {
-          "click": "role=dialog >> role=button[name=\"Releases\"s]"
+          "historyPush": "/products?id=prd_verifybundle&tab=releases"
         },
         {
           "click": "role=dialog >> role=button[name=\"Publish release\"s]"
@@ -3885,13 +4072,13 @@
           "back": true
         },
         {
-          "wait": "role=dialog >> role=button[name=\"Releases\"s]"
+          "wait": "#product-releases"
         },
         {
           "hidden": "role=dialog >> role=progressbar"
         },
         {
-          "click": "role=dialog >> role=button[name=\"Releases\"s]"
+          "historyPush": "/products?id=prd_verifybundle&tab=releases"
         }
       ],
       "proof": ["role=dialog >> tr:has-text(\"9.9.8\"):has-text(\"Stable\")"],
@@ -4095,6 +4282,12 @@
           "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
         },
         {
+          "minWidth": 641,
+          "press": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Hold to remove\"s] >> nth=0",
+          "value": "Enter"
+        },
+        {
+          "maxWidth": 640,
           "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Remove file…\"s] >> nth=0"
         },
         {
@@ -4793,8 +4986,8 @@
       "url": "^/settings/connections$",
       "steps": [],
       "proof": [
-        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> role=button[name=\"Polar · Test\"s]",
-        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=\"Lemon Squeezy\"s] >> svg[aria-hidden=\"true\"]"
+        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Studio for Independent\")) >> tr:has-text(\"No webhook secret\") >> role=button[name=/^Polar · Test(?: |$)/]",
+        "tbody:has(th[scope=rowgroup]:has-text(\"Verification Workshop\")) >> tr:has-text(\"Active · Legacy\") >> role=button[name=/^Lemon Squeezy(?: |$)/] >> svg[aria-hidden=\"true\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -4814,7 +5007,7 @@
       "url": "^/settings/connections\\?id=con_verifypolar$",
       "steps": [
         {
-          "click": "role=button[name=\"Polar · Test\"s]"
+          "click": "tr:has-text(\"No webhook secret\") >> role=button[name=/^Polar · Test(?: |$)/]"
         }
       ],
       "proof": [
@@ -5503,17 +5696,31 @@
       "url": "^/customers$",
       "steps": [
         {
+          "minWidth": 961,
           "wait": "role=columnheader[name=\"Last activity\"s]"
         },
         {
+          "minWidth": 1181,
+          "wait": "role=columnheader[name=\"Email\"s]"
+        },
+        {
+          "maxWidth": 1180,
+          "wait": "tr:has(button:has-text(\"Buyer 01\")) >> span:visible:text-is(\"buyer@example.test\")"
+        },
+        {
           "reload": true
+        },
+        {
+          "maxWidth": 400,
+          "separate": {
+            "left": "tr:has(button:has-text(\"Buyer 02\")) >> [data-customer-mobile-status] .status",
+            "right": "tr:has(button:has-text(\"Buyer 02\")) >> [data-customer-mobile-counts]"
+          }
         }
       ],
       "proof": [
-        "role=columnheader[name=\"Email\"s]",
-        "role=columnheader[name=\"Last activity\"s]",
         "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 02/]",
-        "tr:has(button:has-text(\"Buyer 01\")) >> time[datetime][title$=\"UTC\"]"
+        "tr:has(button:has-text(\"Buyer 01\")) >> time:visible[datetime][title$=\"UTC\"]"
       ],
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
@@ -5535,7 +5742,7 @@
           "hidden": "role=button[name=\"Load more\"s]"
         }
       ],
-      "proof": "tr:has(button:has-text(\"Buyer 51\")) >> time[datetime]",
+      "proof": "tr:has(button:has-text(\"Buyer 51\")) >> time:visible[datetime]",
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"
     },
@@ -5870,7 +6077,10 @@
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify01&tab=emails$",
       "steps": [],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
+      "proof": [
+        "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
+        ".ok-drawer-header [data-slot=country-flag]:has-text(\"United States\") >> img:visible"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -6035,6 +6245,12 @@
       "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
+          "minWidth": 641,
+          "press": "li:has-text(\"site-01.example.test\") >> role=button[name=\"Hold to deactivate\"s]",
+          "value": "Enter"
+        },
+        {
+          "maxWidth": 640,
           "click": "li:has-text(\"site-01.example.test\") >> role=button[name=\"Deactivate\"s]"
         }
       ],

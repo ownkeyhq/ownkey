@@ -221,7 +221,7 @@ it("retries a reservation whose ambiguous admission was fenced", async () => {
   expect((await confirm(retry.body.asset_id)).body.sha256).toBe(sha256);
 });
 
-it("fences a retired transfer and refuses to reuse its request ID for a new file", async () => {
+it.each(["active", "yanked"])("fences a retired transfer (%s release)", async (state) => {
   const { prepare, confirm, publish, seller, path } = await setup();
   const request_id = crypto.randomUUID();
   const { body } = await prepare({ request_id });
@@ -230,23 +230,27 @@ it("fences a retired transfer and refuses to reuse its request ID for a new file
   expect((await confirm(body.asset_id)).status).toBe(200);
   const published = await publish([body.asset_id]);
   expect(published.status).toBe(200);
-  const newer = await api(seller.admin, "POST", "/v1/releases", {
-    product: published.body.product_id,
-    version: "2.0.0",
-  });
-  const response = await upload(
-    seller.admin,
-    newer.body.id,
-    "file.zip",
-    new TextEncoder().encode("replacement"),
-  );
-  expect(response.status).toBe(200);
+  if (state === "active") {
+    const newer = await api(seller.admin, "POST", "/v1/releases", {
+      product: published.body.product_id,
+      version: "2.0.0",
+    });
+    const response = await upload(
+      seller.admin,
+      newer.body.id,
+      "file.zip",
+      new TextEncoder().encode("replacement"),
+    );
+    expect(response.status).toBe(200);
+  } else {
+    expect((await api(seller.admin, "POST", `${path}/yank`)).status).toBe(200);
+  }
   const removal = await api(seller.admin, "POST", `${path}/remove-asset`, {
     asset: body.asset_id,
     confirm: true,
   });
   expect(removal.status).toBe(200);
-  expect((await env.FILES.head(key))?.size).toBe(0);
+  expect(await env.FILES.head(key)).toMatchObject({ size: 0, customMetadata: { retired: "true" } });
   expect(await env.FILES.put(key, contents, { onlyIf: { etagDoesNotMatch: "*" } })).toBeNull();
   expect((await prepare({ request_id })).status).toBe(409);
   const ctx = backgroundContext(env, seller.sellerId, () => {});

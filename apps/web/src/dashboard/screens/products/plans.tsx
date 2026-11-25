@@ -2,9 +2,9 @@ import { useState } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
+import { DrawerSection } from "../../kit/drawer.tsx";
 import {
   count,
-  Empty,
   Facts,
   Mono,
   ProviderMark,
@@ -15,6 +15,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PlanForm } from "./plan-form.tsx";
@@ -35,83 +36,115 @@ function billing(interval: Plan["interval"], count: number | null) {
   return interval === "year" ? "Yearly" : "Monthly";
 }
 
-export function ProductPlans({ product }: { product: Output<"products.get"> }) {
-  const { replace } = useDrawerView();
-  const plans = useOp("plans.list", {});
-  if (!plans.data) {
-    return plans.error ? (
-      <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
-    ) : (
-      <p className="text-muted" role="status">
-        Loading plans…
-      </p>
-    );
-  }
+function planPrice(amount: number | null, currency: Plan["currency"]) {
+  return amount !== null && currency ? formatMoney(amount, currency) : "—";
+}
 
-  const create = () => replace(<PlanForm product={product} />);
-  const ownPlans = plans.data.plans.filter((plan) => plan.product_id === product.id);
-  if (ownPlans.length === 0) {
-    return (
-      <Empty
-        title="No plans yet"
-        text="A plan sets the price, the site limit and how long updates last."
-        action={<WriteButton onClick={create}>Create plan</WriteButton>}
-      />
-    );
-  }
+export function ProductPlans({
+  product,
+  plans,
+}: {
+  product: Output<"products.get">;
+  plans: ReturnType<typeof useOp<"plans.list">>;
+}) {
+  const { replace } = useDrawerView();
+  const [open, setOpen] = useState<string>();
+  const ownPlans = plans.data?.plans.filter((plan) => plan.product_id === product.id);
 
   return (
+    <DrawerSection id="product-plans">
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        <h2 className="text-[15px] font-medium">Plans</h2>
+        {ownPlans ? (
+          <WriteButton size="sm" onClick={() => replace(<PlanForm product={product} />)}>
+            Create plan
+          </WriteButton>
+        ) : null}
+      </div>
+      {!ownPlans ? (
+        plans.error ? (
+          <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
+        ) : (
+          <Skeleton label="Loading plans…" />
+        )
+      ) : ownPlans.length === 0 ? (
+        <p className="text-muted">No plans yet</p>
+      ) : (
+        <Table
+          chevron
+          hideHead
+          head={[
+            { key: "plan", label: "Plan", wide: true },
+            { key: "price", label: "Price", className: "w-[1%] text-right tabular-nums" },
+          ]}
+          rows={ownPlans.map((plan) => ({
+            key: plan.id,
+            onOpen: () => setOpen(open === plan.id ? undefined : plan.id),
+            disclosure: {
+              expanded: open === plan.id,
+              content: <PlanDetails product={product} plan={plan} plans={ownPlans} />,
+            },
+            cells: [
+              <>
+                {open === plan.id ? (
+                  <span className="block wrap-anywhere">{plan.name}</span>
+                ) : (
+                  <Truncate>{plan.name}</Truncate>
+                )}
+                <span className="block text-[13px] font-normal text-muted">
+                  {plan.kind === "bundle" ? "Bundle" : "Single"} ·{" "}
+                  {billing(plan.interval, plan.interval_count)}
+                </span>
+              </>,
+              planPrice(plan.price_amount, plan.currency),
+            ],
+          }))}
+        />
+      )}
+    </DrawerSection>
+  );
+}
+
+function PlanDetails({
+  product,
+  plan,
+  plans,
+}: {
+  product: Output<"products.get">;
+  plan: Plan;
+  plans: Plan[];
+}) {
+  const { replace } = useDrawerView();
+  return (
     <div className="wrap-anywhere">
-      <div className="mb-4 flex justify-end">
-        <WriteButton size="sm" onClick={create}>
-          Create plan
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        <h3 className="font-medium">Plan terms</h3>
+        <WriteButton
+          variant="ghost"
+          size="sm"
+          onClick={() => replace(<PlanForm product={product} plan={plan} />)}
+        >
+          Edit plan
         </WriteButton>
       </div>
-      {ownPlans.map((plan) => (
-        <DetailSection
-          key={plan.id}
-          title={plan.name}
-          aside={
-            <WriteButton
-              variant="ghost"
-              size="sm"
-              onClick={() => replace(<PlanForm product={product} plan={plan} />)}
-            >
-              Edit
-            </WriteButton>
-          }
-        >
-          <Facts
-            items={[
-              ["Type", plan.kind === "bundle" ? "Bundle" : "Single"],
-              ["Production sites", plan.activation_limit ?? "Unlimited"],
-              ["Free local and staging sites", plan.free_sites],
-              ["Billing", billing(plan.interval, plan.interval_count)],
-              ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"],
-              [
-                "Support",
-                plan.support_interval
-                  ? count(plan.support_interval_count ?? 1, plan.support_interval)
-                  : "No support period",
-              ],
-              [
-                "Price",
-                plan.price_amount !== null && plan.currency
-                  ? formatMoney(plan.price_amount, plan.currency)
-                  : "—",
-              ],
-              [
-                "Renewal price",
-                plan.renewal_amount !== null && plan.currency
-                  ? formatMoney(plan.renewal_amount, plan.currency)
-                  : "—",
-              ],
-            ]}
-          />
-          {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
-          <ProviderPrices plan={plan} plans={ownPlans} brand={product.brand_id} />
-        </DetailSection>
-      ))}
+      <Facts
+        items={[
+          ["Price", planPrice(plan.price_amount, plan.currency)],
+          ["Renewal price", planPrice(plan.renewal_amount, plan.currency)],
+          ["Billing", billing(plan.interval, plan.interval_count)],
+          ["Production sites", plan.activation_limit ?? "Unlimited"],
+          ["Free local and staging sites", plan.free_sites],
+          ["Downloads", plan.downloads === "lifetime" ? "For life" : "While paid"],
+          [
+            "Support",
+            plan.support_interval
+              ? count(plan.support_interval_count ?? 1, plan.support_interval)
+              : "No support period",
+          ],
+        ]}
+      />
+      {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
+      <ProviderPrices plan={plan} plans={plans} brand={product.brand_id} />
     </div>
   );
 }
@@ -133,9 +166,7 @@ function Grants({ ids }: { ids: string[] }) {
       ) : products.error ? (
         <LoadFailure error={products.error} retry={() => void products.refetch()} />
       ) : (
-        <p className="text-muted" role="status">
-          Loading granted products…
-        </p>
+        <Skeleton label="Loading granted products…" />
       )}
     </div>
   );
@@ -211,9 +242,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
         connections.error ? (
           <LoadFailure error={connections.error} retry={() => void connections.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading provider prices…
-          </p>
+          <Skeleton label="Loading provider prices…" />
         )
       ) : (
         <>

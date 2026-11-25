@@ -1,6 +1,8 @@
 import { Unplug } from "lucide-react";
-import { useState } from "react";
+import { useContext, useId, useState } from "react";
+import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { HoldButton } from "../../../shared/HoldButton.tsx";
 import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
 import { SiteRow } from "../../../shared/SiteRow.tsx";
 import type { Output } from "../../api.ts";
@@ -8,6 +10,7 @@ import {
   Confirm,
   Empty,
   Facts,
+  RoleContext,
   ShowMore,
   Status,
   Table,
@@ -30,6 +33,8 @@ export function SitesList({
   siteExemption: boolean;
 }) {
   const [selected, setSelected] = useState<Site>();
+  const rowId = useId();
+  const { canWrite } = useContext(RoleContext);
   const deactivate = useOpMutation("activations.deactivate", {
     invalidates: ["activations", "licenses"],
   });
@@ -46,12 +51,13 @@ export function SitesList({
         limit={5}
       >
         {(visible) => (
-          <ul className="divide-y divide-border">
+          <ul className="ok-action-list">
             {visible.map((site) => (
               <SiteRow
                 key={site.id}
-                className="ok-site-row py-2"
+                className="ok-action-row py-2.5"
                 site={site.site_url}
+                labelId={`${rowId}-${site.id}`}
                 label={
                   <Truncate title={site.site_url}>
                     {site.site_url.replace(/^https?:\/\//, "")}
@@ -71,14 +77,37 @@ export function SitesList({
                 }
                 trailing={
                   site.deactivated_at === null ? (
-                    <WriteButton
-                      size="sm"
-                      className="max-[640px]:size-8 max-[640px]:rounded-input max-[640px]:px-0"
-                      onClick={() => setSelected(site)}
-                    >
-                      <Unplug size={16} className="hidden max-[640px]:block" aria-hidden="true" />
-                      <span className="max-[640px]:sr-only">Deactivate</span>
-                    </WriteButton>
+                    canWrite ? (
+                      <>
+                        <div className="ok-hold-pointer">
+                          <HoldButton
+                            disabled={deactivate.isPending}
+                            description={`${rowId}-${site.id}`}
+                            onAssistiveConfirm={() => setSelected(site)}
+                            onConfirm={async () => {
+                              try {
+                                await deactivate.mutateAsync({ activation: site.id });
+                                return true;
+                              } catch {
+                                return false;
+                              }
+                            }}
+                          />
+                        </div>
+                        <WriteButton
+                          size="sm"
+                          disabled={deactivate.isPending}
+                          className="ok-confirm-touch size-8 rounded-input px-0"
+                          aria-label="Deactivate"
+                          aria-describedby={`${rowId}-${site.id}`}
+                          onClick={() => setSelected(site)}
+                        >
+                          <Unplug size={16} aria-hidden="true" />
+                        </WriteButton>
+                      </>
+                    ) : (
+                      <WriteButton size="sm">Deactivate</WriteButton>
+                    )
                   ) : (
                     <span className="text-[13px] text-muted">
                       <Status tone="muted">Deactivated</Status>
@@ -86,7 +115,13 @@ export function SitesList({
                     </span>
                   )
                 }
-              />
+              >
+                {deactivate.error && deactivate.variables?.activation === site.id && !selected ? (
+                  <p role="alert" className="ok-error mt-1 text-[13px] wrap-anywhere">
+                    {errorText(deactivate.error)}
+                  </p>
+                ) : null}
+              </SiteRow>
             ))}
           </ul>
         )}

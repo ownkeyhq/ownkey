@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
 import { count, Drawer, RoleContext, useBusyAction, WriteButton } from "../../../kit/index.ts";
+import { Skeleton } from "../../../kit/skeleton.tsx";
 import { useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { importError } from "./import-error.ts";
@@ -218,9 +219,7 @@ export function LemonSqueezyImport({
       ) : status.error ? (
         <LoadFailure error={status.error} retry={() => void status.refetch()} />
       ) : (
-        <p className="text-muted" role="status">
-          Loading imports…
-        </p>
+        <Skeleton label="Loading imports…" />
       )}
     </Drawer>
   );

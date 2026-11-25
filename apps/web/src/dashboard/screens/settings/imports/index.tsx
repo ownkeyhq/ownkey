@@ -12,6 +12,7 @@ import {
   Truncate,
   WriteButton,
 } from "../../../kit/index.ts";
+import { Skeleton } from "../../../kit/skeleton.tsx";
 import { useOp } from "../../../query.ts";
 import { useBrandSelection } from "../../../shell/brand.ts";
 import { ConnectionName, distinguishConnections } from "../../activity/connections.tsx";
@@ -54,9 +55,7 @@ export function Imports() {
       }}
     />
   ) : (
-    <p className="text-muted" role="status">
-      Loading imports…
-    </p>
+    <Skeleton label="Loading imports…" />
   );
 
   function open(next: string | undefined) {
@@ -181,9 +180,7 @@ function LastImport({ connection }: { connection: string }) {
     return error ? (
       <LoadFailure error={error} retry={() => void refetch()} />
     ) : (
-      <span className="text-muted" role="status">
-        Loading imports…
-      </span>
+      <Skeleton label="Loading imports…" />
     );
   const { failed, finishedAt, next, stalled } = importProgress(data.phases ?? []);
   if (!data.runs.length) return <span className="text-muted">Not imported</span>;

@@ -99,12 +99,17 @@ describe("Polar hosted checkout without a buyer email", () => {
       expect(checkout.status).toBe(200);
       const orderId = `ord_hosted_profile_${expectedStatus}`;
       const customerId = `pcus_${orderId}`;
-      providers.customerProfiles.set(customerId, { id: customerId, email: profileEmail });
+      providers.customerProfiles.set(customerId, {
+        id: customerId,
+        email: profileEmail,
+        billing_address: { country: "CA" },
+      });
       const paid = order(orderId, {
         customerId,
         metadata: { ownkey_checkout_id: checkout.body.id },
       });
       delete paid.customer.email;
+      paid.customer.billing_address = null;
       const delivered = event("order.paid", paid);
       await deliverPolar(world.connection, delivered);
       expect(await rows("SELECT status FROM checkouts WHERE id = ?", checkout.body.id)).toEqual([
@@ -125,6 +130,9 @@ describe("Polar hosted checkout without a buyer email", () => {
         expect(mailQueue).toEqual([]);
       } else {
         expect(license).toMatchObject({ plan_id: world.plan.id });
+        expect(
+          await rows("SELECT country FROM customers WHERE id = ?", license.customer_id),
+        ).toEqual([{ country: "CA" }]);
         expect(await rows('SELECT "to" FROM emails WHERE license_id = ?', license.id)).toEqual([
           { to: profileEmail },
         ]);
@@ -657,6 +665,28 @@ describe("Polar webhook endpoint", () => {
 });
 
 describe("a new purchase on Polar", () => {
+  it("fills an existing linked buyer from the paid order address and preserves the saved country", async () => {
+    const buyer = { order: "ord_buyer_country", email: "buyer-country@example.test" };
+    const paid = order(buyer.order, { email: buyer.email, customerId: `pcus_${buyer.order}` });
+    paid.customer.billing_address = null;
+    await deliverPolar(world.connection, event("order.paid", paid));
+    const license = await licenseOfOrder(world.seller.sellerId, buyer.order);
+    const country = () => rows("SELECT country FROM customers WHERE id = ?", license.customer_id);
+    expect(await country()).toEqual([{ country: null }]);
+
+    paid.customer.email = "changed@example.test";
+    paid.customer.billing_address = { country: "ZZ" };
+    await deliverPolar(
+      world.connection,
+      event("order.paid", { ...paid, billing_address: { country: " gb " } }),
+    );
+    expect(await country()).toEqual([{ country: "GB" }]);
+
+    paid.customer.billing_address = { country: "FR" };
+    await deliverPolar(world.connection, event("order.paid", paid));
+    expect(await country()).toEqual([{ country: "GB" }]);
+  });
+
   it.each([
     { mode: "exclusive", amount: 3900, tax: 623, fee: 175, net: 3725 },
     { mode: "inclusive", amount: 3277, tax: 623, fee: 0, net: 3277 },
@@ -842,6 +872,15 @@ describe("a new purchase on Polar", () => {
   });
 
   it("sends the key email once from the shared mailbox with the saved sender name and support reply address", async () => {
+    const productLogo = "https://example.test/product-logo.png";
+    const brandLogo = "https://example.test/brand-logo.png";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE products SET logo_url = ? WHERE id = ?").bind(
+        productLogo,
+        world.product.id,
+      ),
+      env.DB.prepare("UPDATE brands SET logo_url = ? WHERE id = ?").bind(brandLogo, world.brand.id),
+    ]);
     expect(
       await api(world.seller.admin, "PATCH", `/v1/products/${world.product.id}`, {
         activate_instructions: "Paste the **key**.",
@@ -860,6 +899,8 @@ describe("a new purchase on Polar", () => {
     expect(message.subject).toBe("Your Lazy Blocks Pro license key");
     const accountUrl = `${env.API_ORIGIN}/account/${world.brand.slug}`;
     expect(message.html).toContain(`href="${accountUrl}"`);
+    expect(message.html).toContain(`src="${productLogo}"`);
+    expect(message.html).not.toContain(brandLogo);
     expect(message.text).toContain(accountUrl);
     expect(message.text).toContain("Activate\nPaste the **key**.");
     expect(message.html).toContain("Paste the <strong>key</strong>.");

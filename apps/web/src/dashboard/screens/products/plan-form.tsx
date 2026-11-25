@@ -12,6 +12,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -503,9 +504,7 @@ function BundleProducts({
         products.error ? (
           <LoadFailure error={products.error} retry={() => void products.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading products…
-          </p>
+          <Skeleton label="Loading products…" />
         )
       ) : null}
       {error ? (

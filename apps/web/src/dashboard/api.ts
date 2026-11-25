@@ -32,7 +32,57 @@ async function send(method: "GET" | "POST" | "DELETE", path: string, body?: obje
   return parseResponse(await fetch(path, init));
 }
 
+type CustomerSubscriptionStatus = "active" | "past_due" | "paused" | "canceled" | "ended" | "none";
+type CustomerSort = "activity" | "payments" | "licenses" | "revenue";
+type CustomerCursor = { id: string; value: string | number };
+type CustomerSummary = Output<"customers.list">["customers"][number] & {
+  status: CustomerSubscriptionStatus;
+  activity_at: string;
+  payment_count: number;
+  license_count: number;
+  revenue: { currency: string; amount: number }[];
+  matched: "email" | "name" | "key" | null;
+  license_id: string | null;
+  license_key: string | null;
+};
+
 interface DashboardOps {
+  "matchQueue.listForDashboard": {
+    input: Input<"matchQueue.list"> & { brand?: string; connection?: string; sort?: "oldest" };
+    output: Output<"matchQueue.list">;
+  };
+  "customers.listSummaries": {
+    input: {
+      customer?: string | undefined;
+      brand?: string | undefined;
+      product?: string | undefined;
+      status?: CustomerSubscriptionStatus | undefined;
+      q?: string | undefined;
+      sort?: CustomerSort | undefined;
+      currency?: string | undefined;
+      before?: CustomerCursor | undefined;
+      limit?: number | undefined;
+    };
+    output: {
+      customers: CustomerSummary[];
+      currencies: string[];
+      next_cursor: CustomerCursor | null;
+      exact_license_id: string | null;
+      query_has_key_match: boolean;
+    };
+  };
+  "payments.listDashboard": {
+    input: Input<"payments.list"> & { product?: string; sort?: "newest" | "oldest" };
+    output: { payments: (Output<"payments.get"> & { products: { id: string; name: string }[] })[] };
+  };
+  "providerEvents.listForDashboard": {
+    input: Input<"providerEvents.list"> & { brand?: string; sort?: "newest" | "oldest" };
+    output: Output<"providerEvents.list">;
+  };
+  "licenses.listForDashboard": {
+    input: Input<"licenses.list"> & { sort?: "newest" | "oldest" | "expires" };
+    output: Output<"licenses.list">;
+  };
   "connections.listPriceWarnings": {
     input: Record<string, never>;
     output: { connection_ids: string[] };
@@ -43,7 +93,10 @@ interface DashboardOps {
   };
   "payments.listByCustomerWithMoney": {
     input: { customer: string };
-    output: { payments: (Output<"payments.listByCustomer">["payments"][number] & PaymentMoney)[] };
+    output: {
+      payments: (Output<"payments.listByCustomer">["payments"][number] &
+        PaymentMoney & { products: { id: string; name: string }[] })[];
+    };
   };
 }
 
@@ -72,7 +125,11 @@ export async function op<N extends DashboardOpName>(
   return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
 }
 
-type UploadOpName = "brands.uploadLogo" | "releases.addAsset" | "imports.edd.upload";
+type UploadOpName =
+  | "brands.uploadLogo"
+  | "products.uploadLogo"
+  | "releases.addAsset"
+  | "imports.edd.upload";
 
 export async function upload<N extends UploadOpName>(
   name: N,

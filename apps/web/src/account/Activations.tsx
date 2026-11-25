@@ -113,7 +113,13 @@ export function Activations({
                 disabled={busy}
                 description={labelId}
                 onConfirm={() => onDeactivate(row.id)}
-                onDone={() => onDone(row.id)}
+                onDone={() => {
+                  const rowElement = document.getElementById(labelId)?.closest("li");
+                  if (rowElement?.contains(document.activeElement)) {
+                    heading.current?.focus({ preventScroll: true });
+                  }
+                  onDone(row.id);
+                }}
               />
             );
             const error = errorFor(row.id);

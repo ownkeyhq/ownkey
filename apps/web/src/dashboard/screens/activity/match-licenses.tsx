@@ -13,6 +13,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 
@@ -32,9 +33,7 @@ export function MatchLicenseById({ id, ...action }: { id: string } & LinkAction)
   return license.error ? (
     <LoadFailure error={license.error} retry={() => void license.refetch()} />
   ) : (
-    <p className="py-3 text-muted" role="status">
-      Loading license…
-    </p>
+    <Skeleton label="Loading license…" />
   );
 }
 
@@ -60,9 +59,7 @@ function MatchLicenseRow({
     return failed?.error ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
     ) : (
-      <p className="py-3 text-muted" role="status">
-        Loading license…
-      </p>
+      <Skeleton label="Loading license…" />
     );
   }
 

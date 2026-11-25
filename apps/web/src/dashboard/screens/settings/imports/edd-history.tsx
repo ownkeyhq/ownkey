@@ -4,6 +4,7 @@ import { errorText } from "../../../../shared/errors.ts";
 import { formatDateTime } from "../../../../shared/format.ts";
 import { type Output, op } from "../../../api.ts";
 import { Button, Empty, Section, Status, Table } from "../../../kit/index.ts";
+import { Skeleton } from "../../../kit/skeleton.tsx";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { eddCountsSummary } from "./edd-report.tsx";
 
@@ -66,9 +67,7 @@ export function EddHistory({
         history.error ? (
           <LoadFailure error={history.error} retry={() => void history.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading server jobs…
-          </p>
+          <Skeleton label="Loading server jobs…" />
         )
       ) : jobs.length === 0 ? (
         <Empty

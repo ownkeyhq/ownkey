@@ -38,6 +38,7 @@ type DrawerPanelProps = {
   metadata?: ReactNode;
   identity?: ReactNode;
   badge?: ReactNode;
+  headerStatus?: ReactNode;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -188,6 +189,7 @@ export function DrawerPanel({
   metadata,
   identity,
   badge,
+  headerStatus,
   actions,
   tabs,
   children,
@@ -210,12 +212,21 @@ export function DrawerPanel({
       ) : null}
       <header
         className={cn(
-          "ok-drawer-header grid shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-1 gap-y-2 px-7 max-[760px]:px-4",
+          "ok-drawer-header grid shrink-0 items-start gap-x-1 gap-y-2 px-7 max-[760px]:px-4",
+          headerStatus
+            ? "grid-cols-[minmax(0,1fr)_auto_auto_auto] max-[420px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+            : "grid-cols-[minmax(0,1fr)_auto_auto]",
           nested ? "pt-3" : "pt-6 max-[760px]:pt-5",
+          !tabs && "pb-4",
         )}
       >
         {!hidden ? (
-          <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-3 pr-2">
+          <div
+            className={cn(
+              "col-start-1 row-start-1 flex min-w-0 items-start gap-3 pr-2",
+              headerStatus && "max-[420px]:row-span-2",
+            )}
+          >
             {identity}
             <div className="min-w-0">
               <SheetTitle className="min-w-0 pt-0.5 text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
@@ -233,16 +244,26 @@ export function DrawerPanel({
             </div>
           </div>
         ) : null}
+        {headerStatus ? (
+          <div className="ok-drawer-status col-start-2 row-start-1 mr-1.5 pt-1.5 max-[420px]:col-span-2 max-[420px]:row-start-2 max-[420px]:mr-0 max-[420px]:justify-self-end max-[420px]:pt-0">
+            {headerStatus}
+          </div>
+        ) : null}
         {actions}
-        <div className="col-start-3 row-start-1">
+        <div
+          className={cn(
+            "row-start-1",
+            headerStatus ? "col-start-4 max-[420px]:col-start-3" : "col-start-3",
+          )}
+        >
           <CloseButton onClick={close} disabled={blocked} />
         </div>
       </header>
       {tabs ? <div className="shrink-0 px-7 max-[760px]:px-4">{tabs}</div> : null}
       <div
         className={cn(
-          "ok-drawer-body min-h-0 flex-1 overflow-auto px-7 pb-10 max-[760px]:px-4",
-          tabs ? "pt-6" : "pt-5",
+          "ok-drawer-body ok-drawer-scroll min-h-0 flex-1 px-7 pb-10 max-[760px]:px-4",
+          tabs ? "pt-6" : "pt-1",
         )}
       >
         {children}
@@ -270,6 +291,27 @@ export function DrawerSection({
       {children}
     </section>
   );
+}
+
+export function scrollDrawerSection(sections: HTMLElement | null, id?: string) {
+  const body = sections?.closest<HTMLElement>(".ok-drawer-body");
+  if (!sections || !body) return;
+  if (!id) {
+    body.scrollTop = 0;
+    return;
+  }
+
+  const anchor = sections.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+  if (!anchor) return;
+  const top = body.getBoundingClientRect().top;
+  const position = (element: Element) => element.getBoundingClientRect().top - top + body.scrollTop;
+  const desired = position(anchor);
+  const maxTop = body.scrollHeight - body.clientHeight;
+  const start = Array.from(sections.children).findLast((section) => {
+    const sectionTop = position(section);
+    return sectionTop <= Math.min(desired, maxTop) && desired - sectionTop < body.clientHeight - 40;
+  });
+  body.scrollTop = desired <= maxTop || !start ? desired : position(start);
 }
 
 function DrawerBack({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
@@ -316,7 +358,7 @@ export function DrawerForm({
         <CloseButton onClick={back} disabled={busy} />
       </header>
       {lead ? <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{lead}</div> : null}
-      <div className="grid min-h-0 flex-1 content-start gap-5 overflow-auto px-7 py-6 max-[760px]:px-4">
+      <div className="ok-drawer-scroll grid min-h-0 flex-1 content-start gap-5 px-7 py-6 max-[760px]:px-4">
         {children}
       </div>
       {footer ? <Footer>{footer}</Footer> : null}
