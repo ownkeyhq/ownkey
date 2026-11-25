@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useId } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import { type Output, op } from "../../api.ts";
@@ -8,19 +9,19 @@ import {
   Button,
   Empty,
   Page,
-  ProviderLabel,
   providerFilterOption,
   Select,
-  Status,
   Table,
   Truncate,
 } from "../../kit/index.ts";
+import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, shiftDays } from "./filters.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
+import { PaymentAmount, paymentStatus } from "./refund-list.tsx";
 
 type Payment = Output<"payments.get">;
 const pageSize = 50;
@@ -194,16 +195,6 @@ export function Payments() {
   );
 }
 
-function RefundState({ payment }: { payment: Payment }) {
-  if (payment.refunds.length === 0) return null;
-  if (payment.refunds.some(({ kind }) => kind === "chargeback"))
-    return <Status tone="danger">Chargeback</Status>;
-  const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
-  return (
-    <Status tone="muted">{refunded >= payment.amount ? "Refunded" : "Partly refunded"}</Status>
-  );
-}
-
 function PaymentsTable({
   payments,
   onOpen,
@@ -213,6 +204,7 @@ function PaymentsTable({
 }) {
   return (
     <Table
+      quiet
       chevron
       head={[
         { key: "customer", label: "Customer", wide: true },
@@ -227,6 +219,7 @@ function PaymentsTable({
       ]}
       rows={payments.map((payment) => ({
         key: payment.id,
+        title: paymentStatus(payment).label,
         onOpen: () => onOpen(payment.id),
         related: payment.refunds.map((refund) => ({
           key: refund.id,
@@ -236,31 +229,31 @@ function PaymentsTable({
             </span>,
             null,
             formatDate(refund.refunded_at),
-            `−${formatMoney(refund.amount, refund.currency, "code")}`,
+            `−${formatMoney(refund.amount, refund.currency)}`,
           ],
         })),
         cells: [
-          <>
-            <Truncate>{payment.customer_name || payment.customer_email || "No customer"}</Truncate>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-muted">
-              {paymentKind[payment.kind]}
-              <span className="max-w-full min-[760px]:hidden">
-                <ProviderLabel provider={payment.provider} />
+          <span key="customer" className="flex items-start gap-2.5">
+            {payment.customer_name || payment.customer_email ? (
+              <Avatar name={payment.customer_name} email={payment.customer_email} size={22} />
+            ) : null}
+            <span className="min-w-0">
+              <Truncate>
+                {payment.customer_name || payment.customer_email || "No customer"}
+              </Truncate>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-fg">
+                <span className="min-[760px]:hidden">
+                  <ProviderIcon provider={payment.provider} />
+                </span>
+                {paymentKind[payment.kind]}
               </span>
             </span>
-          </>,
-          <ProviderLabel key="provider" provider={payment.provider} />,
+          </span>,
+          <ProviderIcon key="provider" provider={payment.provider} />,
           formatDate(payment.paid_at),
-          <>
-            {formatMoney(payment.amount, payment.currency, "code")}
-            {payment.refunds.length ? (
-              <div className="mt-0.5">
-                <RefundState payment={payment} />
-              </div>
-            ) : null}
-          </>,
+          <PaymentAmount key="amount" payment={payment} />,
           ...paymentBreakdown.map(({ key }) =>
-            payment[key] === null ? "—" : formatMoney(payment[key], payment.currency, "code"),
+            payment[key] === null ? "—" : formatMoney(payment[key], payment.currency),
           ),
         ],
       }))}

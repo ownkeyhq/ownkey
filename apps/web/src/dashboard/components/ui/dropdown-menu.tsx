@@ -18,7 +18,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         style={{ outline: "var(--raised-outline, none)", ...style }}
         className={cn(
-          "z-50 grid max-h-(--radix-dropdown-menu-content-available-height) w-max min-w-[232px] max-w-[min(320px,calc(100vw-16px))] overflow-auto rounded-frame bg-frame p-1 shadow-raised-md outline-none",
+          "z-50 grid max-h-(--radix-dropdown-menu-content-available-height) w-max min-w-[232px] max-w-[min(320px,calc(100vw-16px))] gap-px overflow-auto rounded-frame bg-frame p-1 shadow-raised-md outline-none",
           className,
         )}
         {...props}

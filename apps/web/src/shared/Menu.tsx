@@ -25,14 +25,16 @@ export function Menu(props: Props) {
   const anchor = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
-  const [open, setOpen] = useState<"first" | "last" | null>(null);
+  const [open, setOpen] = useState<"first" | "last" | "panel" | null>(null);
 
   useEffect(() => {
     if (open === null) return;
     const items = Array.from(
       panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [],
     );
-    (items.at(open === "first" ? 0 : -1) ?? panel.current)?.focus({ preventScroll: true });
+    const target =
+      open === "panel" ? panel.current : (items.at(open === "first" ? 0 : -1) ?? panel.current);
+    target?.focus({ preventScroll: true });
     const dismiss = (event: Event) => {
       if (event.target instanceof Node && !anchor.current?.contains(event.target)) setOpen(null);
     };
@@ -69,7 +71,11 @@ export function Menu(props: Props) {
         ? 0
         : event.key === "End"
           ? items.length - 1
-          : (selected + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+          : event.key === "ArrowDown"
+            ? (selected + 1) % items.length
+            : selected <= 0
+              ? items.length - 1
+              : selected - 1;
     items[next]?.focus({ preventScroll: true });
   }
 
@@ -83,7 +89,9 @@ export function Menu(props: Props) {
         aria-haspopup={role}
         aria-expanded={open !== null}
         aria-controls={open === null ? undefined : id}
-        onClick={() => setOpen(open === null ? "first" : null)}
+        onClick={(event) =>
+          setOpen(open === null ? (role === "menu" && event.detail > 0 ? "panel" : "first") : null)
+        }
         onKeyDown={(event) => {
           if (role !== "menu" || open !== null || !["ArrowDown", "ArrowUp"].includes(event.key))
             return;

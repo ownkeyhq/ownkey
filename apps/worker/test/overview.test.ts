@@ -11,16 +11,20 @@ import {
   products,
   providerEvents,
   refunds,
+  sellerUsers,
   subscriptions,
   usageDaily,
+  users,
 } from "@ownkey/core/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
+import { dashboard, signIn } from "./dashboard-keys";
 import { api, callTool, type Seller, seedSeller } from "./helpers";
 
 const now = "2026-12-01T12:00:00.000Z";
+const supportId = "usr_overview_support";
 const db = drizzle(env.DB);
 let seller: Seller;
 let foreign: Seller;
@@ -50,6 +54,10 @@ beforeAll(async () => {
     ["con_foreign", "brd_foreign", "polar", "active", "2026-12-02T12:00:00Z", null],
   ] as const;
   await db.batch([
+    db.insert(users).values({ id: supportId, email: "overview-support@example.test" }),
+    db
+      .insert(sellerUsers)
+      .values({ id: "sus_overview_support", sellerId, userId: supportId, role: "support" }),
     db.insert(brands).values([
       { id: "brd_atlas", sellerId, slug: "atlas", name: "Atlas" },
       { id: "brd_birch", sellerId, slug: "birch", name: "Birch" },
@@ -180,6 +188,10 @@ beforeAll(async () => {
       { id: "usd_foreign_7d", sellerId: foreign.sellerId, date: "2026-11-25", validLicenses: 600 },
       { id: "usd_foreign_12m", sellerId: foreign.sellerId, date: "2025-12-02", validLicenses: 700 },
       { id: "usd_fixture", sellerId, date: "2026-11-25", validLicenses: 4 },
+      { id: "usd_history_last", sellerId, date: "2026-11-29", validLicenses: 12 },
+      { id: "usd_history_after", sellerId, date: "2026-11-30", validLicenses: 13 },
+      { id: "usd_history_before", sellerId, date: "2026-11-24", validLicenses: 9 },
+      { id: "usd_history_zero", sellerId, date: "2026-11-26", validLicenses: 0 },
     ]),
     ...paymentRows.map(([id, product, connectionId, currency, amount, kind, paidAt, importedAt]) =>
       db.insert(payments).values({
@@ -304,6 +316,35 @@ const dates = [
 ];
 const summaryPath = "/v1/overview?period=7d";
 const attentionPath = "/v1/overview/attention";
+
+describe("overview.validLicenseHistory", () => {
+  const path = "/app/ops/overview.validLicenseHistory";
+  const body = { from: "2026-11-25", to: "2026-11-29" };
+
+  it("returns only the support user's seller snapshots within the window and preserves gaps", async () => {
+    const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
+    const response = await dashboard(path, { cookie, body });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      daily: [
+        { date: "2026-11-25", count: 4 },
+        { date: "2026-11-26", count: 0 },
+        { date: "2026-11-29", count: 12 },
+      ],
+    });
+  });
+
+  it("requires a dashboard session and a date range no wider than an overview period", async () => {
+    expect((await dashboard(path, { body })).status).toBe(401);
+    const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
+    expect((await dashboard(path, { cookie, body: { ...body, from: "2025-11-29" } })).status).toBe(
+      400,
+    );
+    const empty = await dashboard(path, { cookie, body: { from: "2026-11-01", to: "2026-11-23" } });
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ daily: [] });
+  });
+});
 
 describe("overview.summary", () => {
   it("keeps currency totals separate and sorts by current revenue (P-O1)", async () => {

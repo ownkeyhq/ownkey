@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
+import { SiteRow } from "../../../shared/SiteRow.tsx";
 import type { Output } from "../../api.ts";
 import {
   Confirm,
   Empty,
+  Facts,
   ShowMore,
   Status,
   Table,
@@ -11,13 +14,14 @@ import {
   Truncate,
   WriteButton,
 } from "../../kit/index.ts";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOpMutation } from "../../query.ts";
 import { ConnectionLabel, type Connections, type Payment } from "../customers/customer-tabs.tsx";
 
 type License = Output<"licenses.get">;
 type Site = License["activations"][number];
 
-export function SitesTable({
+export function SitesList({
   sites,
   siteExemption,
 }: {
@@ -31,7 +35,7 @@ export function SitesTable({
 
   if (sites.length === 0) {
     return (
-      <Empty title="No sites yet" text="Sites appear here once the key is activated on them." />
+      <p className="text-[13px] text-muted">No sites yet. They appear here after activation.</p>
     );
   }
   return (
@@ -41,48 +45,44 @@ export function SitesTable({
         limit={5}
       >
         {(visible) => (
-          <Table
-            head={[
-              { key: "site", label: "Site", wide: true },
-              { key: "seen", label: "Last seen", className: "max-[480px]:hidden tabular-nums" },
-              {
-                key: "action",
-                label: <span className="sr-only">Actions</span>,
-                className: "text-right",
-              },
-            ]}
-            rows={visible.map((site) => ({
-              key: site.id,
-              cells: [
-                <>
+          <ul className="divide-y divide-border">
+            {visible.map((site) => (
+              <SiteRow
+                key={site.id}
+                className="ok-site-row py-2"
+                site={site.site_url}
+                label={
                   <Truncate title={site.site_url}>
                     {site.site_url.replace(/^https?:\/\//, "")}
                   </Truncate>
-                  {siteExemption && site.kind !== "production" ? (
-                    <span className="block text-[13px] text-muted">
-                      {site.kind === "staging" ? "Staging" : "Local"}, does not count
+                }
+                detail={
+                  <>
+                    <RelativeDate
+                      value={site.first_seen_at}
+                      prefix="Activated"
+                      lastSeen={site.last_seen_at}
+                    />
+                    {siteExemption && site.kind !== "production"
+                      ? ` · ${site.kind === "staging" ? "Staging" : "Local"}, does not count`
+                      : null}
+                  </>
+                }
+                trailing={
+                  site.deactivated_at === null ? (
+                    <WriteButton size="sm" onClick={() => setSelected(site)}>
+                      Deactivate
+                    </WriteButton>
+                  ) : (
+                    <span className="text-[13px] text-muted">
+                      <Status tone="muted">Deactivated</Status>
+                      <span className="block">{formatDate(site.deactivated_at)}</span>
                     </span>
-                  ) : null}
-                  <span className="hidden text-[13px] text-muted max-[480px]:block">
-                    Last seen {formatDate(site.last_seen_at)}
-                  </span>
-                </>,
-                <span key="seen" className="text-muted">
-                  {formatDate(site.last_seen_at)}
-                </span>,
-                site.deactivated_at === null ? (
-                  <WriteButton key="deactivate" size="sm" onClick={() => setSelected(site)}>
-                    Deactivate
-                  </WriteButton>
-                ) : (
-                  <span key="deactivated" className="text-[13px] text-muted">
-                    <Status tone="muted">Deactivated</Status>
-                    <span className="block">{formatDate(site.deactivated_at)}</span>
-                  </span>
-                ),
-              ],
-            }))}
-          />
+                  )
+                }
+              />
+            ))}
+          </ul>
         )}
       </ShowMore>
       {selected ? (
@@ -90,8 +90,11 @@ export function SitesTable({
           title="Deactivate this site?"
           text={
             <p>
-              <strong>{selected.site_url.replace(/^https?:\/\//, "")}</strong>. It stops getting
-              updates until the key is activated there again.
+              <strong className="inline-flex max-w-full items-center gap-2 align-middle">
+                <SiteFavicon site={selected.site_url} />
+                {selected.site_url.replace(/^https?:\/\//, "")}
+              </strong>
+              . It stops getting updates until the key is activated there again.
             </p>
           }
           confirm="Deactivate site"
@@ -155,7 +158,7 @@ export function PeriodsTable({
               <>
                 <ConnectionLabel connection={connections.get(payment.connection_id)} />
                 <span className="block text-[13px] text-muted">
-                  {formatMoney(payment.amount, payment.currency, "code")}
+                  {formatMoney(payment.amount, payment.currency)}
                 </span>
               </>
             ) : (
@@ -179,7 +182,7 @@ const subscriptionStates: Record<
   paused: { tone: "warn", label: "Paused" },
 };
 
-export function SubscriptionsTable({
+export function SubscriptionsList({
   subscriptions,
   connections,
 }: {
@@ -188,37 +191,42 @@ export function SubscriptionsTable({
 }) {
   if (subscriptions.length === 0) return <Empty title="No subscriptions" />;
   return (
-    <Table
-      head={[
-        { key: "provider", label: "Provider", wide: true },
-        { key: "status", label: "Status" },
-        { key: "amount", label: "Amount", className: "text-right tabular-nums" },
-        { key: "end", label: "Period ends", className: "text-right tabular-nums" },
-      ]}
-      rows={subscriptions.map((subscription) => {
+    <ul className="divide-y divide-border">
+      {subscriptions.map((subscription) => {
         const state = subscriptionStates[subscription.status];
-        return {
-          key: subscription.id,
-          cells: [
-            <>
-              <ConnectionLabel connection={connections.get(subscription.connection_id)} />
-              {subscription.payment_method === "paypal" ? (
-                <span className="block text-[13px] text-muted">PayPal</span>
-              ) : null}
-            </>,
-            <>
+        return (
+          <li key={subscription.id} className="grid gap-2 py-3 first:pt-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                <ConnectionLabel connection={connections.get(subscription.connection_id)} />
+                {subscription.payment_method === "paypal" ? (
+                  <span className="text-[13px] text-muted">PayPal</span>
+                ) : null}
+              </div>
               <Status tone={state.tone}>{state.label}</Status>
-              {subscription.cancel_at_period_end ? (
-                <span className="block text-[13px] text-muted">Cancels at period end</span>
-              ) : null}
-            </>,
-            subscription.amount === null || subscription.currency === null
-              ? "—"
-              : formatMoney(subscription.amount, subscription.currency),
-            subscription.current_period_end ? formatDate(subscription.current_period_end) : "—",
-          ],
-        };
+            </div>
+            {subscription.cancel_at_period_end ? (
+              <p className="text-[13px] text-muted">Cancels at period end</p>
+            ) : null}
+            <Facts
+              items={[
+                [
+                  "Amount",
+                  subscription.amount === null || subscription.currency === null
+                    ? "—"
+                    : formatMoney(subscription.amount, subscription.currency),
+                ],
+                [
+                  "Period ends",
+                  subscription.current_period_end
+                    ? formatDate(subscription.current_period_end)
+                    : "—",
+                ],
+              ]}
+            />
+          </li>
+        );
       })}
-    />
+    </ul>
   );
 }

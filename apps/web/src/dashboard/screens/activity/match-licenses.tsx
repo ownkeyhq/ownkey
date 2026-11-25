@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
@@ -77,14 +78,17 @@ function MatchLicenseRow({
   return (
     <>
       <div className="flex flex-col items-start gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="min-w-0 max-w-full">
-          <p className="truncate text-fg" title={target.title}>
-            {target.title}
-          </p>
-          <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
-            <Mono>{target.maskedKey}</Mono> · {target.customer} ·{" "}
-            {license.paid_until ? `Paid until ${formatDate(license.paid_until)}` : "Lifetime"}
-          </p>
+        <div className="flex min-w-0 max-w-full items-start gap-2.5">
+          <Avatar name={customer.name} email={customer.email} size={28} />
+          <div className="min-w-0">
+            <p className="truncate text-fg" title={target.title}>
+              {target.title}
+            </p>
+            <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+              <Mono>{target.maskedKey}</Mono> · {target.customer} ·{" "}
+              {license.paid_until ? `Paid until ${formatDate(license.paid_until)}` : "Lifetime"}
+            </p>
+          </div>
         </div>
         {onLink ? (
           <WriteButton disabled={linking} onClick={() => onLink(target)}>

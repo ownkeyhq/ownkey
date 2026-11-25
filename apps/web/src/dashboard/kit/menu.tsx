@@ -22,9 +22,11 @@ export type MenuItem = {
 export function Menu({
   items,
   label = "More actions",
+  inline = false,
 }: {
   items: readonly MenuItem[];
   label?: string;
+  inline?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const picked = useRef<(() => void) | undefined>(undefined);
@@ -32,7 +34,12 @@ export function Menu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} aria-label={label} className="w-9 px-0">
+        <Button
+          ref={trigger}
+          aria-label={label}
+          variant={inline ? "ghost" : "secondary"}
+          className={inline ? "h-8 w-8 px-0 text-muted" : "w-9 px-0"}
+        >
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

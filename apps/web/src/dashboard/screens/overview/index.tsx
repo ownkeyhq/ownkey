@@ -9,7 +9,7 @@ import { distinguishConnections, useActivityConnections } from "../activity/conn
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
-import { OverviewChart } from "./chart.tsx";
+import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
@@ -19,6 +19,7 @@ export function Overview() {
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
+  const chartColor = useChartColor(selected?.colors?.primary);
 
   const connections = useOp("connections.list", {});
   const activityConnections = useActivityConnections();
@@ -43,7 +44,6 @@ export function Overview() {
   const items = attention.data
     ? attentionItems(attention.data, labeledConnections, selected?.id)
     : undefined;
-  const notice = items ? attentionNotice(items.length) : undefined;
 
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
   if (eddSources.data?.sources.length) connected.add("edd");
@@ -53,7 +53,7 @@ export function Overview() {
   return (
     <Page
       title={setup ? `Set up ${seller}` : (selected?.name ?? seller)}
-      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : notice}
+      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : undefined}
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -98,12 +98,13 @@ export function Overview() {
                 summary={summary.data}
                 hasBrand={brand !== undefined}
                 hasProvider={provider !== undefined}
+                color={chartColor}
               />
               <OverviewChart
                 summary={summary.data}
                 mode={chart ?? "revenue"}
                 currency={currency}
-                primary={selected?.colors?.primary}
+                color={chartColor}
                 onMode={(mode) =>
                   void navigate({
                     search: (previous) => ({
@@ -134,12 +135,6 @@ export function Overview() {
       )}
     </Page>
   );
-}
-
-function attentionNotice(total: number) {
-  if (total === 0) return "Nothing needs your attention.";
-  if (total === 1) return "1 thing needs your attention.";
-  return `${total.toLocaleString("en")} things need your attention.`;
 }
 
 function TopProducts({ products }: { products: Output<"overview.summary">["top_products"] }) {

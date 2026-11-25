@@ -1,0 +1,39 @@
+.site-row-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+}
+
+.site-row-text {
+  overflow-wrap: anywhere;
+}
+
+.site-row-detail {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.site-row-trailing {
+  align-self: center;
+  text-align: end;
+}
+
+@media (max-width: 380px) {
+  .site-row-body {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .site-row-trailing {
+    grid-column: 2;
+    text-align: start;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (width > 640px) and (not (any-pointer: coarse)) {
+  .site-row:not(:hover, :focus-within)
+    .site-row-trailing
+    > button:is(:not([data-state]), [data-state="idle"]) {
+    opacity: 0;
+  }
+}

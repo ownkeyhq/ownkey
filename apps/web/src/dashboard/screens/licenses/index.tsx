@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
@@ -178,6 +179,7 @@ function LicensesTable({
 }) {
   return (
     <Table
+      quiet
       chevron
       head={[
         {
@@ -187,19 +189,36 @@ function LicensesTable({
           className: "max-[760px]:w-full max-[760px]:max-w-0",
         },
         { key: "key", label: "Key", className: "max-[760px]:hidden" },
-        { key: "paid-until", label: "Paid until", className: "tabular-nums text-muted" },
-        { key: "status", label: <span className="sr-only">Status</span>, className: "w-[1%]" },
+        {
+          key: "paid-until",
+          label: "Paid until",
+          className: "tabular-nums text-muted max-[480px]:hidden",
+        },
+        {
+          key: "status",
+          label: <span className="sr-only">Status</span>,
+          className: "w-[1%] max-[480px]:hidden",
+        },
       ]}
       rows={licenses.map((license) => ({
         key: license.id,
         onOpen: () => onOpen(license.id),
         cells: [
-          <>
-            <Truncate>{license.customer_name || license.customer_email}</Truncate>
-            <span className="mt-0.5 block text-[13px] font-normal text-muted">
-              <Truncate>{`${license.product_name} · ${license.plan_name}`}</Truncate>
+          <span key="customer" className="flex items-start gap-2.5">
+            <Avatar name={license.customer_name} email={license.customer_email} size={22} />
+            <span className="min-w-0">
+              <Truncate>{license.customer_name || license.customer_email}</Truncate>
+              <span className="mt-0.5 block text-[13px] font-normal text-muted">
+                <Truncate>{`${license.product_name} · ${license.plan_name}`}</Truncate>
+              </span>
+              <span className="mt-1 hidden flex-wrap items-center gap-1.5 text-[13px] font-normal text-muted max-[480px]:flex">
+                {license.paid_until === null
+                  ? "Lifetime"
+                  : `Paid until ${formatDate(license.paid_until)}`}
+                <LicenseStatus state={license.state} />
+              </span>
             </span>
-          </>,
+          </span>,
           <Mono key="key">{formatMaskedKey(license.key)}</Mono>,
           license.paid_until === null ? "Lifetime" : formatDate(license.paid_until),
           <LicenseStatus key="status" state={license.state} />,

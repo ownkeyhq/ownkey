@@ -1,4 +1,4 @@
-import { getSubdomain } from "tldts";
+import { getSubdomain, parse } from "tldts";
 
 export type SiteKind = "production" | "staging" | "local";
 
@@ -116,6 +116,14 @@ function kindOfHost(host: string): SiteKind {
 export function siteKind(siteUrl: string): SiteKind {
   const host = siteHost(siteUrl);
   return host === null ? "production" : kindOfHost(host);
+}
+
+export function faviconDomain(host: string): string | null {
+  if (host.length > 253 || !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d-]{2,63}$/.test(host)) {
+    return null;
+  }
+  const { isIcann, domain } = parse(host);
+  return isIcann && domain !== null && siteKind(host) === "production" ? host : null;
 }
 
 export function normalizeSiteUrl(input: string): string {

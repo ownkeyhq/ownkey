@@ -100,37 +100,44 @@ export function Connections() {
       {!named || !allBrands ? (
         loading
       ) : groups?.length ? (
-        <div className="[&>.ok-section:first-child]:mt-0 [&_h2]:min-w-0 [&_h2]:wrap-anywhere">
-          {groups.map(({ brand, connections }) => (
-            <Section key={brand.id} title={<BrandLabel brand={brand} />}>
-              <Table
-                chevron
-                head={[
-                  { key: "connection", label: "Connection", wide: true, className: "w-full" },
-                  {
-                    key: "checkout",
-                    label: <span className="sr-only">Checkout</span>,
-                    className: "max-[760px]:hidden",
-                  },
-                  { key: "status", label: "Status" },
-                ]}
-                rows={connections.map((connection) => ({
-                  key: connection.id,
-                  onOpen: () => open(connection.id),
-                  cells: [
-                    <ConnectionName key="name" connection={connection} />,
-                    brand.checkout_connection_id === connection.id ? (
-                      <span key="checkout" className="text-muted">
-                        Checkout
-                      </span>
-                    ) : null,
-                    <ConnectionStatus key="status" connection={connection} />,
-                  ],
-                }))}
-              />
-            </Section>
-          ))}
-        </div>
+        <Table
+          quiet
+          chevron
+          head={[
+            { key: "connection", label: "Connection", wide: true, className: "w-full" },
+            {
+              key: "checkout",
+              label: <span className="sr-only">Checkout</span>,
+              className: "max-[760px]:hidden",
+            },
+            { key: "status", label: "Status", className: "max-[760px]:hidden" },
+          ]}
+          groups={groups.map(({ brand, connections }) => ({
+            key: brand.id,
+            label: <BrandLabel brand={brand} />,
+            rows: connections.map((connection) => ({
+              key: connection.id,
+              onOpen: () => open(connection.id),
+              cells: [
+                <span key="name" className="block min-w-0">
+                  <ConnectionName connection={connection} />
+                  <span className="mt-1 hidden flex-wrap items-center gap-1 whitespace-normal max-[760px]:flex">
+                    {brand.checkout_connection_id === connection.id ? (
+                      <span className="text-[13px] text-muted">Checkout</span>
+                    ) : null}
+                    <ConnectionStatus connection={connection} />
+                  </span>
+                </span>,
+                brand.checkout_connection_id === connection.id ? (
+                  <span key="checkout" className="text-[13px] text-muted">
+                    Checkout
+                  </span>
+                ) : null,
+                <ConnectionStatus key="status" connection={connection} />,
+              ],
+            })),
+          }))}
+        />
       ) : defaultBrand ? (
         <Empty
           title="No connections yet"

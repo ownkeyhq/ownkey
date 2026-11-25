@@ -1,3 +1,4 @@
+import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { useBusyAction } from "./use-busy-action.ts";
@@ -6,10 +7,12 @@ export function CopyButton({
   value,
   label = "Copy",
   size = "sm",
+  icon = false,
 }: {
   value: string | (() => Promise<string>);
   label?: string;
   size?: "sm" | "md";
+  icon?: boolean;
 }) {
   const { busy, error, run } = useBusyAction();
   const [copies, setCopies] = useState(0);
@@ -46,14 +49,26 @@ export function CopyButton({
         type="button"
         size={size}
         onClick={copy}
+        aria-label={icon ? label : undefined}
+        variant={icon ? "ghost" : "secondary"}
         disabled={busy}
         aria-busy={busy || undefined}
-        className="aria-busy:cursor-progress aria-busy:opacity-100"
+        className={
+          icon ? "size-8 px-0 text-muted" : "aria-busy:cursor-progress aria-busy:opacity-100"
+        }
       >
-        <span className="grid text-center [&>span]:col-start-1 [&>span]:row-start-1 [&>[aria-hidden=true]]:invisible">
-          <span aria-hidden={copied}>{label}</span>
-          <span aria-hidden={!copied}>Copied</span>
-        </span>
+        {icon ? (
+          copied ? (
+            <Check size={16} aria-hidden="true" />
+          ) : (
+            <Copy size={16} aria-hidden="true" />
+          )
+        ) : (
+          <span className="grid text-center [&>span]:col-start-1 [&>span]:row-start-1 [&>[aria-hidden=true]]:invisible">
+            <span aria-hidden={copied}>{label}</span>
+            <span aria-hidden={!copied}>Copied</span>
+          </span>
+        )}
       </Button>
       <span className="sr-only" aria-live="polite">
         {copied ? "Copied" : ""}

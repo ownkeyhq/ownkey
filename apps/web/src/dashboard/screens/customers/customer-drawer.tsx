@@ -1,82 +1,203 @@
-import { useContext, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import type { Output } from "../../api.ts";
+import { Country } from "../../kit/country.tsx";
+import { DrawerSection } from "../../kit/drawer.tsx";
 import {
   Drawer,
   DrawerForm,
-  Empty,
   Field,
   Menu,
   RoleContext,
-  Tabs,
   useBusyAction,
   useDrawerView,
   writeItem,
 } from "../../kit/index.ts";
+import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
-import { CustomerLicenseBlock } from "../licenses/license-block.tsx";
+import { LicenseDrawer } from "../licenses/license-drawer.tsx";
 import { useLicenseRecords } from "../licenses/license-records.ts";
+import { PaymentDrawer } from "../payments/payment-drawer.tsx";
 import { ActionForm, nativeSelectClass } from "./action-form.tsx";
-import { Emails, Payments, Profile } from "./customer-tabs.tsx";
+import {
+  type Connections,
+  CustomerDetails,
+  CustomerLicenses,
+  Emails,
+  Payments,
+} from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
 type Customer = Output<"customers.get">;
-const tabs = [
-  { value: "profile", label: "Profile" },
-  { value: "licenses", label: "Licenses" },
-  { value: "payments", label: "Payments" },
-  { value: "emails", label: "Emails" },
-] as const;
-type Tab = (typeof tabs)[number]["value"];
+type Tab = "profile" | "licenses" | "payments" | "emails";
 
 export function CustomerDrawer({
   id,
   tab,
-  onTab,
+  licenseId,
+  paymentId,
+  onPickLicense,
+  onPickPayment,
   onClose,
+  onBack = onClose,
 }: {
   id: string;
-  tab: Tab | undefined;
-  onTab: (tab: Tab) => void;
+  tab?: Tab | undefined;
+  onTab?: (tab: Tab) => void;
+  licenseId?: string | undefined;
+  paymentId?: string | undefined;
+  onPickLicense?: (id: string) => void;
+  onPickPayment?: (id: string) => void;
+  onBack?: () => void;
   onClose: () => void;
 }) {
+  const navigate = useNavigate({ from: "/customers" });
   const customer = useOp("customers.get", { customer: id });
   const licenses = useOp("licenses.listByCustomer", { customer: id });
   const data = customer.data;
-  const error = customer.error ?? licenses.error;
-  const nextTab =
-    tab ?? (licenses.data ? (licenses.data.licenses.length ? "licenses" : "profile") : undefined);
+  const records = useLicenseRecords(id, {
+    enabled: !!data,
+    showLicenses: Boolean(licenses.data?.licenses.length),
+  });
+  const detail = licenseId
+    ? {
+        id: licenseId,
+        content: <LicenseDrawer key={licenseId} id={licenseId} customerId={id} />,
+        onBack,
+      }
+    : paymentId
+      ? {
+          id: paymentId,
+          content: <PaymentDrawer key={paymentId} id={paymentId} customerId={id} />,
+          onBack,
+        }
+      : undefined;
+  const detailOpen = detail !== undefined;
+  const section = useRef<HTMLDivElement>(null);
+  const positioned = useRef<Tab | undefined>(undefined);
+  const ready = Boolean(licenses.data && (!records.pending || records.failed));
+
+  useLayoutEffect(() => {
+    if (positioned.current === tab || detailOpen || !ready) return;
+    positioned.current = tab;
+    const target =
+      !tab || tab === "profile"
+        ? section.current
+        : section.current?.querySelector<HTMLElement>(`#customer-${tab}`);
+    target?.scrollIntoView({ block: "start" });
+  }, [tab, detailOpen, ready]);
 
   return (
     <Drawer
       title={data?.name || data?.email || "Customer"}
-      actions={data ? <CustomerActions customer={data} /> : null}
-      tabs={
-        data && nextTab ? (
-          <Tabs tabs={tabs} current={nextTab} onChange={onTab} label="Customer sections" />
+      identity={
+        data ? (
+          <span className="ok-customer-avatar flex shrink-0 items-center" aria-hidden="true">
+            <Avatar name={data.name} email={data.email} size={28} />
+            <Country code={data.country} compact />
+          </span>
         ) : null
       }
+      metadata={
+        data ? <CustomerMetadata customer={data} connections={records.connectionNames} /> : null
+      }
+      actions={data ? <CustomerActions customer={data} /> : null}
+      detail={detail}
       onClose={onClose}
     >
-      {!data || !licenses.data ? (
-        error ? (
-          <LoadFailure
-            error={error}
-            retry={() => {
-              if (customer.error) void customer.refetch();
-              if (licenses.error) void licenses.refetch();
-            }}
-          />
+      {!data ? (
+        customer.error ? (
+          <LoadFailure error={customer.error} retry={() => void customer.refetch()} />
         ) : (
           <p role="status" className="text-muted">
             Loading customer…
           </p>
         )
-      ) : nextTab === "emails" ? (
-        <Emails customer={id} />
       ) : (
-        <CustomerRecords customer={data} licenses={licenses.data.licenses} tab={nextTab} />
+        <div ref={section}>
+          <DrawerSection id="customer-licenses" title="Licenses">
+            {licenses.error && !licenses.data ? (
+              <LoadFailure error={licenses.error} retry={() => void licenses.refetch()} />
+            ) : licenses.data?.licenses.length === 0 ? (
+              <p className="text-muted">No licenses</p>
+            ) : records.failed?.error ? (
+              <LoadFailure
+                error={records.failed.error}
+                retry={() => void records.failed?.refetch()}
+              />
+            ) : licenses.data && !records.pending ? (
+              <CustomerLicenses
+                licenses={licenses.data.licenses}
+                catalog={records.catalog}
+                onPick={
+                  onPickLicense ?? ((id) => void navigate({ to: "/licenses", search: { id } }))
+                }
+              />
+            ) : (
+              <p role="status" className="text-muted">
+                Loading licenses…
+              </p>
+            )}
+          </DrawerSection>
+          <DrawerSection id="customer-payments" title="Payments">
+            {records.failed?.error ? (
+              <LoadFailure
+                error={records.failed.error}
+                retry={() => void records.failed?.refetch()}
+              />
+            ) : !records.pending ? (
+              <Payments
+                payments={records.transactions}
+                connections={records.connectionNames}
+                onPick={
+                  onPickPayment ?? ((id) => void navigate({ to: "/payments", search: { id } }))
+                }
+              />
+            ) : (
+              <p role="status" className="text-muted">
+                Loading payments…
+              </p>
+            )}
+          </DrawerSection>
+          <DrawerSection id="customer-emails" title="Emails">
+            <Emails customer={id} />
+          </DrawerSection>
+          <DrawerSection>
+            <CustomerDetails
+              customer={data}
+              payments={records.transactions}
+              connections={records.connectionNames}
+            />
+          </DrawerSection>
+        </div>
       )}
     </Drawer>
+  );
+}
+
+function CustomerMetadata({
+  customer,
+  connections,
+}: {
+  customer: Customer;
+  connections: Connections;
+}) {
+  const providers = new Set(
+    customer.accounts
+      .map(({ connection_id }) => connections.get(connection_id)?.provider)
+      .filter((provider) => provider !== undefined),
+  );
+  return (
+    <>
+      {customer.name ? <p className="wrap-anywhere">{customer.email}</p> : null}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 [&_img]:hidden">
+        <Country code={customer.country} />
+        {Array.from(providers, (provider) => (
+          <ProviderIcon key={provider} provider={provider} />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -95,7 +216,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
   }
 
   return (
-    <div className="grid justify-items-end gap-1">
+    <>
       <Menu
         label="Customer actions"
         items={[
@@ -124,16 +245,16 @@ function CustomerActions({ customer }: { customer: Customer }) {
         ]}
       />
       {copy.error ? (
-        <p className="ok-error max-w-52 text-right wrap-anywhere" role="alert">
+        <p className="ok-drawer-feedback ok-error wrap-anywhere" role="alert">
           {copy.error}
         </p>
       ) : null}
       {notice ? (
-        <p className="text-[13px] text-muted" role="status">
+        <p className="ok-drawer-feedback text-[13px] text-muted" role="status">
           {notice}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -189,50 +310,4 @@ function SignInForm({ customer, onSent }: { customer: Customer; onSent: () => vo
       )}
     </ActionForm>
   );
-}
-
-function CustomerRecords({
-  customer,
-  licenses,
-  tab,
-}: {
-  customer: Customer;
-  licenses: Output<"licenses.listByCustomer">["licenses"];
-  tab: Exclude<Tab, "emails"> | undefined;
-}) {
-  const showLicenses = tab === "licenses" && licenses.length > 0;
-  const { transactions, connectionNames, byPayment, catalog, failed, pending } = useLicenseRecords(
-    customer.id,
-    { showLicenses },
-  );
-  if (tab === "licenses" && licenses.length === 0) return <Empty title="No licenses" />;
-
-  if (failed?.error)
-    return <LoadFailure error={failed.error} retry={() => void failed.refetch()} />;
-  if (pending) {
-    return (
-      <p role="status" className="text-muted">
-        Loading {tab ?? "profile"}…
-      </p>
-    );
-  }
-
-  if (tab === "payments") {
-    return <Payments payments={transactions} connections={connectionNames} licenses={licenses} />;
-  }
-  if (tab !== "licenses") {
-    return <Profile customer={customer} payments={transactions} connections={connectionNames} />;
-  }
-
-  return licenses
-    .toReversed()
-    .map((license) => (
-      <CustomerLicenseBlock
-        key={license.id}
-        id={license.id}
-        {...catalog(license)}
-        connections={connectionNames}
-        payments={byPayment}
-      />
-    ));
 }

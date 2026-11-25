@@ -325,9 +325,19 @@ it("delivers both notices through the shared outbox with a price, masked key and
     await deliver({ emailId: row.id }, 2);
   }
   expect(send).toHaveBeenCalledTimes(2);
-  for (const [fixture, subject, fact] of [
-    [reminder, "Renew your license", "Updates until: Jan 1, 2031"],
-    [expired, "Your license expired", "Expired: Dec 1, 2030"],
+  for (const [fixture, subject, date, fact] of [
+    [
+      reminder,
+      "Renew your license",
+      "Your paid period ends on Jan 1, 2031.",
+      "Updates until: Jan 1, 2031",
+    ],
+    [
+      expired,
+      "Your license expired",
+      "Your license ended on Dec 1, 2030.",
+      "Updates until: Dec 1, 2030",
+    ],
   ] as const) {
     const mail = send.mock.calls
       .map(([value]) => value)
@@ -342,9 +352,10 @@ it("delivers both notices through the shared outbox with a price, masked key and
     expect(mail.text).toContain(`Renew for $39.00/year\n${accountUrl}`);
     expect(mail.html).toContain(`href="${accountUrl}"`);
     expect(mail.text).toContain(`Key: •••• ${fixture.key.slice(-4)}`);
+    expect(mail.text).toContain(date);
     expect(mail.text).toContain(fact);
     expect(mail.text).not.toContain(fixture.key);
-    if (fixture === reminder) expect(mail.text).toContain("Lemon Squeezy, closes on Dec 31, 2030");
+    if (fixture === reminder) expect(mail.text).toContain("Lemon Squeezy closes on Dec 31, 2030.");
   }
   expect((await rows(world)).map(({ status }) => status)).toEqual(["sent", "sent"]);
 });

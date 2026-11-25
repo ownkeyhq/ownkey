@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { HoldButton } from "../shared/HoldButton.tsx";
+import { SiteRow } from "../shared/SiteRow.tsx";
 import type { License } from "./api.ts";
 import { activationUsage, siteLabel, usageText } from "./license-state.ts";
 
@@ -45,6 +46,7 @@ export function Activations({
         .map((site) => ({
           id: site.id,
           label: siteLabel(site.site_url),
+          site: site.site_url,
           detail:
             site.kind === "production"
               ? checked(site.last_seen_at)
@@ -53,6 +55,7 @@ export function Activations({
     : license.devices.map((device) => ({
         id: device.id,
         label: device.label,
+        site: null,
         detail: [device.platform, checked(device.last_seen_at)].filter(Boolean).join(" · "),
       }));
   const visible = expanded ? rows : rows.slice(0, 10);
@@ -70,64 +73,89 @@ export function Activations({
 
   return (
     <section className="section-stack">
-      <h2>{isSite ? "Sites" : "Devices"}</h2>
-      {(showUsage || showFree) && (
-        <div className="spread small muted">
-          {showUsage && <span>{usage}</span>}
-          {showFree && <span>{free} staging and local, free</span>}
-        </div>
-      )}
-      {showUsage && !perProduct && limit !== null && (
-        <meter
-          className="usage-meter"
-          min={0}
-          max={Math.max(1, limit)}
-          value={used}
-          data-full={used >= limit}
-          aria-label={usage}
-        />
-      )}
-      <ul className="list-card">
-        {visible.map((row) => (
-          <li className="list-row" key={row.id}>
-            <div className="spread activation-row">
-              <div>
-                <p id={`label-${row.id}`}>{row.label}</p>
-                <p className="small muted">{row.detail}</p>
-              </div>
+      <div className="spread activation-heading">
+        <h2>{isSite ? "Sites" : "Devices"}</h2>
+        {(showUsage || showFree) && (
+          <div className="row small muted activation-usage">
+            {showUsage && <span>{usage}</span>}
+            {showFree && <span>{free} staging and local, free</span>}
+            {showUsage && !perProduct && limit !== null && (
+              <meter
+                className="usage-meter"
+                min={0}
+                max={Math.max(1, limit)}
+                value={used}
+                data-full={used >= limit}
+                aria-label={usage}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <p className="small muted">
+          No {noun}s yet.
+          {license.product.activate_html && ` A ${noun} appears here after you activate the key.`}
+        </p>
+      ) : (
+        <ul className="list-card activation-list">
+          {visible.map((row) => {
+            const labelId = `label-${row.id}`;
+            const action = (
               <HoldButton
+                key={row.id}
                 disabled={busy}
-                description={`label-${row.id}`}
+                description={labelId}
                 onConfirm={() => onDeactivate(row.id)}
                 onDone={() => onDone(row.id)}
               />
-            </div>
-            {errorFor(row.id) && (
+            );
+            const error = errorFor(row.id);
+            const message = error && (
               <p className="error small activation-message" role="alert">
-                {errorFor(row.id)}
+                {error}
               </p>
-            )}
-          </li>
-        ))}
-        {rows.length === 0 && (
-          <li className="list-row small muted">
-            No {noun}s yet.
-            {license.product.activate_html && ` A ${noun} appears here after you activate the key.`}
-          </li>
-        )}
-        {rows.length > 10 && (
-          <li className="list-row">
-            <button
-              type="button"
-              className="btn-link show-all"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? "Show fewer" : `Show all ${rows.length}`}
-            </button>
-          </li>
-        )}
-      </ul>
+            );
+
+            return row.site !== null ? (
+              <SiteRow
+                key={row.id}
+                className="list-row"
+                site={row.site}
+                label={row.label}
+                labelId={labelId}
+                detail={row.detail}
+                trailing={action}
+              >
+                {message}
+              </SiteRow>
+            ) : (
+              <li className="list-row" key={row.id}>
+                <div className="spread activation-row">
+                  <div>
+                    <p id={labelId}>{row.label}</p>
+                    <p className="small muted">{row.detail}</p>
+                  </div>
+                  {action}
+                </div>
+                {message}
+              </li>
+            );
+          })}
+          {rows.length > 10 && (
+            <li className="list-row">
+              <button
+                type="button"
+                className="btn-link show-all"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? "Show fewer" : `Show all ${rows.length}`}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
     </section>
   );
 }

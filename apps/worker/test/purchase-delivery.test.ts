@@ -330,7 +330,6 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
 
   const { message, link, params, scope } = mailLink();
   const account = `${origin}/account/${world.brand.slug}`;
-  const accountLabel = account.replace("https://", "");
   expect(message).toMatchObject({
     from: { email: brandSender, name: "Ghost Kit" },
     replyTo: "support@ghostkit.example",
@@ -340,7 +339,6 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
       "Ghost Kit",
       "",
       "Ghost Kit Pro is ready.",
-      "Thank you for your purchase. Here is everything you need.",
       "",
       "Download Ghost Kit Pro",
       link.href,
@@ -348,12 +346,11 @@ it("delivers the scoped email once from a signed Polar purchase and serves the e
       "License key",
       license.key,
       "",
-      "Next steps",
-      "1. Download the file with the button above.",
-      `2. Install\n${instructions}`,
-      `3. Activate\n${activation}`,
+      `Install\n${instructions}`,
       "",
-      `The download link works for one hour. After that, sign in to your account at ${accountLabel} with this email.`,
+      `Activate\n${activation}`,
+      "",
+      "The download link works for one hour. After that, sign in to your account with this email to download your files.",
       "",
       "Questions? Reply to this email or write to support@ghostkit.example.",
       `Sent by Ghost Kit to ${buyer} because you bought Ghost Kit Pro.`,
@@ -526,7 +523,9 @@ it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocat
   expect((await consumeEmails([mail])).retryMessages).toHaveLength(1);
   const unavailable = mailLink(0);
   expect(unavailable.scope).not.toContain("~");
-  expect(unavailable.message.text).toContain("Open the purchase page with the button above.");
+  expect(unavailable.message.text).toContain(
+    "Sign in to your account with this email to view your purchase.",
+  );
   expect(unavailable.message.text).not.toContain("The download link works for one hour.");
   expect(unavailable.message.html).not.toContain("The download link works for one hour.");
   expect((await inspect(unavailable.scope)).body.purchase).toMatchObject({

@@ -1,14 +1,6 @@
 import { takeAccountFragment } from "@ownkey/embed";
 import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "lucide-react";
-import {
-  type FormEvent,
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
@@ -284,9 +276,12 @@ export function App({ page }: { page: Page }) {
         </header>
         {logout === "failed" && <SignOutError />}
         {purchase === null || session.kind === "checking" ? (
-          <p className="muted" role="status">
-            {session.kind === "checking" ? "Checking your session…" : "Loading your purchase…"}
-          </p>
+          <AccountLoading
+            embedded={page.embedded}
+            label={
+              session.kind === "checking" ? "Checking your session…" : "Loading your purchase…"
+            }
+          />
         ) : (
           <PurchaseView
             key={JSON.stringify([revision, purchase])}
@@ -355,15 +350,31 @@ export function App({ page }: { page: Page }) {
             </header>
           )}
           {session.kind === "exchanging" || session.kind === "checking" ? (
-            <p className="muted" aria-live="polite">
-              {session.kind === "checking" ? "Checking your session…" : "Signing you in…"}
-            </p>
+            <AccountLoading
+              embedded={page.embedded}
+              label={session.kind === "checking" ? "Checking your session…" : "Signing you in…"}
+            />
           ) : (
             <SignInForm page={page} notice={session.kind === "signedOut" ? session.notice : null} />
           )}
         </>
       )}
     </main>
+  );
+}
+
+function AccountLoading({ embedded, label }: { embedded: boolean; label: string }) {
+  return embedded ? (
+    <div className="account-skeleton" role="status">
+      <span className="visually-hidden">{label}</span>
+      <span aria-hidden="true" />
+      <span aria-hidden="true" />
+      <span aria-hidden="true" />
+    </div>
+  ) : (
+    <p className="muted" role="status">
+      {label}
+    </p>
   );
 }
 
@@ -391,7 +402,6 @@ function SignInForm({
   notice: Notice;
   purchaseReturn?: string;
 }) {
-  const emailId = useId();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "resending" | "resent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -428,40 +438,42 @@ function SignInForm({
   if (state === "sent" || state === "resending" || state === "resent") {
     return (
       <section className="stack sign-in-confirmation" aria-live="polite">
-        <h1>
-          Check your email. <span className="muted">The link is on its way.</span>
-        </h1>
+        <h1>Check your email.</h1>
         <p className="wrap">
           If {email.trim()} has a license, {state === "resent" ? "another" : "a"} sign-in link is on
           its way. It works once, for 15 minutes.
         </p>
-        {error !== null && (
-          <p className="error small" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="row buyer-links">
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={state === "resending"}
-            onClick={() => send(true)}
-          >
-            {state === "resending" ? "Sending…" : "Send again"}
-          </button>
-          <button
-            type="button"
-            className="btn-link"
-            aria-disabled={state === "resending"}
-            onClick={() => {
-              if (sending.current) return;
-              setError(null);
-              setState("idle");
-            }}
-          >
-            Use another email
-          </button>
-        </div>
+        <details className="sign-in-help">
+          <summary>Can’t find the email?</summary>
+          <p className="muted small">Give it a moment to arrive and check your spam folder.</p>
+          {error !== null && (
+            <p className="error small" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="row buyer-links">
+            <button
+              type="button"
+              className="btn"
+              aria-disabled={state === "resending"}
+              onClick={() => send(true)}
+            >
+              {state === "resending" ? "Sending…" : "Send again"}
+            </button>
+            <button
+              type="button"
+              className="btn-link"
+              aria-disabled={state === "resending"}
+              onClick={() => {
+                if (sending.current) return;
+                setError(null);
+                setState("idle");
+              }}
+            >
+              Use another email
+            </button>
+          </div>
+        </details>
       </section>
     );
   }
@@ -470,13 +482,12 @@ function SignInForm({
   const input = (
     <input
       className="input"
-      id={emailId}
       type="email"
       name="email"
       autoComplete="email"
       required
-      aria-label={inline ? "Purchase email" : undefined}
-      placeholder={inline ? "Purchase email" : undefined}
+      aria-label="Purchase email"
+      placeholder="Purchase email"
       disabled={state === "sending"}
       maxLength={254}
       value={email}
@@ -521,14 +532,13 @@ function SignInForm({
         </div>
       ) : (
         <>
-          <div className="field">
-            <label htmlFor={emailId}>Purchase email</label>
-            {input}
-          </div>
+          {input}
           <button type="submit" className="btn btn-primary btn-large" disabled={sendingNow}>
             {sendingNow ? "Sending…" : "Email me a sign-in link"}
           </button>
-          <p className="small muted">No password. The link works once, for 15 minutes.</p>
+          <p className="small muted sign-in-hint">
+            No password. The link works once, for 15 minutes.
+          </p>
         </>
       )}
       {error !== null && (
@@ -649,10 +659,10 @@ function SignedIn({
   const license = single ? licenses[0] : licenses.find((item) => item.id === selected);
   const avatar = customer && (
     <div className="account-popover">
-      <Menu role="dialog" label="Your account" trigger={<Avatar {...customer} />}>
+      <Menu role="dialog" label="Your account" trigger={<Avatar {...customer} size={26} />}>
         <div className="section-stack">
           <div className="account-identity">
-            <Avatar {...customer} />
+            <Avatar {...customer} size={30} />
             <div className="wrap">
               {customer.name && <p>{customer.name}</p>}
               <p className={customer.name ? "small muted" : undefined}>{customer.email}</p>

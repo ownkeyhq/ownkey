@@ -3,7 +3,7 @@
   --fg: #0b0b0c;
   --muted: #6b6b73;
   --border: #e6e6e9;
-  --plate: #f4f4f5;
+  --plate: #fafafa;
   --frame: #ffffff;
   --subtle: #f7f7f8;
   --hover: #f4f4f5;
@@ -24,6 +24,7 @@
   --radius-row: 14px;
   --radius-menu-item: 10px;
   --radius-pill: 999px;
+  --button-weight: 400;
   --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: light dark;
   --ok: #137a3d;

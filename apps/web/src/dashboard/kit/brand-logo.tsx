@@ -61,7 +61,7 @@ function Tile({
 
 export function BrandLabel({ brand }: { brand: BrandIdentity }) {
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 items-start gap-2">
       <BrandLogoTile brand={brand} />
       <span className="min-w-0 wrap-anywhere">{brand.name}</span>
     </span>

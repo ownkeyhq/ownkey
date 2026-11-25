@@ -1,10 +1,17 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, type Key, type PointerEvent, type ReactNode, useState } from "react";
+import {
+  Fragment,
+  type Key,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useState,
+} from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
-type TableCells = { key: Key; cells: readonly ReactNode[] };
+type TableCells = { key: Key; cells: readonly ReactNode[]; title?: string };
 export type TableRow = TableCells & { related?: readonly TableCells[] } & (
     | { onOpen?: never; disclosure?: never }
     | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
@@ -34,10 +41,12 @@ export function Table({
   rows = [],
   groups,
   chevron = false,
+  quiet = false,
   openColumn = head[0]?.key,
 }: {
   head: readonly TableColumn[];
   chevron?: boolean;
+  quiet?: boolean;
   openColumn?: Key;
 } & (
   | { rows: readonly TableRow[]; groups?: never }
@@ -48,16 +57,30 @@ export function Table({
   );
   const grouped = rows.some((row) => row.related?.length);
 
-  function renderRow({ key, cells, onOpen, disclosure, related }: TableRow) {
+  function renderRow({ key, cells, title, onOpen, disclosure, related }: TableRow) {
     const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
+    function openFromTooltip(event: MouseEvent<HTMLTableRowElement>) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-row-tooltip]") &&
+        !event.target.closest("button, a")
+      ) {
+        onOpen?.();
+      }
+    }
+
     return (
       <Fragment key={key}>
-        <tr className={cn("relative", onOpen && "ok-action-row")}>
+        <tr
+          title={title}
+          className={cn("relative", onOpen && "ok-action-row")}
+          onClickCapture={onOpen ? openFromTooltip : undefined}
+        >
           {head.map(({ key, className, wide }, index) => (
             <td
               key={key}
               className={cn(
-                "border-b py-(--row-pad) pr-4 align-middle last:pr-0",
+                "border-b py-(--row-pad) pr-4 align-top last:pr-0",
                 wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
                 className,
               )}
@@ -78,8 +101,11 @@ export function Table({
             </td>
           ))}
           {chevron ? (
-            <td className="ok-row-chevron w-[1%] border-b pl-2 text-muted" aria-hidden="true">
-              {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
+            <td
+              className="ok-row-chevron w-[1%] border-b py-(--row-pad) pl-2 align-top text-muted"
+              aria-hidden="true"
+            >
+              {onOpen ? <Chevron size={14} strokeWidth={1.5} className="mt-[3px]" /> : null}
             </td>
           ) : null}
         </tr>
@@ -97,7 +123,12 @@ export function Table({
 
   return (
     <div className={cn("overflow-x-auto", interactive ? "ok-table-bleed" : "max-w-full")}>
-      <table className="ok-table w-full border-separate border-spacing-0">
+      <table
+        className={cn(
+          "ok-table w-full border-separate border-spacing-0",
+          quiet && "ok-table-quiet",
+        )}
+      >
         <thead>
           <tr>
             {head.map(({ key, label, className }) => (

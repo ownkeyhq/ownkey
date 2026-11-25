@@ -172,7 +172,7 @@ class OwnkeyAccount extends HTMLElement {
     );
     frame.title = "Account";
     frame.allow = "clipboard-write";
-    frame.style.cssText = "display:block;width:100%;height:480px;border:0";
+    frame.style.cssText = "display:block;width:100%;height:480px;min-height:480px;border:0";
     frame.addEventListener("load", () => {
       this.#loaded = true;
       for (const message of this.#outbox.splice(0)) this.#post(message);

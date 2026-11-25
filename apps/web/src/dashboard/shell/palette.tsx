@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Dialog } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import { Avatar } from "../../shared/Avatar.tsx";
 import { errorText } from "../../shared/errors.ts";
 import { formatMaskedKey } from "../../shared/format.ts";
 import { Truncate } from "../kit/index.ts";
@@ -16,6 +17,7 @@ type Result = {
   id: string;
   label: string;
   detail?: string;
+  identity?: { name: string | null; email: string };
   open: () => void;
 };
 
@@ -105,6 +107,7 @@ export function SellerSearch({
         group: "Customers",
         id: customer.id,
         label: customer.name || customer.email,
+        identity: { name: customer.name, email: customer.email },
         ...(customer.name && { detail: customer.email }),
         open: () =>
           void navigate({
@@ -238,7 +241,14 @@ export function SellerSearch({
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => choose(result)}
                   >
-                    <span className={result.group === "Licenses" ? "min-w-0 font-mono" : "min-w-0"}>
+                    <span
+                      className={
+                        result.group === "Licenses"
+                          ? "min-w-0 font-mono"
+                          : "flex min-w-0 items-center gap-2"
+                      }
+                    >
+                      {result.identity ? <Avatar {...result.identity} size={22} /> : null}
                       <Truncate>{result.label}</Truncate>
                     </span>
                     {result.detail ? (

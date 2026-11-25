@@ -1,13 +1,9 @@
-import type { ReactNode } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
-import { CopyButton, Facts, Mono, Section, Status } from "../../kit/index.ts";
-import { useOp } from "../../query.ts";
+import { DetailSection } from "../../kit/detail-section.tsx";
+import { CopyButton, Facts, Mono } from "../../kit/index.ts";
 import type { Connections, Payment } from "../customers/customer-tabs.tsx";
-import { LoadFailure } from "../customers/load-failure.tsx";
-import { LicenseActions } from "./license-actions.tsx";
-import { PeriodsTable, SitesTable, SubscriptionsTable } from "./license-tables.tsx";
-import { type LicenseState, LicenseStatus } from "./status.tsx";
+import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
 
 type License = Output<"licenses.get">;
 
@@ -23,85 +19,25 @@ export function activeSiteCount(license: License) {
   ).length;
 }
 
-export function CustomerLicenseBlock({
-  id,
-  product,
-  plan,
-  priceWarning,
-  ...records
-}: Records & {
-  id: string;
-  product: Output<"products.list">["products"][number] | undefined;
-  plan: Output<"plans.list">["plans"][number] | undefined;
-  priceWarning: boolean;
-}) {
-  const query = useOp("licenses.get", { license: id });
-  const license = query.data;
-  if (!license) {
-    return query.error ? (
-      <LoadFailure error={query.error} retry={() => void query.refetch()} />
-    ) : (
-      <p role="status" className="text-muted">
-        Loading license…
-      </p>
-    );
-  }
-  const active = activeSiteCount(license);
-  const disabled = license.disabled_at !== null;
-  const expired = license.paid_until !== null && Date.parse(license.paid_until) < Date.now();
-
-  return (
-    <LicenseBlock license={license} activeSites={active} {...records}>
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0 flex-1 wrap-anywhere">
-          <h3 className="text-[16px]">
-            {product?.name ?? "Unknown product"}
-            {plan?.name ? <span className="font-normal text-muted"> · {plan.name}</span> : null}
-          </h3>
-          {disabled ? (
-            <Status tone="danger">Disabled</Status>
-          ) : expired ? (
-            <Status tone="warn">Expired</Status>
-          ) : null}
-        </div>
-        <LicenseActions
-          license={license}
-          plan={plan}
-          activeSites={active}
-          priceWarning={priceWarning}
-        />
-      </header>
-    </LicenseBlock>
-  );
-}
-
 export function LicenseBlock({
   license,
   activeSites,
   connections,
   payments,
-  children,
-  state = "valid",
 }: Records & {
   license: License;
   activeSites: number;
-  children?: ReactNode;
-  state?: LicenseState;
 }) {
   return (
-    <article className="min-w-0 border-border pb-6 [&+&]:border-t [&+&]:pt-7">
-      {children}
-      <div className="my-4 flex items-center justify-between gap-3 rounded-input border border-border bg-subtle px-3 py-2">
+    <article className="grid min-w-0 gap-4">
+      <div className="flex items-center justify-between gap-3 rounded-input bg-subtle py-1.5 pr-1.5 pl-3">
         <div className="min-w-0 wrap-anywhere">
           <Mono>{license.key}</Mono>
         </div>
-        <CopyButton value={license.key} />
+        <CopyButton value={license.key} label="Copy key" icon />
       </div>
       <Facts
         items={[
-          ...(state === "valid"
-            ? []
-            : [["Status", <LicenseStatus key="status" state={state} />] as const]),
           ["Paid until", license.paid_until === null ? "Lifetime" : formatDate(license.paid_until)],
           [
             "Sites",
@@ -122,19 +58,27 @@ export function LicenseBlock({
         ]}
       />
 
-      <div className="[--gap-section:24px]">
-        <Section title="Sites">
-          <SitesTable sites={license.activations} siteExemption={license.site_exemption} />
-        </Section>
-        <Section title="Periods">
+      <div className="grid gap-2">
+        <DetailSection title="Sites">
+          <SitesList sites={license.activations} siteExemption={license.site_exemption} />
+        </DetailSection>
+        <DetailSection
+          title="Periods"
+          aside={license.periods.length.toLocaleString("en")}
+          collapsible
+        >
           <PeriodsTable periods={license.periods} payments={payments} connections={connections} />
-        </Section>
-        <Section title="Subscriptions">
-          <SubscriptionsTable subscriptions={license.subscriptions} connections={connections} />
-        </Section>
-        <Section title="Details">
+        </DetailSection>
+        <DetailSection
+          title="Subscriptions"
+          aside={license.subscriptions.length.toLocaleString("en")}
+          collapsible
+        >
+          <SubscriptionsList subscriptions={license.subscriptions} connections={connections} />
+        </DetailSection>
+        <DetailSection title="Details" collapsible>
           <LicenseDetails license={license} />
-        </Section>
+        </DetailSection>
       </div>
     </article>
   );

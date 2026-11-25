@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
+import { DetailSection } from "../../kit/detail-section.tsx";
 import {
   Confirm,
   CopyButton,
@@ -18,7 +19,6 @@ import {
 } from "../../kit/index.ts";
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { Details } from "./details.tsx";
 import { formatReleaseSize } from "./format-bytes.ts";
 import { ReleaseForm } from "./release-form.tsx";
 
@@ -196,7 +196,7 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
       ) : (
         <ReleaseActions release={release} onAddFiles={onAddFiles} />
       )}
-      <Details>
+      <DetailSection title="Details" collapsible>
         <Facts items={[["Release ID", <Mono key="release-id">{release.id}</Mono>]]} />
         <ul className="mt-4 grid gap-4">
           {release.assets.map((asset) => (
@@ -221,7 +221,7 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
             </li>
           ))}
         </ul>
-      </Details>
+      </DetailSection>
     </div>
   );
 }

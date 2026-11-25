@@ -1,8 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activationUsage, siteLabel, usageText } from "../src/account/license-state.ts";
+import {
+  activationUsage,
+  licenseState,
+  siteLabel,
+  usageText,
+} from "../src/account/license-state.ts";
+import { formatMoney } from "../src/shared/format.ts";
 import { gravatarUrl } from "../src/shared/gravatar.ts";
 import { changeHold } from "../src/shared/hold.ts";
+import { siteFaviconPath } from "../src/shared/site-favicon.ts";
+
+test("the favicon request uses only the hostname for a multisite URL", () => {
+  assert.equal(
+    siteFaviconPath("https://user:pass@Shop.Example.COM:8443/blog?key=demo#section"),
+    "/app/site-icon/shop.example.com",
+  );
+  assert.equal(siteFaviconPath("shop.example.com/blog"), "/app/site-icon/shop.example.com");
+  assert.equal(siteFaviconPath("file:///example.com"), null);
+  assert.equal(siteFaviconPath("localhost:8080/blog"), null);
+});
 
 const idle = { kind: "idle" };
 const pending = { kind: "pending" };
@@ -82,4 +99,31 @@ test("activation usage counts local sites against paid slots when the exemption 
 test("site labels distinguish subdirectory activations on the same host", () => {
   assert.equal(siteLabel("https://example.test/blog"), "example.test/blog");
   assert.equal(siteLabel("https://example.test/shop"), "example.test/shop");
+});
+
+test("manual renewal guidance appears in Billing while disabled guidance stays by the title", () => {
+  const license = {
+    status: "valid",
+    paid_until: "2099-12-31T00:00:00.000Z",
+    renewable: true,
+    subscription: null,
+  };
+  const renewable = licenseState(license);
+  assert.equal(renewable.notice, null);
+  assert.equal(
+    renewable.billingNotice,
+    "This license does not renew by itself. Renew before Dec 31, 2099 to keep updates. Renewing early loses nothing.",
+  );
+
+  const disabled = licenseState({ ...license, status: "disabled", renewable: false });
+  assert.equal(disabled.billingNotice, null);
+  assert.equal(disabled.notice, "This license was disabled. Contact support if this is a mistake.");
+});
+
+test("compact prices distinguish dollars and retain fractional minor units", () => {
+  assert.equal(formatMoney(4900, "USD"), "$49");
+  assert.equal(formatMoney(4930, "USD"), "$49.30");
+  assert.equal(formatMoney(4900, "CAD"), "CA$49");
+  assert.equal(formatMoney(1005, "BHD"), "BHD\u00a01.005");
+  assert.equal(formatMoney(9007199254740991, "USD"), "$90,071,992,547,409.91");
 });

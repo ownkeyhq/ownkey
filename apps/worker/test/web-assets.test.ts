@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { siteIcon } from "../src/site-icon";
 import { api, seedSeller } from "./helpers";
 
 async function stylesheets(pageUrl: string) {
@@ -81,4 +82,45 @@ it("loads both Geist faces from the account origin without dashboard Tailwind", 
 
   const dashboard = await stylesheets(`${env.APP_ORIGIN}/`);
   expect(dashboard.some(({ css }) => css.includes("Geist"))).toBe(true);
+});
+
+it("never requests an icon for an internal site, staging site, IP, or URL path", async () => {
+  for (const origin of [env.APP_ORIGIN, env.API_ORIGIN]) {
+    for (const value of ["site.local", "staging.example.com", "127.0.0.1", "example.com/secret"]) {
+      const response = await SELF.fetch(`${origin}/app/site-icon/${encodeURIComponent(value)}`);
+      expect(response.status, value).toBe(404);
+    }
+  }
+});
+
+it("serves round country flags with the dashboard assets", async () => {
+  const flag = await SELF.fetch(`${env.APP_ORIGIN}/assets/flags/us.svg`);
+  expect(flag.status).toBe(200);
+  expect(flag.headers.get("content-type")).toContain("image/svg+xml");
+  expect(new TextDecoder().decode(await flag.arrayBuffer())).toContain(
+    '<circle cx="256" cy="256" r="256"',
+  );
+});
+
+it("serves a public site's icon from the fixed image source and rejects other content", async () => {
+  const signature = new Uint8Array([137, 80, 78, 71]);
+  const fetchIcon = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(signature, { headers: { "Content-Type": "image/png" } }))
+    .mockResolvedValueOnce(
+      new Response("<h1>Demo</h1>", { headers: { "Content-Type": "text/html" } }),
+    );
+  try {
+    const icon = await siteIcon("shop.example.com");
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await icon.arrayBuffer())).toEqual(signature);
+    const upstream = new URL(String(fetchIcon.mock.calls[0]?.[0]));
+    expect(upstream.origin).toBe("https://t3.gstatic.com");
+    expect(upstream.searchParams.get("url")).toBe("https://shop.example.com");
+    expect(fetchIcon.mock.calls[0]?.[1]?.redirect).toBe("manual");
+    expect((await siteIcon("shop.example.com")).status).toBe(404);
+  } finally {
+    fetchIcon.mockRestore();
+  }
 });
