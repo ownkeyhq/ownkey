@@ -1,0 +1,13 @@
+.release-file-hold {
+  display: none;
+}
+
+@media (min-width: 640px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .release-file-confirm {
+    display: none;
+  }
+
+  .release-file-hold {
+    display: block;
+  }
+}

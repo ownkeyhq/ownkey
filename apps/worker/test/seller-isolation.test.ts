@@ -490,6 +490,7 @@ describe("public WordPress and customer account", () => {
             product: {
               id: tenant.product.id,
               name: tenant.product.name,
+              logo_url: null,
               install_instructions: tenant === b ? "Install Seller B" : null,
               activate_instructions: tenant === b ? "Activate **Seller B**" : null,
               install_html: tenant === b ? "<p>Install Seller B</p>" : null,

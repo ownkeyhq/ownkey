@@ -1,0 +1,62 @@
+.hold-button {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font: var(--button-weight) 13px / 1.2 var(--font);
+  color: var(--muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.hold-button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.hold-button:hover:not([aria-disabled="true"]),
+.hold-button[data-state="holding"],
+.hold-button[data-state="pending"],
+.hold-button[data-state="confirmed"] {
+  color: var(--danger);
+}
+
+.hold-button:hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+.hold-button[data-state="confirmed"] {
+  color: var(--ok);
+}
+.hold-button[data-state="pending"],
+.hold-button[data-state="confirmed"] {
+  opacity: 1;
+}
+
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.15;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 200ms var(--ease-press);
+}
+
+.hold-label {
+  position: relative;
+}
+
+.hold-button[data-state="holding"] .hold-fill {
+  transform: scaleX(1);
+  transition: transform 1200ms linear;
+}
+
+:is(.hold-button[data-state="pending"], .hold-button[data-state="confirmed"]) .hold-fill {
+  transform: scaleX(1);
+}

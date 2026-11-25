@@ -1,9 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Avatar } from "../../../shared/Avatar.tsx";
 import type { Output } from "../../api.ts";
 import { Country } from "../../kit/country.tsx";
-import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
-import { DrawerSection } from "../../kit/drawer.tsx";
+import { DrawerSection, scrollDrawerSection } from "../../kit/drawer.tsx";
 import {
   Drawer,
   DrawerForm,
@@ -17,6 +17,7 @@ import {
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
+import { useBrandSelection } from "../../shell/brand.ts";
 import { LicenseDrawer } from "../licenses/license-drawer.tsx";
 import { useLicenseRecords } from "../licenses/license-records.ts";
 import { PaymentDrawer } from "../payments/payment-drawer.tsx";
@@ -29,6 +30,7 @@ import {
   Payments,
 } from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
+import { CustomerCounts, CustomerRevenue, CustomerStatus } from "./summary.tsx";
 
 type Customer = Output<"customers.get">;
 type Tab = "profile" | "licenses" | "payments" | "emails";
@@ -54,9 +56,16 @@ export function CustomerDrawer({
   onClose: () => void;
 }) {
   const navigate = useNavigate({ from: "/customers" });
+  const { filter: brand, filterReady } = useBrandSelection();
   const customer = useOp("customers.get", { customer: id });
+  const summary = useOp(
+    "customers.listSummaries",
+    { customer: id, ...(brand && { brand }), limit: 1 },
+    { enabled: filterReady },
+  );
   const licenses = useOp("licenses.listByCustomer", { customer: id });
   const data = customer.data;
+  const totals = summary.data?.customers[0];
   const records = useLicenseRecords(id, {
     enabled: !!data,
     showLicenses: Boolean(licenses.data?.licenses.length),
@@ -77,16 +86,14 @@ export function CustomerDrawer({
   const detailOpen = detail !== undefined;
   const section = useRef<HTMLDivElement>(null);
   const positioned = useRef<Tab | undefined>(undefined);
-  const ready = Boolean(licenses.data && (!records.pending || records.failed));
+  const ready = Boolean(
+    licenses.data && !summary.isPending && (!records.pending || records.failed),
+  );
 
   useLayoutEffect(() => {
     if (positioned.current === tab || detailOpen || !ready) return;
     positioned.current = tab;
-    const target =
-      !tab || tab === "profile"
-        ? section.current
-        : section.current?.querySelector<HTMLElement>(`#customer-${tab}`);
-    target?.scrollIntoView({ block: "start" });
+    scrollDrawerSection(section.current, !tab || tab === "profile" ? undefined : `customer-${tab}`);
   }, [tab, detailOpen, ready]);
 
   return (
@@ -94,17 +101,35 @@ export function CustomerDrawer({
       title={data?.name || data?.email || "Customer"}
       identity={
         data ? (
-          <CustomerAvatar
-            name={data.name}
-            email={data.email}
-            country={data.country}
-            size={28}
-            decorative
-          />
+          <span className="shrink-0">
+            <Avatar name={data.name} email={data.email} size={28} />
+          </span>
         ) : null
       }
       metadata={
-        data ? <CustomerMetadata customer={data} connections={records.connectionNames} /> : null
+        data ? (
+          <>
+            <CustomerMetadata customer={data} connections={records.connectionNames} />
+            {totals ? (
+              <div className="mt-3 grid gap-1.5">
+                <div>
+                  <CustomerStatus status={totals.status} />
+                </div>
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
+                  <dt className="text-muted">Lifetime revenue</dt>
+                  <dd className="font-medium text-fg">
+                    <CustomerRevenue revenue={totals.revenue} />
+                  </dd>
+                </dl>
+                <CustomerCounts payments={totals.payment_count} licenses={totals.license_count} />
+              </div>
+            ) : summary.error ? (
+              <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
+            ) : summary.isPending ? (
+              <Skeleton label="Loading customer summary…" />
+            ) : null}
+          </>
+        ) : null
       }
       actions={data ? <CustomerActions customer={data} /> : null}
       detail={detail}
@@ -189,7 +214,7 @@ function CustomerMetadata({
   return (
     <>
       {customer.name ? <p className="wrap-anywhere">{customer.email}</p> : null}
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 [&_img]:hidden">
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         <Country code={customer.country} />
         {Array.from(providers, (provider) => (
           <ProviderIcon key={provider} provider={provider} />

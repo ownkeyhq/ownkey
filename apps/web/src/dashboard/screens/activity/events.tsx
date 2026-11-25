@@ -22,6 +22,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
+import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
@@ -39,21 +40,23 @@ const statusOptions = [
 const pageSize = 50;
 
 export function Events() {
-  const { connection, id, status } = useSearch({ from: "/events" });
+  const { connection, id, status, sort } = useSearch({ from: "/events" });
   const navigate = useNavigate({ from: "/events" });
-  const filters: DashboardInput<"providerEvents.list"> = {
+  const { filter: brand, filterReady } = useBrandSelection();
+  const filters: DashboardInput<"providerEvents.listForDashboard"> = {
+    ...(brand && { brand }),
     ...(connection && { connection }),
     ...(status && { status }),
+    ...(sort && { sort }),
   };
-  const { filter: brand, filterReady } = useBrandSelection();
   const connections = useActivityConnections();
   const inBrand = (id: string) => !brand || connections.data?.get(id)?.brand_id === brand;
   const events = useInfiniteQuery({
     queryKey: ["providerEvents.list", "pages", filters],
-    enabled: filterReady && (!brand || !!connections.data),
+    enabled: filterReady,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      op("providerEvents.list", {
+      op("providerEvents.listForDashboard", {
         ...filters,
         limit: pageSize + 1,
         ...(pageParam === undefined ? {} : { before: pageParam }),
@@ -61,14 +64,30 @@ export function Events() {
     getNextPageParam: ({ events }) =>
       events.length > pageSize ? events[pageSize - 1]?.id : undefined,
   });
-  const rows = events.data?.pages.flatMap(({ events }) =>
-    events.slice(0, pageSize).filter(({ connection_id }) => inBrand(connection_id)),
-  );
+  const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, pageSize));
 
   return (
     <Page title="Activity">
       <ActivityTabs />
-      <div className="mt-5 mb-4 flex flex-wrap gap-2">
+      <ListFilters
+        className="mt-5"
+        sort={
+          <Select
+            label="Sort"
+            options={dateSortOptions}
+            value={sort ?? "newest"}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  sort: value === "oldest" ? value : undefined,
+                  id: undefined,
+                }),
+              })
+            }
+          />
+        }
+      >
         <Select
           label="Status"
           options={statusOptions}
@@ -105,7 +124,7 @@ export function Events() {
             }}
           />
         </div>
-      </div>
+      </ListFilters>
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
       ) : null}
@@ -115,7 +134,7 @@ export function Events() {
         ) : (
           <Skeleton label="Loading events…" />
         )
-      ) : rows.length === 0 && !events.hasNextPage ? (
+      ) : rows.length === 0 ? (
         brand || status || connection ? (
           <Empty title="No events match" text="Pick another status or connection." />
         ) : (
@@ -127,21 +146,13 @@ export function Events() {
         )
       ) : (
         <>
-          {rows.length === 0 ? (
-            <p className="text-muted" role="status">
-              No matching events on this page.
-            </p>
-          ) : (
-            <EventsTable
-              events={rows}
-              connections={connections.data}
-              onOpen={(event) => {
-                void navigate({
-                  search: (previous) => ({ ...previous, id: event.id }),
-                });
-              }}
-            />
-          )}
+          <EventsTable
+            events={rows}
+            connections={connections.data}
+            onOpen={(event) => {
+              void navigate({ search: (previous) => ({ ...previous, id: event.id }) });
+            }}
+          />
           {events.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button

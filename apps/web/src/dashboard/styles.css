@@ -275,7 +275,7 @@
 }
 
 .ok-drawer {
-  --list-divider: color-mix(in srgb, var(--border) 72%, var(--bg));
+  --list-divider: light-dark(#ededed, var(--border));
 }
 
 .ok-drawer .ok-drawer-section {
@@ -285,6 +285,24 @@
 .ok-drawer .ok-action-list,
 .ok-drawer .ok-table-bleed {
   --row-bleed: 12px;
+}
+
+.ok-hold-pointer {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (width > 640px) and (not (any-pointer: coarse)) {
+  .ok-hold-pointer {
+    display: block;
+  }
+
+  .ok-confirm-touch {
+    display: none;
+  }
+
+  .ok-action-row:not(:hover, :focus-within) .ok-hold-pointer [data-state="idle"] {
+    opacity: 0;
+  }
 }
 
 .ok-skeleton,

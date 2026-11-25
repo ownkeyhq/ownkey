@@ -141,8 +141,8 @@ export async function openPath(page, config, path) {
   if (response && !response.ok()) throw new Error(`Dashboard returned HTTP ${response.status()}`);
 }
 
-export async function settle(page) {
-  await page.waitForLoadState("networkidle");
+export async function settle(page, { pending = false } = {}) {
+  if (!pending) await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 

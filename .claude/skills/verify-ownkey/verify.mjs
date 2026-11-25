@@ -174,7 +174,9 @@ async function prepareBrowser(config) {
 
 async function applySteps(page, steps, file) {
   for (const step of steps) {
-    if (step.maxWidth && (page.viewportSize()?.width ?? Infinity) > step.maxWidth) continue;
+    const width = page.viewportSize()?.width ?? Infinity;
+    if ((step.minWidth && width < step.minWidth) || (step.maxWidth && width > step.maxWidth))
+      continue;
     if (step.respond) {
       if (!step.with?.length) throw new Error(`No responses for ${step.respond}`);
       let index = 0;
@@ -186,7 +188,17 @@ async function applySteps(page, steps, file) {
       });
     } else if (step.click) await page.locator(step.click).click();
     else if (step.outline) await checkOutline(page, step.outline);
-    else if (step.download) await checkDownload(page, step.download, step.filename);
+    else if (step.separate) {
+      const { left, right } = step.separate;
+      async function box(selector) {
+        const item = page.locator(selector);
+        await item.waitFor({ state: "visible" });
+        return item.boundingBox();
+      }
+      const [first, second] = await Promise.all([box(left), box(right)]);
+      if (!first || !second || first.x + first.width > second.x)
+        throw new Error(`Expected ${left} to fit before ${right}`);
+    } else if (step.download) await checkDownload(page, step.download, step.filename);
     else if (step.files) {
       const files = step.value.map(({ name, size, fill = 0, fixture }) => {
         if (fixture === "edd-envelope") return eddEnvelope();
@@ -208,7 +220,13 @@ async function applySteps(page, steps, file) {
       });
       await page.locator(step.files).setInputFiles(files);
     } else if (step.unblock) await page.context().unrouteAll();
-    else if (step.back) await page.goBack();
+    else if (step.historyPush) {
+      await page.evaluate((path) => {
+        const url = new URL(path, location.href);
+        if (url.origin !== location.origin) throw new Error("History step must stay on the app");
+        history.pushState(history.state, "", url);
+      }, step.historyPush);
+    } else if (step.back) await page.goBack();
     else if (step.shot) await screenshot(page, file.replace(/\.png$/, `-${step.shot}.png`));
     else if (step.key) await page.keyboard.press(step.key);
     else if (step.reload) await page.reload();
@@ -243,7 +261,11 @@ async function checkFeature(browser, config, options, feature, file) {
     });
     const { page } = opened;
     if (buyer) {
-      const response = await page.goto(await buyerSignInLink(config, feature.path));
+      const url = new URL(feature.path, config.api);
+      if (url.origin !== config.api) throw new Error("Expected a local buyer account path");
+      const response = await page.goto(
+        feature.session === false ? url.href : await buyerSignInLink(config, feature.path),
+      );
       if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
     } else await openPath(page, config, feature.path);
     await applySteps(page, feature.steps ?? [], file);
@@ -253,7 +275,7 @@ async function checkFeature(browser, config, options, feature, file) {
     for (const selector of [feature.proof].flat()) {
       await page.locator(selector).waitFor({ state: "visible" });
     }
-    await settle(page);
+    await settle(page, { pending: feature.pending });
     await screenshot(page, file);
     if (opened.failures.length) throw new Error(opened.failures.join("; "));
     if (feature.fitViewport) {

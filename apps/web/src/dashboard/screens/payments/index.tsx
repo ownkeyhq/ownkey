@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
-import { type Output, op } from "../../api.ts";
+import { type DashboardOutput, op } from "../../api.ts";
 import {
   Button,
   Empty,
@@ -14,17 +14,19 @@ import {
   Table,
   Truncate,
 } from "../../kit/index.ts";
+import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
-import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
+import { paymentBreakdown } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, shiftDays } from "./filters.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
+import { PaymentKindDot, PaymentProductNames } from "./payment-summary.tsx";
 import { PaymentAmount, paymentStatus } from "./refund-list.tsx";
 
-type Payment = Output<"payments.get">;
+type Payment = DashboardOutput<"payments.listDashboard">["payments"][number];
 const pageSize = 50;
 const periods = [
   { value: "all", label: "All time" },
@@ -33,27 +35,39 @@ const periods = [
 ];
 
 export function Payments() {
-  const { id, provider, period, from, to } = useSearch({ from: "/payments" });
+  const { id, provider, product, sort, period, from, to } = useSearch({ from: "/payments" });
   const navigate = useNavigate({ from: "/payments" });
   const { filter: brand, filterReady } = useBrandSelection();
   const connections = useOp("connections.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
-  const providersFailed = [connections, eddSources].find((query) => query.error && !query.data);
+  const products = useOp("products.list", brand === undefined ? {} : { brand }, {
+    enabled: filterReady,
+  });
+  const filtersFailed = [connections, eddSources, products].find(
+    (query) => query.error && !query.data,
+  );
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
   if (eddSources.data?.sources.length) connected.add("edd");
   const providers = paymentProviders.filter((value) => connected.has(value) || value === provider);
+  const catalog = products.data?.products ?? [];
   const preset = paymentPeriods.find(({ value }) => value === period);
   const custom = from !== undefined || to !== undefined;
   const dateError = from && to && to < from ? "The end date must be on or after the start." : null;
   const dateErrorId = useId();
   const list = useInfiniteQuery({
-    queryKey: ["payments.list", "pages", { brand, provider, period, from, to }],
+    queryKey: [
+      "payments.listDashboard",
+      "pages",
+      { brand, provider, product, sort, period, from, to },
+    ],
     enabled: filterReady && !dateError,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      op("payments.list", {
+      op("payments.listDashboard", {
         ...(brand && { brand }),
         ...(provider && { provider }),
+        ...(product && { product }),
+        ...(sort && { sort }),
         ...(preset ? { from: preset.from(Date.now()) } : from && { from: `${from}T00:00:00.000Z` }),
         ...(to && { to: shiftDays(Date.parse(to), 1) }),
         limit: pageSize + 1,
@@ -80,7 +94,25 @@ export function Payments() {
 
   return (
     <Page title="Payments">
-      <div className="mb-4 flex flex-wrap items-start gap-2">
+      <ListFilters
+        className={dateError ? "mb-2" : ""}
+        sort={
+          <Select
+            label="Sort"
+            options={dateSortOptions}
+            value={sort ?? "newest"}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  sort: value === "oldest" ? value : undefined,
+                  id: undefined,
+                }),
+              })
+            }
+          />
+        }
+      >
         <Select
           label="Provider"
           options={[
@@ -104,6 +136,28 @@ export function Payments() {
           value={custom ? "custom" : (period ?? "all")}
           onChange={setPeriod}
         />
+        {product || catalog.length > 0 ? (
+          <Select
+            label="Product"
+            options={[
+              { value: "all", label: "All" },
+              ...catalog.map(({ id, name }) => ({ value: id, label: name })),
+              ...(product && !catalog.some(({ id }) => id === product)
+                ? [{ value: product, label: "Unknown product" }]
+                : []),
+            ]}
+            value={product ?? "all"}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  product: value === "all" ? undefined : value,
+                  id: undefined,
+                }),
+              })
+            }
+          />
+        ) : null}
         {custom
           ? (["from", "to"] as const).map((key) => (
               <label
@@ -134,14 +188,14 @@ export function Payments() {
               </label>
             ))
           : null}
-        {dateError ? (
-          <p id={dateErrorId} role="alert" className="ok-error basis-full">
-            {dateError}
-          </p>
-        ) : null}
-      </div>
-      {providersFailed?.error ? (
-        <LoadFailure error={providersFailed.error} retry={() => void providersFailed.refetch()} />
+      </ListFilters>
+      {dateError ? (
+        <p id={dateErrorId} role="alert" className="ok-error mb-4">
+          {dateError}
+        </p>
+      ) : null}
+      {filtersFailed?.error ? (
+        <LoadFailure error={filtersFailed.error} retry={() => void filtersFailed.refetch()} />
       ) : null}
       {dateError ? null : !rows ? (
         list.error ? (
@@ -150,8 +204,11 @@ export function Payments() {
           <Skeleton label="Loading payments…" />
         )
       ) : rows.length === 0 ? (
-        brand || provider || period || custom ? (
-          <Empty title="No payments match" text="Pick another provider, period or brand." />
+        brand || provider || product || period || custom ? (
+          <Empty
+            title="No payments match"
+            text="Pick another product, provider, period or brand."
+          />
         ) : (
           <Empty
             title="No payments yet"
@@ -206,7 +263,12 @@ function PaymentsTable({
       quiet
       chevron
       head={[
-        { key: "customer", label: "Customer", wide: true },
+        {
+          key: "customer",
+          label: "Customer",
+          wide: true,
+          className: "min-[760px]:max-[860px]:max-w-[152px]",
+        },
         { key: "provider", label: "Provider", className: "max-[760px]:hidden" },
         { key: "paid", label: "Paid", className: "tabular-nums max-[760px]:hidden" },
         { key: "amount", label: "Pre-tax amount", className: "text-right tabular-nums" },
@@ -240,11 +302,12 @@ function PaymentsTable({
               <Truncate>
                 {payment.customer_name || payment.customer_email || "No customer"}
               </Truncate>
-              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-fg">
-                <span className="min-[760px]:hidden">
+              <span className="mt-0.5 flex min-w-0 items-start gap-x-2 text-[13px] font-normal text-muted">
+                <span className="inline-flex shrink-0 min-[760px]:hidden">
                   <ProviderIcon provider={payment.provider} />
                 </span>
-                {paymentKind[payment.kind]}
+                <PaymentKindDot kind={payment.kind} />
+                <PaymentProductNames products={payment.products} />
               </span>
             </span>
           </span>,

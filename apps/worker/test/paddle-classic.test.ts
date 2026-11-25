@@ -661,6 +661,37 @@ it("does not store standalone receipts on sandbox connections", async () => {
   ).toEqual([]);
 });
 
+it("fills country from signed standalone success only for an exactly bound payment", async () => {
+  const world = await fixture({ importPurchase: true });
+  const { bind } = oneOffBinding(world);
+  const country = () =>
+    env.DB.prepare("SELECT country FROM customers WHERE id = ?")
+      .bind(world.ids.customer)
+      .first("country");
+  const success = {
+    alert_id: "84",
+    alert_name: "payment_succeeded",
+    order_id: oneOffOrder,
+    event_time: "2026-05-15 00:00:00",
+    currency: "USD",
+    country: " ca ",
+  };
+  await world.post(await signed(success));
+  expect(await country()).toBeNull();
+  expect((await bind()).status).toBe(200);
+  for (const fields of [
+    { ...success, order_id: manualRenewalOrder },
+    { ...success, currency: "EUR" },
+    { ...success, country: "ZZ" },
+  ]) {
+    expect((await world.post(await signed(fields))).status).toBe(200);
+    expect(await country()).toBeNull();
+  }
+  expect((await world.post(await signed(success))).status).toBe(200);
+  expect((await world.post(await signed({ ...success, country: "JP" }))).status).toBe(200);
+  expect(await country()).toBe("CA");
+});
+
 it("requires admin access, a live open connection and a uniquely imported EDD order", async () => {
   const world = await fixture();
   const { ids, seller, connection } = world;
@@ -838,9 +869,16 @@ it("keeps a covered signed Classic renewal on its historical EDD payment without
   );
   expect(catchUp).toMatchObject({ status: 200, body: { outcome: "applied" } });
 
-  const covered = world.fields("70");
+  const covered = world.fields("70", { country: " ca " });
+  const country = () =>
+    env.DB.prepare("SELECT country FROM customers WHERE id = ?")
+      .bind(ids.customer)
+      .first("country");
   await world.deliver(covered);
-  expect(await world.event("70")).toMatchObject({ status: "pending" });
+  const pending = await world.event("70");
+  expect(pending).toMatchObject({ status: "pending" });
+  expect(JSON.parse(pending?.body ?? "null")).toMatchObject({ country: "CA" });
+  expect(await country()).toBeNull();
   const paymentPath = `/v1/connections/${world.connection}/paddle-classic/payments`;
   expect(
     await api(seller.admin, "POST", paymentPath, {
@@ -850,8 +888,11 @@ it("keeps a covered signed Classic renewal on its historical EDD payment without
       subscription_payment_id: covered.subscription_payment_id,
     }),
   ).toMatchObject({ status: 200, body: { payment: historicalRenewal } });
+  await world.deliver({ ...covered, alert_id: "73", order_id: "9100-99", country: "FR" });
+  expect(await country()).toBeNull();
   await world.deliver(covered);
   expect(await world.event("70")).toMatchObject({ status: "processed" });
+  expect(await country()).toBe("CA");
   expect(await api(seller.admin, "GET", licensePath)).toMatchObject({
     status: 200,
     body: {
@@ -864,11 +905,13 @@ it("keeps a covered signed Classic renewal on its historical EDD payment without
     order_id: "9100-2",
     subscription_payment_id: "303",
     event_time: "2026-05-16 00:00:00",
+    country: "JP",
   });
   await world.deliver(later);
   await world.deliver({ ...later, alert_id: "72" });
   expect(await world.event("71")).toMatchObject({ status: "processed" });
   expect(await world.event("72")).toMatchObject({ status: "processed" });
+  expect(await country()).toBe("CA");
   expect(await api(seller.admin, "GET", licensePath)).toMatchObject({
     status: 200,
     body: {
@@ -988,15 +1031,42 @@ it("acknowledges unrelated signed Classic alerts without storing them", async ()
   expect(send).not.toHaveBeenCalled();
 });
 
+it("fills the buyer country of the bound initial Classic payment", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const initial = world.fields("21", {
+    initial_payment: "1",
+    order_id: world.ids.order,
+    subscription_payment_id: "301",
+    event_time: "2024-06-01 00:00:00",
+    country: "JP",
+  });
+  const country = () =>
+    env.DB.prepare("SELECT country FROM customers WHERE id = ?")
+      .bind(world.ids.customer)
+      .first("country");
+  await world.deliver({ ...initial, alert_id: "20", order_id: "9000-99" });
+  expect(await country()).toBeNull();
+  await world.deliver(initial);
+  expect(await world.event("21")).toMatchObject({ status: "processed" });
+  expect(await country()).toBe("JP");
+});
+
 it("retries a missing binding, dedupes an imported first payment and renews the same license once", async () => {
   const world = await fixture();
   const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   send.mockRejectedValueOnce(new Error("synthetic queue outage"));
-  const renewal = world.fields("20", { payment_method: "wire-transfer" });
+  const renewal = world.fields("20", { payment_method: "wire-transfer", country: "AU" });
+  const country = () =>
+    env.DB.prepare("SELECT country FROM customers WHERE id = ?")
+      .bind(world.ids.customer)
+      .first("country");
   expect((await world.post(await signed(renewal))).status).toBe(500);
   expect(await world.event("20")).toMatchObject({ status: "pending" });
   await world.deliver(renewal);
   expect(await world.event("20")).toMatchObject({ status: "pending" });
+  expect(await country()).toBeNull();
 
   const foreign = await seedSeller();
   expect((await api(foreign.admin, "POST", world.path, world.binding)).status).toBe(404);
@@ -1033,6 +1103,7 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
 
   await world.deliver(renewal);
   await world.deliver(world.fields("22", { payment_method: "wire-transfer" }));
+  expect(await country()).toBe("AU");
   expect((await world.post(await signed(renewal))).body).toEqual({
     received: true,
     duplicate: true,

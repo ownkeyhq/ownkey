@@ -8,6 +8,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
+import { PaymentKindDot, PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
@@ -72,7 +73,6 @@ export function CustomerDetails({
   );
 }
 
-export const paymentKind = { new: "New purchase", renewal: "Renewal", upgrade: "Upgrade" };
 export const paymentBreakdown = [
   { key: "tax_amount", label: "Tax" },
   { key: "fee_amount", label: "Fee" },
@@ -161,7 +161,10 @@ export function Payments({
             <ProviderIcon
               provider={connections.get(payment.connection_id)?.provider ?? "unknown"}
             />
-            <span className="font-medium text-fg">{paymentKind[payment.kind]}</span>
+            <span className="flex min-w-0 items-start gap-2 font-medium text-fg">
+              <PaymentKindDot kind={payment.kind} />
+              <PaymentProductNames products={payment.products} />
+            </span>
             <span className="col-start-2 text-[13px] text-muted">
               {formatDate(payment.paid_at)}
             </span>

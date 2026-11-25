@@ -212,6 +212,7 @@ export function DrawerPanel({
         className={cn(
           "ok-drawer-header grid shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-1 gap-y-2 px-7 max-[760px]:px-4",
           nested ? "pt-3" : "pt-6 max-[760px]:pt-5",
+          !tabs && "pb-4",
         )}
       >
         {!hidden ? (
@@ -242,7 +243,7 @@ export function DrawerPanel({
       <div
         className={cn(
           "ok-drawer-body ok-drawer-scroll min-h-0 flex-1 px-7 pb-10 max-[760px]:px-4",
-          tabs ? "pt-6" : "pt-5",
+          tabs ? "pt-6" : "pt-1",
         )}
       >
         {children}
@@ -270,6 +271,27 @@ export function DrawerSection({
       {children}
     </section>
   );
+}
+
+export function scrollDrawerSection(sections: HTMLElement | null, id?: string) {
+  const body = sections?.closest<HTMLElement>(".ok-drawer-body");
+  if (!sections || !body) return;
+  if (!id) {
+    body.scrollTop = 0;
+    return;
+  }
+
+  const anchor = sections.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+  if (!anchor) return;
+  const top = body.getBoundingClientRect().top;
+  const position = (element: Element) => element.getBoundingClientRect().top - top + body.scrollTop;
+  const desired = position(anchor);
+  const maxTop = body.scrollHeight - body.clientHeight;
+  const start = Array.from(sections.children).findLast((section) => {
+    const sectionTop = position(section);
+    return sectionTop <= Math.min(desired, maxTop) && desired - sectionTop < body.clientHeight - 40;
+  });
+  body.scrollTop = desired <= maxTop || !start ? desired : position(start);
 }
 
 function DrawerBack({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {

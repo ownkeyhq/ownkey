@@ -48,7 +48,7 @@ import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
 import { accountReleases, latestFor, version } from "./releases";
-import { id, timestamps, withProductInstructions } from "./shared";
+import { id, timestamps, withProductFields } from "./shared";
 
 type BrandRow = typeof brands.$inferSelect;
 
@@ -97,6 +97,7 @@ const accountLicenseOut = z.object({
   product: z.object({
     id: z.string(),
     name: z.string(),
+    logo_url: z.url().nullable(),
     ...buyerInstructionsOut,
   }),
   plan: z.object({
@@ -400,7 +401,7 @@ export const accountOps = [
     handler: async (ctx, input) => {
       const brand = await brandOrRefuse(ctx, input.brand);
       const customer = await findCustomer(ctx, customerId(ctx));
-      const rows = await withProductInstructions((instructions) =>
+      const rows = await withProductFields((fields) =>
         ctx.db
           .select({
             license: licenses,
@@ -415,7 +416,7 @@ export const accountOps = [
             product: {
               id: products.id,
               name: products.name,
-              ...instructions,
+              ...fields,
             },
           })
           .from(licenses)
@@ -425,6 +426,7 @@ export const accountOps = [
             and(
               eq(licenses.sellerId, ctx.auth.sellerId),
               eq(licenses.customerId, customer.id),
+              eq(products.sellerId, ctx.auth.sellerId),
               eq(products.brandId, brand.id),
             ),
           )
@@ -491,6 +493,7 @@ export const accountOps = [
           product: {
             id: product.id,
             name: product.name,
+            logo_url: product.logoUrl,
             ...buyerInstructions(product),
           },
           plan: {

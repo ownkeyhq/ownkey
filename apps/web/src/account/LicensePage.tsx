@@ -12,6 +12,7 @@ import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
+import { ProductLogo } from "./ProductLogo.tsx";
 
 type Action =
   | "download"
@@ -225,8 +226,11 @@ export function LicensePage({
         )}
         <div className="spread title-row">
           <div className="spread license-title">
-            <h1 className="wrap">
-              {license.product.name}. <span className="muted">{license.plan.name}.</span>
+            <h1 className="wrap product-identity">
+              <ProductLogo url={license.product.logo_url} />
+              <span>
+                {license.product.name}. <span className="muted">{license.plan.name}.</span>
+              </span>
             </h1>
             {state.status && <Status tone={state.status.tone}>{state.status.label}</Status>}
           </div>

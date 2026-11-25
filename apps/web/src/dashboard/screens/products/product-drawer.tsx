@@ -1,54 +1,63 @@
 import { instructionText } from "@ownkey/core/instruction-text";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
-import { BrandLabel } from "../../kit/brand-logo.tsx";
+import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { DetailSection } from "../../kit/detail-section.tsx";
-import { Drawer, Facts, Mono, Rows, Tabs, useDrawerView, WriteButton } from "../../kit/index.ts";
+import { DrawerSection, scrollDrawerSection } from "../../kit/drawer.tsx";
+import {
+  Drawer,
+  DrawerForm,
+  Facts,
+  Mono,
+  Rows,
+  useDrawerView,
+  WriteButton,
+} from "../../kit/index.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { CatalogLogoField } from "../settings/brand-logo-field.tsx";
 import { ProductPlans } from "./plans.tsx";
 import { type EditableProductField, ProductForm } from "./product-form.tsx";
 import { ProductReleases } from "./releases.tsx";
 
-const tabs = [
-  { value: "overview", label: "Overview" },
-  { value: "plans", label: "Plans" },
-  { value: "releases", label: "Releases" },
-] as const;
-type ProductTab = (typeof tabs)[number]["value"];
+type ProductTab = "overview" | "plans" | "releases";
+type Product = Output<"products.get">;
 
 export function ProductDrawer({
   id,
   tab,
-  onTab,
   onClose,
 }: {
   id: string;
   tab: ProductTab;
-  onTab: (tab: ProductTab) => void;
   onClose: () => void;
 }) {
   const product = useOp("products.get", { product: id });
+  const brands = useOp("brands.list", {});
+  const brand = brands.data?.brands.find(({ id }) => id === product.data?.brand_id);
   return (
     <Drawer
       title={product.data?.name ?? "Product"}
-      tabs={
-        product.data ? (
-          <Tabs tabs={tabs} current={tab} onChange={onTab} label="Product sections" />
+      identity={product.data?.logo_url ? <BrandLogoTile brand={product.data} /> : null}
+      metadata={
+        brand ? (
+          <BrandLabel brand={brand} />
+        ) : product.data && !brands.data && !brands.error ? (
+          <Skeleton label="Loading brand…" />
+        ) : product.data && brands.data ? (
+          "Unknown brand"
         ) : null
       }
       onClose={onClose}
     >
       {product.data ? (
-        tab === "overview" ? (
-          <Overview product={product.data} />
-        ) : tab === "plans" ? (
-          <ProductPlans product={product.data} />
-        ) : (
-          <ProductReleases product={product.data} />
-        )
+        <ProductSections product={product.data} tab={tab}>
+          {brands.error && !brands.data ? (
+            <LoadFailure error={brands.error} retry={() => void brands.refetch()} />
+          ) : null}
+        </ProductSections>
       ) : product.error ? (
         <LoadFailure error={product.error} retry={() => void product.refetch()} />
       ) : (
@@ -58,89 +67,141 @@ export function ProductDrawer({
   );
 }
 
-function Overview({ product }: { product: Output<"products.get"> }) {
+function EditProductField({
+  product,
+  field,
+  label = "Edit",
+}: {
+  product: Product;
+  field: EditableProductField;
+  label?: string;
+}) {
   const { replace, back } = useDrawerView();
-  const brands = useOp("brands.list", {});
-  const brand = brands.data?.brands.find(({ id }) => id === product.brand_id);
+  return (
+    <WriteButton
+      variant="ghost"
+      size="sm"
+      onClick={() => replace(<ProductForm product={product} focus={field} onClose={back} />)}
+    >
+      {label}
+    </WriteButton>
+  );
+}
+
+function ProductLogoForm({ id }: { id: string }) {
+  const product = useOp("products.get", { product: id });
+  return (
+    <DrawerForm title="Product logo">
+      {product.data ? (
+        <CatalogLogoField kind="product" owner={product.data} />
+      ) : product.error ? (
+        <LoadFailure error={product.error} retry={() => void product.refetch()} />
+      ) : (
+        <Skeleton label="Loading product…" />
+      )}
+    </DrawerForm>
+  );
+}
+
+function ProductSections({
+  product,
+  tab,
+  children,
+}: {
+  product: Product;
+  tab: ProductTab;
+  children: ReactNode;
+}) {
+  const sections = useRef<HTMLDivElement>(null);
+  const { replace } = useDrawerView();
+  const plans = useOp("plans.list", {});
+  const releases = useOp("releases.list", { product: product.id });
+  const sectionsReady = !plans.isPending && !releases.isPending;
+  useLayoutEffect(() => {
+    if (tab === "overview") scrollDrawerSection(sections.current);
+    else if (sectionsReady) scrollDrawerSection(sections.current, `product-${tab}`);
+  }, [tab, sectionsReady]);
+
   const instructions = [
     ["Install", product.install_instructions],
     ["Activate", product.activate_instructions],
   ].flatMap(([label, text]) => (text?.trim() ? [[label, instructionText(text)]] : []));
 
-  if (brands.error && !brands.data) {
-    return <LoadFailure error={brands.error} retry={() => void brands.refetch()} />;
-  }
-
   function row(label: string, field: EditableProductField, value: ReactNode) {
-    return {
-      label,
-      value,
-      action: (
-        <WriteButton
-          variant="ghost"
-          size="sm"
-          onClick={() => replace(<ProductForm product={product} focus={field} onClose={back} />)}
-        >
-          Edit
-        </WriteButton>
-      ),
-    };
+    return { label, value, action: <EditProductField product={product} field={field} /> };
   }
 
   return (
-    <>
-      <Rows
-        items={[
-          row("Name", "name", product.name),
-          row(
-            "Key prefix",
-            "key_prefix",
-            product.key_prefix ? (
-              <Mono>{product.key_prefix}</Mono>
-            ) : (
-              <span className="text-muted">Not set. Keys start with OK.</span>
-            ),
-          ),
-          row(
-            "Buyer instructions",
-            "instructions",
-            instructions.length ? (
-              <details>
-                <summary className="w-fit cursor-pointer">Read instructions</summary>
-                <dl className="mt-2 grid gap-2">
-                  {instructions.map(([label, text]) => (
-                    <div key={label}>
-                      <dt className="font-medium">{label}</dt>
-                      <dd className="whitespace-pre-line">{text}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-            ) : (
-              <span className="text-muted">Not set</span>
-            ),
-          ),
-          {
-            label: "Brand",
-            value: brand ? (
-              <BrandLabel brand={brand} />
-            ) : brands.data ? (
-              "Unknown brand"
-            ) : (
-              "Loading…"
-            ),
-          },
-        ]}
-      />
-      <DetailSection title="Details" collapsible>
-        <Facts
+    <div ref={sections} className="[&>#product-overview>dl>div:last-child]:border-b-0">
+      <DrawerSection id="product-overview">
+        <div className="mb-2 flex items-baseline justify-between gap-4">
+          <h2 className="text-[15px] font-medium">Overview</h2>
+          <EditProductField product={product} field="name" label="Edit name" />
+        </div>
+        {children}
+        <Rows
           items={[
-            ["Slug", <Mono key="slug">{product.slug}</Mono>],
-            ["Product ID", <Mono key="product-id">{product.id}</Mono>],
-            ["Created", formatDate(product.created_at)],
+            {
+              label: "Logo",
+              value: product.logo_url ? (
+                <BrandLogoTile brand={product} />
+              ) : (
+                <span className="text-muted">Not set</span>
+              ),
+              action: (
+                <WriteButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => replace(<ProductLogoForm id={product.id} />)}
+                >
+                  Edit logo
+                </WriteButton>
+              ),
+            },
+            row(
+              "Key prefix",
+              "key_prefix",
+              product.key_prefix ? (
+                <Mono>{product.key_prefix}</Mono>
+              ) : (
+                <span className="text-muted">Not set. Keys start with OK.</span>
+              ),
+            ),
+            row(
+              "Buyer instructions",
+              "instructions",
+              instructions.length ? (
+                <details>
+                  <summary className="w-fit cursor-pointer">Read instructions</summary>
+                  <dl className="mt-2 grid gap-2">
+                    {instructions.map(([label, text]) => (
+                      <div key={label}>
+                        <dt className="font-medium">{label}</dt>
+                        <dd className="whitespace-pre-line">{text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              ) : (
+                <span className="text-muted">Not set</span>
+              ),
+            ),
           ]}
         />
-      </DetailSection>
-    </>
+      </DrawerSection>
+      <ProductPlans product={product} plans={plans} />
+      <ProductReleases product={product.id} releases={releases} />
+      <DrawerSection>
+        <DetailSection title="Product details" collapsible>
+          <Facts
+            items={[
+              ["Slug", <Mono key="slug">{product.slug}</Mono>],
+              ["Product ID", <Mono key="product-id">{product.id}</Mono>],
+              ["Created", formatDate(product.created_at)],
+            ]}
+          />
+        </DetailSection>
+      </DrawerSection>
+    </div>
   );
 }

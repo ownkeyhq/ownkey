@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { changeProductLogo } from "../brands/logo";
 import { products } from "../db/schema";
 import { newId } from "../ids";
 import { defineOp, Refusal } from "./registry";
@@ -7,14 +8,14 @@ import {
   definedOnly,
   findBrand,
   findProduct,
-  missingInstructionColumn,
+  missingProductColumn,
   nowIso,
   productColumns,
   ref,
   slug,
   timestamps,
   unique,
-  withProductInstructions,
+  withProductFields,
 } from "./shared";
 
 const keyPrefix = z
@@ -23,7 +24,7 @@ const keyPrefix = z
 const instructionsInput = z.string().trim().max(2000).nullable().optional();
 
 function rethrowProductWriteError(error: unknown): never {
-  const missing = missingInstructionColumn(error);
+  const missing = missingProductColumn(error);
   if (missing === "installInstructions") {
     throw new Refusal(
       "install_instructions_unavailable",
@@ -49,6 +50,7 @@ const productOut = z.object({
   key_prefix: z.string().nullable(),
   install_instructions: z.string().nullable(),
   activate_instructions: z.string().nullable(),
+  logo_url: z.url().nullable(),
   ...timestamps,
 });
 
@@ -61,6 +63,7 @@ function toProduct(row: Awaited<ReturnType<typeof findProduct>>): z.input<typeof
     key_prefix: row.keyPrefix,
     install_instructions: row.installInstructions,
     activate_instructions: row.activateInstructions,
+    logo_url: row.logoUrl,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -76,9 +79,9 @@ export const productOps = [
     http: { method: "GET", path: "/v1/products" },
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
-      const rows = await withProductInstructions((instructions) =>
+      const rows = await withProductFields((fields) =>
         ctx.db
-          .select({ ...productColumns, ...instructions })
+          .select({ ...productColumns, ...fields })
           .from(products)
           .where(
             and(
@@ -158,7 +161,11 @@ export const productOps = [
             ? undefined
             : input.activate_instructions || null,
       });
-      const updatedAt = nowIso(ctx);
+      const now = nowIso(ctx);
+      const updatedAt = sql`max(
+        ${now},
+        coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', ${products.updatedAt}, '+0.001 seconds'), ${now})
+      )`;
       while (Object.keys(set).length > 0) {
         try {
           await ctx.db
@@ -167,12 +174,49 @@ export const productOps = [
             .where(eq(products.id, row.id));
           break;
         } catch (error) {
-          const field = missingInstructionColumn(error);
-          if (!field || set[field] !== null) rethrowProductWriteError(error);
+          const field = missingProductColumn(error);
+          if (!field || field === "logoUrl" || set[field] !== null) rethrowProductWriteError(error);
           delete set[field];
         }
       }
       return toProduct(await findProduct(ctx, row.id));
     },
+  }),
+  defineOp({
+    name: "products.uploadLogo",
+    summary:
+      "Upload a PNG, JPEG or WebP logo, up to 1 MB, if the product still has the supplied updated_at.",
+    scope: "admin",
+    input: z.object({ product: ref("product"), expected_updated_at: z.string().min(1).max(50) }),
+    output: productOut,
+    http: { method: "PUT", path: "/v1/products/{product}/logo" },
+    upload: true,
+    mcp: false,
+    handler: async (ctx, input, upload) =>
+      toProduct(
+        await changeProductLogo(
+          ctx,
+          await findProduct(ctx, input.product),
+          input.expected_updated_at,
+          upload,
+        ),
+      ),
+  }),
+  defineOp({
+    name: "products.removeLogo",
+    summary: "Remove the current product logo if the product still has the supplied updated_at.",
+    scope: "admin",
+    input: z.object({ product: ref("product"), expected_updated_at: z.string().min(1).max(50) }),
+    output: productOut,
+    http: { method: "DELETE", path: "/v1/products/{product}/logo" },
+    handler: async (ctx, input) =>
+      toProduct(
+        await changeProductLogo(
+          ctx,
+          await findProduct(ctx, input.product),
+          input.expected_updated_at,
+          null,
+        ),
+      ),
   }),
 ];

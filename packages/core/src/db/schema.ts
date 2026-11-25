@@ -152,6 +152,7 @@ export const products = sqliteTable(
     keyPrefix: text("key_prefix"),
     installInstructions: text("install_instructions"),
     activateInstructions: text("activate_instructions"),
+    logoUrl: text("logo_url"),
   },
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );

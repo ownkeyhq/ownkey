@@ -14,8 +14,9 @@ import { Drawer, Facts, Mono, Status } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
-import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
+import { paymentBreakdown } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
 
 type Payment = Output<"payments.get">;

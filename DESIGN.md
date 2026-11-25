@@ -91,8 +91,9 @@ uses the kit and adds no parallel component.
   `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
   for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
   Adjacent drawer sections use a single separator.
-- Customer country flags match the avatar diameter and overlap its right side by 25%, with a
-  1.25px cutout. Reserve the flag space in lists so customer names line up even without a flag.
+- In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
+  with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
+  In a detail header, keep the avatar separate and put the flag beside the country name.
   Serve flags with dashboard assets. Show relative time in
   activity lists and include the exact UTC time in the tooltip.
 - Settings are plain rows (label and one line of help on the left, value or control on the

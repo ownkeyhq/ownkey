@@ -76,6 +76,50 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
+  it("fills an empty country through the customer account for the signed store and customer", async () => {
+    await buy();
+    const sellerId = world.seller.sellerId;
+    const customer = () =>
+      env.DB.prepare(
+        `SELECT c.id, c.email, c.country, a.external_customer_id AS external_id
+         FROM customers c JOIN customer_accounts a ON a.customer_id = c.id WHERE c.seller_id = ?`,
+      )
+        .bind(sellerId)
+        .first<Json>();
+    const linked = await customer();
+    expect(linked.country).toBeNull();
+    const store = await env.DB.prepare("SELECT external_store_id FROM connections WHERE id = ?")
+      .bind(world.connection)
+      .first<string>("external_store_id");
+    const attributes = {
+      store_id: Number(store),
+      email: "unrelated@example.test",
+      country: " ca ",
+    };
+
+    await deliver("customer_updated", "customers", "999999", {
+      ...attributes,
+      email: linked.email,
+    });
+    await deliver("customer_updated", "customers", linked.external_id, {
+      ...attributes,
+      store_id: Number(store) + 1,
+    });
+    await deliver("customer_updated", "customers", linked.external_id, {
+      ...attributes,
+      country: "ZZ",
+    });
+    expect(await customer()).toEqual(linked);
+
+    await deliver("customer_updated", "customers", linked.external_id, attributes);
+    await deliver("customer_updated", "customers", linked.external_id, {
+      ...attributes,
+      country: "JP",
+    });
+    expect(await customer()).toEqual({ ...linked, country: "CA" });
+    expect((await state()).customers).toHaveLength(1);
+  });
+
   it("refuses a body whose X-Signature does not match", async () => {
     const raw = webhookBody("order_created", "orders", "100", order("100"));
     expect((await post(world.connection, raw, "0".repeat(64))).status).toBe(401);

@@ -1,6 +1,14 @@
 import { takeAccountFragment } from "@ownkey/embed";
 import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "lucide-react";
-import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
@@ -9,6 +17,7 @@ import { CheckoutView } from "./CheckoutView.tsx";
 import { type Brand, onParentMessage, type Page } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
+import { ProductLogo } from "./ProductLogo.tsx";
 import { PurchaseView } from "./PurchaseView.tsx";
 import { reportSignInFailure } from "./sign-in-diagnostics.ts";
 
@@ -277,7 +286,6 @@ export function App({ page }: { page: Page }) {
         {logout === "failed" && <SignOutError />}
         {purchase === null || session.kind === "checking" ? (
           <AccountLoading
-            embedded={page.embedded}
             label={
               session.kind === "checking" ? "Checking your session…" : "Loading your purchase…"
             }
@@ -351,7 +359,6 @@ export function App({ page }: { page: Page }) {
           )}
           {session.kind === "exchanging" || session.kind === "checking" ? (
             <AccountLoading
-              embedded={page.embedded}
               label={session.kind === "checking" ? "Checking your session…" : "Signing you in…"}
             />
           ) : (
@@ -363,18 +370,14 @@ export function App({ page }: { page: Page }) {
   );
 }
 
-function AccountLoading({ embedded, label }: { embedded: boolean; label: string }) {
-  return embedded ? (
+function AccountLoading({ label }: { label: string }) {
+  return (
     <div className="account-skeleton" role="status">
       <span className="visually-hidden">{label}</span>
       <span aria-hidden="true" />
       <span aria-hidden="true" />
       <span aria-hidden="true" />
     </div>
-  ) : (
-    <p className="muted" role="status">
-      {label}
-    </p>
   );
 }
 
@@ -402,6 +405,7 @@ function SignInForm({
   notice: Notice;
   purchaseReturn?: string;
 }) {
+  const emailId = useId();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "resending" | "resent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -481,13 +485,12 @@ function SignInForm({
   const inline = purchaseReturn !== undefined;
   const input = (
     <input
+      id={emailId}
       className="input"
       type="email"
       name="email"
       autoComplete="email"
       required
-      aria-label="Purchase email"
-      placeholder="Purchase email"
       disabled={state === "sending"}
       maxLength={254}
       value={email}
@@ -506,7 +509,7 @@ function SignInForm({
     >
       {!inline && (
         <h1>
-          Sign in. <span className="muted">Your {page.brand.name} keys and downloads.</span>
+          Sign in. <span className="muted">Your keys and downloads.</span>
         </h1>
       )}
       {notice !== null && (
@@ -514,6 +517,9 @@ function SignInForm({
           {notices[notice]}
         </p>
       )}
+      <label htmlFor={emailId} className="small muted">
+        Purchase email
+      </label>
       {inline ? (
         <div className="keybox">
           {input}
@@ -689,11 +695,7 @@ function SignedIn({
         </header>
       )}
       {logout === "failed" && account === null && <SignOutError />}
-      {load.kind === "loading" && (
-        <p className="muted" role="status">
-          Loading your licenses…
-        </p>
-      )}
+      {load.kind === "loading" && <AccountLoading label="Loading your licenses…" />}
       {load.kind === "error" && (
         <section className="stack">
           <h1>
@@ -784,10 +786,13 @@ function SignedIn({
                       href={licenseHref(item.id)}
                       onClick={(event) => navigate(event, item.id)}
                     >
-                      <span>
-                        <span className="purchase-item-title">{item.product.name}</span>
-                        <span className="muted small purchase-item-term">
-                          {item.plan.name} · {term}
+                      <span className="product-identity">
+                        <ProductLogo url={item.product.logo_url} />
+                        <span>
+                          <span className="purchase-item-title">{item.product.name}</span>
+                          <span className="muted small purchase-item-term">
+                            {item.plan.name} · {term}
+                          </span>
                         </span>
                       </span>
                       <span className="muted small purchase-item-meta">

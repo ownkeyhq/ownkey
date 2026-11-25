@@ -17,9 +17,11 @@ import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
 import { Page } from "./kit/index.ts";
+import { dateSortOptions } from "./kit/list-filters.tsx";
 import { Events } from "./screens/activity/events.tsx";
 import { MatchQueue } from "./screens/activity/match-queue.tsx";
 import { Customers } from "./screens/customers/index.tsx";
+import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { paymentPeriods, paymentProviders } from "./screens/payments/filters.ts";
@@ -58,6 +60,10 @@ type CustomerSearch = {
   q?: string | undefined;
   license?: string | undefined;
   payment?: string | undefined;
+  product?: string | undefined;
+  status?: ReturnType<typeof parseSubscriptionStatus>;
+  sort?: "payments" | "licenses" | "revenue" | undefined;
+  currency?: string | undefined;
   tab?: "licenses" | "payments" | "emails" | "profile" | undefined;
 };
 
@@ -67,12 +73,23 @@ function customerSearch(search: Search): CustomerSearch {
   const tab = drawer.id && oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
   const license = drawer.id && identifier(search.license);
   const payment = !license && drawer.id && identifier(search.payment);
+  const product = identifier(search.product);
+  const status = parseSubscriptionStatus(search.status);
+  const currency = currencySearch(search.currency);
+  const sort = oneOf(
+    search.sort,
+    currency ? ["payments", "licenses", "revenue"] : ["payments", "licenses"],
+  );
   return {
     ...drawer,
     ...(q && { q }),
     ...(tab && { tab }),
     ...(license && { license }),
     ...(payment && { payment }),
+    ...(product && { product }),
+    ...(status && { status }),
+    ...(sort && { sort }),
+    ...(sort === "revenue" && { currency }),
   };
 }
 
@@ -80,12 +97,14 @@ type LicenseSearch = {
   id?: string | undefined;
   product?: string | undefined;
   status?: LicenseState | undefined;
+  sort?: "oldest" | "expires" | undefined;
 };
 
 function licenseSearch(search: Search): LicenseSearch {
   const product = identifier(search.product);
   const status = parseLicenseState(search.status);
-  return { ...drawerSearch(search), ...(product && { product }), ...(status && { status }) };
+  const sort = oneOf(search.sort, ["oldest", "expires"]);
+  return { ...drawerSearch(search), ...(product && { product }), ...(status && { status }), sort };
 }
 
 type PaymentSearch = {
@@ -94,6 +113,8 @@ type PaymentSearch = {
   period?: (typeof paymentPeriods)[number]["value"] | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  product?: string | undefined;
+  sort?: (typeof dateSortOptions)[number]["value"] | undefined;
 };
 
 type OverviewSearch = Pick<PaymentSearch, "provider"> & {
@@ -106,11 +127,12 @@ function overviewSearch(search: Search): OverviewSearch {
   const provider = oneOf(search.provider, paymentProviders);
   const period = oneOf(search.period, ["7d", "90d", "12m"]);
   const chart = oneOf(search.chart, ["licenses"]);
-  const currency =
-    typeof search.currency === "string" && /^[A-Za-z]{3}$/.test(search.currency)
-      ? search.currency.toUpperCase()
-      : undefined;
+  const currency = currencySearch(search.currency);
   return { provider, period, chart, currency };
+}
+
+function currencySearch(value: unknown) {
+  return typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : undefined;
 }
 
 function dateSearch(value: unknown) {
@@ -125,42 +147,62 @@ function paymentSearch(search: Search): PaymentSearch {
   const to = dateSearch(search.to);
   const period =
     from || to ? undefined : paymentPeriods.find(({ value }) => value === search.period);
+  const product = identifier(search.product);
+  const sort = dateSortOptions.find(({ value }) => value === search.sort)?.value;
   return {
     ...drawerSearch(search),
     ...(provider && { provider }),
     ...(period && { period: period.value }),
     ...(from && { from }),
     ...(to && { to }),
+    ...(product && { product }),
+    ...(sort && { sort }),
   };
 }
 
 type ProductSearch = {
   id?: string | undefined;
   tab?: "overview" | "plans" | "releases" | undefined;
+  sort?: "newest" | "oldest" | undefined;
 };
 
 function productSearch(search: Search): ProductSearch {
   const drawer = drawerSearch(search);
   const tab = drawer.id && oneOf(search.tab, ["overview", "plans", "releases"]);
-  return { ...drawer, ...(tab && { tab }) };
+  const sort = oneOf(search.sort, ["newest", "oldest"]);
+  return { ...drawer, ...(tab && { tab }), sort };
 }
 
 type EventSearch = {
   id?: string | undefined;
   connection?: string | undefined;
   status?: "pending" | "processed" | "failed" | undefined;
+  sort?: "oldest" | undefined;
 };
 
 function eventSearch(search: Search): EventSearch {
   const connection = identifier(search.connection);
   const status = oneOf(search.status, ["pending", "processed", "failed"]);
-  return { ...drawerSearch(search), ...(connection && { connection }), ...(status && { status }) };
+  const sort = oneOf(search.sort, ["oldest"]);
+  return {
+    ...drawerSearch(search),
+    ...(connection && { connection }),
+    ...(status && { status }),
+    sort,
+  };
 }
 
-function matchSearch(search: Search): { id?: string | undefined; resolved?: boolean | undefined } {
+function matchSearch(search: Search): {
+  id?: string | undefined;
+  resolved?: boolean | undefined;
+  connection?: string | undefined;
+  sort?: "oldest" | undefined;
+} {
   return {
     ...drawerSearch(search),
     ...(typeof search.resolved === "boolean" && { resolved: search.resolved }),
+    connection: identifier(search.connection),
+    sort: oneOf(search.sort, ["oldest"]),
   };
 }
 

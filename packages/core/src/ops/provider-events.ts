@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { connections, providerEvents } from "../db/schema";
 import type { OpContext } from "./context";
@@ -50,40 +50,76 @@ async function requireEvent(ctx: OpContext, event: string, withEdd: boolean) {
   return matched.event;
 }
 
+const listInput = z.object({
+  connection: id("connection").optional(),
+  status: status.optional(),
+  before: id("event").optional().describe("id of the last event of the previous page"),
+  limit: z.int().min(1).max(200).default(50),
+});
+const dashboardListInput = listInput.extend({
+  brand: id("brand").optional(),
+  sort: z.enum(["newest", "oldest"]).optional(),
+});
+const listOutput = z.object({ events: z.array(eventOut) });
+
+async function listEvents(ctx: OpContext, input: z.output<typeof dashboardListInput>) {
+  const seller = ctx.auth.sellerId;
+  const oldest = input.sort === "oldest";
+  const order = oldest ? asc : desc;
+  const cursor = sql`(SELECT e.received_at, e.id FROM provider_events e WHERE e.seller_id = ${seller} AND e.id = ${input.before})`;
+  const position = sql`(${providerEvents.receivedAt}, ${providerEvents.id})`;
+  const rows = await ctx.db
+    .select()
+    .from(providerEvents)
+    .where(
+      and(
+        eq(providerEvents.sellerId, seller),
+        input.connection === undefined
+          ? undefined
+          : eq(providerEvents.connectionId, input.connection),
+        input.status === undefined ? undefined : eq(providerEvents.status, input.status),
+        input.brand === undefined
+          ? undefined
+          : sql`EXISTS (
+          SELECT 1 FROM ${connections}
+          WHERE ${connections.id} = ${providerEvents.connectionId}
+            AND ${connections.sellerId} = ${seller}
+            AND ${connections.brandId} = ${input.brand}
+        )`,
+        input.before === undefined
+          ? undefined
+          : oldest
+            ? sql`${position} > ${cursor}`
+            : sql`${position} < ${cursor}`,
+      ),
+    )
+    .orderBy(order(providerEvents.receivedAt), order(providerEvents.id))
+    .limit(input.limit);
+  return { events: rows.map(toEvent) };
+}
+
+export const dashboardEventOps = [
+  defineOp({
+    name: "providerEvents.listForDashboard",
+    summary: "List provider events by brand and selected sort order.",
+    scope: "read",
+    input: dashboardListInput,
+    output: listOutput,
+    http: { method: "POST", path: "/app/ops/providerEvents.listForDashboard" },
+    handler: listEvents,
+  }),
+];
+
 export const providerEventOps = [
   defineOp({
     name: "providerEvents.list",
     summary:
       "List incoming provider events, newest first, optionally of one connection or status. Failed ones can be replayed.",
     scope: "read",
-    input: z.object({
-      connection: id("connection").optional(),
-      status: status.optional(),
-      before: id("event").optional().describe("id of the last event of the previous page"),
-      limit: z.int().min(1).max(200).default(50),
-    }),
-    output: z.object({ events: z.array(eventOut) }),
+    input: listInput,
+    output: listOutput,
     http: { method: "GET", path: "/v1/provider-events" },
-    handler: async (ctx, input) => {
-      const rows = await ctx.db
-        .select()
-        .from(providerEvents)
-        .where(
-          and(
-            eq(providerEvents.sellerId, ctx.auth.sellerId),
-            input.connection === undefined
-              ? undefined
-              : eq(providerEvents.connectionId, input.connection),
-            input.status === undefined ? undefined : eq(providerEvents.status, input.status),
-            input.before === undefined
-              ? undefined
-              : sql`(${providerEvents.receivedAt}, ${providerEvents.id}) < (SELECT e.received_at, e.id FROM provider_events e WHERE e.seller_id = ${ctx.auth.sellerId} AND e.id = ${input.before})`,
-          ),
-        )
-        .orderBy(desc(providerEvents.receivedAt), desc(providerEvents.id))
-        .limit(input.limit);
-      return { events: rows.map(toEvent) };
-    },
+    handler: listEvents,
   }),
   defineOp({
     name: "providerEvents.get",

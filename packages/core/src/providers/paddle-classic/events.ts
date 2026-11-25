@@ -13,9 +13,10 @@ import {
   statement,
 } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
+import { countryCode, fillCustomerCountry } from "../customer-country";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
 import { PermanentError, planChangeRecords } from "../plan-changes";
-import { optionalReceiptUrl, receiptUrl } from "../receipt-url";
+import { optionalReceiptUrl } from "../receipt-url";
 import { hasHistoricalPaddleAdjustments } from "./history";
 import {
   confirmedRenewalRef,
@@ -79,6 +80,7 @@ const alert = z.discriminatedUnion("alert_name", [
     fee: decimal.optional(),
     earnings: decimal.optional(),
     payment_method: z.string().min(1).max(40).optional().catch(undefined),
+    country: countryCode,
     receipt_url: optionalReceiptUrl,
   }),
   z.object({
@@ -114,12 +116,13 @@ export function isUnrelatedPaddleClassicAlert(value: unknown) {
   return !alert.options.some((option) => option.shape.alert_name.safeParse(name).success);
 }
 
-const oneOffReceiptAlert = z.object({
+const oneOffSuccessAlert = z.object({
   ...common,
   alert_name: z.literal("payment_succeeded"),
   order_id: classicOneOffOrderId,
   currency,
-  receipt_url: receiptUrl,
+  country: countryCode,
+  receipt_url: optionalReceiptUrl,
 });
 
 export async function savePaddleClassicOneOffReceipt(
@@ -128,29 +131,37 @@ export async function savePaddleClassicOneOffReceipt(
   fields: unknown,
 ) {
   if (mode !== "live") return;
-  const parsed = oneOffReceiptAlert.safeParse(fields);
-  if (!parsed.success || !(await hasPaymentReceiptColumn(d1))) return;
+  const parsed = oneOffSuccessAlert.safeParse(fields);
+  if (!parsed.success) return;
   const event = parsed.data;
   const now = new Date().toISOString();
   const binding = sql`SELECT target_id FROM external_refs
     WHERE seller_id = ${sellerId} AND connection_id = ${connectionId}
       AND kind = ${oneOffOrderRef} AND external_id = ${event.order_id}`;
-  await d1.batch([
-    statement(
-      d1,
-      sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, note, created_at, updated_at)
-      SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
-        ${JSON.stringify({ currency: event.currency, url: event.receipt_url })}, ${now}, ${now}
-      WHERE NOT EXISTS (${binding})
-      ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
-    ),
-    statement(
-      d1,
-      sql`UPDATE payments SET receipt_url = ${event.receipt_url}
-    WHERE seller_id = ${sellerId} AND currency = ${event.currency}
-      AND receipt_url IS NULL AND id = (${binding})`,
-    ),
-  ]);
+  const payment = sql`seller_id = ${sellerId} AND currency = ${event.currency} AND id = (${binding})`;
+  const statements = fillCustomerCountry(
+    { d1, sellerId, now },
+    sql`(SELECT customer_id FROM payments WHERE ${payment})`,
+    event.country,
+  );
+  if (event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))) {
+    statements.push(
+      statement(
+        d1,
+        sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, note, created_at, updated_at)
+        SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${oneOffReceiptRef}, ${event.order_id},
+          ${JSON.stringify({ currency: event.currency, url: event.receipt_url })}, ${now}, ${now}
+        WHERE NOT EXISTS (${binding})
+        ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+      ),
+      statement(
+        d1,
+        sql`UPDATE payments SET receipt_url = ${event.receipt_url}
+        WHERE ${payment} AND receipt_url IS NULL`,
+      ),
+    );
+  }
+  if (statements.length) await d1.batch(statements);
 }
 
 function minor(total: string, tax: string, currency: string) {
@@ -370,12 +381,26 @@ export async function applyPaddleClassicAlert(
     event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))
       ? event.receipt_url
       : undefined;
+  const paymentCustomer = (match: SQL) => sql`(SELECT p.customer_id FROM payments p
+    JOIN licenses l ON l.id = p.license_id AND l.seller_id = p.seller_id AND l.customer_id = p.customer_id
+    JOIN subscriptions s ON s.license_id = l.id AND s.seller_id = l.seller_id
+    WHERE s.id = ${sub.id} AND p.seller_id = ${sellerId} AND p.currency = ${event.currency}
+      AND (${match}))`;
+  const scope = { d1, sellerId, now };
   if (event.initial_payment === "1") {
     if (sub.orderId !== event.order_id)
       throw new PermanentError("Paddle Classic initial order does not match the EDD binding");
+    const binding = sql`SELECT target_id FROM external_refs WHERE seller_id = ${sellerId}
+      AND connection_id = ${connectionId} AND kind = ${initialOrderRef}
+      AND external_id = ${event.order_id}`;
     return {
-      statements:
-        receipt === undefined
+      statements: [
+        ...fillCustomerCountry(
+          scope,
+          paymentCustomer(sql`p.id = (${binding}) AND s.external_order_id = ${event.order_id}`),
+          event.country,
+        ),
+        ...(receipt === undefined
           ? []
           : [
               statement(
@@ -383,11 +408,10 @@ export async function applyPaddleClassicAlert(
                 sql`UPDATE payments SET receipt_url = ${receipt}
           WHERE seller_id = ${sellerId} AND license_id = ${sub.licenseId}
             AND kind = 'new' AND currency = ${event.currency} AND receipt_url IS NULL
-            AND id = (SELECT target_id FROM external_refs WHERE seller_id = ${sellerId}
-              AND connection_id = ${connectionId} AND kind = ${initialOrderRef}
-              AND external_id = ${event.order_id})`,
+            AND id = (${binding})`,
               ),
-            ],
+            ]),
+      ],
     };
   }
   if (sub.orderId === event.order_id)
@@ -397,11 +421,12 @@ export async function applyPaddleClassicAlert(
     JOIN payments p ON p.id = r.target_id AND p.license_id = ${sub.licenseId}
     WHERE r.connection_id = ${connectionId} AND r.kind = ${renewalPaymentRef}
       AND r.external_id = ${event.subscription_payment_id}`;
+  const nativePayment = sql`p.connection_id = ${connectionId} AND p.kind = 'renewal'
+    AND p.external_payment_id = ${event.subscription_payment_id}
+    AND p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}`;
   const renewalPersisted = sql`NOT ${oneOffOrder} AND (EXISTS (${importedPayment}) OR EXISTS (
-    SELECT 1 FROM payments p WHERE p.connection_id = ${connectionId}
-      AND p.seller_id = ${sellerId} AND p.license_id = ${sub.licenseId} AND p.kind = 'renewal'
-      AND p.external_payment_id = ${event.subscription_payment_id}
-      AND p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}
+    SELECT 1 FROM payments p WHERE p.seller_id = ${sellerId} AND p.license_id = ${sub.licenseId}
+      AND ${nativePayment}
   ))`;
   const evidence = await statement(
     d1,
@@ -425,6 +450,16 @@ export async function applyPaddleClassicAlert(
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
   const applied = [
+    ...fillCustomerCountry(
+      scope,
+      paymentCustomer(sql`NOT ${oneOffOrder} AND (${nativePayment} OR (
+        p.kind = 'renewal' AND (SELECT count(*) FROM external_refs r
+          WHERE r.seller_id = ${sellerId} AND r.connection_id = ${connectionId} AND r.target_id = p.id
+            AND ((r.kind = ${renewalOrderRef} AND r.external_id = ${event.order_id})
+              OR (r.kind = ${renewalPaymentRef} AND r.external_id = ${event.subscription_payment_id}))) = 2
+      ))`),
+      event.country,
+    ),
     ...(receipt === undefined
       ? []
       : [

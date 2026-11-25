@@ -16,6 +16,7 @@ import {
   type Statement,
 } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
+import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError, planChangeRecords } from "../plan-changes";
 import type { LemonSqueezy } from "./client";
 import {
@@ -191,6 +192,12 @@ export async function applyWebhook(
     importedAt: null,
   };
   const name = event.meta.event_name;
+  if (name === "customer_updated" && event.data.type === "customers") {
+    const { store_id: storeId, test_mode: testMode, country } = event.data.attributes;
+    if (typeof storeId !== "number" || String(storeId) !== connection.externalStoreId) return [];
+    if (testMode === true && connection.mode === "live") return [];
+    return fillCustomerCountry(s, linkedCustomerId(s, event.data.id), countryCode.parse(country));
+  }
   const attributes = { ...event.data.attributes, id: event.data.id };
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
     const parsed = schema.safeParse(attributes);

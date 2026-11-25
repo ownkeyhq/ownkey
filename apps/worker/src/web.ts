@@ -6,11 +6,13 @@ import {
   exchangeUserCode,
   inputSchema,
   log,
+  productLogoPath,
   publicBrand,
   purchaseAccountUrl,
   purchaseRegistry,
   Refusal,
   readBrandLogo,
+  readProductLogo,
   runOp,
   sendUserSignIn,
   signupRegistry,
@@ -187,28 +189,34 @@ export function mountWeb(app: Hono<AppEnv>): void {
     return siteIcon(c.req.param("domain"));
   });
 
-  app.get(`${brandLogoPath}/:brand/:version`, async (c) => {
-    c.header("Cache-Control", "no-store");
-    if (!onApi(c)) return notFound(c);
-    const object = await readBrandLogo(
-      drizzle(c.env.DB),
-      c.env.FILES,
-      c.env.API_ORIGIN,
-      c.req.param("brand"),
-      c.req.param("version"),
-    );
-    const type = object?.httpMetadata?.contentType;
-    if (!object || (type !== "image/png" && type !== "image/jpeg" && type !== "image/webp")) {
-      return notFound(c);
-    }
-    return c.body(object.body, 200, {
-      "Content-Type": type,
-      "Content-Length": String(object.size),
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cross-Origin-Resource-Policy": "cross-origin",
+  const logoRoutes = [
+    [brandLogoPath, readBrandLogo],
+    [productLogoPath, readProductLogo],
+  ] as const;
+  for (const [path, readLogo] of logoRoutes) {
+    app.get(`${path}/:id/:version`, async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!onApi(c)) return notFound(c);
+      const object = await readLogo(
+        drizzle(c.env.DB),
+        c.env.FILES,
+        c.env.API_ORIGIN,
+        c.req.param("id"),
+        c.req.param("version"),
+      );
+      const type = object?.httpMetadata?.contentType;
+      if (!object || (type !== "image/png" && type !== "image/jpeg" && type !== "image/webp")) {
+        return notFound(c);
+      }
+      return c.body(object.body, 200, {
+        "Content-Type": type,
+        "Content-Length": String(object.size),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+      });
     });
-  });
+  }
 
   app.get("/account/:brand", async (c) => {
     if (!onApi(c)) return notFound(c);

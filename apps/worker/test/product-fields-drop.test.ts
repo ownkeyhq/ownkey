@@ -86,11 +86,36 @@ it("P-F1: product operations and purchase and account reads survive the legacy c
     body: { url: "https://sandbox.polar.sh/portal/session_1" },
   });
   const scope = await seal(env.CREDENTIALS_KEY, license.id, `ownkey:purchase:v1:${brand.id}`);
+  const logo_url = "https://fixture.example/product-logo.png";
+  await env.DB.prepare("UPDATE products SET logo_url = ? WHERE id = ?")
+    .bind(logo_url, product.id)
+    .run();
+  expect(await api(session.token, "GET", `/v1/account?brand=${brand.id}`)).toMatchObject({
+    status: 200,
+    body: { licenses: [{ id: license.id, product: { logo_url } }] },
+  });
   expect(
     await api(null, "POST", `/app/account/${brand.id}/purchase/link`, { scope }),
   ).toMatchObject({
     status: 200,
-    body: { purchase: { product: { name: product.name, install_instructions } } },
+    body: { purchase: { product: { name: product.name, logo_url, install_instructions } } },
+  });
+  expect(
+    await api(session.token, "POST", `/app/account/${brand.id}/purchase/license`, { scope }),
+  ).toMatchObject({
+    status: 200,
+    body: { purchase: { product: { name: product.name, logo_url, install_instructions } } },
+  });
+  await env.DB.prepare("ALTER TABLE products DROP COLUMN logo_url").run();
+  expect(await api(session.token, "GET", `/v1/account?brand=${brand.id}`)).toMatchObject({
+    status: 200,
+    body: { licenses: [{ id: license.id, product: { logo_url: null } }] },
+  });
+  expect(
+    await api(null, "POST", `/app/account/${brand.id}/purchase/link`, { scope }),
+  ).toMatchObject({
+    status: 200,
+    body: { purchase: { product: { name: product.name, logo_url: null, install_instructions } } },
   });
 });
 

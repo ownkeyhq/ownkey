@@ -28,6 +28,7 @@ import {
 } from "../../licenses/ledger";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
+import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
 import { PermanentError, planChangeRecords, UnmappedPlanError } from "../plan-changes";
@@ -37,13 +38,14 @@ const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
 const metadata = z.record(z.string(), z.unknown()).default({});
 export const checkoutOffersMetadataKey = "ownkey_checkout_offers";
 const ownkeyCheckoutId = z.string().regex(/^chk_[0-9a-z]{1,40}$/);
+const billingAddress = z.object({ country: countryCode }).nullish().catch(undefined);
 
 const polarCustomer = z.object({
   id: z.string().min(1).max(100),
   email: z.string().max(320).nullable().optional(),
   name: z.string().max(300).nullable().optional(),
   external_id: z.string().max(200).nullable().optional(),
-  billing_address: z.object({ country: z.string().nullable().optional() }).nullable().optional(),
+  billing_address: billingAddress,
 });
 
 export const polarSubscription = z.object({
@@ -73,6 +75,7 @@ export const polarOrder = z.object({
   platform_fee_amount: z.unknown().optional(),
   platform_fee_currency: z.unknown().optional(),
   applied_balance_amount: z.unknown().optional(),
+  billing_address: billingAddress,
   refunded_amount: z.number().int(),
   currency: z.string().min(3).max(3),
   billing_reason: z.string().max(60),
@@ -375,7 +378,7 @@ function customerOf(s: Scope, c: z.output<typeof polarCustomer>): SQL {
     c.external_id && /^cus_[0-9a-z]{1,40}$/.test(c.external_id)
       ? sql`(SELECT id FROM customers WHERE seller_id = ${s.sellerId} AND id = ${c.external_id})`
       : sql`NULL`;
-  const byAccount = sql`(SELECT customer_id FROM customer_accounts WHERE connection_id = ${s.connectionId} AND external_customer_id = ${c.id})`;
+  const byAccount = linkedCustomerId(s, c.id);
   const byEmail =
     mail === null
       ? sql`NULL`
@@ -403,11 +406,22 @@ async function resolveHostedRecipient(
   if (profile.id !== customer.id || email(profile.email) === null) {
     throw new PermanentError("Paid checkout has no buyer email");
   }
-  return { ...customer, email: profile.email };
+  return {
+    ...customer,
+    email: profile.email,
+    billing_address: customer.billing_address?.country
+      ? customer.billing_address
+      : profile.billing_address,
+  };
 }
 
-function customerRecords(s: Scope, c: z.output<typeof polarCustomer>): Statement[] {
+function customerRecords(
+  s: Scope,
+  c: z.output<typeof polarCustomer>,
+  country: string | undefined,
+): Statement[] {
   const mail = email(c.email);
+  const customerId = customerOf(s, c);
   const out: Statement[] = [];
   if (mail !== null) {
     out.push(
@@ -415,8 +429,8 @@ function customerRecords(s: Scope, c: z.output<typeof polarCustomer>): Statement
         s.d1,
         sql`INSERT INTO customers (id, seller_id, email, name, country, created_at, updated_at)
           SELECT ${newId("cus")}, ${s.sellerId}, ${mail}, ${c.name ?? null},
-            ${c.billing_address?.country ?? null}, ${s.now}, ${s.now}
-          WHERE ${customerOf(s, c)} IS NULL
+            ${country ?? null}, ${s.now}, ${s.now}
+          WHERE ${customerId} IS NULL
           ON CONFLICT (seller_id, email) DO NOTHING`,
       ),
     );
@@ -425,9 +439,15 @@ function customerRecords(s: Scope, c: z.output<typeof polarCustomer>): Statement
     statement(
       s.d1,
       sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
-        SELECT ${newId("cac")}, ${s.sellerId}, ${customerOf(s, c)}, ${s.connectionId}, ${c.id}, ${s.now}, ${s.now}
-        WHERE ${customerOf(s, c)} IS NOT NULL
+        SELECT ${newId("cac")}, ${s.sellerId}, ${customerId}, ${s.connectionId}, ${c.id}, ${s.now}, ${s.now}
+        WHERE ${customerId} IS NOT NULL
         ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
+    ),
+    ...fillCustomerCountry(
+      s,
+      customerId,
+      country,
+      sql`${customerId} = ${linkedCustomerId(s, c.id)}`,
     ),
   );
   return out;
@@ -546,7 +566,11 @@ async function orderPaid(
     throw new PermanentError(`order ${order.id}: billing reason ${order.billing_reason}`);
   }
 
-  const out: Statement[] = [...customerRecords(s, order.customer)];
+  const out = customerRecords(
+    s,
+    order.customer,
+    order.customer.billing_address?.country ?? order.billing_address?.country,
+  );
   let license: SQL;
   if (renewalCheckout) {
     license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`;

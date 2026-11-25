@@ -5,6 +5,7 @@ import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
 import { Button, Empty, Mono, Page, Select, Stats, Table, Truncate } from "../../kit/index.ts";
+import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -22,13 +23,14 @@ const statusOptions = [
 ];
 
 export function Licenses() {
-  const { id, product, status } = useSearch({ from: "/licenses" });
+  const { id, product, status, sort } = useSearch({ from: "/licenses" });
   const { filter: brand, filterReady } = useBrandSelection();
   const navigate = useNavigate({ from: "/licenses" });
-  const filters: DashboardInput<"licenses.list"> = {
+  const filters: DashboardInput<"licenses.listForDashboard"> = {
     ...(brand && { brand }),
     ...(product && { product }),
     ...(status && { status }),
+    ...(sort && { sort }),
   };
   const products = useOp("products.list", brand === undefined ? {} : { brand }, {
     enabled: filterReady,
@@ -38,7 +40,7 @@ export function Licenses() {
     enabled: filterReady,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      op("licenses.list", {
+      op("licenses.listForDashboard", {
         ...filters,
         limit: pageSize + 1,
         ...(pageParam === undefined ? {} : { before: pageParam }),
@@ -80,7 +82,24 @@ export function Licenses() {
           ]}
         />
       ) : null}
-      <div className="mb-4 flex flex-wrap gap-2">
+      <ListFilters
+        sort={
+          <Select
+            label="Sort"
+            value={sort ?? "newest"}
+            options={[...dateSortOptions, { value: "expires", label: "Expires first" }]}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  sort: value === "oldest" || value === "expires" ? value : undefined,
+                  id: undefined,
+                }),
+              })
+            }
+          />
+        }
+      >
         <Select
           label="Status"
           options={statusOptions}
@@ -114,7 +133,7 @@ export function Licenses() {
             }
           />
         ) : null}
-      </div>
+      </ListFilters>
       {products.error && !products.data ? (
         <LoadFailure error={products.error} retry={() => void products.refetch()} />
       ) : null}
