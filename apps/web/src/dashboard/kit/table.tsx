@@ -1,5 +1,12 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, type Key, type PointerEvent, type ReactNode, useState } from "react";
+import {
+  Fragment,
+  type Key,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useState,
+} from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -52,14 +59,28 @@ export function Table({
 
   function renderRow({ key, cells, title, onOpen, disclosure, related }: TableRow) {
     const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
+    function openFromTooltip(event: MouseEvent<HTMLTableRowElement>) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-row-tooltip]") &&
+        !event.target.closest("button, a")
+      ) {
+        onOpen?.();
+      }
+    }
+
     return (
       <Fragment key={key}>
-        <tr title={title} className={cn("relative", onOpen && "ok-action-row")}>
+        <tr
+          title={title}
+          className={cn("relative", onOpen && "ok-action-row")}
+          onClickCapture={onOpen ? openFromTooltip : undefined}
+        >
           {head.map(({ key, className, wide }, index) => (
             <td
               key={key}
               className={cn(
-                "border-b py-(--row-pad) pr-4 align-middle last:pr-0",
+                "border-b py-(--row-pad) pr-4 align-top last:pr-0",
                 wide ? "max-w-[320px] max-[760px]:max-w-[160px]" : "whitespace-nowrap",
                 className,
               )}
@@ -80,8 +101,11 @@ export function Table({
             </td>
           ))}
           {chevron ? (
-            <td className="ok-row-chevron w-[1%] border-b pl-2 text-muted" aria-hidden="true">
-              {onOpen ? <Chevron size={14} strokeWidth={1.5} /> : null}
+            <td
+              className="ok-row-chevron w-[1%] border-b py-(--row-pad) pl-2 align-top text-muted"
+              aria-hidden="true"
+            >
+              {onOpen ? <Chevron size={14} strokeWidth={1.5} className="mt-[3px]" /> : null}
             </td>
           ) : null}
         </tr>

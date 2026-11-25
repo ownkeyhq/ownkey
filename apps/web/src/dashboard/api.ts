@@ -37,6 +37,10 @@ interface DashboardOps {
     input: Record<string, never>;
     output: { connection_ids: string[] };
   };
+  "overview.validLicenseHistory": {
+    input: { from: string; to: string };
+    output: { daily: { date: string; count: number }[] };
+  };
   "payments.listByCustomerWithMoney": {
     input: { customer: string };
     output: { payments: (Output<"payments.listByCustomer">["payments"][number] & PaymentMoney)[] };

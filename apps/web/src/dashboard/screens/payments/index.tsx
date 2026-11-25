@@ -9,19 +9,19 @@ import {
   Button,
   Empty,
   Page,
-  ProviderLabel,
   providerFilterOption,
   Select,
   Table,
   Truncate,
 } from "../../kit/index.ts";
+import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, shiftDays } from "./filters.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
-import { PaymentRefundStatus } from "./refund-list.tsx";
+import { PaymentAmount, paymentStatus } from "./refund-list.tsx";
 
 type Payment = Output<"payments.get">;
 const pageSize = 50;
@@ -219,6 +219,7 @@ function PaymentsTable({
       ]}
       rows={payments.map((payment) => ({
         key: payment.id,
+        title: paymentStatus(payment).label,
         onOpen: () => onOpen(payment.id),
         related: payment.refunds.map((refund) => ({
           key: refund.id,
@@ -228,11 +229,11 @@ function PaymentsTable({
             </span>,
             null,
             formatDate(refund.refunded_at),
-            `−${formatMoney(refund.amount, refund.currency, "code")}`,
+            `−${formatMoney(refund.amount, refund.currency)}`,
           ],
         })),
         cells: [
-          <span key="customer" className="flex items-center gap-2.5">
+          <span key="customer" className="flex items-start gap-2.5">
             {payment.customer_name || payment.customer_email ? (
               <Avatar name={payment.customer_name} email={payment.customer_email} size={22} />
             ) : null}
@@ -240,26 +241,19 @@ function PaymentsTable({
               <Truncate>
                 {payment.customer_name || payment.customer_email || "No customer"}
               </Truncate>
-              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-muted">
-                {paymentKind[payment.kind]}
-                <span className="max-w-full min-[760px]:hidden">
-                  <ProviderLabel provider={payment.provider} />
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] font-normal text-fg">
+                <span className="min-[760px]:hidden">
+                  <ProviderIcon provider={payment.provider} />
                 </span>
+                {paymentKind[payment.kind]}
               </span>
             </span>
           </span>,
-          <ProviderLabel key="provider" provider={payment.provider} />,
+          <ProviderIcon key="provider" provider={payment.provider} />,
           formatDate(payment.paid_at),
-          <>
-            {formatMoney(payment.amount, payment.currency, "code")}
-            {payment.refunds.length ? (
-              <div className="mt-0.5">
-                <PaymentRefundStatus payment={payment} />
-              </div>
-            ) : null}
-          </>,
+          <PaymentAmount key="amount" payment={payment} />,
           ...paymentBreakdown.map(({ key }) =>
-            payment[key] === null ? "—" : formatMoney(payment[key], payment.currency, "code"),
+            payment[key] === null ? "—" : formatMoney(payment[key], payment.currency),
           ),
         ],
       }))}

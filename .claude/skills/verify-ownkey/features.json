@@ -101,13 +101,13 @@
     },
     {
       "route": "/customers",
-      "path": "/customers?id=cus_verify01",
-      "url": "^/customers\\?id=cus_verify01$",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "id": "forced-colors-menu",
       "title": "Give the license actions menu a system outline",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "outline": "role=menu"
@@ -124,13 +124,13 @@
     },
     {
       "route": "/customers",
-      "path": "/customers?id=cus_verify01",
-      "url": "^/customers\\?id=cus_verify01$",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "id": "forced-colors-dialog",
       "title": "Give the confirmation dialog a system outline",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "click": "role=menuitem[name=\"Disable license\"s]"
@@ -160,7 +160,7 @@
           "outline": "role=dialog[name=/^Buyer 01\\.?$/]"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"VERIFY-DEMO-01\"",
+      "proof": "role=dialog[name=\"Buyer 01\"s] >> role=heading[name=\"Licenses\"s]",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "apps/web/src/dashboard/screens/licenses/**",
@@ -248,12 +248,18 @@
       "path": "/",
       "route": "/overview",
       "url": "^/overview$",
-      "steps": [],
+      "steps": [
+        { "wait": ".ok-stats >> dt:text-is(\"Production sites\")" },
+        { "hidden": ".ok-stats >> div:has(dt:text-is(\"Production sites\")) >> svg" }
+      ],
       "proof": [
         ".ok-stats >> dt:text-is(\"Revenue\")",
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",
-        ".ok-stats >> dt:text-is(\"Production sites\")"
+        ".ok-stats >> dt:text-is(\"Production sites\")",
+        ".ok-stats >> role=img[name=\"Daily revenue in USD\"s]",
+        ".ok-stats >> role=img[name=\"Daily new license counts\"s]",
+        ".ok-stats >> role=img[name=\"Recorded daily valid license counts across all brands and providers\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -266,12 +272,62 @@
       "steps": [
         {
           "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
+        },
+        {
+          "hidden": ".ok-stats >> role=img[name=\"Recorded daily valid license counts across all brands and providers\"s]"
         }
       ],
       "proof": [
         "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
-        "figure:has(figcaption:text-matches(\"^New licenses, last 30 days\")) >> .recharts-bar-rectangle path[fill=\"#2563eb\"] >> nth=0"
+        "figure:has(figcaption:text-matches(\"^New licenses, last 30 days\")) >> .recharts-area-curve[stroke=\"#2563eb\"]"
       ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-refund-keyboard",
+      "title": "Read a negative daily revenue amount with the keyboard",
+      "path": "/overview?period=7d",
+      "route": "/overview",
+      "url": "^/overview\\?period=7d$",
+      "steps": [
+        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
+        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
+        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
+        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
+        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" }
+      ],
+      "proof": [
+        "figure >> role=status >> time:text-matches(\"UTC$\")",
+        "figure >> role=status >> text=/^-\\$49 USD$/"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-currency",
+      "title": "Switch the revenue chart to EUR and keep it after reload",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview\\?currency=EUR$",
+      "steps": [
+        { "click": "role=button[name=\"Currency: USD\"s]" },
+        { "click": "role=menuitemradio[name=\"EUR\"s]" },
+        { "wait": "role=button[name=\"Currency: EUR\"s]" },
+        { "reload": true }
+      ],
+      "proof": [
+        "role=button[name=\"Currency: EUR\"s]",
+        "figure:has(figcaption:text-matches(\"^Revenue in EUR, last 30 days\")) >> .recharts-area-curve"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-empty",
+      "title": "Explain an empty revenue chart for the selected brand and provider",
+      "path": "/overview?period=7d&brand=brd_verifyworkshop&provider=polar",
+      "route": "/overview",
+      "url": "^/overview\\?(?=.*\\bperiod=7d\\b)(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bprovider=polar\\b)[^#]+$",
+      "steps": [],
+      "proof": "figure >> text=\"No revenue in the last 7 days.\"",
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
@@ -2014,7 +2070,7 @@
     },
     {
       "id": "license-drawer-customer",
-      "title": "Open the customer's Licenses tab from the license",
+      "title": "Open the customer’s Licenses section from the license",
       "path": "/licenses?id=lic_verifyrenewal",
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify09&tab=licenses$",
@@ -2023,7 +2079,7 @@
           "click": "role=dialog >> role=link[name=\"Buyer 09\"s]"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 09\\.?$/] >> text=\"VERIFY-RENEWAL-01\"",
+      "proof": "role=dialog[name=\"Buyer 09\"s] >> button[data-drawer-opener=\"lic_verifyrenewal\"]",
       "code": [
         "apps/web/src/dashboard/screens/licenses/**",
         "packages/core/src/ops/licenses.ts",
@@ -2061,7 +2117,7 @@
       ],
       "proof": [
         "role=dialog[name=\"Renewal link\"s] >> text=\"https://checkout.example.test/renewal/verify\"",
-        "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at .*99.00 before tax/",
+        "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at \\$99 before tax/",
         "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Done\"s]"
       ],
       "code": [
@@ -2323,7 +2379,7 @@
         "role=heading[name=/^Payments\\.?$/]",
         "role=columnheader[name=\"Pre-tax amount\"s]",
         "role=button[name=/^Buyer 01 Upgrade(?: |$)/]",
-        "tr:has-text(\"Buyer 01\") >> text=\"Chargeback\""
+        "tr:has-text(\"Buyer 01\") >> .sr-only:has-text(\"Chargeback\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2486,7 +2542,7 @@
       "proof": [
         "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
         "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\"",
-        "role=dialog[name=/^Payment from Buyer 01/] >> p:has-text(\"USD 49.00\") >> :text-is(\"Before tax\")"
+        "role=dialog[name=/^Payment from Buyer 01/] >> p:has-text(\"$49\") >> :text-is(\"Before tax\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2518,7 +2574,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^Payment from Buyer 01/] >> details[open] >> li:has-text(\"Chargeback\") >> text=\"−USD 49.00\""
+        "role=dialog[name=/^Payment from Buyer 01/] >> details[open] >> li:has-text(\"Chargeback\") >> text=\"−$49\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2543,7 +2599,7 @@
       "url": "^/payments\\?id=pay_verifypartial$",
       "steps": [
         {
-          "wait": "tr:has-text(\"No customer\") >> text=\"Partly refunded\""
+          "wait": "tr:has-text(\"No customer\") >> .sr-only:has-text(\"Partly refunded\")"
         },
         {
           "click": "role=button[name=\"No customer New purchase\"s]"
@@ -2553,7 +2609,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−EUR 2.00\"",
+        "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−€2\"",
         "role=dialog[name=\"Payment\"s] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
       ],
       "code": [
@@ -2600,22 +2656,22 @@
     },
     {
       "id": "payment-drawer-customer",
-      "title": "Open the linked customer’s Payments tab",
+      "title": "Open a payment from the linked customer profile",
       "path": "/payments?id=pay_verifychargeback",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=payments$",
+      "url": "^/customers\\?id=cus_verify01&tab=payments&payment=pay_verifychargeback$",
       "steps": [
         {
           "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open customer\"s]"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Upgrade\"):has-text(\"USD 49.00\")"
+          "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifychargeback\"]"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01$/] >> details[open] >> summary:has-text(\"Details\")"
+          "click": "role=dialog[name=\"Upgrade\"s] >> summary:has-text(\"Details\"):visible"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
+      "proof": "role=dialog[name=\"Upgrade\"s] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
         "apps/web/src/dashboard/screens/customers/customer-tabs.tsx",
@@ -2720,7 +2776,7 @@
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Publisher Annual\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Layout Blocks\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Studio Themes\"",
-        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"USD 129.00\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"$129\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=table >> svg[aria-hidden=true] >> nth=0"
       ],
       "code": [
@@ -3187,7 +3243,7 @@
         }
       ],
       "proof": [
-        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29.00\")",
+        "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29\")",
         "role=dialog >> section:has(h2:text-is(\"Verify catalog single\")) >> dd:text-is(\"Yearly\")"
       ],
       "code": [
@@ -3420,7 +3476,7 @@
           "reload": true
         }
       ],
-      "proof": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\") >> text=\"EUR 19.00\"",
+      "proof": "role=dialog >> section:has(h2:text-is(\"Blocks Monthly\")) >> tr:has-text(\"Polar\") >> text=\"€19\"",
       "code": [
         "apps/web/src/dashboard/screens/products/**",
         "packages/core/src/ops/plans.ts",
@@ -5350,13 +5406,17 @@
           "click": "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]"
         },
         {
-          "wait": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\""
+          "wait": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"lic_verify01\"] >> text=\"•••• O-01\""
         },
         {
           "reload": true
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
+      "proof": [
+        "role=dialog[name=\"Buyer 01\"s] >> role=heading[name=\"Licenses\"s]",
+        "role=dialog[name=\"Buyer 01\"s] >> role=heading[name=\"Payments\"s]",
+        "role=dialog[name=\"Buyer 01\"s] >> role=heading[name=\"Emails\"s]"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -5632,16 +5692,16 @@
       "title": "See customer profile",
       "path": "/customers?id=cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=profile$",
+      "url": "^/customers\\?id=cus_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Profile\"s]"
-        },
-        {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> summary:has-text(\"Details\")"
+          "click": "role=dialog[name=\"Buyer 01\"s] >> summary:has-text(\"Details\")"
         }
       ],
-      "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"First recorded purchase\"",
+      "proof": [
+        "role=dialog[name=\"Buyer 01\"s] >> header >> text=\"buyer@example.test\"",
+        "role=dialog[name=\"Buyer 01\"s] >> text=\"First recorded purchase\""
+      ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
         "packages/core/src/ops/customers.ts",
@@ -5652,23 +5712,36 @@
     },
     {
       "id": "customer-drawer-licenses",
-      "title": "See customer licenses",
-      "path": "/customers?id=cus_verify01&tab=profile",
+      "title": "Open both licenses from the customer profile",
+      "path": "/customers?id=cus_verify01&tab=licenses",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=licenses$",
+      "url": "^/customers\\?id=cus_verify01&tab=licenses&license=lic_verify02$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Licenses\"s]"
+          "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"lic_verify01\"]"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01$/] >> article:has-text(\"K@1\") >> summary:has-text(\"Periods\")"
+          "wait": "role=dialog[name=/^Publisher Bundle/] >> text=\"50 of 50\""
+        },
+        {
+          "wait": "role=dialog[name=/^Publisher Bundle/] >> section:has(h2:text-is(\"Sites\")) >> li:nth-child(2) >> text=\"site-02.example.test\""
+        },
+        {
+          "key": "Escape"
+        },
+        {
+          "wait": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"lic_verify01\"]:focus"
+        },
+        {
+          "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"lic_verify02\"]"
+        },
+        {
+          "click": "role=dialog[name=/^Layout Blocks/] >> summary:has-text(\"Periods\")"
         }
       ],
       "proof": [
-        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> text=\"50 of 50\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> section:has(h2:text-is(\"Sites\")) >> li:nth-child(2) >> text=\"site-02.example.test\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"K@1\") >> text=\"1 of 3\"",
-        "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"K@1\") >> text=\"EDD\""
+        "role=dialog[name=/^Layout Blocks/] >> text=\"K@1\"",
+        "role=dialog[name=/^Layout Blocks/] >> text=\"1 of 3\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5683,32 +5756,36 @@
     },
     {
       "id": "customer-drawer-payments",
-      "title": "See customer payments",
+      "title": "Open a customer payment, reload it and see its refunds",
       "path": "/customers?id=cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=payments$",
+      "url": "^/customers\\?id=cus_verify01&payment=pay_verifyannual$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Payments\"s]"
+          "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifyannual\"]"
         },
         {
-          "hidden": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"K@1\""
+          "wait": "role=dialog[name=\"New purchase\"s] >> :text-is(\"$129\"):visible"
         },
         {
-          "wait": "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\")) >> summary:has-text(\"New purchase\")"
+          "click": "role=dialog[name=\"New purchase\"s] >> role=button[name=\"Back\"s]"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\")) >> summary:has-text(\"USD 129.00\")"
+          "wait": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifyannual\"]:focus"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Renewal\"):has-text(\"EDD\")"
+          "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifyannual\"]"
+        },
+        {
+          "reload": true
+        },
+        {
+          "click": "role=dialog[name=\"New purchase\"s] >> summary:has-text(\"Refunds\")"
         }
       ],
       "proof": [
-        "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\"))[open] >> dt:text-is(\"Net\") + dd:text-is(\"USD 122.80\")",
-        "role=dialog[name=/^Buyer 01$/] >> details:has(> summary:has-text(\"USD 129.00\"))[open] >> li:has-text(\"Refund\") >> text=\"−USD 2.00\"",
-        "role=dialog[name=/^Buyer 01$/] >> details[open]:has(> summary:has-text(\"Renewal\"):has-text(\"EDD\")) >> dt:text-is(\"License key\")",
-        "role=dialog[name=/^Buyer 01$/] >> summary:has-text(\"Renewal\"):has-text(\"EDD\") >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
+        "role=dialog[name=\"New purchase\"s] >> dt:text-is(\"Net\") + dd:text-is(\"$122.80\")",
+        "role=dialog[name=\"New purchase\"s] >> li:has-text(\"Refund\") >> text=\"−$2\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5722,14 +5799,10 @@
     {
       "id": "customer-drawer-emails",
       "title": "See customer emails",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&tab=emails",
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify01&tab=emails$",
-      "steps": [
-        {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Emails\"s]"
-        }
-      ],
+      "steps": [],
       "proof": "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5740,14 +5813,14 @@
     },
     {
       "id": "customer-no-licenses",
-      "title": "Default to Profile for a customer without licenses",
+      "title": "See a customer without licenses",
       "path": "/customers?id=cus_verify04",
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify04$",
       "steps": [],
       "proof": [
-        "role=dialog[name=/^Buyer 04\\.?$/] >> button[aria-current=true]:text-is(\"Profile\")",
-        "role=dialog[name=/^Buyer 04\\.?$/] >> text=\"no-licenses@example.test\""
+        "role=dialog[name=\"Buyer 04\"s] >> text=\"No licenses\"",
+        "role=dialog[name=\"Buyer 04\"s] >> text=\"no-licenses@example.test\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
@@ -5762,7 +5835,7 @@
     },
     {
       "id": "customer-long-email",
-      "title": "Show the full 254-character email in Profile",
+      "title": "Show the full 254-character email in the header",
       "path": "/customers?id=cus_verify02&tab=profile",
       "route": "/customers",
       "url": "^/customers\\?id=cus_verify02&tab=profile$",
@@ -5779,12 +5852,12 @@
     {
       "id": "add-period",
       "title": "Open Add period",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "click": "role=menuitem[name=\"Add period\"s]"
@@ -5806,12 +5879,12 @@
     {
       "id": "set-site-limit",
       "title": "Open Set site limit",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "click": "role=menuitem[name=\"Set site limit\"s]"
@@ -5833,12 +5906,12 @@
     {
       "id": "set-renewal-price",
       "title": "Open Set locked renewal price",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "click": "role=menuitem[name=\"Set locked renewal price\"s]"
@@ -5863,12 +5936,12 @@
     {
       "id": "disable-license",
       "title": "Open Disable license",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         },
         {
           "click": "role=menuitem[name=\"Disable license\"s]"
@@ -5890,9 +5963,9 @@
     {
       "id": "deactivate-site",
       "title": "Open the site deactivation confirmation",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
           "click": "li:has-text(\"site-01.example.test\") >> role=button[name=\"Deactivate\"s]"
@@ -5941,15 +6014,15 @@
     {
       "id": "customer-support-license-actions",
       "title": "Support can see disabled license actions",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers?id=cus_verify01&license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
       "steps": [
         {
           "wait": "li:has-text(\"site-01.example.test\") >> button:disabled"
         },
         {
-          "click": "role=dialog[name=/^Buyer 01\\.?$/] >> article:has-text(\"VERIFY-DEMO-01\") >> role=button[name=\"License actions\"s]"
+          "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
         }
       ],
       "proof": [
@@ -6002,9 +6075,9 @@
     {
       "id": "customer-support-enable-license",
       "title": "Support can see the disabled Enable action",
-      "path": "/customers?id=cus_verify07&tab=licenses",
+      "path": "/customers?id=cus_verify07&tab=licenses&license=lic_verify05",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify07&tab=licenses$",
+      "url": "^/customers\\?id=cus_verify07&tab=licenses&license=lic_verify05$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -6068,7 +6141,7 @@
           "value": "Enter"
         }
       ],
-      "proof": "role=dialog[name=/^Maria Chen\\.?$/] >> dt:text-is(\"Email\") + dd:text-is(\"orders.martin@example.test\")",
+      "proof": "role=dialog[name=/^Maria Chen\\.?$/] >> header >> text=\"orders.martin@example.test\"",
       "code": [
         "apps/web/src/dashboard/shell/palette.tsx",
         "apps/web/src/dashboard/screens/customers/**",

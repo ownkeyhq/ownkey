@@ -363,11 +363,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.activation-site {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
 .activation-message {
   margin-top: 4px;
 }
@@ -482,8 +477,8 @@
   height: 26px;
   margin-bottom: 8px;
 }
-@media (hover: hover) and (pointer: fine) {
-  .activation-list .list-row:not(:hover, :focus-within) .hold-button[data-state="idle"] {
+@media (hover: hover) and (pointer: fine) and (width > 640px) and (not (any-pointer: coarse)) {
+  .list-row:not(:hover, :focus-within) .activation-row .hold-button[data-state="idle"] {
     opacity: 0;
   }
 }

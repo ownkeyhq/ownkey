@@ -78,7 +78,7 @@ function MatchLicenseRow({
   return (
     <>
       <div className="flex flex-col items-start gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="flex min-w-0 max-w-full items-center gap-2.5">
+        <div className="flex min-w-0 max-w-full items-start gap-2.5">
           <Avatar name={customer.name} email={customer.email} size={28} />
           <div className="min-w-0">
             <p className="truncate text-fg" title={target.title}>

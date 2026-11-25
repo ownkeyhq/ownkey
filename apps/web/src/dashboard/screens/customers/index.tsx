@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
@@ -48,7 +48,8 @@ function normalizedKey(value: string) {
 }
 
 export function Customers() {
-  const { q, id, tab } = useSearch({ from: "/customers" });
+  const { q, id, tab, license, payment } = useSearch({ from: "/customers" });
+  const router = useRouter();
   const navigate = useNavigate({ from: "/customers" });
   const legacy = useRouterState({ select: (state) => state.location.state.legacyCustomerKey });
   const source = legacy ?? q ?? "";
@@ -110,6 +111,38 @@ export function Customers() {
     wholeLicense,
   ]);
 
+  function detailOrigin() {
+    const search = router.state.location.search;
+    return JSON.stringify([search.id, search.brand, search.q, search.tab]);
+  }
+
+  function openDetail(kind: "license" | "payment", value: string) {
+    const from = detailOrigin();
+    void navigate({
+      search: (previous) => ({
+        ...previous,
+        license: kind === "license" ? value : undefined,
+        payment: kind === "payment" ? value : undefined,
+      }),
+      state: (previous) => ({ ...previous, customerDetailFrom: from }),
+    });
+  }
+
+  function backFromDetail() {
+    if (
+      router.state.location.state.customerDetailFrom === detailOrigin() &&
+      router.history.canGoBack()
+    ) {
+      router.history.back();
+      return;
+    }
+    void navigate({
+      replace: true,
+      search: (previous) => ({ ...previous, license: undefined, payment: undefined }),
+      state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
+    });
+  }
+
   function changeInput(value: string) {
     setInput((previous) => ({ ...previous, value, fromLegacy: false }));
   }
@@ -149,10 +182,21 @@ export function Customers() {
           key={id}
           id={id}
           tab={tab}
-          onTab={(tab) => void navigate({ search: (previous) => ({ ...previous, tab }) })}
+          licenseId={license}
+          paymentId={payment}
+          onPickLicense={(value) => openDetail("license", value)}
+          onPickPayment={(value) => openDetail("payment", value)}
+          onBack={backFromDetail}
           onClose={() =>
             void navigate({
-              search: (previous) => ({ ...previous, id: undefined, tab: undefined }),
+              search: (previous) => ({
+                ...previous,
+                id: undefined,
+                tab: undefined,
+                license: undefined,
+                payment: undefined,
+              }),
+              state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
             })
           }
         />
@@ -260,23 +304,32 @@ function CustomerTable({
           onOpen: () =>
             matched === "key" && licenseId
               ? void navigate({ to: "/licenses", search: { id: licenseId } })
-              : void navigate({ search: (previous) => ({ ...previous, id, tab: undefined }) }),
+              : void navigate({
+                  search: (previous) => ({
+                    ...previous,
+                    id,
+                    tab: undefined,
+                    license: undefined,
+                    payment: undefined,
+                  }),
+                  state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
+                }),
           cells: [
-            <span key="customer" className="flex items-center gap-2">
-              <Avatar name={name} email={email} size={22} />
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0">
-                  <Truncate>{name || email}</Truncate>
-                  {matched === "key" && key ? (
-                    <span className="block truncate text-[13px] font-normal text-muted">
-                      Key <Mono>{formatMaskedKey(key)}</Mono>
-                    </span>
-                  ) : name ? (
-                    <span className="hidden text-[13px] font-normal text-muted max-[640px]:block">
-                      <Truncate>{email}</Truncate>
-                    </span>
-                  ) : null}
-                </span>
+            <span key="customer" className="flex items-start gap-2">
+              <span className="order-2 min-w-0">
+                <Truncate>{name || email}</Truncate>
+                {matched === "key" && key ? (
+                  <span className="block truncate text-[13px] font-normal text-muted">
+                    Key <Mono>{formatMaskedKey(key)}</Mono>
+                  </span>
+                ) : name ? (
+                  <span className="hidden text-[13px] font-normal text-muted max-[640px]:block">
+                    <Truncate>{email}</Truncate>
+                  </span>
+                ) : null}
+              </span>
+              <span className="ok-customer-avatar order-1 flex shrink-0 items-center">
+                <Avatar name={name} email={email} size={22} />
                 <Country code={country} compact />
               </span>
             </span>,

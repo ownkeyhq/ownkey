@@ -231,7 +231,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
               ...prices.map((price) => {
                 const connection = connectionFor(price);
                 const provider = connection ? providerName(connection.provider) : "Provider";
-                const amount = formatMoney(price.amount, price.currency, "code");
+                const amount = formatMoney(price.amount, price.currency);
                 const priceName = `${provider} ${priceKinds[price.kind].toLowerCase()} (${amount})`;
                 return {
                   key: price.id,
@@ -265,7 +265,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
                     {name(price)}
                     <Status tone="warn">Not mapped</Status>
                   </div>,
-                  formatMoney(price.amount, price.currency, "code"),
+                  formatMoney(price.amount, price.currency),
                   <WriteButton
                     key="remap"
                     id={remapButton(price)}

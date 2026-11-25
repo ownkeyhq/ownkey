@@ -204,7 +204,7 @@ function LicensesTable({
         key: license.id,
         onOpen: () => onOpen(license.id),
         cells: [
-          <span key="customer" className="flex items-center gap-2.5">
+          <span key="customer" className="flex items-start gap-2.5">
             <Avatar name={license.customer_name} email={license.customer_email} size={22} />
             <span className="min-w-0">
               <Truncate>{license.customer_name || license.customer_email}</Truncate>

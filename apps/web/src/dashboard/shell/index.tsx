@@ -8,7 +8,7 @@ import { SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { READ_ONLY, RoleContext } from "../kit/index.ts";
 import { useBrandSelection } from "./brand.ts";
 import { Palette } from "./palette.tsx";
-import { Sidebar, Wordmark } from "./sidebar.tsx";
+import { OrganizationScope, Sidebar, Wordmark } from "./sidebar.tsx";
 
 const narrowViewport = "(width < 760px)";
 const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
@@ -141,19 +141,26 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
             />
           </SheetContent>
         </Dialog.Root>
-        <main ref={scroll} className="min-h-0 min-w-0 overflow-auto">
-          {canWrite ? null : (
-            <div className="border-b border-border">
-              <p
-                role="note"
-                className="mx-auto max-w-[1200px] px-(--page-pad) py-2 text-[13px] text-muted max-[760px]:px-4"
-              >
-                {READ_ONLY}
-              </p>
+        <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] min-[760px]:grid-rows-[auto_minmax(0,1fr)]">
+          <header className="hidden border-b border-border min-[760px]:block">
+            <div className="mx-auto flex min-h-14 max-w-[1200px] items-center px-(--page-pad) py-2.5 [&>div]:w-full">
+              <OrganizationScope name={user.seller_name} />
             </div>
-          )}
-          {children}
-        </main>
+          </header>
+          <main ref={scroll} className="min-h-0 min-w-0 overflow-auto">
+            {canWrite ? null : (
+              <div className="border-b border-border">
+                <p
+                  role="note"
+                  className="mx-auto max-w-[1200px] px-(--page-pad) py-2 text-[13px] text-muted max-[760px]:px-4"
+                >
+                  {READ_ONLY}
+                </p>
+              </div>
+            )}
+            {children}
+          </main>
+        </div>
       </div>
       {paletteOpen ? <Palette onClose={() => setPaletteOpen(false)} /> : null}
     </RoleContext.Provider>

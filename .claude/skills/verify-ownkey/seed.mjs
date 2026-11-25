@@ -65,6 +65,39 @@ function fixtures() {
   }
   add("sellers", fullSeller, { name: "Ownkey Verification Studio" });
   add("sellers", emptySeller, { name: "New Verification Seller" });
+  for (const [offset, valid_licenses] of [
+    [-29, 27],
+    [-28, 28],
+    [-27, 28],
+    [-26, 29],
+    [-25, 30],
+    [-24, 28],
+    [-23, 28],
+    [-22, 28],
+    [-21, 30],
+    [-20, 30],
+    [-19, 31],
+    [-18, 31],
+    [-17, 30],
+    [-16, 32],
+    [-15, 32],
+    [-12, 33],
+    [-11, 34],
+    [-10, 34],
+    [-9, 35],
+    [-8, 34],
+    [-7, 34],
+    [-6, 36],
+    [-5, 37],
+    [-4, 37],
+    [-3, 38],
+    [-2, 39],
+    [-1, 35],
+    [0, 36],
+  ]) {
+    const date = day(offset).slice(0, 10);
+    owned("usage_daily", `usd_${fullSeller}_${date}`, { date, valid_licenses }, day(offset));
+  }
   for (const [seller, role, email] of users) {
     const id = userId(email);
     add("users", id, { email });
@@ -1074,6 +1107,7 @@ export const readOps = [
   ["payments.list", {}],
   ["payments.get", { payment: "pay_verifychargeback" }],
   ["overview.summary", { period: "30d" }],
+  ["overview.validLicenseHistory", { from: "2026-11-01", to: "2026-11-30" }],
   ["overview.attention", {}],
   ["connections.listPriceWarnings", {}],
 ];

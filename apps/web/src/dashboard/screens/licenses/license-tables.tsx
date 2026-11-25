@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
+import { SiteRow } from "../../../shared/SiteRow.tsx";
 import type { Output } from "../../api.ts";
 import {
   Confirm,
@@ -44,41 +45,42 @@ export function SitesList({
         limit={5}
       >
         {(visible) => (
-          <ul>
+          <ul className="divide-y divide-border">
             {visible.map((site) => (
-              <li
+              <SiteRow
                 key={site.id}
-                className="ok-site-row -mx-2 flex min-w-0 items-center justify-between gap-2 rounded-input px-2 py-2"
-              >
-                <div className="flex min-w-0 items-start gap-2">
-                  <SiteFavicon site={site.site_url} />
-                  <div className="min-w-0">
-                    <Truncate title={site.site_url}>
-                      {site.site_url.replace(/^https?:\/\//, "")}
-                    </Truncate>
-                    <p className="text-[13px] text-muted">
-                      <RelativeDate
-                        value={site.first_seen_at}
-                        prefix="Activated"
-                        lastSeen={site.last_seen_at}
-                      />
-                      {siteExemption && site.kind !== "production"
-                        ? ` · ${site.kind === "staging" ? "Staging" : "Local"}, does not count`
-                        : null}
-                    </p>
-                  </div>
-                </div>
-                {site.deactivated_at === null ? (
-                  <WriteButton size="sm" onClick={() => setSelected(site)}>
-                    Deactivate
-                  </WriteButton>
-                ) : (
-                  <span className="shrink-0 text-right text-[13px] text-muted">
-                    <Status tone="muted">Deactivated</Status>
-                    <span className="block">{formatDate(site.deactivated_at)}</span>
-                  </span>
-                )}
-              </li>
+                className="ok-site-row py-2"
+                site={site.site_url}
+                label={
+                  <Truncate title={site.site_url}>
+                    {site.site_url.replace(/^https?:\/\//, "")}
+                  </Truncate>
+                }
+                detail={
+                  <>
+                    <RelativeDate
+                      value={site.first_seen_at}
+                      prefix="Activated"
+                      lastSeen={site.last_seen_at}
+                    />
+                    {siteExemption && site.kind !== "production"
+                      ? ` · ${site.kind === "staging" ? "Staging" : "Local"}, does not count`
+                      : null}
+                  </>
+                }
+                trailing={
+                  site.deactivated_at === null ? (
+                    <WriteButton size="sm" onClick={() => setSelected(site)}>
+                      Deactivate
+                    </WriteButton>
+                  ) : (
+                    <span className="text-[13px] text-muted">
+                      <Status tone="muted">Deactivated</Status>
+                      <span className="block">{formatDate(site.deactivated_at)}</span>
+                    </span>
+                  )
+                }
+              />
             ))}
           </ul>
         )}
@@ -156,7 +158,7 @@ export function PeriodsTable({
               <>
                 <ConnectionLabel connection={connections.get(payment.connection_id)} />
                 <span className="block text-[13px] text-muted">
-                  {formatMoney(payment.amount, payment.currency, "code")}
+                  {formatMoney(payment.amount, payment.currency)}
                 </span>
               </>
             ) : (

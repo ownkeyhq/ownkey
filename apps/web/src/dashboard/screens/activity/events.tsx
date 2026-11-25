@@ -210,10 +210,10 @@ function EventsTable({
                 <Truncate>{event.type}</Truncate>
               </Mono>
               <span className="mt-0.5 block text-[13px] font-normal text-muted min-[760px]:hidden">
-                <ConnectionName connection={connection} />
+                <ConnectionName connection={connection} compact />
               </span>
             </>,
-            <ConnectionName key="connection" connection={connection} />,
+            <ConnectionName key="connection" connection={connection} compact />,
             <RelativeDate key="date" value={event.received_at} />,
             event.status === "processed" ? null : (
               <EventStatus key="status" status={event.status} />

@@ -56,6 +56,8 @@ function brandSearch(search: Search): { brand?: string | undefined } {
 type CustomerSearch = {
   id?: string | undefined;
   q?: string | undefined;
+  license?: string | undefined;
+  payment?: string | undefined;
   tab?: "licenses" | "payments" | "emails" | "profile" | undefined;
 };
 
@@ -63,7 +65,15 @@ function customerSearch(search: Search): CustomerSearch {
   const drawer = drawerSearch(search);
   const q = typeof search.q === "string" ? search.q.trim() : "";
   const tab = drawer.id && oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
-  return { ...drawer, ...(q && { q }), ...(tab && { tab }) };
+  const license = drawer.id && identifier(search.license);
+  const payment = !license && drawer.id && identifier(search.payment);
+  return {
+    ...drawer,
+    ...(q && { q }),
+    ...(tab && { tab }),
+    ...(license && { license }),
+    ...(payment && { payment }),
+  };
 }
 
 type LicenseSearch = {
@@ -355,6 +365,7 @@ export const router = createRouter({
 declare module "@tanstack/react-router" {
   interface HistoryState {
     legacyCustomerKey?: string;
+    customerDetailFrom?: string | undefined;
   }
 
   interface Register {

@@ -85,10 +85,14 @@ uses the kit and adds no parallel component.
   lists where the default state is already clear. Detail views can confirm that a payment is
   paid or a license is valid.
 - Tables for lists the seller scans: a straight 1px divider aligned with the content edges,
-  a rounded hover that extends past those edges, and a chevron when the row opens a drawer. Long values truncate with the full value in
-  `title`; keys and emails never wrap mid-token without `overflow-wrap: anywhere`.
-- Customer country flags are round and served with the dashboard assets. Show relative time
-  in activity lists and include the exact UTC time in the tooltip.
+  a rounded hover that extends past those edges, and a chevron when the row opens a drawer.
+  Top-align cells and center an avatar or logomark against its row's first line. Long values
+  truncate with the full value in `title`. Keys and emails wrap mid-token only with
+  `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
+  for nonwhole amounts.
+- Customer country flags overlap the right side of the round avatar. Cut a small gap out of the
+  avatar where the flag overlaps. Serve flags with dashboard assets. Show relative time in
+  activity lists and include the exact UTC time in the tooltip.
 - Settings are plain rows (label and one line of help on the left, value or control on the
   right), not cards.
 - Group up to four stats in one divided surface.
@@ -96,13 +100,14 @@ uses the kit and adds no parallel component.
   period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.
   Pair positive and negative changes with an up or down arrow and the corresponding foreground
   tone. Neutral hints use `--muted`.
-- Charts: one series at a time, bars by UTC day, horizontal grid lines in `--border`, muted 12px
-  axis labels, no animation, and a visually hidden caption that states the total and the peak.
-  The bars use `--chart`, or the selected brand's `colors.primary` when one brand is selected and
-  that color keeps a 3:1 contrast with `--bg` in the current scheme.
-- A drawer shows the current state and actions first. Put history and technical fields in
-  disclosures with clear labels. A customer payment row opens its tax, fee, refunds and IDs.
-  License keys are masked in lists and shown in full with Copy in the drawer.
+- Charts show daily values in UTC with a line, muted axes, and a keyboard-readable data
+  summary. Draw the selected period's data in summary sparklines. Show a count when history
+  is unavailable. The primary series uses `--chart`, or the selected brand's primary color
+  when it has a 3:1 contrast with `--bg` in the current scheme.
+- A drawer shows the current state and actions first. Use full-width dividers between
+  customer sections and detail groups. Customer sections show compact license and payment
+  rows. A row opens the selected record in the same drawer. Keep license keys masked in the
+  summary, and show the full key with Copy in the details.
 - Empty states say what is missing and name the next action. Errors keep the user's input and
   say how to recover.
 - Copy buttons change their label to "Copied" for 1.5 s and keep their width.
@@ -110,18 +115,19 @@ uses the kit and adds no parallel component.
 
 ### Layout
 
-- A 240px sidebar on `--plate`. Active navigation uses the existing `--well` fill. The sidebar contains wordmark, seller name with the brand switcher ("All brands"),
-  Search with `⌘K` (Ctrl K off macOS), the navigation (Overview, Customers, Licenses, Payments, Products, Activity with a count
-  of failed events and open match items, Settings with its sub-pages), and the signed-in email
-  with the role and Sign out at the bottom.
+- A 240px sidebar on `--plate` holds the wordmark, Search, navigation and signed-in user.
+  Active navigation uses `--well`. The desktop header to the right of the sidebar holds the
+  seller name and brand switcher. On narrow screens the menu sheet holds those controls.
+  Search shows the platform key shortcut in the interface font without a border.
 - One content column, centered, max 1200px, `--page-pad` on the sides.
 - Detail and edits open in a right drawer, 560px wide and full width below 640px, over a scrim.
   A form replaces the drawer's view with Back; drawers never stack. Esc closes the innermost
   layer (palette, then dialog, then form, then drawer) and focus returns to its opener.
 - Below 760px the sidebar becomes a top bar with the wordmark and a Menu button that opens the
   same sidebar as a sheet.
-- The URL is the state of a list: filters, the open drawer (`id`) and its tab (`tab`) are search
-  params, so reload, Back and a shared link reopen the same view.
+- The URL is the state of a list: filters, the open drawer (`id`), detail selection
+  (`license` or `payment` on Customers) and any section hint (`tab`) are search params.
+  Reload and Back reopen the corresponding view.
 
 ## Account
 
@@ -171,7 +177,9 @@ and keys and versions use monospace.
 - Site and device deactivation uses a 1200ms hold with a left-to-right fill. Release, leave,
   cancel, blur and Escape cancel an unfinished hold. Space and Enter work without repeat.
   An assistive click confirms once. Confirmation and failure appear next to the action. On
-  hover-capable pointer devices, reveal an idle deactivation action on row hover or focus.
+  large screens with a fine pointer, reveal an idle deactivation action on row hover or
+  focus without moving text. Site rows use the same component in the account and dashboard,
+  with visible actions on narrow and touch layouts.
 - Use anchored menus with a 32px trigger, radius 14px, 4px padding, 36px items and a 1px gap.
   Pointer opening leaves items neutral. Arrow keys move focus. Escape returns focus to the trigger. Tab and an outside click dismiss the menu.
   The account popover shares the menu surface and is non-modal.

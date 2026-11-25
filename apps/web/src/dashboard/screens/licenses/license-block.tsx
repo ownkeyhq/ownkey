@@ -1,14 +1,9 @@
-import type { ReactNode } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { CopyButton, Facts, Mono } from "../../kit/index.ts";
-import { useOp } from "../../query.ts";
 import type { Connections, Payment } from "../customers/customer-tabs.tsx";
-import { LoadFailure } from "../customers/load-failure.tsx";
-import { LicenseActions } from "./license-actions.tsx";
 import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
-import { LicenseStatus } from "./status.tsx";
 
 type License = Output<"licenses.get">;
 
@@ -24,68 +19,18 @@ export function activeSiteCount(license: License) {
   ).length;
 }
 
-export function CustomerLicenseBlock({
-  id,
-  product,
-  plan,
-  priceWarning,
-  ...records
-}: Records & {
-  id: string;
-  product: Output<"products.list">["products"][number] | undefined;
-  plan: Output<"plans.list">["plans"][number] | undefined;
-  priceWarning: boolean;
-}) {
-  const query = useOp("licenses.get", { license: id });
-  const license = query.data;
-  if (!license) {
-    return query.error ? (
-      <LoadFailure error={query.error} retry={() => void query.refetch()} />
-    ) : (
-      <p role="status" className="text-muted">
-        Loading license…
-      </p>
-    );
-  }
-  const active = activeSiteCount(license);
-
-  return (
-    <LicenseBlock license={license} activeSites={active} {...records}>
-      <header className="ok-drawer-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1">
-        <div className="min-w-0 flex-1 wrap-anywhere">
-          <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[16px]">
-            <span>{product?.name ?? "Unknown product"}</span>
-            {plan?.name ? <span className="font-normal text-muted">{plan.name}</span> : null}
-            <LicenseStatus state={license.state} />
-          </h3>
-        </div>
-        <LicenseActions
-          license={license}
-          plan={plan}
-          activeSites={active}
-          priceWarning={priceWarning}
-          inline
-        />
-      </header>
-    </LicenseBlock>
-  );
-}
-
 export function LicenseBlock({
   license,
   activeSites,
   connections,
   payments,
-  children,
 }: Records & {
   license: License;
   activeSites: number;
-  children?: ReactNode;
 }) {
   return (
-    <article className="grid min-w-0 gap-4 border-border [&+&]:mt-5 [&+&]:border-t [&+&]:pt-5">
-      {children}
-      <div className="flex items-center justify-between gap-3 rounded-input bg-well py-1.5 pr-1.5 pl-3">
+    <article className="grid min-w-0 gap-4">
+      <div className="flex items-center justify-between gap-3 rounded-input bg-subtle py-1.5 pr-1.5 pl-3">
         <div className="min-w-0 wrap-anywhere">
           <Mono>{license.key}</Mono>
         </div>

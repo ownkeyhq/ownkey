@@ -9,7 +9,7 @@ import { distinguishConnections, useActivityConnections } from "../activity/conn
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
-import { OverviewChart } from "./chart.tsx";
+import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
@@ -19,6 +19,7 @@ export function Overview() {
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
+  const chartColor = useChartColor(selected?.colors?.primary);
 
   const connections = useOp("connections.list", {});
   const activityConnections = useActivityConnections();
@@ -97,12 +98,13 @@ export function Overview() {
                 summary={summary.data}
                 hasBrand={brand !== undefined}
                 hasProvider={provider !== undefined}
+                color={chartColor}
               />
               <OverviewChart
                 summary={summary.data}
                 mode={chart ?? "revenue"}
                 currency={currency}
-                primary={selected?.colors?.primary}
+                color={chartColor}
                 onMode={(mode) =>
                   void navigate({
                     search: (previous) => ({

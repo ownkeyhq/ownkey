@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { HoldButton } from "../shared/HoldButton.tsx";
-import { SiteFavicon } from "../shared/SiteFavicon.tsx";
+import { SiteRow } from "../shared/SiteRow.tsx";
 import type { License } from "./api.ts";
 import { activationUsage, siteLabel, usageText } from "./license-state.ts";
 
@@ -99,30 +99,49 @@ export function Activations({
         </p>
       ) : (
         <ul className="list-card activation-list">
-          {visible.map((row) => (
-            <li className="list-row" key={row.id}>
-              <div className="spread activation-row">
-                <div className={row.site === null ? undefined : "activation-site"}>
-                  {row.site !== null && <SiteFavicon site={row.site} />}
+          {visible.map((row) => {
+            const labelId = `label-${row.id}`;
+            const action = (
+              <HoldButton
+                key={row.id}
+                disabled={busy}
+                description={labelId}
+                onConfirm={() => onDeactivate(row.id)}
+                onDone={() => onDone(row.id)}
+              />
+            );
+            const error = errorFor(row.id);
+            const message = error && (
+              <p className="error small activation-message" role="alert">
+                {error}
+              </p>
+            );
+
+            return row.site !== null ? (
+              <SiteRow
+                key={row.id}
+                className="list-row"
+                site={row.site}
+                label={row.label}
+                labelId={labelId}
+                detail={row.detail}
+                trailing={action}
+              >
+                {message}
+              </SiteRow>
+            ) : (
+              <li className="list-row" key={row.id}>
+                <div className="spread activation-row">
                   <div>
-                    <p id={`label-${row.id}`}>{row.label}</p>
+                    <p id={labelId}>{row.label}</p>
                     <p className="small muted">{row.detail}</p>
                   </div>
+                  {action}
                 </div>
-                <HoldButton
-                  disabled={busy}
-                  description={`label-${row.id}`}
-                  onConfirm={() => onDeactivate(row.id)}
-                  onDone={() => onDone(row.id)}
-                />
-              </div>
-              {errorFor(row.id) && (
-                <p className="error small activation-message" role="alert">
-                  {errorFor(row.id)}
-                </p>
-              )}
-            </li>
-          ))}
+                {message}
+              </li>
+            );
+          })}
           {rows.length > 10 && (
             <li className="list-row">
               <button

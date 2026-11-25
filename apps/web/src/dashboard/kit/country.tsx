@@ -6,7 +6,11 @@ export function Country({ code, compact = false }: { code: string | null; compac
   const name = regions.of(region);
   if (!name) return null;
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5" title={name}>
+    <span
+      className="inline-flex shrink-0 items-center gap-1.5"
+      data-slot="country-flag"
+      title={name}
+    >
       <img
         src={`/assets/flags/${region.toLowerCase()}.svg`}
         width={16}

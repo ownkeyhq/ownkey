@@ -30,8 +30,13 @@ export function formatMoney(
   currency: string,
   currencyDisplay: "symbol" | "code" = "symbol",
 ): string {
-  const formatter = new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay });
+  const formatter = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency,
+    currencyDisplay,
+    trailingZeroDisplay: currencyDisplay === "symbol" ? "stripIfInteger" : "auto",
+  });
   const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   const decimal = `${amount}e-${digits}` as Intl.StringNumericLiteral;
-  return formatter.format(currencyDisplay === "code" ? decimal : amount / 10 ** digits);
+  return formatter.format(decimal);
 }

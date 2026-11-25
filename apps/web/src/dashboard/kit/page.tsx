@@ -52,7 +52,13 @@ export function PageHead({ title, rest, actions, className }: PageHeadProps) {
   );
 }
 
-export type Stat = { value: ReactNode; label: string; href?: string; hint?: ReactNode };
+export type Stat = {
+  value: ReactNode;
+  label: string;
+  href?: string;
+  hint?: ReactNode;
+  trend?: ReactNode;
+};
 
 export function Stats({ items }: { items: readonly [Stat?, Stat?, Stat?, Stat?] }) {
   return (
@@ -76,6 +82,7 @@ export function Stats({ items }: { items: readonly [Stat?, Stat?, Stat?, Stat?] 
             {item.hint ? (
               <dd className="order-3 text-[13px] text-muted tabular-nums">{item.hint}</dd>
             ) : null}
+            {item.trend ? <dd className="order-4 mt-3 min-w-0">{item.trend}</dd> : null}
           </div>
         ) : null,
       )}

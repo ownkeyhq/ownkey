@@ -85,6 +85,15 @@ function BrandSwitcher({ portal }: { portal?: HTMLElement | null }) {
   );
 }
 
+export function OrganizationScope({ name, portal }: { name: string; portal?: HTMLElement | null }) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-3">
+      <p className="min-w-0 wrap-anywhere text-muted">{name}</p>
+      <BrandSwitcher portal={portal ?? null} />
+    </div>
+  );
+}
+
 function ActivityCount() {
   const failed =
     useOp("providerEvents.list", { status: "failed", limit: listLimit }).data?.events.length ?? 0;
@@ -131,17 +140,6 @@ export function Sidebar({
   const inSettings = pathname.startsWith("/settings/");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
   const onNavigate = mobile?.onClose;
-  const brand = (
-    <div className="flex min-w-0 items-center gap-1">
-      <div className="min-w-0 text-muted">
-        <Truncate>{user.seller_name}</Truncate>
-      </div>
-      <span className="shrink-0 text-border" aria-hidden="true">
-        /
-      </span>
-      <BrandSwitcher portal={mobile?.panel ?? null} />
-    </div>
-  );
 
   return (
     <>
@@ -155,23 +153,20 @@ export function Sidebar({
           text={mobile.query}
           onText={mobile.onQuery}
           onChoose={mobile.onChoose}
-          between={brand}
+          between={<OrganizationScope name={user.seller_name} portal={mobile.panel} />}
         />
       ) : (
-        <>
-          {brand}
-          <button
-            type="button"
-            className="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-(--radius-pill) border border-border bg-bg pr-1.5 pl-2.5 text-muted hover:text-fg"
-            aria-label="Search"
-            aria-keyshortcuts="Meta+K Control+K"
-            onClick={onSearch}
-          >
-            <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span className="flex-1 text-left">Search</span>
-            <kbd>{shortcut}</kbd>
-          </button>
-        </>
+        <button
+          type="button"
+          className="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-(--radius-pill) border border-border bg-bg pr-1.5 pl-2.5 text-muted hover:text-fg"
+          aria-label="Search"
+          aria-keyshortcuts="Meta+K Control+K"
+          onClick={onSearch}
+        >
+          <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />
+          <span className="flex-1 text-left">Search</span>
+          <kbd className="px-1 text-[12px]">{shortcut}</kbd>
+        </button>
       )}
       <nav aria-label="Main" className="grid gap-px" hidden={Boolean(mobile?.query.trim())}>
         {nav.map(({ to, label, icon }) => (

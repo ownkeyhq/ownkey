@@ -1,15 +1,13 @@
-import {
-  formatDate,
-  formatDateTime,
-  formatMaskedKey,
-  formatMoney,
-} from "../../../shared/format.ts";
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
+import { formatDate, formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
 import type { DashboardOutput, Output } from "../../api.ts";
-import { Country } from "../../kit/country.tsx";
 import { DetailSection } from "../../kit/detail-section.tsx";
-import { Empty, Facts, Mono, ProviderLabel, Status, Table, type Tone } from "../../kit/index.ts";
+import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
+import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { rowPress } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
-import { PaymentRefundStatus, RefundList } from "../payments/refund-list.tsx";
+import { PaymentAmount } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
 export type Payment = DashboardOutput<"payments.listByCustomerWithMoney">["payments"][number];
@@ -23,7 +21,7 @@ export function ConnectionLabel({ connection }: { connection: Connection | undef
   return <ProviderLabel provider={connection.provider} />;
 }
 
-export function Profile({
+export function CustomerDetails({
   customer,
   connections,
   payments,
@@ -34,71 +32,42 @@ export function Profile({
 }) {
   const firstPurchase = payments.findLast((payment) => payment.kind === "new");
   return (
-    <>
-      <div className="mb-5 grid gap-4">
-        <dl className="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
-          <dt className="text-muted">Email</dt>
-          <dd className="wrap-anywhere">{customer.email}</dd>
-          {customer.country ? (
-            <>
-              <dt className="text-muted">Country</dt>
-              <dd>
-                <Country code={customer.country} />
-              </dd>
-            </>
-          ) : null}
-          <dt className="text-muted">Provider</dt>
-          <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {customer.accounts.length ? (
-              customer.accounts.map((account) => (
-                <ConnectionLabel
-                  key={`${account.connection_id}:${account.external_customer_id}`}
-                  connection={connections.get(account.connection_id)}
-                />
-              ))
-            ) : (
-              <span className="text-muted">No provider accounts</span>
-            )}
-          </dd>
-        </dl>
-      </div>
-      <DetailSection title="Details" collapsible>
-        <Facts
-          items={[
-            ["Customer ID", <Mono key="id">{customer.id}</Mono>],
-            ["Added to Ownkey", formatDate(customer.created_at)],
-            ...(customer.edd_created_on
-              ? [["EDD customer since", formatDate(customer.edd_created_on)] as const]
-              : []),
-            ...(firstPurchase
-              ? [["First recorded purchase", formatDate(firstPurchase.paid_at)] as const]
-              : []),
-          ]}
-        />
-        {customer.accounts.length > 0 ? (
-          <div className="mt-4 grid gap-4 border-t border-border pt-4">
-            {customer.accounts.map((account) => (
-              <Facts
-                key={`${account.connection_id}:${account.external_customer_id}`}
-                items={[
-                  [
-                    "Provider",
-                    <ConnectionLabel
-                      key="provider"
-                      connection={connections.get(account.connection_id)}
-                    />,
-                  ],
-                  [
-                    "External customer ID",
-                    <Mono key="external-id">{account.external_customer_id}</Mono>,
-                  ],
-                ]}
-              />
-            ))}
-          </div>
-        ) : null}
-      </DetailSection>
-    </>
+    <DetailSection title="Details" collapsible>
+      <Facts
+        items={[
+          ["Customer ID", <Mono key="id">{customer.id}</Mono>],
+          ["Added to Ownkey", formatDate(customer.created_at)],
+          ...(customer.edd_created_on
+            ? [["EDD customer since", formatDate(customer.edd_created_on)] as const]
+            : []),
+          ...(firstPurchase
+            ? [["First recorded purchase", formatDate(firstPurchase.paid_at)] as const]
+            : []),
+        ]}
+      />
+      {customer.accounts.length > 0 ? (
+        <div className="mt-4 grid gap-4 border-t border-border pt-4">
+          {customer.accounts.map((account) => (
+            <Facts
+              key={`${account.connection_id}:${account.external_customer_id}`}
+              items={[
+                [
+                  "Provider",
+                  <ConnectionLabel
+                    key="provider"
+                    connection={connections.get(account.connection_id)}
+                  />,
+                ],
+                [
+                  "External customer ID",
+                  <Mono key="external-id">{account.external_customer_id}</Mono>,
+                ],
+              ]}
+            />
+          ))}
+        </div>
+      ) : null}
+    </DetailSection>
   );
 }
 
@@ -109,100 +78,125 @@ export const paymentBreakdown = [
   { key: "net_amount", label: "Net" },
 ] as const;
 
-function money(amount: number | null, currency: string) {
-  return amount === null ? (
-    <span className="text-muted">Unavailable</span>
-  ) : (
-    formatMoney(amount, currency, "code")
+export function CustomerLicenses({
+  licenses,
+  catalog,
+  onPick,
+}: {
+  licenses: readonly License[];
+  catalog: (license: License) => {
+    product?: { name: string } | undefined;
+    plan?: { name: string } | undefined;
+  };
+  onPick: (id: string) => void;
+}) {
+  if (licenses.length === 0) return <p className="text-muted">No licenses</p>;
+  return (
+    <ul className="ok-action-list -mx-2">
+      {licenses.toReversed().map((license) => {
+        const { product, plan } = catalog(license);
+        return (
+          <RecordRow
+            key={license.id}
+            id={license.id}
+            onPick={onPick}
+            aside={
+              license.disabled_at ? (
+                <Status tone="danger">Disabled</Status>
+              ) : (
+                <span className="whitespace-nowrap text-[13px] text-muted">
+                  {license.paid_until === null ? (
+                    "Lifetime"
+                  ) : (
+                    <>
+                      <span className="sr-only">Paid until </span>
+                      {formatDate(license.paid_until)}
+                    </>
+                  )}
+                </span>
+              )
+            }
+          >
+            <span className="block font-medium text-fg">
+              <Truncate>{product?.name ?? "Unknown product"}</Truncate>
+            </span>
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] text-muted">
+              {plan ? <Truncate>{plan.name}</Truncate> : null}
+              <Mono>{formatMaskedKey(license.key)}</Mono>
+            </span>
+          </RecordRow>
+        );
+      })}
+    </ul>
   );
 }
 
 export function Payments({
   payments,
   connections,
-  licenses,
+  onPick,
 }: {
   payments: readonly Payment[];
   connections: Connections;
-  licenses: readonly License[];
+  onPick: (id: string) => void;
 }) {
   if (payments.length === 0) {
     return (
-      <Empty title="No payments" text="Payments appear when the provider reports a paid order." />
+      <p className="text-muted">
+        No payments. Payments appear when the provider reports a paid order.
+      </p>
     );
   }
-  const keys = new Map(licenses.map((license) => [license.id, license.key]));
   return (
-    <ul className="grid gap-1">
-      {payments.map((payment) => {
-        const key = payment.license_id === null ? undefined : keys.get(payment.license_id);
-        return (
-          <li key={payment.id} className="min-w-0">
-            <DetailSection
-              title={
-                <span className="grid gap-0.5">
-                  <span>{paymentKind[payment.kind]}</span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] font-normal text-muted">
-                    <span>{formatDate(payment.paid_at)}</span>
-                    <ConnectionLabel connection={connections.get(payment.connection_id)} />
-                  </span>
-                </span>
-              }
-              aside={
-                <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right">
-                  <PaymentRefundStatus payment={payment} />
-                  <span className="whitespace-nowrap text-fg tabular-nums">
-                    {money(payment.amount, payment.currency)}
-                  </span>
-                </span>
-              }
-              collapsible
-            >
-              <div className="grid gap-3">
-                <Facts
-                  items={[
-                    ["Before tax", money(payment.amount, payment.currency)],
-                    ...paymentBreakdown.map(
-                      ({ key, label }) => [label, money(payment[key], payment.currency)] as const,
-                    ),
-                    ...(key
-                      ? ([
-                          ["License key", <Mono key="license-key">{formatMaskedKey(key)}</Mono>],
-                        ] as const)
-                      : []),
-                  ]}
-                />
-                {payment.refunds.length > 0 ? <RefundList refunds={payment.refunds} /> : null}
-                <DetailSection title="Details" collapsible>
-                  <Facts
-                    items={[
-                      ...[
-                        ["Payment ID", payment.id],
-                        ["External payment ID", payment.external_payment_id],
-                        ["External order ID", payment.external_order_id],
-                        ["External subscription ID", payment.external_subscription_id],
-                        ["License ID", payment.license_id],
-                      ].flatMap(([label, value]) =>
-                        label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
-                      ),
-                      ...payment.refunds.map(
-                        (refund, index) =>
-                          [
-                            payment.refunds.length === 1
-                              ? "External refund ID"
-                              : `External refund ID ${index + 1}`,
-                            <Mono key={refund.id}>{refund.external_refund_id}</Mono>,
-                          ] as const,
-                      ),
-                    ]}
-                  />
-                </DetailSection>
-              </div>
-            </DetailSection>
-          </li>
-        );
-      })}
+    <ul className="ok-action-list -mx-2">
+      {payments.map((payment) => (
+        <RecordRow
+          key={payment.id}
+          id={payment.id}
+          onPick={onPick}
+          aside={<PaymentAmount payment={payment} />}
+        >
+          <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
+            <ProviderIcon
+              provider={connections.get(payment.connection_id)?.provider ?? "unknown"}
+            />
+            <span className="font-medium text-fg">{paymentKind[payment.kind]}</span>
+            <span className="col-start-2 text-[13px] text-muted">
+              {formatDate(payment.paid_at)}
+            </span>
+          </span>
+        </RecordRow>
+      ))}
     </ul>
+  );
+}
+
+function RecordRow({
+  id,
+  onPick,
+  aside,
+  children,
+}: {
+  id: string;
+  onPick: (id: string) => void;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="group/payment grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 rounded-input px-2 py-2.5 text-left data-pressed:bg-hover hover:bg-hover"
+        data-drawer-opener={id}
+        aria-haspopup="dialog"
+        onClick={() => onPick(id)}
+        {...rowPress}
+      >
+        <span className="min-w-0">{children}</span>
+        <span>{aside}</span>
+        <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" className="mt-1 text-muted" />
+      </button>
+    </li>
   );
 }
 
@@ -230,7 +224,7 @@ export function Emails({ customer }: { customer: string }) {
       </p>
     );
   }
-  if (query.data.emails.length === 0) return <Empty title="No emails sent" />;
+  if (query.data.emails.length === 0) return <p className="text-muted">No emails sent</p>;
 
   return (
     <Table

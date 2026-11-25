@@ -1,5 +1,5 @@
 import type { Output } from "../../api.ts";
-import { ProviderLabel, providerName } from "../../kit/index.ts";
+import { ProviderIcon, ProviderLabel, providerName } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 
 type Connection = Output<"connections.list">["connections"][number];
@@ -58,9 +58,12 @@ export function useActivityConnections() {
 
 export function ConnectionName({
   connection,
+  compact = false,
 }: {
   connection: Pick<ActivityConnection, "provider" | "suffix"> | undefined;
+  compact?: boolean;
 }) {
   if (!connection) return <span className="text-muted">Unknown connection</span>;
-  return <ProviderLabel provider={connection.provider} suffix={connection.suffix} />;
+  const Label = compact ? ProviderIcon : ProviderLabel;
+  return <Label provider={connection.provider} suffix={connection.suffix} />;
 }

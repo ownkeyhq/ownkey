@@ -38,6 +38,7 @@ const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial
 const mono = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 const ink = "#0b0b0c";
 const muted = "#6b6b73";
+const footerInk = "#6f6f77";
 const border = "#e6e6e9";
 const plate = "#f4f4f5";
 const frame = "#ffffff";
@@ -47,8 +48,8 @@ const darkInk = "#f4f4f5";
 const wrap = "word-wrap:break-word;overflow-wrap:anywhere";
 const table = 'cellpadding="0" cellspacing="0" border="0"';
 
-function link(url: string, label: string): string {
-  return `<a class="muted" href="${escapeHtml(url)}" style="color:${muted};${wrap}">${escapeHtml(label)}</a>`;
+function link(url: string, label: string, color = muted): string {
+  return `<a class="muted" href="${escapeHtml(url)}" style="color:${color};${wrap}">${escapeHtml(label)}</a>`;
 }
 
 function paragraph(text: string): EmailBlock {
@@ -153,7 +154,7 @@ function layout(input: EmailLayout): Rendered {
       accountUrl,
       ...(optOutUrl ? [optOutLabel, optOutUrl] : []),
     ].join("\n"),
-    html: `<p style="margin:0 0 4px">You received this because ${escapeHtml(reason)}.</p>${replyTo ? `${link(`mailto:${replyTo}`, "Support")} · ` : ""}${link(accountUrl, "Account")}${optOutUrl ? ` · ${link(optOutUrl, optOutLabel)}` : ""}`,
+    html: `<p style="margin:0 0 4px">You received this because ${escapeHtml(reason)}.</p>${replyTo ? `${link(`mailto:${replyTo}`, "Support", footerInk)} · ` : ""}${link(accountUrl, "Account", footerInk)}${optOutUrl ? ` · ${link(optOutUrl, optOutLabel, footerInk)}` : ""}`,
   };
   const body = facts?.length ? [...input.body, factsTable(facts)] : input.body;
   return {
@@ -178,6 +179,7 @@ function layout(input: EmailLayout): Rendered {
   .card{background-color:${darkFrame}!important;color:${darkInk}!important}
   .card,.fact{border-color:#343439!important}
   .muted{color:#9b9ba3!important}
+  .email-footer,.email-footer a{color:#888890!important}
   .key{background-color:#1c1c1f!important}
   .button-cell{background-color:${dark.accent}!important}
   .button-link{color:${dark.text}!important}
@@ -196,7 +198,7 @@ ${beforeAction ? `<div style="margin:0 0 20px">${beforeAction.html}</div>` : ""}
 </td></tr></table>
 ${body.map((block) => block.html).join("\n")}
 </td></tr>
-<tr><td class="muted" style="padding:16px 4px 0;font:400 12px/1.6 ${font};color:${muted}">${footer.html}</td></tr>
+<tr><td class="email-footer" align="center" style="padding:16px 4px 0;text-align:center;font:400 12px/1.6 ${font};color:${footerInk}">${footer.html}</td></tr>
 </table></td></tr></table></body></html>`,
   };
 }
