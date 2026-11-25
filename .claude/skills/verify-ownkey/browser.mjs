@@ -79,8 +79,11 @@ export async function openPage(browser, config, options) {
       void dialog.dismiss();
     });
     page.on("requestfailed", (request) => {
+      const errorText = request.failure()?.errorText;
+      // Chrome cancels the low-priority favicon request (type "other") when the page navigates.
+      if (request.resourceType() === "other" && errorText === "net::ERR_ABORTED") return;
       if (ownAsset(request)) {
-        failures.push(`asset ${new URL(request.url()).pathname}: ${request.failure()?.errorText}`);
+        failures.push(`asset ${new URL(request.url()).pathname}: ${errorText}`);
       }
     });
     page.on("response", (response) => {
