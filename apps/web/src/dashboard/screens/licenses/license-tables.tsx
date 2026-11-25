@@ -1,3 +1,4 @@
+import { Unplug } from "lucide-react";
 import { useState } from "react";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
 import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
@@ -70,8 +71,13 @@ export function SitesList({
                 }
                 trailing={
                   site.deactivated_at === null ? (
-                    <WriteButton size="sm" onClick={() => setSelected(site)}>
-                      Deactivate
+                    <WriteButton
+                      size="sm"
+                      className="max-[640px]:size-8 max-[640px]:rounded-input max-[640px]:px-0"
+                      onClick={() => setSelected(site)}
+                    >
+                      <Unplug size={16} className="hidden max-[640px]:block" aria-hidden="true" />
+                      <span className="max-[640px]:sr-only">Deactivate</span>
                     </WriteButton>
                   ) : (
                     <span className="text-[13px] text-muted">

@@ -226,28 +226,39 @@
 }
 
 .ok-action-row > :where(td:first-child),
-.ok-row-group > :where(tr:first-child > td:first-child) {
+.ok-row-group > :where(tr:first-child) > :where(td:first-child) {
   border-start-start-radius: var(--row-radius);
 }
 
 .ok-action-row > :where(td:last-child),
-.ok-row-group > :where(tr:first-child > td:last-child) {
+.ok-row-group > :where(tr:first-child) > :where(td:last-child) {
   border-start-end-radius: var(--row-radius);
 }
 
 .ok-action-row > :where(td:first-child),
-.ok-row-group > :where(tr:last-child > td:first-child) {
+.ok-row-group > :where(tr:last-child) > :where(td:first-child) {
   border-end-start-radius: var(--row-radius);
 }
 
 .ok-action-row > :where(td:last-child),
-.ok-row-group > :where(tr:last-child > td:last-child) {
+.ok-row-group > :where(tr:last-child) > :where(td:last-child) {
   border-end-end-radius: var(--row-radius);
 }
 
 .ok-row-group > tr:not(:last-child) > td {
   border-end-start-radius: 0;
   border-end-end-radius: 0;
+}
+
+.ok-drawer-section:has(+ .ok-drawer-section) > .ok-action-list:last-child > li:last-child,
+.ok-drawer-section:has(+ .ok-drawer-section)
+  > :last-child
+  > .ok-table
+  > tbody:last-child
+  > tr:last-child
+  > td {
+  --row-divider: transparent;
+  border-bottom-width: 0;
 }
 
 .ok-action-row :is(a, button, input, select, textarea, [data-row-tooltip]):not(.ok-row-link) {
@@ -424,11 +435,15 @@
   }
 
   .ok-customer-avatar:has([data-slot="country-flag"] img:not([hidden])) .avatar {
-    mask-image: radial-gradient(circle 10px at 100% 50%, transparent 9.5px, #000 10px);
+    mask-image: radial-gradient(
+      circle calc(var(--flag-size) / 2 + 2px) at 100% 50%,
+      transparent calc(100% - 0.5px),
+      #000 100%
+    );
   }
 
   .ok-customer-avatar > [data-slot="country-flag"]:has(img:not([hidden])) {
-    margin-inline-start: -8px;
+    margin-inline-start: calc(var(--flag-size) / -2);
   }
 
   .ok-customer-avatar > [data-slot="country-flag"]:has(img[hidden]) {
