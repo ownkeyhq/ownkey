@@ -40,8 +40,9 @@ export function licenseState(license: License) {
     status = { label: "Expired", tone: "warn" };
     const hasDownload =
       license.latest_release !== null || (license.bundle_downloads?.length ?? 0) > 0;
-    notice = `This license expired on ${end}.`;
-    if (license.renewable && !hasDownload) {
+    notice = `Ended on ${end}.`;
+    if (hasDownload) notice += ` You can still download ${license.product.name}.`;
+    else if (license.renewable) {
       notice += ` Renew to keep using ${license.product.name} with updates and support. The key stays the same.`;
     }
     billing = `Ended on ${end}.`;
@@ -50,8 +51,12 @@ export function licenseState(license: License) {
   } else if (renews && renewal !== null) {
     billing = `Renews on ${renewal}${price === null ? "" : ` for ${price}`}.`;
   } else if (end !== null) {
-    if (days <= 30)
+    if (days <= 30) {
       status = { label: `Ends in ${days} ${days === 1 ? "day" : "days"}`, tone: "warn" };
+      notice = license.renewable
+        ? `Renew before ${end} to keep updates. Renewing early loses nothing.`
+        : `Updates stop on ${end}.`;
+    }
     if (license.renewable) {
       billingNotice = `This license does not renew by itself. Renew before ${end} to keep updates. Renewing early loses nothing.`;
     }

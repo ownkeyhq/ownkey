@@ -103,7 +103,7 @@ export function Stats({
             {item.hint ? (
               <dd className="order-3 text-[13px] text-muted tabular-nums">{item.hint}</dd>
             ) : null}
-            {item.trend ? <dd className="order-4 mt-3 min-w-0">{item.trend}</dd> : null}
+            {item.trend ? <dd className="order-4 mt-auto min-w-0 pt-3">{item.trend}</dd> : null}
           </div>
         ) : null,
       )}

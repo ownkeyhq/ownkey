@@ -1,6 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatDateTime } from "../../../shared/format.ts";
 import {
   Confirm,
   Drawer,
@@ -155,12 +154,11 @@ export function MatchQueue() {
               head={[
                 {
                   key: "connection",
-                  label: "Connection",
-                  wide: true,
-                  className: "max-[760px]:hidden",
+                  label: <span className="sr-only">Connection</span>,
+                  className: "w-px pr-2",
                 },
                 { key: "subscription", label: "Subscription", wide: true },
-                { key: "reason", label: "Reason", wide: true },
+                { key: "reason", label: "Reason", wide: true, className: "max-[760px]:hidden" },
                 {
                   key: "received",
                   label: "Received",
@@ -169,22 +167,22 @@ export function MatchQueue() {
               ]}
               rows={items.map((item) => ({
                 key: item.id,
-                title: formatDateTime(item.created_at),
                 onOpen: () =>
                   void navigate({ search: (previous) => ({ ...previous, id: item.id }) }),
                 cells: [
                   <ConnectionName
                     key="connection"
                     connection={connections.data?.get(item.connection_id)}
+                    compact
                   />,
-                  <>
+                  <span key="subscription" className="block w-0 min-w-full">
                     <Mono>
                       <Truncate>{item.external_subscription_id}</Truncate>
                     </Mono>
                     <span className="mt-0.5 block text-[13px] font-normal text-muted min-[761px]:hidden">
-                      <ConnectionName connection={connections.data?.get(item.connection_id)} />
+                      <Truncate>{reasonLabel(item.reason)}</Truncate>
                     </span>
-                  </>,
+                  </span>,
                   <Truncate key="reason">{reasonLabel(item.reason)}</Truncate>,
                   <RelativeDate key="date" value={item.created_at} />,
                 ],
@@ -250,7 +248,7 @@ function MatchDrawer({
               items={[
                 ["Connection", connection?.label ?? "Unknown connection"],
                 ["Reason", reasonLabel(match.reason)],
-                ["Received", formatDateTime(match.created_at)],
+                ["Received", <RelativeDate key="received" value={match.created_at} />],
               ]}
             />
           </div>
@@ -307,7 +305,12 @@ function MatchDrawer({
                     ]
                   : []),
                 ...(match.resolved_at
-                  ? [["Resolved", formatDateTime(match.resolved_at)] as const]
+                  ? [
+                      [
+                        "Resolved",
+                        <RelativeDate key="resolved" value={match.resolved_at} />,
+                      ] as const,
+                    ]
                   : []),
               ]}
             />

@@ -1,6 +1,7 @@
 import { ProviderMark, providerName } from "../../shared/provider-mark.tsx";
 import { Truncate } from "./content.tsx";
 import type { FilterOption } from "./filter-menu.tsx";
+import { Tooltip } from "./tooltip.tsx";
 
 export function ProviderLabel({ provider, suffix = "" }: { provider: string; suffix?: string }) {
   const label = providerName(provider) + suffix;
@@ -25,10 +26,12 @@ export function ProviderLabel({ provider, suffix = "" }: { provider: string; suf
 export function ProviderIcon({ provider, suffix = "" }: { provider: string; suffix?: string }) {
   const label = providerName(provider, "full") + suffix;
   return (
-    <span title={label} data-row-tooltip className="inline-flex min-h-[21px] shrink-0 items-center">
-      <ProviderMark provider={provider} />
-      <span className="sr-only">{label}</span>
-    </span>
+    <Tooltip content={label}>
+      <span className="inline-flex min-h-[21px] shrink-0 items-center">
+        <ProviderMark provider={provider} />
+        <span className="sr-only">{label}</span>
+      </span>
+    </Tooltip>
   );
 }
 

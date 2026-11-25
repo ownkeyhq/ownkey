@@ -74,7 +74,11 @@ export function LicenseBlock({
           aside={license.subscriptions.length.toLocaleString("en")}
           collapsible
         >
-          <SubscriptionsList subscriptions={license.subscriptions} connections={connections} />
+          <SubscriptionsList
+            subscriptions={license.subscriptions}
+            connections={connections}
+            payments={payments}
+          />
         </DetailSection>
         <DetailSection title="Details" collapsible>
           <LicenseDetails license={license} />

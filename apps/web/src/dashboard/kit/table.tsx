@@ -11,11 +11,10 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
 export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
-type TableCells = { key: Key; cells: readonly ReactNode[]; title?: string };
-export type TableRow = TableCells & { related?: readonly TableCells[] } & (
-    | { onOpen?: never; disclosure?: never }
-    | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
-  );
+export type TableRow = { key: Key; cells: readonly ReactNode[] } & (
+  | { onOpen?: never; disclosure?: never }
+  | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+);
 
 function clearRowPress(event: PointerEvent<HTMLElement>) {
   if (event.isPrimary) delete event.currentTarget.dataset.pressed;
@@ -57,9 +56,8 @@ export function Table({
   const interactive = (groups?.flatMap((group) => group.rows) ?? rows).some(
     (row) => row.onOpen !== undefined,
   );
-  const grouped = rows.some((row) => row.related?.length);
 
-  function renderRow({ key, cells, title, onOpen, disclosure, related }: TableRow) {
+  function renderRow({ key, cells, onOpen, disclosure }: TableRow) {
     const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
     function openFromTooltip(event: MouseEvent<HTMLTableRowElement>) {
       if (
@@ -74,7 +72,6 @@ export function Table({
     return (
       <Fragment key={key}>
         <tr
-          title={title}
           className={cn("relative", onOpen && "ok-action-row")}
           onClickCapture={onOpen ? openFromTooltip : undefined}
         >
@@ -111,7 +108,6 @@ export function Table({
             </td>
           ) : null}
         </tr>
-        {related?.map((row) => renderRow(row))}
         {disclosure?.expanded ? (
           <tr>
             <td colSpan={head.length + Number(chevron)} className="border-b py-4">
@@ -147,7 +143,10 @@ export function Table({
               </th>
             ))}
             {chevron ? (
-              <th scope="col" className={hideHead ? undefined : "relative border-b"}>
+              <th
+                scope="col"
+                className={cn("ok-row-chevron w-[1%]", !hideHead && "relative border-b")}
+              >
                 <span className="sr-only">Open</span>
               </th>
             ) : null}
@@ -166,15 +165,6 @@ export function Table({
                 </th>
               </tr>
               {group.rows.map(renderRow)}
-            </tbody>
-          ))
-        ) : grouped ? (
-          rows.map((row) => (
-            <tbody
-              key={row.key}
-              className={cn(row.related?.length && row.onOpen && "ok-row-group")}
-            >
-              {renderRow(row)}
             </tbody>
           ))
         ) : (

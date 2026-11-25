@@ -4,6 +4,7 @@ import { type ComponentProps, type ReactNode, useContext } from "react";
 import { Button as ButtonPrimitive } from "../components/ui/button.tsx";
 import { cn } from "../lib/utils.ts";
 import { READ_ONLY, RoleContext } from "./role.tsx";
+import { Tooltip } from "./tooltip.tsx";
 
 type ButtonProps = Omit<ComponentProps<typeof ButtonPrimitive>, "asChild"> & {
   busy?: boolean;
@@ -16,14 +17,16 @@ export function Button({
   children,
   className,
   disabled,
+  title,
   type = "button",
   ...props
 }: ButtonProps) {
-  return (
+  const button = (
     <ButtonPrimitive
       {...props}
       type={type}
       disabled={disabled || busy}
+      data-disabled-reason={disabled ? title : undefined}
       aria-busy={busy || undefined}
       className={cn("aria-busy:cursor-progress aria-busy:opacity-100", className)}
     >
@@ -37,6 +40,11 @@ export function Button({
         />
       ) : null}
     </ButtonPrimitive>
+  );
+  return (
+    <Tooltip content={title} disabledTrigger={Boolean(disabled || busy)}>
+      {button}
+    </Tooltip>
   );
 }
 

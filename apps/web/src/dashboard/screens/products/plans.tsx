@@ -15,6 +15,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -50,6 +51,16 @@ export function ProductPlans({
   const { replace } = useDrawerView();
   const [open, setOpen] = useState<string>();
   const ownPlans = plans.data?.plans.filter((plan) => plan.product_id === product.id);
+  const connections = useOp(
+    "connections.list",
+    { brand: product.brand_id },
+    {
+      enabled: ownPlans?.some((plan) => plan.provider_prices.length > 0) ?? false,
+    },
+  );
+  const connectionById = new Map(
+    connections.data?.connections.map((connection) => [connection.id, connection]),
+  );
 
   return (
     <DrawerSection id="product-plans">
@@ -77,28 +88,47 @@ export function ProductPlans({
             { key: "plan", label: "Plan", wide: true },
             { key: "price", label: "Price", className: "w-[1%] text-right tabular-nums" },
           ]}
-          rows={ownPlans.map((plan) => ({
-            key: plan.id,
-            onOpen: () => setOpen(open === plan.id ? undefined : plan.id),
-            disclosure: {
-              expanded: open === plan.id,
-              content: <PlanDetails product={product} plan={plan} plans={ownPlans} />,
-            },
-            cells: [
-              <>
-                {open === plan.id ? (
-                  <span className="block wrap-anywhere">{plan.name}</span>
-                ) : (
-                  <Truncate>{plan.name}</Truncate>
-                )}
-                <span className="block text-[13px] font-normal text-muted">
-                  {plan.kind === "bundle" ? "Bundle" : "Single"} ·{" "}
-                  {billing(plan.interval, plan.interval_count)}
-                </span>
-              </>,
-              planPrice(plan.price_amount, plan.currency),
-            ],
-          }))}
+          rows={ownPlans.map((plan) => {
+            const providers = new Map(
+              plan.provider_prices.flatMap((price) => {
+                const connection = connectionById.get(price.connection_id);
+                return connection
+                  ? [[`${connection.provider}:${connection.mode}`, connection] as const]
+                  : [];
+              }),
+            );
+            return {
+              key: plan.id,
+              onOpen: () => setOpen(open === plan.id ? undefined : plan.id),
+              disclosure: {
+                expanded: open === plan.id,
+                content: <PlanDetails product={product} plan={plan} plans={ownPlans} />,
+              },
+              cells: [
+                <>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {open === plan.id ? (
+                      <span className="min-w-0 wrap-anywhere">{plan.name}</span>
+                    ) : (
+                      <Truncate>{plan.name}</Truncate>
+                    )}
+                    {Array.from(providers, ([key, { provider, mode }]) => (
+                      <ProviderIcon
+                        key={key}
+                        provider={provider}
+                        suffix={mode === "sandbox" ? " · Test" : ""}
+                      />
+                    ))}
+                  </span>
+                  <span className="block text-[13px] font-normal text-muted">
+                    {plan.kind === "bundle" ? "Bundle" : "Single"} ·{" "}
+                    {billing(plan.interval, plan.interval_count)}
+                  </span>
+                </>,
+                planPrice(plan.price_amount, plan.currency),
+              ],
+            };
+          })}
         />
       )}
     </DrawerSection>

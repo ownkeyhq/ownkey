@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatDate, formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
+import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
@@ -9,7 +9,7 @@ import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
-import { PaymentKindLabel, PaymentProductNames } from "../payments/payment-summary.tsx";
+import { PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
@@ -156,7 +156,7 @@ export function Payments({
           key={payment.id}
           id={payment.id}
           onPick={onPick}
-          aside={<PaymentAmount payment={payment} />}
+          aside={<PaymentAmount payment={payment} focusable={false} />}
         >
           <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
             <ProviderIcon
@@ -166,9 +166,8 @@ export function Payments({
               <PaymentProductNames products={payment.products} />
             </span>
             <span className="col-start-2 flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted">
-              <PaymentKindLabel kind={payment.kind} />
               <span className="whitespace-nowrap">
-                <RelativeDate value={payment.paid_at} />
+                <RelativeDate value={payment.paid_at} focusable={false} />
               </span>
             </span>
           </span>
@@ -255,7 +254,7 @@ export function Emails({ customer }: { customer: string }) {
             </Status>
           ),
           <span key="sent" className="inline-block max-w-28 whitespace-normal">
-            {formatDateTime(email.sent_at ?? email.created_at)}
+            <RelativeDate value={email.sent_at ?? email.created_at} />
           </span>,
         ],
       }))}

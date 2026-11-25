@@ -1,4 +1,5 @@
 import { formatDateTime } from "../../shared/format.ts";
+import { Tooltip } from "./tooltip.tsx";
 
 const units = [
   [12 * 30 * 86400, "y"],
@@ -13,10 +14,12 @@ export function RelativeDate({
   value,
   prefix,
   lastSeen,
+  focusable = true,
 }: {
   value: string;
   prefix?: string;
   lastSeen?: string;
+  focusable?: boolean;
 }) {
   const elapsed = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
   const unit = units.find(([seconds]) => elapsed >= seconds);
@@ -25,14 +28,16 @@ export function RelativeDate({
     ? `Activated ${absolute} · Last seen ${formatDateTime(lastSeen)}`
     : absolute;
   return (
-    <time dateTime={value} title={detail}>
-      {prefix ? `${prefix} ` : null}
-      <span aria-hidden="true">
-        {unit ? `${Math.floor(elapsed / unit[0])}${unit[1]} ago` : "just now"}
-      </span>
-      <span className="sr-only">
-        {lastSeen ? `${absolute}. Last seen ${formatDateTime(lastSeen)}` : absolute}
-      </span>
-    </time>
+    <Tooltip content={detail}>
+      <time dateTime={value} tabIndex={focusable ? 0 : undefined}>
+        {prefix ? `${prefix} ` : null}
+        <span aria-hidden="true">
+          {unit ? `${Math.floor(elapsed / unit[0])}${unit[1]} ago` : "just now"}
+        </span>
+        <span className="sr-only">
+          {lastSeen ? `${absolute}. Last seen ${formatDateTime(lastSeen)}` : absolute}
+        </span>
+      </time>
+    </Tooltip>
   );
 }

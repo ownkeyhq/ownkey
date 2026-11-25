@@ -234,10 +234,6 @@ a {
   font-size: 13px;
 }
 
-.notice-danger {
-  --tone: var(--danger);
-}
-
 .keybox {
   display: flex;
   align-items: center;

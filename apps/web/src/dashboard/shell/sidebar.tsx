@@ -17,6 +17,7 @@ import { BrandLogoTile } from "../kit/brand-logo.tsx";
 import { CloseButton } from "../kit/button.tsx";
 import { FilterMenu } from "../kit/filter-menu.tsx";
 import { count, Truncate } from "../kit/index.ts";
+import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
@@ -111,10 +112,12 @@ function ActivityCount() {
     .filter(Boolean)
     .join(", ");
   return (
-    <span title={title} className="rounded-full bg-plate px-1.5 text-xs tabular-nums text-muted">
-      <span className="sr-only">{title}: </span>
-      {capped ? `${listLimit}+` : total}
-    </span>
+    <Tooltip content={title}>
+      <span className="rounded-full bg-plate px-1.5 text-xs tabular-nums text-muted">
+        <span className="sr-only">{title}: </span>
+        {capped ? `${listLimit}+` : total}
+      </span>
+    </Tooltip>
   );
 }
 

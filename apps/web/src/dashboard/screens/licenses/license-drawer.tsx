@@ -42,17 +42,23 @@ export function LicenseDrawer({
     badge: license ? <LicenseStatus state={license.state} showValid /> : null,
     rest:
       customer.data && details ? (
-        <>
-          {details.plan?.name ? `${details.plan.name} · ` : null}
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {details.plan?.name ? (
+            <span>
+              {details.plan.name} <span aria-hidden="true">·</span>
+            </span>
+          ) : null}
           <Link
             to="/customers"
             search={{ id: customer.data.id, tab: "licenses" }}
-            className="inline-flex max-w-full items-center gap-1.5 align-middle"
+            className="inline-flex max-w-full min-w-0 items-center gap-1.5"
           >
             <Avatar name={customer.data.name} email={customer.data.email} size={18} />
-            {customer.data.name || customer.data.email}
+            <span className="min-w-0 wrap-anywhere">
+              {customer.data.name || customer.data.email}
+            </span>
           </Link>
-        </>
+        </span>
       ) : (
         details?.plan?.name
       ),

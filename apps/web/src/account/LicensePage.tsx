@@ -39,7 +39,6 @@ export function LicensePage({
   license,
   access,
   page,
-  avatar,
   back,
   onActivationRemoved,
   onError,
@@ -47,7 +46,6 @@ export function LicensePage({
   license: License;
   access: AccountAccess;
   page: Page;
-  avatar: ReactNode;
   back: ReactNode;
   onActivationRemoved: (id: string) => void;
   onError: (error: unknown) => string;
@@ -198,6 +196,75 @@ export function LicensePage({
     });
   }
 
+  const statePrimary =
+    state.status === null
+      ? null
+      : license.renewable && state.renewPrimary
+        ? "renew"
+        : paymentPrimary
+          ? "manage"
+          : null;
+
+  function renewButton(primary: boolean) {
+    return (
+      <button
+        type="button"
+        className={`btn${primary ? " btn-primary" : ""}`}
+        disabled={busy !== null}
+        onClick={() =>
+          void run("renew", async () => {
+            const { url } = await api.renew(access, license.id);
+            if (page.embedded) openTab(url, "Open the checkout", "renew");
+            else if (alive.current) location.assign(url);
+          })
+        }
+      >
+        {busy === "renew" ? "Opening…" : renewLabel}
+      </button>
+    );
+  }
+
+  function manageButton(primary: boolean) {
+    if (!subscription) return null;
+    return (
+      <button
+        type="button"
+        className={`btn${primary ? " btn-primary" : ""}`}
+        disabled={busy !== null}
+        onClick={() =>
+          void run("manage", async () => {
+            const { url } = await api.manage(access, license.id, page.returnUrl);
+            openTab(
+              url,
+              state.updatePayment ? "Open the payment method page" : "Open the subscription page",
+              "manage",
+            );
+          })
+        }
+      >
+        <ProviderMark provider={subscription.provider} className="provider-mark" />
+        {busy === "manage"
+          ? "Opening…"
+          : state.updatePayment
+            ? "Update payment method"
+            : `Manage in ${provider}`}
+        <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    );
+  }
+
+  const stateBlock = state.status !== null && (
+    <div className="license-state">
+      <div className="license-state-text">
+        <Status tone={state.status.tone}>{state.status.label}</Status>
+        {state.notice && <p className="wrap">{state.notice}</p>}
+      </div>
+      {statePrimary === "renew" && renewButton(true)}
+      {statePrimary === "manage" && manageButton(true)}
+      {statePrimary !== null && actionFeedback(statePrimary)}
+    </div>
+  );
+
   const menuItems = [
     ...(showDownload && license.status === "valid"
       ? [
@@ -218,12 +285,7 @@ export function LicensePage({
   return (
     <div className="account-view">
       <div className="section-stack">
-        {back && (
-          <div className="spread">
-            {back}
-            {avatar}
-          </div>
-        )}
+        {back && <div className="spread">{back}</div>}
         <div className="spread title-row">
           <div className="spread license-title">
             <h1 className="wrap product-identity">
@@ -232,15 +294,9 @@ export function LicensePage({
                 {license.product.name}. <span className="muted">{license.plan.name}.</span>
               </span>
             </h1>
-            {state.status && <Status tone={state.status.tone}>{state.status.label}</Status>}
           </div>
-          {!back && avatar}
         </div>
-        {state.notice && (
-          <p className={`notice wrap${state.status?.tone === "danger" ? " notice-danger" : ""}`}>
-            {state.notice}
-          </p>
-        )}
+        {stateBlock}
       </div>
 
       <div className="stack license-panels">
@@ -429,7 +485,7 @@ export function LicensePage({
       <section className="section-stack billing">
         <h2>Billing</h2>
         <p className="wrap">{state.billing}</p>
-        {state.billingNotice && (
+        {state.billingNotice && statePrimary !== "renew" && (
           <p className="billing-note small muted wrap">{state.billingNotice}</p>
         )}
         {(subscription || license.support_until) && (
@@ -448,54 +504,14 @@ export function LicensePage({
             )}
           </div>
         )}
-        {(license.renewable || showManage) && (
+        {((license.renewable && statePrimary !== "renew") ||
+          (showManage && statePrimary !== "manage")) && (
           <div className="row">
-            {license.renewable && (
-              <button
-                type="button"
-                className={`btn${state.renewPrimary ? " btn-primary" : ""}`}
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("renew", async () => {
-                    const { url } = await api.renew(access, license.id);
-                    if (page.embedded) openTab(url, "Open the checkout", "renew");
-                    else if (alive.current) location.assign(url);
-                  })
-                }
-              >
-                {busy === "renew" ? "Opening…" : renewLabel}
-              </button>
-            )}
-            {showManage && subscription && (
-              <button
-                type="button"
-                className={`btn${paymentPrimary ? " btn-primary" : ""}`}
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("manage", async () => {
-                    const { url } = await api.manage(access, license.id, page.returnUrl);
-                    openTab(
-                      url,
-                      state.updatePayment
-                        ? "Open the payment method page"
-                        : "Open the subscription page",
-                      "manage",
-                    );
-                  })
-                }
-              >
-                <ProviderMark provider={subscription.provider} className="provider-mark" />
-                {busy === "manage"
-                  ? "Opening…"
-                  : state.updatePayment
-                    ? "Update payment method"
-                    : `Manage in ${provider}`}
-                <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
+            {license.renewable && statePrimary !== "renew" && renewButton(state.renewPrimary)}
+            {showManage && statePrimary !== "manage" && manageButton(Boolean(paymentPrimary))}
           </div>
         )}
-        {actionFeedback("renew", "manage")}
+        {actionFeedback(...(["renew", "manage"] as const).filter((item) => item !== statePrimary))}
       </section>
 
       <section className="section-stack">

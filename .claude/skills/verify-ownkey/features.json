@@ -308,7 +308,7 @@
           "filename": "retained-blocks.zip"
         }
       ],
-      "proof": "text=/^This license expired on /",
+      "proof": "text=/^Ended on .+ You can still download Layout Blocks\\.$/",
       "route": "/account/:brand",
       "code": [
         "apps/web/src/account/**",
@@ -1833,7 +1833,7 @@
       "steps": [],
       "proof": [
         "section:has(h2:text-is(\"Easy Digital Downloads\")) >> role=button[name=/^Easy Digital Downloads · verification-edd(?: |$)/]",
-        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][title^=\"View only.\"]:has-text(\"Add EDD store\")"
+        "section:has(h2:text-is(\"Easy Digital Downloads\")) >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Add EDD store\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -1851,7 +1851,7 @@
       "steps": [],
       "proof": [
         "role=dialog >> input[type=file]:disabled",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Upload\")"
+        "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Upload\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/imports/**",
@@ -2194,6 +2194,32 @@
       "seller": "full"
     },
     {
+      "id": "license-drawer-payment",
+      "title": "Open the payment that funded a license period",
+      "path": "/licenses?id=lic_verify01",
+      "route": "/payments",
+      "url": "^/payments\\?id=pay_verifyannual$",
+      "steps": [
+        {
+          "click": "role=dialog >> summary:has-text(\"Periods\")"
+        },
+        {
+          "click": "role=dialog >> tr:has-text(\"$129\") >> role=button"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=\"Payment from Buyer 01\"s] >> dt:text-is(\"Payment type\") + dd:text-is(\"New purchase\")",
+        "role=dialog[name=\"Payment from Buyer 01\"s] >> role=link[name=/^Open license/] >> text=\"VERIFY-DEMO-01\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "apps/web/src/dashboard/screens/payments/**",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/ops/payments.ts"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "license-drawer-customer",
       "title": "Open the customer’s Licenses section from the license",
       "path": "/licenses?id=lic_verifyrenewal",
@@ -2498,13 +2524,16 @@
         },
         {
           "click": "role=navigation[name=\"Main\"s] >> role=link[name=\"Payments\"s]"
+        },
+        {
+          "hidden": "tr > td:first-child:text-is(\"Chargeback\")"
         }
       ],
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
-        "role=columnheader[name=\"Pre-tax amount\"s]",
+        "role=columnheader[name=\"Amount\"s]",
         "role=columnheader[name=\"Date\"s]",
-        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][title$=\"UTC\"]",
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][data-row-tooltip]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button",
         "tr:has-text(\"Buyer 01\") >> .sr-only:has-text(\"Chargeback\")"
       ],
@@ -2543,7 +2572,7 @@
       ],
       "proof": [
         "role=button[name=\"Sort: Oldest first\"s]",
-        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> [title=\"Publisher Bundle\"]"
+        "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> [data-row-tooltip]:text-is(\"Publisher Bundle\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2820,7 +2849,7 @@
       "url": "^/licenses\\?id=lic_verify01$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open license\"s]"
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=/^Open license/]"
         }
       ],
       "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
@@ -2847,7 +2876,7 @@
       "url": "^/customers\\?id=cus_verify01&tab=payments&payment=pay_verifychargeback$",
       "steps": [
         {
-          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=\"Open customer\"s]"
+          "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=/^Open customer/]"
         },
         {
           "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifychargeback\"]"
@@ -2915,6 +2944,46 @@
         "packages/core/src/ops/plans.ts",
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/brands.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "products-checkout-readiness",
+      "title": "See which products buyers cannot check out",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "steps": [{ "wait": "role=columnheader[name=\"Plans\"s]" }],
+      "proof": [
+        "tr:has-text(\"Publisher Bundle\") >> .status-warn:text-is(\"1 plan can't sell\")",
+        "tr:has-text(\"Studio Themes\") >> .status-warn:text-is(\"No checkout\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "product-drawer-checkout-readiness",
+      "title": "Open the plans that block checkout from the product",
+      "path": "/products?id=prd_verifybundle",
+      "route": "/products",
+      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "steps": [
+        {
+          "wait": "role=dialog >> text=\"Publisher Annual has a first price that differs from its renewal price.\""
+        },
+        { "click": "role=dialog >> role=link[name=\"Open plans\"s]" }
+      ],
+      "proof": ["role=dialog >> #product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/plans.ts",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts"
       ],
       "seller": "full"
     },
@@ -4481,6 +4550,95 @@
       "seller": "full"
     },
     {
+      "id": "event-row-replay",
+      "title": "Replay the last failed event in a filtered list and keep the confirmation",
+      "path": "/events?status=failed&connection=con_verifylemon",
+      "route": "/events",
+      "url": "^/events\\?status=failed&connection=con_verifylemon$",
+      "steps": [
+        {
+          "wait": "main .ok-table tbody tr:has-text(\"subscription_updated\") >> text=\"Synthetic customer mapping error\""
+        },
+        {
+          "click": "main >> role=button[name=\"Replay subscription_updated\"s]"
+        },
+        {
+          "wait": "role=status >> text=\"Replayed subscription_updated. It is back in the queue.\""
+        },
+        {
+          "hidden": "main .ok-table tbody tr:has-text(\"subscription_updated\")"
+        },
+        {
+          "hidden": "role=dialog"
+        }
+      ],
+      "proof": "main >> text=\"No events match\"",
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/log.ts"
+      ],
+      "role": "owner",
+      "writes": true,
+      "seller": "full"
+    },
+    {
+      "id": "event-row-replay-failure",
+      "title": "Keep a failed row replay in its row with the error beside it",
+      "path": "/events",
+      "route": "/events",
+      "url": "^/events$",
+      "steps": [
+        {
+          "respond": "**/app/ops/providerEvents.replay",
+          "with": [
+            {
+              "status": 409,
+              "body": {
+                "error": {
+                  "code": "conflict",
+                  "message": "This event's body was deleted after 90 days"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "click": "main >> role=button[name=\"Replay subscription_payment_succeeded\"s]"
+        },
+        {
+          "hidden": "role=dialog"
+        }
+      ],
+      "proof": [
+        "main .ok-table tbody tr:has-text(\"subscription_payment_succeeded\") >> role=alert >> text=\"This event's body was deleted after 90 days\"",
+        "main >> button[aria-label=\"Replay subscription_payment_succeeded\"]:enabled"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/log.ts"
+      ],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
+      "id": "event-row-replay-support",
+      "title": "Support sees the disabled row Replay",
+      "path": "/events",
+      "route": "/events",
+      "url": "^/events$",
+      "steps": [],
+      "proof": "main >> role=button[name=\"Replay subscription_updated\"s][disabled]",
+      "code": [
+        "apps/web/src/dashboard/screens/activity/events.tsx",
+        "packages/core/src/ops/provider-events.ts",
+        "packages/core/src/log.ts"
+      ],
+      "role": "support",
+      "seller": "full"
+    },
+    {
       "id": "event-pending",
       "title": "Pending events offer no replay",
       "path": "/events?id=evt_verifypending",
@@ -4529,7 +4687,10 @@
           "hidden": "text=\"verify-migration-resolved\""
         }
       ],
-      "proof": ["main >> text=\"No license found\"", "main >> text=\"Several licenses match\""],
+      "proof": [
+        "main >> text=\"No license found\" >> visible=true",
+        "main >> text=\"Several licenses match\" >> visible=true"
+      ],
       "code": [
         "apps/web/src/dashboard/screens/activity/match-queue.tsx",
         "apps/web/src/dashboard/screens/activity/connections.tsx",
@@ -4665,8 +4826,8 @@
         }
       ],
       "proof": [
-        "li:has-text(\"Publisher Bundle · Publisher Annual\") >> button[disabled][title=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")",
-        "li:has-text(\"Layout Blocks · Blocks Monthly\") >> button[disabled][title=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")"
+        "li:has-text(\"Publisher Bundle · Publisher Annual\") >> button[disabled][data-disabled-reason=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")",
+        "li:has-text(\"Layout Blocks · Blocks Monthly\") >> button[disabled][data-disabled-reason=\"View only. Ask an owner or admin to make changes.\"]:has-text(\"Link to this license\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/activity/match-queue.tsx",
@@ -4964,8 +5125,8 @@
       "url": "^/settings/brands\\?id=brd_verifystudio$",
       "steps": [],
       "proof": [
-        "button[aria-label=\"Checkout connection\"][disabled][title^=\"View only.\"]",
-        "button[disabled][title^=\"View only.\"]:has-text(\"Save\")"
+        "button[aria-label=\"Checkout connection\"][disabled][data-disabled-reason^=\"View only.\"]",
+        "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Save\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
@@ -5055,7 +5216,7 @@
       "route": "/settings/connections",
       "url": "^/settings/connections\\?id=con_verifypolar$",
       "steps": [],
-      "proof": "button[disabled][title^=\"View only.\"]:has-text(\"Test connection\")",
+      "proof": "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Test connection\")",
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
         "apps/web/src/dashboard/screens/settings/connection-form.tsx",
@@ -5126,8 +5287,8 @@
       "url": "^/settings/brands\\?id=brd_verifystudio$",
       "steps": [],
       "proof": [
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Replace\")",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Remove\")",
+        "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Replace\")",
+        "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Remove\")",
         "role=dialog >> text=\"Light\"",
         "role=dialog >> text=\"Dark\""
       ],
@@ -5235,8 +5396,8 @@
       "url": "^/settings/brands\\?id=brd_verifyworkshop$",
       "steps": [],
       "proof": [
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Edit\") >> nth=0",
-        "button[disabled][title^=\"View only.\"]:has-text(\"Add brand\")"
+        "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Edit\") >> nth=0",
+        "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Add brand\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/brands.tsx",
@@ -5449,8 +5610,8 @@
       "url": "^/settings/connections\\?id=con_verifylemon$",
       "steps": [],
       "proof": [
-        "button[disabled][title^=\"View only.\"]:has-text(\"Add connection\")",
-        "role=dialog >> button[disabled][title^=\"View only.\"]:has-text(\"Replace\") >> nth=0"
+        "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Add connection\")",
+        "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Replace\") >> nth=0"
       ],
       "code": [
         "apps/web/src/dashboard/screens/settings/connections.tsx",
@@ -5646,7 +5807,7 @@
       "route": "/settings/api-keys",
       "url": "^/settings/api-keys$",
       "steps": [],
-      "proof": "button[disabled][title^=\"View only.\"]:has-text(\"Create API key\")",
+      "proof": "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Create API key\")",
       "code": [
         "apps/web/src/dashboard/screens/settings/api-keys.tsx",
         "apps/web/src/dashboard/auth/session-state.ts",
@@ -5720,7 +5881,7 @@
       ],
       "proof": [
         "role=table >> role=row >> nth=1 >> role=button[name=/Buyer 02/]",
-        "tr:has(button:has-text(\"Buyer 01\")) >> time:visible[datetime][title$=\"UTC\"]"
+        "tr:has(button:has-text(\"Buyer 01\")) >> time:visible[datetime][data-row-tooltip]"
       ],
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"],
       "seller": "full"

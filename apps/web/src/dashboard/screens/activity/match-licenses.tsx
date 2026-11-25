@@ -4,6 +4,7 @@ import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
+import { Truncate } from "../../kit/content.tsx";
 import {
   Button,
   Field,
@@ -78,9 +79,7 @@ function MatchLicenseRow({
         <div className="flex min-w-0 max-w-full items-start gap-2.5">
           <Avatar name={customer.name} email={customer.email} size={28} />
           <div className="min-w-0">
-            <p className="truncate text-fg" title={target.title}>
-              {target.title}
-            </p>
+            <Truncate className="text-fg">{target.title}</Truncate>
             <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
               <Mono>{target.maskedKey}</Mono> · {target.customer} ·{" "}
               {license.paid_until ? `Paid until ${formatDate(license.paid_until)}` : "Lifetime"}

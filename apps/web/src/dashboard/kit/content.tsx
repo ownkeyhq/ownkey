@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { cn } from "../lib/utils.ts";
+import { Tooltip } from "./tooltip.tsx";
 
 export function Empty({
   title,
@@ -50,11 +52,7 @@ export function Rows({ items }: { items: readonly Row[] }) {
         >
           <dt className="min-w-0 wrap-anywhere text-muted max-[760px]:col-start-1">
             {label}
-            {help ? (
-              <span className="mt-0.5 block truncate text-[13px]" title={help}>
-                {help}
-              </span>
-            ) : null}
+            {help ? <Truncate className="mt-0.5 text-[13px]">{help}</Truncate> : null}
           </dt>
           <dd className="min-w-0 wrap-anywhere max-[760px]:col-start-1">{value}</dd>
           {action ? (
@@ -88,22 +86,27 @@ export function Section({
   );
 }
 
-export function Truncate({ children, title }: { children: ReactNode; title?: string }) {
+export function Truncate({
+  children,
+  title,
+  className,
+}: {
+  children: ReactNode;
+  title?: string;
+  className?: string;
+}) {
   return (
-    <span
-      className="block min-w-0 truncate"
-      title={title ?? (typeof children === "string" ? children : undefined)}
-    >
-      {children}
-    </span>
+    <Tooltip content={title ?? (typeof children === "string" ? children : undefined)}>
+      <span className={cn("block min-w-0 truncate", className)}>{children}</span>
+    </Tooltip>
   );
 }
 
 export function Mono({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <span className="font-mono text-[0.93em]" title={title}>
-      {children}
-    </span>
+    <Tooltip content={title}>
+      <span className="font-mono text-[0.93em]">{children}</span>
+    </Tooltip>
   );
 }
 

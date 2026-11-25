@@ -1,4 +1,5 @@
 import { instructionText } from "@ownkey/core/instruction-text";
+import { ChevronDown } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { formatDate } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
@@ -20,6 +21,7 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 import { CatalogLogoField } from "../settings/brand-logo-field.tsx";
 import { ProductPlans } from "./plans.tsx";
 import { type EditableProductField, ProductForm } from "./product-form.tsx";
+import { ReadinessSection } from "./readiness.tsx";
 import { ProductReleases } from "./releases.tsx";
 
 type ProductTab = "overview" | "plans" | "releases";
@@ -134,6 +136,7 @@ function ProductSections({
   return (
     <div ref={sections} className="[&>#product-overview>dl>div:last-child]:border-b-0">
       <DrawerSection id="product-overview">
+        <ReadinessSection product={product} releases={releases.data?.releases} />
         <div className="mb-2 flex items-baseline justify-between gap-4">
           <h2 className="text-[15px] font-medium">Overview</h2>
           <EditProductField product={product} field="name" label="Edit name" />
@@ -171,8 +174,15 @@ function ProductSections({
               "Buyer instructions",
               "instructions",
               instructions.length ? (
-                <details>
-                  <summary className="w-fit cursor-pointer">Read instructions</summary>
+                <details className="group">
+                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+                    Read instructions
+                    <ChevronDown
+                      size={15}
+                      aria-hidden="true"
+                      className="shrink-0 text-muted group-open:rotate-180"
+                    />
+                  </summary>
                   <dl className="mt-2 grid gap-2">
                     {instructions.map(([label, text]) => (
                       <div key={label}>
