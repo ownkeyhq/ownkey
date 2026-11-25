@@ -18,6 +18,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../../kit/index.ts";
+import { Skeleton } from "../../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { EddImport } from "./edd-import.tsx";
@@ -57,9 +58,7 @@ export function EddStores({
   const loading = error ? (
     <LoadFailure error={error} retry={() => void refetch()} />
   ) : (
-    <p className="text-muted" role="status">
-      Loading imports…
-    </p>
+    <Skeleton label="Loading imports…" />
   );
   const add = (size?: "sm") => (
     <WriteButton size={size} onClick={() => setAdding(true)}>

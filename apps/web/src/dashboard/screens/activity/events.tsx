@@ -23,6 +23,7 @@ import {
   WriteButton,
 } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -112,9 +113,7 @@ export function Events() {
         events.error ? (
           <LoadFailure error={events.error} retry={() => void events.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading events…
-          </p>
+          <Skeleton label="Loading events…" />
         )
       ) : rows.length === 0 && !events.hasNextPage ? (
         brand || status || connection ? (
@@ -317,9 +316,7 @@ function EventDrawer({
       ) : record.error ? (
         <LoadFailure error={record.error} retry={() => void record.refetch()} />
       ) : (
-        <p className="text-muted" role="status">
-          Loading event…
-        </p>
+        <Skeleton label="Loading event…" />
       )}
     </Drawer>
   );

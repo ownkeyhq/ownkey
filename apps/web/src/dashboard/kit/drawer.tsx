@@ -241,7 +241,7 @@ export function DrawerPanel({
       {tabs ? <div className="shrink-0 px-7 max-[760px]:px-4">{tabs}</div> : null}
       <div
         className={cn(
-          "ok-drawer-body min-h-0 flex-1 overflow-auto px-7 pb-10 max-[760px]:px-4",
+          "ok-drawer-body ok-drawer-scroll min-h-0 flex-1 px-7 pb-10 max-[760px]:px-4",
           tabs ? "pt-6" : "pt-5",
         )}
       >
@@ -316,7 +316,7 @@ export function DrawerForm({
         <CloseButton onClick={back} disabled={busy} />
       </header>
       {lead ? <div className="px-7 pt-1.5 text-muted max-[760px]:px-4">{lead}</div> : null}
-      <div className="grid min-h-0 flex-1 content-start gap-5 overflow-auto px-7 py-6 max-[760px]:px-4">
+      <div className="ok-drawer-scroll grid min-h-0 flex-1 content-start gap-5 px-7 py-6 max-[760px]:px-4">
         {children}
       </div>
       {footer ? <Footer>{footer}</Footer> : null}

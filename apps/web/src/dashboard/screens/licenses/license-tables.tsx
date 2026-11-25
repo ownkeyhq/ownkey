@@ -46,11 +46,11 @@ export function SitesList({
         limit={5}
       >
         {(visible) => (
-          <ul className="divide-y divide-border">
+          <ul className="ok-action-list">
             {visible.map((site) => (
               <SiteRow
                 key={site.id}
-                className="ok-site-row py-2"
+                className="ok-action-row py-2.5"
                 site={site.site_url}
                 label={
                   <Truncate title={site.site_url}>

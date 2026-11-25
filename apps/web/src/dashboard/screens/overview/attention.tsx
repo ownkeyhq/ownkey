@@ -15,7 +15,6 @@ type AttentionItem = {
   link:
     | { to: "/events"; search: { status: "failed" | "pending" } }
     | { to: "/match-queue" }
-    | { to: "/licenses"; search: { status: "past_due" } }
     | { to: "/settings/connections"; search?: { id: string } }
     | { to: "/settings/brands"; search: { id: string } };
 };
@@ -37,7 +36,6 @@ export function attentionItems(
     failed_events: failed,
     pending_events: pending,
     open_matches: matches,
-    past_due_licenses: pastDue,
     closing_connections: closing,
   } = data;
 
@@ -65,15 +63,6 @@ export function attentionItems(
       link: { to: "/match-queue" },
     });
   }
-  if (pastDue) {
-    items.push({
-      id: "past-due",
-      text: `${count(pastDue, "license")} ${pastDue === 1 ? "has" : "have"} a past-due subscription. The provider is still retrying.`,
-      action: "See licenses",
-      link: { to: "/licenses", search: { status: "past_due" } },
-    });
-  }
-
   const firstClosing = closing[0];
   if (firstClosing) {
     if (closing.length === 1) {

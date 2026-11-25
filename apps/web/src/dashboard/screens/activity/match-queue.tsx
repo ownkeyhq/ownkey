@@ -16,6 +16,7 @@ import {
   Truncate,
 } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -70,9 +71,7 @@ export function MatchQueue() {
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading match queue…
-          </p>
+          <Skeleton label="Loading match queue…" />
         )
       ) : list.data.items.length === 0 ? (
         resolved ? (
@@ -260,9 +259,7 @@ function MatchDrawer({
       ) : current.data && other.data ? (
         <Empty title="Match item not found" />
       ) : (
-        <p className="text-muted" role="status">
-          Loading match…
-        </p>
+        <Skeleton label="Loading match…" />
       )}
       <Confirm
         open={target !== null}

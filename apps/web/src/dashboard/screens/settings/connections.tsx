@@ -23,6 +23,7 @@ import {
   WriteButton,
   writeItem,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import {
@@ -78,9 +79,7 @@ export function Connections() {
       }}
     />
   ) : (
-    <p className="text-muted" role="status">
-      Loading connections…
-    </p>
+    <Skeleton label="Loading connections…" />
   );
 
   return (

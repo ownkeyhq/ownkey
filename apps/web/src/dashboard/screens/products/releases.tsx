@@ -17,6 +17,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { formatReleaseSize } from "./format-bytes.ts";
@@ -33,9 +34,7 @@ export function ProductReleases({ product }: { product: Pick<Output<"products.ge
     return releases.error ? (
       <LoadFailure error={releases.error} retry={() => void releases.refetch()} />
     ) : (
-      <p className="text-muted" role="status">
-        Loading releases…
-      </p>
+      <Skeleton label="Loading releases…" />
     );
   }
 

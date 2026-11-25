@@ -7,6 +7,7 @@ import { type Output, op } from "../../api.ts";
 import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import { Button, Empty, Mono, Page, SearchField, Table, Truncate } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { CustomerDrawer } from "./customer-drawer.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -224,9 +225,7 @@ function CustomerList() {
     return list.error ? (
       <LoadFailure error={list.error} retry={() => void list.refetch()} />
     ) : (
-      <p role="status" className="text-muted">
-        Loading customers…
-      </p>
+      <Skeleton label="Loading customers…" />
     );
   }
   const customers = list.data.pages.flatMap((page) => page.customers.slice(0, pageSize));
@@ -333,6 +332,7 @@ function CustomerTable({
                 country={country}
                 size={22}
                 className="order-1"
+                reserveFlagSpace
               />
             </span>,
             name ? <Truncate key="email">{email}</Truncate> : null,

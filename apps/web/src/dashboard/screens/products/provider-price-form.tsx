@@ -12,6 +12,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { distinguishConnections } from "../activity/connections.tsx";
 import { nativeSelectClass } from "../customers/action-form.tsx";
@@ -194,9 +195,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         connections.error ? (
           <LoadFailure error={connections.error} retry={() => void connections.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading connections…
-          </p>
+          <Skeleton label="Loading connections…" />
         )
       ) : choices.length === 0 ? (
         <p className="ok-text-links text-muted">

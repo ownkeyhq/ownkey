@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Output } from "../../api.ts";
 import { BrandLabel } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Table, Truncate, WriteButton } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import type { TableRow } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -100,9 +101,7 @@ export function Products() {
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading products…
-          </p>
+          <Skeleton label="Loading products…" />
         )
       ) : list.data.products.length === 0 ? (
         allBrands ? (
@@ -124,9 +123,7 @@ export function Products() {
         ) : brands.error ? (
           <LoadFailure error={brands.error} retry={() => void brands.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading brands…
-          </p>
+          <Skeleton label="Loading brands…" />
         )
       ) : (
         <div>

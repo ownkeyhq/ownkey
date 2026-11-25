@@ -91,8 +91,9 @@ uses the kit and adds no parallel component.
   `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
   for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
   Adjacent drawer sections use a single separator.
-- Customer country flags match the avatar diameter and overlap its right side. Cut a small gap out of the
-  avatar where the flag overlaps. Serve flags with dashboard assets. Show relative time in
+- Customer country flags match the avatar diameter and overlap its right side by 25%, with a
+  1.25px cutout. Reserve the flag space in lists so customer names line up even without a flag.
+  Serve flags with dashboard assets. Show relative time in
   activity lists and include the exact UTC time in the tooltip.
 - Settings are plain rows (label and one line of help on the left, value or control on the
   right), not cards.
@@ -105,7 +106,10 @@ uses the kit and adds no parallel component.
   summary. Draw the selected period's data in summary sparklines. Show a count when history
   is unavailable. The primary series uses `--chart`, or the selected brand's primary color
   when it has a 3:1 contrast with `--bg` in the current scheme.
-- A drawer shows the current state and actions first. Use full-width dividers between
+- A drawer shows the current state and actions first. Align the content of each row with its
+  section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
+  thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.
+  Use full-width dividers between
   customer sections and detail groups. Customer sections show compact license and payment
   rows. A row opens the selected record in the same drawer. Keep license keys masked in the
   summary, and show the full key with Copy in the details.

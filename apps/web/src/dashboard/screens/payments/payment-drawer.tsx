@@ -12,6 +12,7 @@ import { DetailSection } from "../../kit/detail-section.tsx";
 import { DrawerPanel, DrawerSection } from "../../kit/drawer.tsx";
 import { Drawer, Facts, Mono, Status } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -61,9 +62,7 @@ export function PaymentDrawer({
     ) : query.error ? (
       <LoadFailure error={query.error} retry={() => void query.refetch()} />
     ) : (
-      <p className="text-muted" role="status">
-        Loading payment…
-      </p>
+      <Skeleton label="Loading payment…" />
     ),
   };
   return onClose ? <Drawer {...content} onClose={onClose} /> : <DrawerPanel {...content} nested />;
@@ -206,9 +205,7 @@ function PaymentLicense({ id }: { id: string }) {
           </p>
         </>
       ) : (
-        <p className="text-muted" role="status">
-          Loading license…
-        </p>
+        <Skeleton label="Loading license…" />
       )}
     </DetailSection>
   );

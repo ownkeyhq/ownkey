@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { Output } from "../../api.ts";
 import { Empty, Page, Rows, Section, Status, Table } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { formatBytes } from "../products/format-bytes.ts";
@@ -37,9 +38,7 @@ export function Usage() {
           <ProductStorage usage={usage.data.products} />
         </>
       ) : (
-        <p role="status" className="text-muted">
-          Loading storage usage…
-        </p>
+        <Skeleton label="Loading storage usage…" />
       )}
     </Page>
   );
@@ -114,9 +113,7 @@ function ProductStorage({ usage }: { usage: StorageUsage["products"] }) {
           }))}
         />
       ) : (
-        <p role="status" className="text-muted">
-          Loading products…
-        </p>
+        <Skeleton label="Loading products…" />
       )}
     </Section>
   );

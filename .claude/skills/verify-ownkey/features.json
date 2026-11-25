@@ -426,6 +426,9 @@
           "wait": "role=heading[name=\"Needs attention\"s]"
         },
         {
+          "hidden": "section:has(h2:text-is(\"Needs attention\")) >> text=/past-due subscription/i"
+        },
+        {
           "click": "section:has(h2:text-is(\"Needs attention\")) > ul > li:first-child >> role=link[name=\"Review events\"s]"
         }
       ],

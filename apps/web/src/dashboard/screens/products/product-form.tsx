@@ -20,6 +20,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOpMutation } from "../../query.ts";
 import { nativeSelectClass } from "../customers/action-form.tsx";
 
@@ -343,9 +344,7 @@ export function ProductForm(props: ProductFormProps) {
             The instruction editor did not load. Reload the page to edit instructions.
           </p>
         ) : (
-          <p className="text-[13px] text-muted" role="status">
-            Loading instructions…
-          </p>
+          <Skeleton label="Loading instructions…" />
         )}
       </fieldset>
     </div>

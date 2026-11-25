@@ -15,6 +15,7 @@ import {
   Truncate,
 } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { paymentBreakdown, paymentKind } from "../customers/customer-tabs.tsx";
@@ -146,9 +147,7 @@ export function Payments() {
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading payments…
-          </p>
+          <Skeleton label="Loading payments…" />
         )
       ) : rows.length === 0 ? (
         brand || provider || period || custom ? (

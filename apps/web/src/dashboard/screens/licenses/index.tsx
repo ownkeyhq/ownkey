@@ -5,6 +5,7 @@ import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
 import { Button, Empty, Mono, Page, Select, Stats, Table, Truncate } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -121,9 +122,7 @@ export function Licenses() {
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading licenses…
-          </p>
+          <Skeleton label="Loading licenses…" />
         )
       ) : rows.length === 0 ? (
         status || product || brand ? (

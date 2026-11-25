@@ -13,6 +13,7 @@ import {
   useBusyAction,
   WriteButton,
 } from "../../../kit/index.ts";
+import { Skeleton } from "../../../kit/skeleton.tsx";
 import { handleError, queryClient, useOp, useOpMutation } from "../../../query.ts";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { formatBytes } from "../../products/format-bytes.ts";
@@ -213,11 +214,7 @@ export function EddImport({
       body = <LoadFailure error={status.error} retry={refresh} />;
       buttons = newImportButton();
     } else {
-      body = (
-        <p className="text-muted" role="status">
-          Loading imports…
-        </p>
-      );
+      body = <Skeleton label="Loading imports…" />;
     }
   } else if (!receipt || receipt.status === "uploading") {
     body = (

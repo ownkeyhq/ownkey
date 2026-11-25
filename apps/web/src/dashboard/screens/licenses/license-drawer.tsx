@@ -3,6 +3,7 @@ import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { DrawerPanel } from "../../kit/drawer.tsx";
 import { Drawer } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
@@ -89,9 +90,7 @@ export function LicenseDrawer({
         payments={byPayment}
       />
     ) : (
-      <p className="text-muted" role="status">
-        Loading license…
-      </p>
+      <Skeleton label="Loading license…" />
     ),
   };
   return onClose ? <Drawer {...content} onClose={onClose} /> : <DrawerPanel {...content} nested />;

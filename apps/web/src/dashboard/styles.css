@@ -133,6 +133,12 @@
   --divider-align: center;
 }
 
+.ok-record-row {
+  width: calc(100% + 2 * var(--row-bleed));
+  margin-inline: calc(-1 * var(--row-bleed));
+  padding-inline: var(--row-bleed);
+}
+
 .ok-row-group {
   position: relative;
 }
@@ -160,7 +166,7 @@
 .ok-action-row,
 .ok-row-group {
   --row-bg: transparent;
-  --row-divider: var(--border);
+  --row-divider: var(--list-divider, var(--border));
   --row-radius: 0px;
 }
 
@@ -169,8 +175,8 @@
   border-bottom-color: transparent;
   background-color: var(--row-bg);
   background-image: linear-gradient(
-    var(--row-divider, var(--border)),
-    var(--row-divider, var(--border))
+    var(--row-divider, var(--list-divider, var(--border))),
+    var(--row-divider, var(--list-divider, var(--border)))
   );
   background-position: var(--divider-align, left) bottom;
   background-repeat: no-repeat;
@@ -188,7 +194,7 @@
   }
 }
 
-:is(.ok-action-row, .ok-row-group):has(:focus-visible, .ok-row-link[data-pressed]) {
+:is(.ok-action-row, .ok-row-group):has(:focus-visible, [data-pressed]) {
   --row-bg: var(--hover);
   --row-divider: transparent;
   --row-radius: var(--radius-row);
@@ -259,6 +265,47 @@
   > td {
   --row-divider: transparent;
   border-bottom-width: 0;
+}
+
+.ok-drawer-scroll {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent;
+}
+
+.ok-drawer {
+  --list-divider: color-mix(in srgb, var(--border) 72%, var(--bg));
+}
+
+.ok-drawer .ok-drawer-section {
+  border-color: var(--list-divider);
+}
+
+.ok-drawer .ok-action-list,
+.ok-drawer .ok-table-bleed {
+  --row-bleed: 12px;
+}
+
+.ok-skeleton,
+.ok-skeleton-lines {
+  display: grid;
+}
+
+.ok-skeleton-lines {
+  gap: 12px;
+  padding-block: 4px;
+}
+
+.ok-skeleton-lines > span {
+  width: min(64%, 270px);
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--well);
+}
+
+.ok-skeleton-lines > span:nth-child(3n + 2) {
+  width: min(40%, 168px);
 }
 
 .ok-action-row :is(a, button, input, select, textarea, [data-row-tooltip]):not(.ok-row-link) {
@@ -370,11 +417,6 @@
     padding-block: 10px;
   }
 
-  .ok-site-row:hover,
-  .ok-site-row:focus-within {
-    background: var(--hover);
-  }
-
   .ok-table-quiet tbody > tr > td {
     --row-divider: transparent;
   }
@@ -436,14 +478,18 @@
 
   .ok-customer-avatar:has([data-slot="country-flag"] img:not([hidden])) .avatar {
     mask-image: radial-gradient(
-      circle calc(var(--flag-size) / 2 + 2px) at 100% 50%,
-      transparent calc(100% - 0.5px),
-      #000 100%
+      circle at 125% 50%,
+      transparent calc(var(--flag-size) / 2 + 1px),
+      #000 calc(var(--flag-size) / 2 + 1.5px)
     );
   }
 
+  .ok-customer-avatar[data-reserve-flag-space] {
+    width: calc(var(--flag-size) * 1.75);
+  }
+
   .ok-customer-avatar > [data-slot="country-flag"]:has(img:not([hidden])) {
-    margin-inline-start: calc(var(--flag-size) / -2);
+    margin-inline-start: calc(var(--flag-size) / -4);
   }
 
   .ok-customer-avatar > [data-slot="country-flag"]:has(img[hidden]) {

@@ -15,6 +15,7 @@ import {
   useDrawerView,
   WriteButton,
 } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { PlanForm } from "./plan-form.tsx";
@@ -42,9 +43,7 @@ export function ProductPlans({ product }: { product: Output<"products.get"> }) {
     return plans.error ? (
       <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
     ) : (
-      <p className="text-muted" role="status">
-        Loading plans…
-      </p>
+      <Skeleton label="Loading plans…" />
     );
   }
 
@@ -133,9 +132,7 @@ function Grants({ ids }: { ids: string[] }) {
       ) : products.error ? (
         <LoadFailure error={products.error} retry={() => void products.refetch()} />
       ) : (
-        <p className="text-muted" role="status">
-          Loading granted products…
-        </p>
+        <Skeleton label="Loading granted products…" />
       )}
     </div>
   );
@@ -211,9 +208,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
         connections.error ? (
           <LoadFailure error={connections.error} retry={() => void connections.refetch()} />
         ) : (
-          <p className="text-muted" role="status">
-            Loading provider prices…
-          </p>
+          <Skeleton label="Loading provider prices…" />
         )
       ) : (
         <>

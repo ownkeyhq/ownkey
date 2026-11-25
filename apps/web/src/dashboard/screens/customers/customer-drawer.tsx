@@ -15,6 +15,7 @@ import {
   writeItem,
 } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { LicenseDrawer } from "../licenses/license-drawer.tsx";
 import { useLicenseRecords } from "../licenses/license-records.ts";
@@ -113,9 +114,7 @@ export function CustomerDrawer({
         customer.error ? (
           <LoadFailure error={customer.error} retry={() => void customer.refetch()} />
         ) : (
-          <p role="status" className="text-muted">
-            Loading customer…
-          </p>
+          <Skeleton label="Loading customer…" />
         )
       ) : (
         <div ref={section}>
@@ -138,9 +137,7 @@ export function CustomerDrawer({
                 }
               />
             ) : (
-              <p role="status" className="text-muted">
-                Loading licenses…
-              </p>
+              <Skeleton label="Loading licenses…" />
             )}
           </DrawerSection>
           <DrawerSection id="customer-payments" title="Payments">
@@ -158,9 +155,7 @@ export function CustomerDrawer({
                 }
               />
             ) : (
-              <p role="status" className="text-muted">
-                Loading payments…
-              </p>
+              <Skeleton label="Loading payments…" />
             )}
           </DrawerSection>
           <DrawerSection id="customer-emails" title="Emails">

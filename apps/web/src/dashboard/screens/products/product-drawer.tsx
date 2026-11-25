@@ -5,6 +5,7 @@ import type { Output } from "../../api.ts";
 import { BrandLabel } from "../../kit/brand-logo.tsx";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Drawer, Facts, Mono, Rows, Tabs, useDrawerView, WriteButton } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { ProductPlans } from "./plans.tsx";
@@ -51,9 +52,7 @@ export function ProductDrawer({
       ) : product.error ? (
         <LoadFailure error={product.error} retry={() => void product.refetch()} />
       ) : (
-        <p className="text-muted" role="status">
-          Loading product…
-        </p>
+        <Skeleton label="Loading product…" />
       )}
     </Drawer>
   );

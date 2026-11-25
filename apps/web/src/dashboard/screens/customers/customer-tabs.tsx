@@ -5,6 +5,7 @@ import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { PaymentAmount } from "../payments/refund-list.tsx";
@@ -92,7 +93,7 @@ export function CustomerLicenses({
 }) {
   if (licenses.length === 0) return <p className="text-muted">No licenses</p>;
   return (
-    <ul className="ok-action-list -mx-2">
+    <ul className="ok-action-list">
       {licenses.toReversed().map((license) => {
         const { product, plan } = catalog(license);
         return (
@@ -148,7 +149,7 @@ export function Payments({
     );
   }
   return (
-    <ul className="ok-action-list -mx-2">
+    <ul className="ok-action-list">
       {payments.map((payment) => (
         <RecordRow
           key={payment.id}
@@ -183,10 +184,10 @@ function RecordRow({
   children: ReactNode;
 }) {
   return (
-    <li>
+    <li className="ok-action-row">
       <button
         type="button"
-        className="group/payment grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 rounded-input px-2 py-2.5 text-left data-pressed:bg-hover hover:bg-hover"
+        className="group/payment ok-record-row grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 rounded-(--radius-row) py-2.5 text-left"
         data-drawer-opener={id}
         aria-haspopup="dialog"
         onClick={() => onPick(id)}
@@ -219,9 +220,7 @@ export function Emails({ customer }: { customer: string }) {
     return query.error ? (
       <LoadFailure error={query.error} retry={() => void query.refetch()} />
     ) : (
-      <p role="status" className="text-muted">
-        Loading emails…
-      </p>
+      <Skeleton label="Loading emails…" />
     );
   }
   if (query.data.emails.length === 0) return <p className="text-muted">No emails sent</p>;
