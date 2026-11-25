@@ -17,6 +17,7 @@ import { BrandLogoTile } from "../kit/brand-logo.tsx";
 import { CloseButton } from "../kit/button.tsx";
 import { FilterMenu } from "../kit/filter-menu.tsx";
 import { count, Truncate } from "../kit/index.ts";
+import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
@@ -45,8 +46,8 @@ const listLimit = 200;
 
 export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
   return (
-    <Link to="/overview" className="sb-wordmark justify-self-start" onClick={onClick}>
-      Ownkey
+    <Link to="/overview" onClick={onClick}>
+      <OwnkeyLogo />
     </Link>
   );
 }

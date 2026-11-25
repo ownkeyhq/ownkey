@@ -102,6 +102,37 @@ it("serves round country flags with the dashboard assets", async () => {
   );
 });
 
+it("serves the Ownkey favicon on the dashboard and none on the account", async () => {
+  const page = await SELF.fetch(`${env.APP_ORIGIN}/`);
+  const html = await page.text();
+  const icon = /<link rel="icon" href="([^"]+)" type="image\/svg\+xml"/.exec(html)?.[1];
+  const touch = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
+
+  const svg = await SELF.fetch(new URL(icon ?? "/missing.svg", env.APP_ORIGIN));
+  expect(svg.status).toBe(200);
+  expect(svg.headers.get("content-type")).toContain("image/svg+xml");
+  expect(await svg.text()).toContain("@media (prefers-color-scheme:dark)");
+
+  const png = await SELF.fetch(new URL(touch ?? "/missing.png", env.APP_ORIGIN));
+  expect(png.status).toBe(200);
+  expect(png.headers.get("content-type")).toContain("image/png");
+  const header = new DataView(await png.arrayBuffer());
+  expect([header.getUint32(16), header.getUint32(20)]).toEqual([180, 180]);
+
+  const { admin } = await seedSeller("Favicon test seller");
+  const brand = await api(admin, "POST", "/v1/brands", {
+    name: "Favicon Test",
+    slug: "favicon-test",
+  });
+  expect(brand.status).toBe(200);
+  const account = await SELF.fetch(`${env.API_ORIGIN}/account/favicon-test`);
+  expect(account.status).toBe(200);
+  const accountHtml = await account.text();
+  expect(accountHtml).toContain("<!doctype html>");
+  expect(accountHtml).not.toContain('rel="icon"');
+  expect(accountHtml).not.toContain('rel="apple-touch-icon"');
+});
+
 it("serves a public site's icon from the fixed image source and rejects other content", async () => {
   const signature = new Uint8Array([137, 80, 78, 71]);
   const fetchIcon = vi

@@ -136,7 +136,7 @@ uses the kit and adds no parallel component.
 
 ### Layout
 
-- A 240px sidebar on `--plate` holds the wordmark, Search, navigation and signed-in user.
+- A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user.
   Active navigation uses `--well`. The desktop header to the right of the sidebar holds the
   seller name and brand switcher. On narrow screens the menu sheet holds those controls.
   Search shows the platform key shortcut in the interface font without a border.
@@ -144,8 +144,13 @@ uses the kit and adds no parallel component.
 - Detail and edits open in a right drawer, 560px wide and full width below 640px, over a scrim.
   A form replaces the drawer's view with Back; drawers never stack. Esc closes the innermost
   layer (palette, then dialog, then form, then drawer) and focus returns to its opener.
-- Below 760px the sidebar becomes a top bar with the wordmark and a Menu button that opens the
+- Below 760px the sidebar becomes a top bar with the logo and a Menu button that opens the
   same sidebar as a sheet.
+- The logo is the Ownkey mark and wordmark lockup (`dashboard/kit/ownkey-logo.tsx`), 20px tall
+  in `currentColor`, with the accessible name "Ownkey". The sidebar, the top bar and the
+  sign-in page show it. The favicon is the mark alone in `--fg`, light and dark, and the
+  180px Apple touch icon puts it on `--bg` light. Account pages and buyer emails carry the
+  seller's brand, not the Ownkey logo.
 - The URL is the state of a list: filters, the open drawer (`id`), detail selection
   (`license` or `payment` on Customers) and any section hint (`tab`) are search params.
   Reload and Back reopen the corresponding view.
