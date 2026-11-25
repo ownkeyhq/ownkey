@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { errorText } from "../../shared/errors.ts";
 import { session } from "../api.ts";
 import { Button, Field, Heading, Input, useBusyAction } from "../kit/index.ts";
+import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { type Notice, rememberReturnPath, signupEnabled } from "./session-state.ts";
 
 const notices = {
@@ -53,7 +54,7 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
 
   return (
     <main className={layout}>
-      <p className="sb-wordmark">Ownkey</p>
+      <OwnkeyLogo />
       {sent ? (
         <section className="grid gap-4" aria-live="polite">
           <Heading title="Check your email" />
