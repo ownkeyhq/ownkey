@@ -1,8 +1,10 @@
+import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { redactText } from "@ownkey/core/log";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
-import { formatDateTime } from "../../../shared/format.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
 import {
   Button,
@@ -25,6 +27,7 @@ import {
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { cn } from "../../lib/utils.ts";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -65,6 +68,7 @@ export function Events() {
       events.length > pageSize ? events[pageSize - 1]?.id : undefined,
   });
   const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, pageSize));
+  const [replayed, setReplayed] = useState<string | null>(null);
 
   return (
     <Page title="Activity">
@@ -128,6 +132,9 @@ export function Events() {
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
       ) : null}
+      <p role="status" className="text-[13px] text-muted [&:not(:empty)]:mb-3">
+        {replayed ? `Replayed ${replayed}. It is back in the queue.` : null}
+      </p>
       {!rows ? (
         events.error ? (
           <LoadFailure error={events.error} retry={() => void events.refetch()} />
@@ -152,6 +159,7 @@ export function Events() {
             onOpen={(event) => {
               void navigate({ search: (previous) => ({ ...previous, id: event.id }) });
             }}
+            onReplayed={setReplayed}
           />
           {events.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -190,10 +198,12 @@ function EventsTable({
   events,
   connections,
   onOpen,
+  onReplayed,
 }: {
   events: ProviderEvent[];
   connections: Map<string, ActivityConnection> | undefined;
   onOpen: (event: ProviderEvent) => void;
+  onReplayed: (type: string) => void;
 }) {
   return (
     <Table
@@ -206,32 +216,114 @@ function EventsTable({
           className: "w-px pr-2",
         },
         { key: "event", label: "Event", wide: true, className: "w-full" },
-        {
-          key: "received",
-          label: "Received",
-          className: "tabular-nums text-muted max-[760px]:hidden",
-        },
-        { key: "status", label: "Status", className: "w-[1%]" },
+        { key: "received", label: "Received", className: "text-right tabular-nums text-muted" },
       ]}
       rows={events.map((event) => {
         const connection = connections?.get(event.connection_id);
+        const reason = event.status === "processed" ? null : rowReason(event.error);
         return {
           key: event.id,
-          title: formatDateTime(event.received_at),
           onOpen: () => onOpen(event),
           cells: [
             <ConnectionName key="connection" connection={connection} compact />,
-            <Mono key="event">
-              <Truncate>{event.type}</Truncate>
-            </Mono>,
-            <RelativeDate key="date" value={event.received_at} />,
-            event.status === "processed" ? null : (
-              <EventStatus key="status" status={event.status} />
-            ),
+            <span key="event" className="flex w-0 min-w-full flex-col gap-1">
+              <Mono>
+                <Truncate>{event.type}</Truncate>
+              </Mono>
+              {event.status === "processed" ? null : (
+                <span className="flex min-w-0 items-center gap-2 text-[13px] font-normal text-muted">
+                  <span className={cn("shrink-0", reason && "max-[759px]:sr-only")}>
+                    <EventStatus status={event.status} />
+                  </span>
+                  {reason ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "hidden size-1.5 shrink-0 rounded-full max-[759px]:block",
+                          event.status === "failed" ? "bg-danger" : "bg-warn",
+                        )}
+                      />
+                      <Truncate className="-ml-0.5 min-[760px]:ml-0">{reason}</Truncate>
+                    </>
+                  ) : null}
+                </span>
+              )}
+            </span>,
+            <ReceivedCell
+              key="received"
+              event={event}
+              replayable={event.status === "failed" && connection !== undefined}
+              onReplayed={() => onReplayed(event.type)}
+            />,
           ],
         };
       })}
     />
+  );
+}
+
+function rowReason(error: string | null) {
+  const line = error?.split("\n", 1)[0]?.trim();
+  return line ? redactText(line) : null;
+}
+
+function useReplayEvent(id: string) {
+  const replay = useBusyAction();
+  const mutation = useOpMutation("providerEvents.replay", {
+    invalidates: ["providerEvents", "matchQueue"],
+  });
+  return { ...replay, start: () => replay.run(() => mutation.mutateAsync({ event: id })) };
+}
+
+function ReceivedCell({
+  event,
+  replayable,
+  onReplayed,
+}: {
+  event: ProviderEvent;
+  replayable: boolean;
+  onReplayed: () => void;
+}) {
+  const replay = useReplayEvent(event.id);
+  return (
+    <span className="flex flex-col items-end gap-2">
+      <span className="flex items-start justify-end gap-3">
+        {replayable ? (
+          <WriteButton
+            size="sm"
+            className="-my-[5px] max-[359px]:w-[30px] max-[359px]:px-0"
+            aria-label={`Replay ${event.type}`}
+            busy={replay.busy}
+            busyLabel={<span className="max-[359px]:sr-only">Replaying…</span>}
+            onClick={async (click) => {
+              const row = click.currentTarget.closest("tr");
+              if (!(await replay.start()).ok) return;
+              row?.querySelector<HTMLElement>(".ok-row-link")?.focus();
+              onReplayed();
+            }}
+          >
+            <HugeiconsIcon
+              icon={RefreshIcon}
+              size={16}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="min-[360px]:hidden"
+            />
+            <span className="max-[359px]:sr-only">Replay</span>
+          </WriteButton>
+        ) : null}
+        <RelativeDate value={event.received_at} />
+      </span>
+      {replay.error ? (
+        <span
+          className="ok-error w-0 min-w-full text-right text-[13px] whitespace-normal wrap-anywhere min-[760px]:w-[220px]"
+          role="alert"
+        >
+          {replay.error}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -288,8 +380,15 @@ function EventDrawer({
                   </span>,
                 ],
                 ["Attempts", event.attempts],
-                ["Received", formatDateTime(event.received_at)],
-                ["Processed", event.processed_at ? formatDateTime(event.processed_at) : "Not yet"],
+                ["Received", <RelativeDate key="received" value={event.received_at} />],
+                [
+                  "Processed",
+                  event.processed_at ? (
+                    <RelativeDate key="processed" value={event.processed_at} />
+                  ) : (
+                    "Not yet"
+                  ),
+                ],
               ]}
             />
           </div>
@@ -335,10 +434,7 @@ function EventDrawer({
 
 function ReplayEvent({ id }: { id: string }) {
   const { canWrite } = useContext(RoleContext);
-  const replay = useBusyAction();
-  const mutation = useOpMutation("providerEvents.replay", {
-    invalidates: ["providerEvents", "matchQueue"],
-  });
+  const replay = useReplayEvent(id);
   return (
     <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
       {!canWrite ? <p className="text-[13px] text-muted">{READ_ONLY}</p> : null}
@@ -347,11 +443,7 @@ function ReplayEvent({ id }: { id: string }) {
           {replay.error}
         </p>
       ) : null}
-      <WriteButton
-        busy={replay.busy}
-        busyLabel="Replaying…"
-        onClick={() => void replay.run(() => mutation.mutateAsync({ event: id }))}
-      >
+      <WriteButton busy={replay.busy} busyLabel="Replaying…" onClick={() => void replay.start()}>
         Replay event
       </WriteButton>
     </div>

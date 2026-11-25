@@ -2,6 +2,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { Tooltip } from "./tooltip.tsx";
 
 export type FilterOption = {
   value: string;
@@ -109,9 +110,9 @@ export function FilterMenu({
       >
         {showLabel ? <span className="shrink-0 text-muted">{label}</span> : null}
         {selected?.icon}
-        <span className="truncate" title={selected?.label}>
-          {selected?.label}
-        </span>
+        <Tooltip content={open ? undefined : selected?.label}>
+          <span className="truncate">{selected?.label}</span>
+        </Tooltip>
         <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>
@@ -183,9 +184,9 @@ export function FilterMenu({
                 className="flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
               >
                 {option.icon}
-                <span className="min-w-0 flex-1 truncate" title={option.label}>
-                  {option.label}
-                </span>
+                <Tooltip content={option.label}>
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                </Tooltip>
                 <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
                   <DropdownMenu.ItemIndicator>
                     <Check size={14} strokeWidth={1.5} />

@@ -1,17 +1,15 @@
 import { Link } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
-import {
-  formatDate,
-  formatDateTime,
-  formatMaskedKey,
-  formatMoney,
-} from "../../../shared/format.ts";
+import { formatDate, formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { DrawerPanel, DrawerSection } from "../../kit/drawer.tsx";
 import { Drawer, Facts, Mono, Status } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
+import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { paymentBreakdown } from "../customers/customer-tabs.tsx";
@@ -87,7 +85,7 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
           items={[
             ...(showCustomer ? [["Payment type", paymentKind[payment.kind]] as const] : []),
             ["Provider", <ProviderIcon key="provider" provider={payment.provider} />],
-            ["Paid", formatDateTime(payment.paid_at)],
+            ["Paid", <RelativeDate key="paid" value={payment.paid_at} />],
           ]}
         />
       </div>
@@ -122,20 +120,17 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
       ) : null}
       {showCustomer && payment.customer_id ? (
         <DrawerSection>
-          <DetailSection
-            title="Customer"
-            aside={
-              <Link to="/customers" search={{ id: payment.customer_id, tab: "payments" }}>
-                Open customer
-              </Link>
-            }
-          >
-            <div className="flex min-w-0 items-start gap-2">
-              {payment.customer_email ? (
-                <Avatar name={payment.customer_name} email={payment.customer_email} size={22} />
-              ) : null}
-              <p className="min-w-0 wrap-anywhere">{payment.customer_email}</p>
-            </div>
+          <DetailSection title="Customer">
+            <RelatedRecord kind="customer" id={payment.customer_id}>
+              <span className="flex min-w-0 items-center gap-2">
+                {payment.customer_email ? (
+                  <Avatar name={payment.customer_name} email={payment.customer_email} size={22} />
+                ) : null}
+                <span className="min-w-0 wrap-anywhere">
+                  {payment.customer_email || payment.customer_name || "Customer"}
+                </span>
+              </span>
+            </RelatedRecord>
           </DetailSection>
         </DrawerSection>
       ) : null}
@@ -163,13 +158,41 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
                   ] as const,
               ),
               ...(payment.imported_at
-                ? ([["Imported on", formatDateTime(payment.imported_at)]] as const)
+                ? ([
+                    ["Imported on", <RelativeDate key="imported" value={payment.imported_at} />],
+                  ] as const)
                 : []),
             ]}
           />
         </DetailSection>
       </DrawerSection>
     </>
+  );
+}
+
+function RelatedRecord({
+  kind,
+  id,
+  children,
+}: {
+  kind: "license" | "customer";
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <ul className="ok-action-list" data-no-last-divider>
+      <li className="ok-action-row">
+        <Link
+          to={kind === "license" ? "/licenses" : "/customers"}
+          search={kind === "license" ? { id } : { id, tab: "payments" }}
+          className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-(--radius-row) py-2.5 text-left"
+        >
+          <span className="sr-only">Open {kind}</span>
+          <span className="min-w-0">{children}</span>
+          <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" className="text-muted" />
+        </Link>
+      </li>
+    </ul>
   );
 }
 
@@ -183,28 +206,20 @@ function PaymentLicense({ id }: { id: string }) {
   const plan = plans.data?.plans.find(({ id }) => id === license.data?.plan_id);
   const failed = [license, product, plans].find((query) => query.error && !query.data);
   return (
-    <DetailSection
-      title="License"
-      aside={
-        <Link to="/licenses" search={{ id }}>
-          Open license
-        </Link>
-      }
-    >
+    <DetailSection title="License">
       {failed?.error ? (
         <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
       ) : license.data && product.data && plans.data ? (
-        <>
-          <p className="wrap-anywhere">
+        <RelatedRecord kind="license" id={id}>
+          <span className="block wrap-anywhere">
             {product.data.name}
             {plan ? ` · ${plan.name}` : null}
-          </p>
-          <p className="mt-1 text-muted">
-            <Mono>{formatMaskedKey(license.data.key)}</Mono>
-            {" · "}
+          </span>
+          <span className="mt-0.5 block text-[13px] text-muted wrap-anywhere">
+            <Mono>{license.data.key}</Mono> ·{" "}
             {license.data.paid_until ? formatDate(license.data.paid_until) : "Lifetime"}
-          </p>
-        </>
+          </span>
+        </RelatedRecord>
       ) : (
         <Skeleton label="Loading license…" />
       )}

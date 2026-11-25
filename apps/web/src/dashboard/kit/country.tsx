@@ -1,3 +1,5 @@
+import { Tooltip } from "./tooltip.tsx";
+
 const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 
 export function Country({
@@ -14,24 +16,22 @@ export function Country({
   const name = regions.of(region);
   if (!name) return null;
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1.5"
-      data-slot="country-flag"
-      title={name}
-    >
-      <img
-        src={`/assets/flags/${region.toLowerCase()}.svg`}
-        width={size}
-        height={size}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className="rounded-full"
-        onError={(event) => {
-          event.currentTarget.hidden = true;
-        }}
-      />
-      <span className={compact ? "sr-only" : undefined}>{name}</span>
-    </span>
+    <Tooltip content={compact ? name : undefined}>
+      <span className="inline-flex shrink-0 items-center gap-1.5" data-slot="country-flag">
+        <img
+          src={`/assets/flags/${region.toLowerCase()}.svg`}
+          width={size}
+          height={size}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="rounded-full"
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+        <span className={compact ? "sr-only" : undefined}>{name}</span>
+      </span>
+    </Tooltip>
   );
 }

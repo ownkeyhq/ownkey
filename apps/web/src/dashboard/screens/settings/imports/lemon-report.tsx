@@ -1,6 +1,6 @@
-import { formatDate, formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
 import { count, Facts, Mono, Rows, Section, ShowMore, Status, Table } from "../../../kit/index.ts";
+import { RelativeDate } from "../../../kit/relative-date.tsx";
 import {
   countsSummary,
   failureReason,
@@ -240,13 +240,7 @@ export function History({ runs }: { runs: readonly ImportRun[] }) {
                 rows={visible.map((run) => ({
                   key: run.id,
                   cells: [
-                    <time
-                      key="started"
-                      dateTime={run.started_at}
-                      title={formatDateTime(run.started_at)}
-                    >
-                      {formatDate(run.started_at)}
-                    </time>,
+                    <RelativeDate key="started" value={run.started_at} />,
                     partLabel(run.part),
                     <HistoryResult key="result" run={run} />,
                   ],
@@ -257,7 +251,7 @@ export function History({ runs }: { runs: readonly ImportRun[] }) {
               {visible.map((run) => (
                 <li className="py-(--row-pad)" key={run.id}>
                   <p>
-                    <time dateTime={run.started_at}>{formatDate(run.started_at)}</time>
+                    <RelativeDate value={run.started_at} />
                     {" · "}
                     {partLabel(run.part)}
                   </p>

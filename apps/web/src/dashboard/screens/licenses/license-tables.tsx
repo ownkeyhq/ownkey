@@ -1,3 +1,4 @@
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Unplug } from "lucide-react";
 import { useContext, useId, useState } from "react";
 import { errorText } from "../../../shared/errors.ts";
@@ -51,7 +52,7 @@ export function SitesList({
         limit={5}
       >
         {(visible) => (
-          <ul className="ok-action-list">
+          <ul className="ok-action-list" data-no-last-divider>
             {visible.map((site) => (
               <SiteRow
                 key={site.id}
@@ -167,19 +168,25 @@ export function PeriodsTable({
   payments: ReadonlyMap<string, Payment>;
   connections: Connections;
 }) {
+  const navigate = useNavigate();
   if (periods.length === 0) return <Empty title="No periods" />;
 
   return (
     <Table
+      chevron
       head={[
         { key: "period", label: "Period", className: "tabular-nums" },
         { key: "paid", label: "Paid through", wide: true },
       ]}
       rows={periods.toReversed().map((period) => {
-        const payment = period.payment_id ? payments.get(period.payment_id) : undefined;
+        const paymentId = period.payment_id;
+        const payment = paymentId ? payments.get(paymentId) : undefined;
         const count = period.interval_count ?? 1;
         return {
           key: period.id,
+          ...(paymentId
+            ? { onOpen: () => void navigate({ to: "/payments", search: { id: paymentId } }) }
+            : {}),
           cells: [
             <div key="period" className="whitespace-normal">
               {formatDate(period.starts_at)} to{" "}
@@ -226,15 +233,22 @@ const subscriptionStates: Record<
 export function SubscriptionsList({
   subscriptions,
   connections,
+  payments,
 }: {
   subscriptions: License["subscriptions"];
   connections: Connections;
+  payments: ReadonlyMap<string, Payment>;
 }) {
   if (subscriptions.length === 0) return <Empty title="No subscriptions" />;
   return (
     <ul className="divide-y divide-border">
       {subscriptions.map((subscription) => {
         const state = subscriptionStates[subscription.status];
+        const latestPayment = [...payments.values()].find(
+          (payment) =>
+            payment.connection_id === subscription.connection_id &&
+            payment.external_subscription_id === subscription.external_subscription_id,
+        );
         return (
           <li key={subscription.id} className="grid gap-2 py-3 first:pt-0">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -263,6 +277,21 @@ export function SubscriptionsList({
                     ? formatDate(subscription.current_period_end)
                     : "—",
                 ],
+                ...(latestPayment
+                  ? ([
+                      [
+                        "Payment",
+                        <Link
+                          key="payment"
+                          className="underline decoration-border underline-offset-4 hover:decoration-current"
+                          to="/payments"
+                          search={{ id: latestPayment.id }}
+                        >
+                          Open latest payment
+                        </Link>,
+                      ],
+                    ] as const)
+                  : []),
               ]}
             />
           </li>

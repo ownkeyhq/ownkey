@@ -1,6 +1,9 @@
-import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { Status, type Tone } from "../../kit/index.ts";
+import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Tooltip } from "../../kit/tooltip.tsx";
+import { paymentKind } from "./payment-summary.tsx";
 
 type Refund = Output<"payments.get">["refunds"][number];
 type Payment = Pick<Output<"payments.get">, "refunds" | "amount" | "currency">;
@@ -10,27 +13,32 @@ export function paymentStatus(payment: Payment): { label: string; tone: Tone } {
   if (payment.refunds.some(({ kind }) => kind === "chargeback"))
     return { label: "Chargeback", tone: "danger" };
   const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
-  return { label: refunded >= payment.amount ? "Refunded" : "Partly refunded", tone: "muted" };
+  return { label: refunded >= payment.amount ? "Refunded" : "Partly refunded", tone: "danger" };
 }
 
-export function PaymentAmount({ payment }: { payment: Payment }) {
+export function PaymentAmount({
+  payment,
+  focusable = true,
+}: {
+  payment: Payment & Pick<Output<"payments.get">, "kind">;
+  focusable?: boolean;
+}) {
   const { label, tone } = paymentStatus(payment);
+  const hasRefund = payment.refunds.length > 0;
+  const description = hasRefund ? label : paymentKind[payment.kind];
   return (
-    <span
-      data-row-tooltip
-      className="group/amount relative inline-flex whitespace-nowrap tabular-nums"
-    >
-      <Status tone={tone}>
-        {formatMoney(payment.amount, payment.currency)}
-        <span className="sr-only">, {label}</span>
-      </Status>
+    <Tooltip content={description}>
       <span
-        aria-hidden="true"
-        className="invisible pointer-events-none absolute right-0 top-full z-10 mt-1 rounded-input bg-frame px-2 py-1 text-[13px] font-normal text-fg shadow-raised-md group-hover/amount:visible group-focus-visible/payment:visible [tr:has(.ok-row-link:focus-visible)_&]:visible"
+        data-payment-kind={payment.kind}
+        tabIndex={focusable ? 0 : undefined}
+        className="inline-flex rounded-full whitespace-nowrap tabular-nums"
       >
-        {label}
+        <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
+          {formatMoney(payment.amount, payment.currency)}
+          <span className="sr-only">, {description}</span>
+        </Status>
       </span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -52,7 +60,9 @@ export function RefundList({ refunds }: { refunds: readonly Refund[] }) {
         >
           <span className="flex flex-wrap items-baseline gap-x-2">
             <RefundStatus kind={refund.kind} />
-            <span className="text-[13px] text-muted">{formatDate(refund.refunded_at)}</span>
+            <span className="text-[13px] text-muted">
+              <RelativeDate value={refund.refunded_at} />
+            </span>
           </span>
           <span className="tabular-nums">−{formatMoney(refund.amount, refund.currency)}</span>
         </li>

@@ -11,6 +11,7 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
+import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
 
 export function Products() {
   const { id, tab, sort } = useSearch({ from: "/products" });
@@ -23,7 +24,9 @@ export function Products() {
   const list = useOp("products.list", brand === undefined ? {} : { brand }, {
     enabled: filterReady,
   });
-  const plans = useOp("plans.list", {}, { enabled: Boolean(list.data?.products.length) });
+  const hasProducts = Boolean(list.data?.products.length);
+  const plans = useOp("plans.list", {}, { enabled: hasProducts });
+  const readiness = useCheckoutReadiness(hasProducts);
 
   const planCounts = new Map<string, number>();
   for (const { product_id } of plans.data?.plans ?? []) {
@@ -40,7 +43,10 @@ export function Products() {
         <span key="product" className="flex min-w-0 items-start gap-2">
           {product.logo_url ? <BrandLogoTile brand={product} /> : null}
           <span className="min-w-0">
-            <Truncate>{product.name}</Truncate>
+            <span className="flex min-w-0 items-center gap-2">
+              <Truncate>{product.name}</Truncate>
+              <ReadinessBadge readiness={readiness(product)} />
+            </span>
             <span className="text-[13px] font-normal text-muted">
               <Truncate>{product.slug}</Truncate>
             </span>

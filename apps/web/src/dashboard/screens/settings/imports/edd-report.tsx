@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatDateTime } from "../../../../shared/format.ts";
 import type { Output } from "../../../api.ts";
 import { Facts, Mono, Rows, Section } from "../../../kit/index.ts";
+import { Tooltip } from "../../../kit/tooltip.tsx";
 
 const minute = 60_000;
 const number = (value: number) => value.toLocaleString("en");
@@ -31,10 +32,13 @@ export function EddTimeLeft({ expiresAt, refresh }: { expiresAt: string; refresh
         {
           label: "Time left",
           value: (
-            <time dateTime={expiresAt} title={formatDateTime(expiresAt)}>
-              {hours > 0 && `${hours} h `}
-              {minutes % 60} min
-            </time>
+            <Tooltip content={formatDateTime(expiresAt)}>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard focus reveals the exact expiration. */}
+              <time dateTime={expiresAt} tabIndex={0}>
+                {hours > 0 && `${hours} h `}
+                {minutes % 60} min
+              </time>
+            </Tooltip>
           ),
         },
       ]}

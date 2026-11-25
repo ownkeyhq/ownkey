@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useId } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
-import { formatMoney } from "../../../shared/format.ts";
 import { type DashboardOutput, op } from "../../api.ts";
 import {
   Button,
@@ -23,8 +22,8 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, shiftDays } from "./filters.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
-import { PaymentKindLabel, PaymentProductNames } from "./payment-summary.tsx";
-import { PaymentAmount, paymentStatus } from "./refund-list.tsx";
+import { PaymentProductNames } from "./payment-summary.tsx";
+import { PaymentAmount } from "./refund-list.tsx";
 
 type Payment = DashboardOutput<"payments.listDashboard">["payments"][number];
 const pageSize = 50;
@@ -271,36 +270,23 @@ function PaymentsTable({
         },
         {
           key: "amount",
-          label: "Pre-tax amount",
-          className:
-            "w-[1%] text-right tabular-nums max-[760px]:pr-2 max-[760px]:whitespace-normal",
+          label: "Amount",
+          className: "w-[1%] align-middle tabular-nums max-[760px]:pr-2",
         },
         {
           key: "provider",
           label: <span className="max-[760px]:sr-only">Provider</span>,
-          className: "w-[1%] text-center text-muted max-[760px]:pr-2",
+          className: "w-[1%] align-middle text-muted max-[760px]:pr-2",
         },
         {
           key: "date",
           label: "Date",
-          className: "w-[1%] text-right text-[13px] text-muted tabular-nums max-[760px]:pr-0",
+          className: "w-[1%] align-middle text-[13px] text-muted tabular-nums max-[760px]:pr-0",
         },
       ]}
       rows={payments.map((payment) => ({
         key: payment.id,
-        title: paymentStatus(payment).label,
         onOpen: () => onOpen(payment.id),
-        related: payment.refunds.map((refund) => ({
-          key: refund.id,
-          cells: [
-            <span key="kind" className="text-[13px] wrap-anywhere text-muted">
-              {refund.kind === "chargeback" ? "Chargeback" : "Refund"}
-            </span>,
-            `−${formatMoney(refund.amount, refund.currency)}`,
-            null,
-            <RelativeDate key="date" value={refund.refunded_at} />,
-          ],
-        })),
         cells: [
           <span key="customer" className="flex items-start gap-2.5 max-[760px]:gap-1.5">
             {payment.customer_name || payment.customer_email ? (
@@ -312,15 +298,12 @@ function PaymentsTable({
               </Truncate>
               <span className="mt-0.5 block text-[13px] font-normal text-muted">
                 <PaymentProductNames products={payment.products} />
-                <PaymentKindLabel kind={payment.kind} />
               </span>
             </span>
           </span>,
           <PaymentAmount key="amount" payment={payment} />,
           <ProviderIcon key="provider" provider={payment.provider} />,
-          <span key="date" data-row-tooltip>
-            <RelativeDate value={payment.paid_at} />
-          </span>,
+          <RelativeDate key="date" value={payment.paid_at} />,
         ],
       }))}
     />

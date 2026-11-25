@@ -4,6 +4,7 @@ import { errorText } from "../../../../shared/errors.ts";
 import { formatDateTime } from "../../../../shared/format.ts";
 import { type Output, op } from "../../../api.ts";
 import { Button, Empty, Section, Status, Table } from "../../../kit/index.ts";
+import { RelativeDate } from "../../../kit/relative-date.tsx";
 import { Skeleton } from "../../../kit/skeleton.tsx";
 import { LoadFailure } from "../../customers/load-failure.tsx";
 import { eddCountsSummary } from "./edd-report.tsx";
@@ -44,7 +45,7 @@ export function EddHistory({
 
   function started(job: Job) {
     const label = formatDateTime(job.startedAt);
-    const time = <time dateTime={job.startedAt}>{label}</time>;
+    const time = <RelativeDate value={job.startedAt} focusable={!onOpen} />;
     return onOpen ? (
       <button
         type="button"
@@ -104,9 +105,7 @@ export function EddHistory({
                   statuses[job.status],
                   eddCountsSummary(job.counts) || "—",
                   job.finishedAt ? (
-                    <time key="finished" dateTime={job.finishedAt}>
-                      {formatDateTime(job.finishedAt)}
-                    </time>
+                    <RelativeDate key="finished" value={job.finishedAt} />
                   ) : (
                     <span key="unfinished" className="text-muted">
                       <span aria-hidden="true">—</span>
@@ -130,7 +129,7 @@ export function EddHistory({
                 <p className="wrap-anywhere">{eddCountsSummary(job.counts) || "—"}</p>
                 {job.finishedAt && (
                   <p className="text-muted">
-                    Finished <time dateTime={job.finishedAt}>{formatDateTime(job.finishedAt)}</time>
+                    Finished <RelativeDate value={job.finishedAt} />
                   </p>
                 )}
               </li>

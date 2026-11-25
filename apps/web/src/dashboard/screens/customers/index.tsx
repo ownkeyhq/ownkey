@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { errorText } from "../../../shared/errors.ts";
-import { formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
+import { formatMaskedKey } from "../../../shared/format.ts";
 import { type DashboardInput, op } from "../../api.ts";
 import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import {
@@ -419,7 +419,6 @@ function CustomerTable({
             license_key: key,
           }) => ({
             key: id,
-            ...(activity_at ? { title: formatDateTime(activity_at) } : {}),
             onOpen: () =>
               matched === "key" && licenseId
                 ? void navigate({ to: "/licenses", search: { id: licenseId } })
@@ -486,7 +485,7 @@ function CustomerTable({
               ...(showActivity
                 ? [
                     <span key="activity" className="text-muted">
-                      <RelativeDate value={activity_at} />
+                      <RelativeDate value={activity_at} focusable={false} />
                     </span>,
                   ]
                 : []),

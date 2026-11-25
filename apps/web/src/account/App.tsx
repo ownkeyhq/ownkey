@@ -1,5 +1,5 @@
 import { takeAccountFragment } from "@ownkey/embed";
-import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
@@ -439,7 +439,10 @@ function SignInForm({
           its way. It works once, for 15 minutes.
         </p>
         <details className="sign-in-help">
-          <summary>Can’t find the email?</summary>
+          <summary>
+            Can’t find the email?
+            <ChevronDown size={15} aria-hidden="true" className="disclosure-chevron" />
+          </summary>
           <p className="muted small">Give it a moment to arrive and check your spam folder.</p>
           {error !== null && (
             <p className="error small" role="alert">
@@ -677,10 +680,11 @@ function SignedIn({
 
   return (
     <>
-      {(showBrand || account === null) && (
+      {(showBrand || account === null || avatar) && (
         <header className="row account-header">
           {showBrand && <BrandMark brand={page.brand} />}
           {account === null && <SignOutButton logout={logout} onSignOut={onSignOut} />}
+          {avatar}
         </header>
       )}
       {logout === "failed" && account === null && <SignOutError />}
@@ -715,7 +719,6 @@ function SignedIn({
               <h1>
                 No purchases. <span className="muted">Not with this email.</span>
               </h1>
-              {avatar}
             </div>
             <p className="muted">
               If you bought with a different email address, sign in with that address.
@@ -742,7 +745,6 @@ function SignedIn({
             license={license}
             access={access}
             page={page}
-            avatar={avatar}
             back={
               single ? null : (
                 <a
@@ -761,7 +763,6 @@ function SignedIn({
           <section className="account-view">
             <div className="spread title-row">
               <h1>Purchases.</h1>
-              {avatar}
             </div>
             <ul className="list-card">
               {licenses.map((item) => {

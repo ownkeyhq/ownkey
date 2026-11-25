@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
-import { Stats } from "../../kit/index.ts";
+import { Stats, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 import { Sparkline } from "./sparkline.tsx";
@@ -43,7 +43,7 @@ function statHint(trend: Trend | undefined, details: string[] = [], scope?: stri
   const prefix = scope ? `${scope} · ` : "";
   const title = `${prefix}${change ? `${change} ` : ""}${words}`;
   return (
-    <span className="block truncate" title={title}>
+    <Truncate title={title} className="line-clamp-2 whitespace-normal">
       {prefix}
       {change ? (
         <>
@@ -54,7 +54,7 @@ function statHint(trend: Trend | undefined, details: string[] = [], scope?: stri
         </>
       ) : null}
       {words}
-    </span>
+    </Truncate>
   );
 }
 

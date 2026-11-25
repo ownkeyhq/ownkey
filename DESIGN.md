@@ -79,32 +79,44 @@ uses the kit and adds no parallel component.
 - Buttons use `--button-weight` (400). Primary (pill, `--primary` fill), secondary (1px border), ghost, danger (text in
   `--danger`). One primary per view. A write shows its busy label ("Saving…", "Replaying…"),
   ignores a second click while busy, and keeps the user's input with the error beside the
-  control when it fails. `WriteButton` is disabled for the support role with the title "View
+  control when it fails. `WriteButton` is disabled for the support role with the tooltip "View
   only. Ask an owner or admin to make changes."
 - Status pairs a word with a 6px dot in a lightly tinted pill. Healthy states are silent in
-  lists where the default state is already clear. Detail views can confirm that a payment is
+  lists where the default state is already clear. A list row names a blocking problem with a
+  warn status after its name and the full reason in the shared tooltip. Unknown data shows no
+  status. Detail views can confirm that a payment is
   paid or a license is valid.
 - Tables for lists the seller scans: a straight 1px divider aligned with the content edges,
   a rounded hover that extends past those edges, and a chevron when the row opens a drawer.
   Top-align cells and center an avatar or logomark against its row's first line. Long values
-  truncate with the full value in `title`. Keys and emails wrap mid-token only with
+  truncate with the full value in the shared tooltip. Keys and emails wrap mid-token only with
   `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
   for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
   Adjacent drawer sections use a single separator.
-  Payment rows use muted text for the payment type and put the provider and relative date at
-  the right edge. The payment details show the tax, fee, and net amounts.
+  Show one row per payment. Use a blue amount badge for renewals and a red badge for refunds
+  and chargebacks. Put the type or adverse status in the amount tooltip. Keep the provider and
+  relative date at the right edge. The payment details show the refund history, tax, fee and net
+  amounts. Link related records with the whole row. The linked license in a payment drawer
+  shows the full key.
+  Event rows put the status and a one-line, redacted failure reason under the event type. A
+  row action, such as Replay, sits immediately left of the relative date, does not open the
+  drawer, and keeps its busy label and error inside the row. Below 360px it becomes a 30px
+  icon button with the same accessible name.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
   In a detail header, keep the avatar separate and put the flag beside the country name.
   Serve flags with dashboard assets. Show relative time in
-  activity lists and include the exact UTC time in the tooltip.
+  activity lists and for event timestamps in drawers. Use the shared tooltip for the exact UTC time.
+- Native disclosures hide the browser marker and end their label with a 15px muted chevron
+  that turns 180° while open.
 - Settings are plain rows (label and one line of help on the left, value or control on the
   right), not cards.
 - Group up to four stats in one divided surface.
 - A stat may carry hint lines under its label (13px, `--muted`): the change from the previous
   period ("+12% from the previous 30 days", U+2212 for minus) or what the number covers.
   Pair positive and negative changes with an up or down arrow and the corresponding foreground
-  tone. Neutral hints use `--muted`.
+  tone. Neutral hints use `--muted`. A hint wraps to a second line only when it does not fit,
+  then clamps. Sparklines align to the bottom of their stat.
 - Charts show daily values in UTC with a line, muted axes, and a keyboard-readable data
   summary. Draw the selected period's data in summary sparklines. Show a count when history
   is unavailable. The primary series uses `--chart`, or the selected brand's primary color
@@ -217,6 +229,9 @@ and keys and versions use monospace.
 | Disabled | Disabled | Explain the known cause and provide support guidance. |
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 
-A visible status has a 6px dot and a text label. Notice boxes use radius 14px, a tone at 35%
-for the border and at 7% for the fill. Routine manual-renewal guidance belongs in Billing. License expiry copy explains renewal without promising
+A visible status has a 6px dot and a text label. The status, one sentence about it and its
+primary action share one bordered state bar under the license title. Below 640px the action
+spans the bar. Billing keeps the facts and any other action, never a second copy of the bar's
+action. Routine manual-renewal guidance belongs in Billing when no bar shows. The account
+avatar sits at the right of the brand row. License expiry copy explains renewal without promising
 what the product does after expiry.

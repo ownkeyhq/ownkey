@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
@@ -253,7 +254,10 @@ export function PurchaseView({
                 <p className="muted">The key is in your purchase email.</p>
                 {available ? (
                   <details className="purchase-sign-in">
-                    <summary>Can't find the email?</summary>
+                    <summary>
+                      Can't find the email?
+                      <ChevronDown size={15} aria-hidden="true" className="disclosure-chevron" />
+                    </summary>
                     {signIn(load.purchase.reference)}
                   </details>
                 ) : (

@@ -252,12 +252,9 @@ export function SellerSearch({
                       <Truncate>{result.label}</Truncate>
                     </span>
                     {result.detail ? (
-                      <span
-                        className="max-w-1/2 truncate text-[13px] text-muted"
-                        title={result.detail}
-                      >
+                      <Truncate className="max-w-1/2 text-[13px] text-muted">
                         {result.detail}
-                      </span>
+                      </Truncate>
                     ) : null}
                   </button>
                 ))}
