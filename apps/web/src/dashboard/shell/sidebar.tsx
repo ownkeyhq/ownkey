@@ -46,7 +46,7 @@ const listLimit = 200;
 
 export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
   return (
-    <Link to="/overview" className="justify-self-start" onClick={onClick}>
+    <Link to="/overview" onClick={onClick}>
       <OwnkeyLogo />
     </Link>
   );

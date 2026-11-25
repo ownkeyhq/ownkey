@@ -149,8 +149,8 @@ uses the kit and adds no parallel component.
 - The logo is the Ownkey mark and wordmark lockup (`dashboard/kit/ownkey-logo.tsx`), 20px tall
   in `currentColor`, with the accessible name "Ownkey". The sidebar, the top bar and the
   sign-in page show it. The favicon is the mark alone in `--fg`, light and dark, and the
-  180px Apple touch icon puts it on `--bg` light. Account pages and emails show the brand's
-  mark instead.
+  180px Apple touch icon puts it on `--bg` light. Account pages and buyer emails carry the
+  seller's brand, not the Ownkey logo.
 - The URL is the state of a list: filters, the open drawer (`id`), detail selection
   (`license` or `payment` on Customers) and any section hint (`tab`) are search params.
   Reload and Back reopen the corresponding view.
