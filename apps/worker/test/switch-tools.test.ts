@@ -234,45 +234,51 @@ it("previews exact matches, verifies Polar writes and restores local links on re
   expect(await links()).toEqual([matched, recovered]);
 });
 
-it("rule-18 restores a link when verification failed after Polar saved the ID", async () => {
-  const { seller, connection, organization } = await fixture();
-  await env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)")
-    .bind("cus_interrupted", seller.sellerId, "interrupted@example.test")
-    .run();
-  const customer = {
-    id: "polar_interrupted",
-    organization_id: organization,
-    email: "interrupted@example.test",
-    external_id: null as string | null,
-  };
-  let patches = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path === "/v1/customers/") {
-      return Response.json({ items: [customer], pagination: { max_page: 1 } });
-    }
-    expect(path).toBe("/v1/customers/polar_interrupted");
-    if (init?.method === "PATCH") {
-      patches++;
-      customer.external_id = JSON.parse(String(init.body)).external_id;
-      return Response.json(customer);
-    }
-    return patches === 0 ? Response.json(customer) : new Response(null, { status: 404 });
-  });
+it.each(["lost PATCH response", "failed verification"])(
+  "rule-18 restores a link after Polar saved the ID and there was a %s",
+  async (failure) => {
+    const { seller, connection, organization } = await fixture();
+    const ownkeyId = failure === "lost PATCH response" ? "cus_lostpatch" : "cus_failedread";
+    await env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)")
+      .bind(ownkeyId, seller.sellerId, "interrupted@example.test")
+      .run();
+    const customer = {
+      id: "polar_interrupted",
+      organization_id: organization,
+      email: "interrupted@example.test",
+      external_id: null as string | null,
+    };
+    let patches = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/v1/customers/") {
+        return Response.json({ items: [customer], pagination: { max_page: 1 } });
+      }
+      expect(path).toBe("/v1/customers/polar_interrupted");
+      if (init?.method === "PATCH") {
+        patches++;
+        if (patches > 1) return new Response(null, { status: 422 });
+        customer.external_id = JSON.parse(String(init.body)).external_id;
+        if (failure === "lost PATCH response") return new Response(null, { status: 502 });
+        return Response.json(customer);
+      }
+      return patches === 0 ? Response.json(customer) : new Response(null, { status: 404 });
+    });
 
-  const input = { connection, apply: true };
-  const account = env.DB.prepare(
-    "SELECT customer_id FROM customer_accounts WHERE connection_id = ?",
-  ).bind(connection);
-  expect((await api(seller.admin, "POST", linkPath, input)).status).toBe(502);
-  expect(await account.first()).toBeNull();
-  expect(await api(seller.admin, "POST", linkPath, input)).toMatchObject({
-    status: 200,
-    body: {
-      planned: [],
-      linked: [{ polar_customer_id: "polar_interrupted", customer_id: "cus_interrupted" }],
-    },
-  });
-  expect(await account.first()).toEqual({ customer_id: "cus_interrupted" });
-  expect(patches).toBe(1);
-});
+    const input = { connection, apply: true };
+    const account = env.DB.prepare(
+      "SELECT customer_id FROM customer_accounts WHERE connection_id = ?",
+    ).bind(connection);
+    expect((await api(seller.admin, "POST", linkPath, input)).status).toBe(502);
+    expect(await account.first()).toBeNull();
+    expect(await api(seller.admin, "POST", linkPath, input)).toMatchObject({
+      status: 200,
+      body: {
+        planned: [],
+        linked: [{ polar_customer_id: "polar_interrupted", customer_id: ownkeyId }],
+      },
+    });
+    expect(await account.first()).toEqual({ customer_id: ownkeyId });
+    expect(patches).toBe(1);
+  },
+);

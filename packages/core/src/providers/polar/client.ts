@@ -62,11 +62,9 @@ export class Polar {
   }
 
   async setCustomerExternalId(id: string, externalId: string): Promise<boolean> {
-    const response = await this.requestResponse(
-      "PATCH",
-      `/v1/customers/${encodeURIComponent(id)}`,
-      { external_id: externalId },
-    );
+    const response = await this.send("PATCH", `/v1/customers/${encodeURIComponent(id)}`, {
+      external_id: externalId,
+    });
     await response.body?.cancel();
     if ([404, 409, 422].includes(response.status)) return false;
     if (!response.ok) {
@@ -119,20 +117,30 @@ export class Polar {
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
-      const res = await this.fetcher(`${bases[this.mode]}${path}`, {
-        method,
-        ...(signal === undefined ? {} : { signal }),
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: "application/json",
-          ...(version === undefined ? {} : { "Polar-Version": version }),
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+      const res = await this.send(method, path, body, signal, version);
       if ((res.status !== 429 && res.status < 500) || attempt === 2) return res;
       await res.body?.cancel();
       await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
     }
+  }
+
+  private send(
+    method: "GET" | "POST" | "PATCH",
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+    version?: "2026-04" | "2026-10",
+  ): Promise<Response> {
+    return this.fetcher(`${bases[this.mode]}${path}`, {
+      method,
+      ...(signal === undefined ? {} : { signal }),
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: "application/json",
+        ...(version === undefined ? {} : { "Polar-Version": version }),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
   }
 }
