@@ -371,6 +371,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/paddle-classic/historical-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a verified Paddle Classic subscription payment as history on an EDD license. */
+        post: operations["connections.importPaddleClassicPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/paddle-classic/historical-payment-tax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fill missing tax on an EDD payment from its verified Paddle Classic order. */
+        post: operations["connections.fillPaddleClassicPaymentTax"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/paddle-classic/historical-adjustments": {
         parameters: {
             query?: never;
@@ -3589,6 +3623,114 @@ export interface operations {
             };
         };
     };
+    "connections.importPaddleClassicPayment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    order_id: string;
+                    amount: number;
+                    tax_amount: number;
+                    currency: string;
+                    /** Format: date-time */
+                    paid_at: string;
+                    subscription_id: string;
+                    subscription_payment_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.fillPaddleClassicPaymentTax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    order_id: string;
+                    amount: number;
+                    tax_amount: number;
+                    currency: string;
+                    /** Format: date-time */
+                    paid_at: string;
+                    /** @description payment id */
+                    payment: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "connections.importPaddleClassicAdjustment": {
         parameters: {
             query?: never;
@@ -3603,7 +3745,7 @@ export interface operations {
                 "application/json": {
                     /** @description payment id */
                     payment: string;
-                    edd_order_id: string;
+                    edd_order_id?: string;
                     order_id: string;
                     adjustment_id: string;
                     /** @enum {string} */

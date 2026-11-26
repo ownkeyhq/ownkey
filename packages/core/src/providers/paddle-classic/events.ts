@@ -259,12 +259,15 @@ async function applyAdjustment(
   if (result.results.length !== 1 || !payment.licenseId || payment.currency !== event.currency) {
     throw new PermanentError("Paddle Classic adjustment has ambiguous payment evidence");
   }
-  const archivedOrder = (await hasHistoricalPaddleAdjustments(d1))
+  const importedOrder = sql`EXISTS (SELECT 1 FROM payments p
+    WHERE p.id = ${payment.id} AND p.connection_id = ${connectionId} AND ${time} <= p.imported_at)`;
+  const archivedAdjustment = (await hasHistoricalPaddleAdjustments(d1))
     ? sql`EXISTS (SELECT 1 FROM historical_paddle_adjustments h JOIN payments p ON p.id = h.payment_id
         WHERE h.seller_id = ${sellerId} AND h.external_order_id = ${event.order_id}
           AND (h.connection_id <> ${connectionId} OR h.payment_id <> ${payment.id}
             OR ${time} <= p.imported_at))`
     : sql`0`;
+  const archivedOrder = sql`(${importedOrder} OR ${archivedAdjustment})`;
   const archived = await statement(d1, sql`SELECT ${archivedOrder} AS matched`).first<number>(
     "matched",
   );
