@@ -499,6 +499,19 @@ details[open] > summary > .disclosure-chevron {
   border-radius: var(--radius-pill);
   background: var(--well);
 }
+.checkout-skeleton {
+  display: grid;
+  gap: calc(var(--title-size) * 0.34);
+  padding-block: calc(var(--title-size) * 0.17);
+}
+.checkout-skeleton > span[aria-hidden="true"] {
+  height: calc(var(--title-size) * 0.86);
+  border-radius: var(--radius-pill);
+  background: var(--well);
+}
+.checkout-skeleton > span:last-child {
+  width: 58%;
+}
 .account-skeleton > span:nth-child(2) {
   width: 56%;
   height: 26px;

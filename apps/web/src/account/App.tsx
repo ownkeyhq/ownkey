@@ -321,7 +321,7 @@ export function App({ page }: { page: Page }) {
 
   if (page.checkout !== null && (page.checkout.reference !== null || session.kind === "initial")) {
     return (
-      <main className="account">
+      <main className={`account narrow${inlineAccount ? " inline-account" : ""}`}>
         {!inlineAccount && (
           <header className="row account-header">
             <BrandMark brand={page.brand} />

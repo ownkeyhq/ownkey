@@ -82,9 +82,17 @@ export function CheckoutView({
   return (
     <section className="stack">
       <div className="stack" aria-live="polite" aria-atomic="true">
-        <h1>
-          {title} <span className="muted">{detail}</span>
-        </h1>
+        {state === "checking" && retryUntil === null ? (
+          <div className="checkout-skeleton" role="status">
+            <span className="visually-hidden">{`${title} ${detail}`}</span>
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+          </div>
+        ) : (
+          <h1>
+            {title} <span className="muted">{detail}</span>
+          </h1>
+        )}
       </div>
       <div className="row buyer-links">
         {accountUrl !== null && (
@@ -92,21 +100,23 @@ export function CheckoutView({
             All purchases
           </a>
         )}
-        {state !== "paid" && state !== "unavailable" && state !== "opening" && (
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={state === "checking" || inFlight}
-            onClick={() => {
-              if (checking.current) return;
-              checking.current = true;
-              setState("checking");
-              setRetryUntil(performance.now() + 30_000);
-            }}
-          >
-            Check again
-          </button>
-        )}
+        {(state === "processing" || state === "failed" || retryUntil !== null) &&
+          state !== "paid" &&
+          state !== "unavailable" && (
+            <button
+              type="button"
+              className="btn"
+              aria-disabled={state === "checking" || inFlight}
+              onClick={() => {
+                if (checking.current) return;
+                checking.current = true;
+                setState("checking");
+                setRetryUntil(performance.now() + 30_000);
+              }}
+            >
+              Check again
+            </button>
+          )}
         {supportUrl !== null && (
           <a href={supportUrl} target="_top">
             Contact support
