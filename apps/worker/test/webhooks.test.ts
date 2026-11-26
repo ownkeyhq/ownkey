@@ -146,6 +146,10 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
     expect((await post(world.connection, raw)).status).toBe(404);
   });
 
+  it("refuses a body over 1 MB", async () => {
+    expect((await post(world.connection, "x".repeat(1_000_001))).status).toBe(413);
+  });
+
   it("refuses a signed body that is not a Lemon Squeezy event", async () => {
     for (const raw of ["{", "[]", JSON.stringify({ meta: {} }), JSON.stringify({ data: {} })]) {
       expect((await post(world.connection, raw)).status).toBe(400);

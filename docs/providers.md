@@ -1,0 +1,162 @@
+# Adding a payment provider
+
+Ownkey keeps keys, activations, customers and releases. A payment provider takes the money and
+sends events. Everything Ownkey asks of a provider goes through one adapter, so adding Stripe,
+Paddle Billing, Dodo or Creem means writing one adapter and its tests, not editing the callers.
+
+This guide is the path from an empty adapter to a provider that sells, renews, cancels and
+refunds in a sandbox. [SPEC.md](../SPEC.md) section 10 holds the contract and the capability table
+per provider. Account-specific facts such as vendor ids and live webhook URLs stay in the tracker.
+
+## The adapter
+
+The interface is `ProviderAdapter` in
+[`packages/core/src/providers/adapter.ts`](../packages/core/src/providers/adapter.ts). Callers get
+one with `adapterFor(connection)`, which looks up `connection.provider`. Each provider's adapter
+lives in `packages/core/src/providers/<provider>/adapter.ts` and is added to the registry table in
+`adapter.ts`.
+
+Every capability is optional. A provider that cannot do something leaves the member out, and the
+type makes each caller handle its absence. Never branch on `connection.provider` where a capability is called.
+A provider string with no adapter, such as the `edd` import source, gets an adapter with no
+capability.
+
+| Member | What it does | Called by |
+|---|---|---|
+| `webhook.path` | Route segment: `POST /webhooks/<path>/<connection_id>` | `apps/worker/src/app.ts` |
+| `webhook.mediaType` | Optional required `Content-Type`, refused with 400 otherwise | `apps/worker/src/webhooks.ts` |
+| `webhook.accept` | Checks the signature and parses the body; returns the event to record, an acknowledgement, or a refusal | `apps/worker/src/webhooks.ts` |
+| `webhook.apply` | Applies one stored event in the queue consumer and marks it processed | `apps/worker/src/queues.ts` |
+| `checkout.kinds` | Which checkouts the provider opens: `new`, `renewal` | `createPlanCheckout`, `createRenewalCheckout`, dashboard flags |
+| `checkout.price` | Returns the amount and currency the checkout charges (SPEC section 5, `ensurePrice`) | `packages/core/src/billing/checkouts.ts` |
+| `checkout.create` | Opens a hosted checkout and returns its id, URL and expiry | `packages/core/src/billing/checkouts.ts` |
+| `cancelAtPeriodEnd` | Stops a subscription at the end of its period | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
+| `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
+| `manage.available`, `manage.link` | Whether the account shows Manage, and the provider page it opens | `account.get`, `account.manageSubscription` |
+| `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
+| `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
+| `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
+
+The dashboard reads `capabilities` from `connections.list`: `new_payments` and `renewals` come
+from `checkout.kinds`, `price_mapping` from `priceKey`. They are derived, so they cannot disagree
+with what the server does.
+
+## 1. Connection inputs and their verification
+
+A connection is one provider account for one brand, created with `connections.create`. A brand's
+checkout connection is set with `brands.setCheckoutConnection`, which refuses only the
+`paddle_classic` and `edd` providers by name, so exclude a provider without `checkout` there too.
+Inputs:
+
+- `provider`, added to the `provider` enum in `packages/core/src/ops/connections.ts`.
+- `mode`, `live` or `sandbox`. The adapter picks the provider's sandbox host from it.
+- `store_id`, the provider's account id, checked against a per-provider pattern in `storeShape`.
+- `api_key`, sealed with the seller's credential key and never returned.
+- A verification key: `webhook_secret` for HMAC-style signatures, `public_key` for RSA
+  signatures. Add the provider to the check that refuses the wrong kind.
+
+`connections.test` makes one read call with the stored credentials and returns the store name.
+It is not part of the adapter yet: add a branch there for the new provider, because a provider
+it does not name falls through to the Lemon Squeezy client and fails. It must use a timeout of a few seconds and return
+`ok: false` on any provider error rather than throw. A provider that reports its default tax
+behavior stores it in `connections.tax_behavior` (see section 5 below).
+
+## 2. Webhooks and normalized events
+
+Register one webhook endpoint per connection at
+`https://<api origin>/webhooks/<path>/<connection_id>`. The shared handler refuses, in this
+order: a malformed or unknown or closed connection (404), a wrong media type (400), a body over
+1 MB (413). `accept` then refuses a bad signature (401) and a body that is not the provider's
+event (400). A signed event Ownkey does not use is either recorded and ignored by `apply`
+(Polar, Lemon Squeezy) or answered with `{ kind: "acknowledge" }` and not stored (Paddle
+Classic, whose alerts also carry one-off receipts).
+
+`accept` returns `{ kind: "record", eventId, type, body }`. The handler stores it in
+`provider_events` and enqueues it (SPEC section 10, webhook flow). `eventId` must be the same on
+every redelivery: the provider's event id when it sends one (Polar `webhook-id`, Paddle Classic
+`alert_id`), otherwise a hash of the raw body (Lemon Squeezy). Strip anything from `body` that
+must not be stored, such as signed account links.
+
+`apply` maps provider events to Ownkey's normalized events: `payment.succeeded` (kind `new`,
+`renewal` or `upgrade`), `refund.created`, `chargeback.created`, `subscription.updated`,
+`subscription.migrated`, `customer.updated`. It returns nothing. It writes in one D1 batch that
+ends with `marks.processed()`, or `marks.failed(reason)` for an event that can never apply. Throw
+`PermanentError` for a body that will never parse; any other error retries with backoff. Map
+every event the provider sends for:
+
+- a paid order and a paid renewal, with the provider's payment id;
+- a refund and a chargeback of a payment;
+- a subscription created, updated, canceled, resumed, paused, past due and ended, with the
+  provider's update time so an older snapshot never overwrites a newer one.
+
+Write the mapping as a table in SPEC.md section 10 under the provider's heading.
+
+## 3. The API each capability calls
+
+Document each call under the provider's SPEC heading with its endpoint and the fields Ownkey
+sends.
+
+- `checkout.create` passes the Ownkey checkout id in the provider's metadata field
+  (`ownkey_checkout_id`), the buyer's email and Ownkey customer id when known, and a success URL
+  built by the caller. Webhooks find the checkout through that metadata.
+- `checkout.price` returns the amount the checkout charges, passed inline. It works only for a
+  provider that repeats an inline price on every renewal. A provider that needs a catalog price
+  for a locked amount (SPEC section 5) first needs `checkout.price` to become an asynchronous step
+  that receives the plan and interval and caches the price in `provider_prices` with kind
+  `locked`.
+- `cancelAtPeriodEnd` must leave the subscription active until its period ends.
+- `moveNextCharge` stores the snapshot the provider returns, so the account shows the new date.
+- `manage.link` returns a URL the buyer opens at click time. Read it from the provider on each
+  request, because portal and update links expire.
+- `receipt.fetch` throws `Refusal("receipt_pending", ..., 409)` while the provider prepares a
+  receipt and `Refusal("not_found", ..., 404)` when there will be none.
+
+Provider URLs, keys, auth codes and signed links never reach `log()` arguments (rule 14).
+
+## 4. Idempotency keys
+
+- Events: `(connection_id, external_event_id)` in `provider_events`. A processed duplicate is
+  answered 200 and dropped.
+- Payments: `(connection_id, external_payment_id)`. Refunds: `(connection_id,
+  external_refund_id)`. A payment or refund applies once whatever the event order.
+- Checkouts: the Ownkey checkout id in provider metadata. A license has at most one open renewal
+  checkout, reused while it is fresh.
+- Subscriptions: `(connection_id, external_subscription_id)`. Snapshots apply only when newer than
+  `provider_updated_at`.
+- Provider API writes that create something, such as a catalog price, use the provider's
+  idempotency header when it has one, keyed by the Ownkey row id.
+
+## 5. Money and tax
+
+Amounts are integers in minor units with an ISO currency code (`minorUnits` and `currencyCode` in
+`packages/core/src/providers/money.ts`). Convert a provider's decimal strings at the boundary and
+refuse amounts that do not convert exactly. Record the payment's gross amount, tax and fee when
+the provider reports them. A license's locked renewal price is the amount before tax.
+
+Record whether the connection's prices include tax. When they do, warn the seller where the
+checkout price can lose tax, as Polar does through `connections.listPriceWarnings`.
+
+## 6. Sandbox test path
+
+Run every step against the provider's sandbox before a live connection, and cover each with a
+worker test in `apps/worker/test` that fakes the provider API through `ctx.fetch` (see
+`fakeProviders` in `apps/worker/test/polar.ts`) and signs webhooks as the provider does.
+
+1. Connection. Create a sandbox connection, run `connections.test`, and register the webhook
+   endpoint in the provider's sandbox dashboard.
+2. Signature. A signed test event is recorded once; a tampered, unsigned or replayed one is
+   refused or deduplicated.
+3. Purchase. Map a plan, open `checkouts.createForPlan`, pay with a sandbox card, and check one
+   payment, one license, one period and the key email.
+4. Renewal. Let the sandbox renew the subscription, or open `account.renew` on an expired
+   license. Check one `renewal` payment, one added period on the same key, and the next charge
+   at `paid_until`.
+5. Cancellation. Renew the license through another connection and check that the old
+   subscription is canceled at period end. Open the manage link from the account.
+6. Refund. Refund the renewal in the sandbox and check that its period is voided and the payment
+   shows the refund.
+7. Replay. Deliver every event of steps 3 to 6 again and in a different order, and check that
+   nothing changes.
+
+Then add the provider to SPEC.md section 10, both its capability table row and its own heading,
+and run `pnpm ci:local`.

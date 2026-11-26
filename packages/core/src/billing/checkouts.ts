@@ -14,16 +14,25 @@ import {
   subscriptions,
 } from "../db/schema";
 import { newId } from "../ids";
-import { hasConnectionTaxBehavior, polarFor } from "../ops/connections";
+import { hasConnectionTaxBehavior } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { isUniqueViolation } from "../ops/shared";
+import { adapterFor, type CheckoutKind, type ProviderAdapter } from "../providers/adapter";
 import { currencyCode, minorUnits } from "../providers/money";
-import { createPolarCheckout, ensurePrice } from "../providers/polar/adapter";
 import { hasCheckoutOffers } from "./checkout-offers";
 import { eddLicenseBinding } from "./import-bindings";
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
+type Checkout = NonNullable<ProviderAdapter["checkout"]>;
+type PriceKey = ProviderAdapter["priceKey"];
+
+function mappedId(
+  price: Pick<typeof providerPrices.$inferSelect, "externalProductId" | "externalPriceId">,
+  priceKey: PriceKey,
+) {
+  return priceKey === "price" ? price.externalPriceId : price.externalProductId;
+}
 
 export type Renewability =
   | { renewable: true; reason: null }
@@ -52,16 +61,17 @@ export function eligibleAtCutoff(s: RenewalSubscription): boolean {
   );
 }
 
-export function lemonCancellationHoldUntil(
+export function cancellationHoldUntil(
   sub: Pick<RenewalSubscription, "provider" | "status" | "cancelAtPeriodEnd"> &
     Pick<typeof subscriptions.$inferSelect, "providerUpdatedAt">,
 ): number {
+  const { cancelHoldMs } = adapterFor(sub).subscriptionRules;
   if (
-    sub.provider === "lemonsqueezy" &&
+    cancelHoldMs > 0 &&
     (sub.status === "canceled" || sub.cancelAtPeriodEnd) &&
     sub.providerUpdatedAt !== null
   ) {
-    return Date.parse(sub.providerUpdatedAt) + 86_400_000;
+    return Date.parse(sub.providerUpdatedAt) + cancelHoldMs;
   }
   return 0;
 }
@@ -71,7 +81,7 @@ export function subscriptionRenewability(subs: RenewalSubscription[], now: Date)
     (s) =>
       s.status === "past_due" &&
       !(
-        s.provider === "lemonsqueezy" &&
+        adapterFor(s).subscriptionRules.pastDueEndsAtClose &&
         s.state === "closed" &&
         s.closesAt !== null &&
         Date.parse(s.closesAt) < now.getTime() &&
@@ -125,7 +135,7 @@ export function licenseRenewability(
       (sub) =>
         sub.currentPeriodEnd !== null &&
         Date.parse(sub.currentPeriodEnd) > now.getTime() &&
-        lemonCancellationHoldUntil(sub) > now.getTime(),
+        cancellationHoldUntil(sub) > now.getTime(),
     )
   ) {
     return { renewable: false, reason: "subscription_active" };
@@ -170,7 +180,7 @@ const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
     "The provider is still retrying this license's payment; update the payment method instead",
 };
 
-async function checkoutConnection(ctx: OpContext, brandId: string) {
+async function checkoutConnection(ctx: OpContext, brandId: string, kind: CheckoutKind) {
   const [brand] = await ctx.db
     .select()
     .from(brands)
@@ -196,17 +206,24 @@ async function checkoutConnection(ctx: OpContext, brandId: string) {
       ),
     )
     .limit(1);
-  if (connection?.state !== "active" || connection.provider !== "polar") {
+  const adapter = connection ? adapterFor(connection) : undefined;
+  const checkout = adapter?.checkout;
+  if (connection?.state !== "active" || !adapter || !checkout?.kinds.includes(kind)) {
     throw new Refusal(
       "no_checkout_connection",
       "The brand's checkout connection is not an active Polar connection",
       409,
     );
   }
-  return { brand, connection };
+  return { brand, connection, checkout, priceKey: adapter.priceKey };
 }
 
-async function productMapping(ctx: OpContext, connectionId: string, planId: string) {
+async function productMapping(
+  ctx: OpContext,
+  connectionId: string,
+  planId: string,
+  priceKey: PriceKey,
+) {
   const [price] = await ctx.db
     .select()
     .from(providerPrices)
@@ -218,14 +235,15 @@ async function productMapping(ctx: OpContext, connectionId: string, planId: stri
       ),
     )
     .limit(1);
-  if (!price?.externalProductId) {
+  const productId = price ? mappedId(price, priceKey) : null;
+  if (!price || !productId) {
     throw new Refusal(
       "plan_not_mapped",
       "The plan has no product on the brand's checkout connection",
       409,
     );
   }
-  return { productId: price.externalProductId, amount: price.amount, currency: price.currency };
+  return { productId, amount: price.amount, currency: price.currency };
 }
 
 async function openCheckout(ctx: OpContext, licenseId: string): Promise<CheckoutRow | null> {
@@ -286,8 +304,12 @@ export async function createRenewalCheckout(
     throw new Refusal("no_price", "The license has no renewal price", 409);
   }
   const brandId = await brandOfProduct(ctx, row.license.productId);
-  const { brand, connection } = await checkoutConnection(ctx, brandId);
-  const mapping = await productMapping(ctx, connection.id, row.license.planId);
+  const { brand, connection, checkout, priceKey } = await checkoutConnection(
+    ctx,
+    brandId,
+    "renewal",
+  );
+  const mapping = await productMapping(ctx, connection.id, row.license.planId, priceKey);
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
@@ -307,10 +329,9 @@ export async function createRenewalCheckout(
   }
 
   const id = newId("chk");
-  const polar = await polarFor(ctx, connection);
-  const created = await createPolarCheckout(polar, {
+  const created = await checkout.create(ctx, connection, {
     kind: "renewal",
-    offers: [{ productId: mapping.productId, ...ensurePrice(amount, currency, connection) }],
+    offers: [{ productId: mapping.productId, ...checkout.price(amount, currency, connection) }],
     customer: row.customer,
     ownkeyCheckoutId: id,
     successUrl: await successUrl(ctx, brand, id),
@@ -330,7 +351,7 @@ export async function createRenewalCheckout(
       externalCheckoutId: created.id,
       url: created.url,
       status: "open",
-      expiresAt: new Date(created.expires_at).toISOString(),
+      expiresAt: new Date(created.expiresAt).toISOString(),
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
@@ -355,6 +376,8 @@ async function offersForPlans(
   productId: string,
   planIds: string[],
   connection: typeof connections.$inferSelect,
+  checkout: Checkout,
+  priceKey: PriceKey,
 ): Promise<CheckoutOffer[]> {
   const { sellerId } = ctx.auth;
   const wanted = new Set(planIds);
@@ -392,25 +415,26 @@ async function offersForPlans(
     if (!row)
       throw new Refusal("not_found", "An offered plan does not belong to this product", 404);
     const { plan, mapping } = row;
-    if (!mapping?.externalProductId) {
+    const productId = mapping ? mappedId(mapping, priceKey) : null;
+    if (!mapping || !productId) {
       throw new Refusal(
         "plan_not_mapped",
         "The plan has no product on the brand's checkout connection",
         409,
       );
     }
-    if (offeredProducts.has(mapping.externalProductId)) {
+    if (offeredProducts.has(productId)) {
       throw new Refusal(
         "ambiguous_plan_mapping",
         "Each offered plan requires a distinct Polar product",
         409,
       );
     }
-    offeredProducts.add(mapping.externalProductId);
+    offeredProducts.add(productId);
     return {
-      productId: mapping.externalProductId,
+      productId,
       planId,
-      ...offerPrice(plan, mapping, connection),
+      ...offerPrice(plan, mapping, connection, checkout),
     };
   });
 }
@@ -419,6 +443,7 @@ function offerPrice(
   plan: typeof plans.$inferSelect,
   mapping: Pick<typeof providerPrices.$inferSelect, "amount" | "currency">,
   connection: typeof connections.$inferSelect,
+  checkout: Checkout,
 ) {
   // Polar uses the inline price as the recurring base price, including after a coupon expires.
   if (
@@ -439,7 +464,7 @@ function offerPrice(
   if (amount === null || currency === null) {
     throw new Refusal("no_price", "An offered plan has no fixed checkout price and currency", 409);
   }
-  return ensurePrice(amount, currency, connection);
+  return checkout.price(amount, currency, connection);
 }
 
 function checkoutReturnUrl(brand: typeof brands.$inferSelect, returnUrl: string): string {
@@ -480,7 +505,12 @@ export async function createPlanCheckout(
     .limit(1);
   if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
   const brandId = await brandOfProduct(ctx, plan.productId);
-  const { brand, connection } = await checkoutConnection(ctx, brandId);
+  const {
+    brand,
+    connection,
+    checkout: provider,
+    priceKey,
+  } = await checkoutConnection(ctx, brandId, "new");
   const { alternatePlanIds = [], buyer } = options;
   const returnUrl =
     options.returnUrl === undefined ? undefined : checkoutReturnUrl(brand, options.returnUrl);
@@ -493,16 +523,25 @@ export async function createPlanCheckout(
     );
   }
   const singleMapping =
-    alternatePlanIds.length === 0 ? await productMapping(ctx, connection.id, planId) : null;
+    alternatePlanIds.length === 0
+      ? await productMapping(ctx, connection.id, planId, priceKey)
+      : null;
   const offers = singleMapping
     ? [
         {
           productId: singleMapping.productId,
           planId,
-          ...offerPrice(plan, singleMapping, connection),
+          ...offerPrice(plan, singleMapping, connection, provider),
         },
       ]
-    : await offersForPlans(ctx, plan.productId, [planId, ...alternatePlanIds], connection);
+    : await offersForPlans(
+        ctx,
+        plan.productId,
+        [planId, ...alternatePlanIds],
+        connection,
+        provider,
+        priceKey,
+      );
   const [defaultOffer] = offers;
   if (!defaultOffer) throw new Error("checkout has no default offer");
   const { amount, currency } = defaultOffer;
@@ -526,7 +565,7 @@ export async function createPlanCheckout(
     customer = { id: stored.id, email: stored.email, name: stored.name ?? buyer.name };
   }
   const id = newId("chk");
-  const created = await createPolarCheckout(await polarFor(ctx, connection), {
+  const created = await provider.create(ctx, connection, {
     kind: "new",
     offers,
     snapshot,
@@ -553,7 +592,7 @@ export async function createPlanCheckout(
       externalCheckoutId: created.id,
       url: created.url,
       status: "open",
-      expiresAt: new Date(created.expires_at).toISOString(),
+      expiresAt: new Date(created.expiresAt).toISOString(),
       createdAt: now,
       updatedAt: now,
     })

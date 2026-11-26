@@ -1011,6 +1011,24 @@ it("rejects a tampered alert before recording or enqueueing it", async () => {
   ).toBeNull();
 });
 
+it("refuses an alert that is not a form body, is over 1 MB, or names no open connection", async () => {
+  const world = await fixture();
+  const raw = await signed(world.fields("21"));
+  const path = `/webhooks/paddle-classic/${world.connection}`;
+  expect((await api(null, "POST", path, raw, { "Content-Type": "application/json" })).status).toBe(
+    400,
+  );
+  expect((await world.post(`${raw}&pad=${"x".repeat(1_000_001)}`)).status).toBe(413);
+  const form = { "Content-Type": "application/x-www-form-urlencoded" };
+  expect(
+    (await api(null, "POST", "/webhooks/paddle-classic/not-a-connection", raw, form)).status,
+  ).toBe(404);
+  expect(
+    (await api(null, "POST", "/webhooks/paddle-classic/con_unknown0000000000", raw, form)).status,
+  ).toBe(404);
+  expect(await world.event("21")).toBeNull();
+});
+
 it("acknowledges unrelated signed Classic alerts without storing them", async () => {
   const world = await fixture();
   const send = vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);

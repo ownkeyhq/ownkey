@@ -633,6 +633,8 @@ describe("Polar webhook endpoint", () => {
     expect((await postPolar(world.lsConnection, e)).status).toBe(404);
     const notJson = { id: "msg_notjson", raw: "{not json" };
     expect((await postPolar(world.connection, notJson)).status).toBe(400);
+    const tooLarge = { id: "msg_too_large", raw: "x".repeat(1_000_001) };
+    expect((await postPolar(world.connection, tooLarge)).status).toBe(413);
     expect((await postPolar(world.connection, e)).status).toBe(200);
   });
 

@@ -22,7 +22,6 @@ import {
   brands,
   connectionColumns,
   connections,
-  customerAccounts,
   customers,
   type emails,
   historicalPaddleAdjustments,
@@ -39,11 +38,9 @@ import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
-import { classicSubscriptionId } from "../providers/paddle-classic/events";
-import { customerPortalUrl, orderReceipt } from "../providers/polar/adapter";
+import { adapterFor, type ReceiptPayment } from "../providers/adapter";
 import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
-import { lemonSqueezyFor, paddleClassicReceiptFor, polarFor } from "./connections";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -194,33 +191,18 @@ async function liveSubscription(ctx: OpContext, licenseId: string) {
 }
 
 function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
-  return (
-    (live.provider === "polar" && live.sub.status !== "ended") ||
-    (live.provider === "lemonsqueezy" && live.state !== "closed" && live.sub.status !== "ended")
-  );
+  return adapterFor(live).manage?.available(live.sub, live) ?? false;
 }
 
 const machineActivation = eq(activations.kind, "machine");
 
-function receiptOf(payment: {
-  url: string | null;
-  provider: string;
-  state: string;
-  externalPaymentId: string;
-  externalSubscriptionId: string | null;
-  kind: typeof payments.$inferSelect.kind;
-}) {
+function receiptOf(
+  payment: ReceiptPayment & { url: string | null; provider: string; state: string },
+) {
   const stored = receiptUrl.safeParse(payment.url);
   if (stored.success) return { kind: "stored", url: stored.data } as const;
   if (payment.state === "closed") return null;
-  if (payment.provider === "polar")
-    return { kind: "polar", order: payment.externalPaymentId } as const;
-  if (payment.provider !== "paddle_classic" || payment.kind !== "renewal") return null;
-  const subscription = classicSubscriptionId.safeParse(payment.externalSubscriptionId);
-  const renewal = classicSubscriptionId.safeParse(payment.externalPaymentId);
-  return subscription.success && renewal.success
-    ? ({ kind: "paddle", subscription: subscription.data, payment: renewal.data } as const)
-    : null;
+  return adapterFor(payment).receipt?.available(payment) ? ({ kind: "on_request" } as const) : null;
 }
 
 function customerPayments(
@@ -627,25 +609,9 @@ export const accountOps = [
       const receipt = receiptOf({ ...row, ...row.connection });
       if (receipt === null) throw unavailable();
       if (receipt.kind === "stored") return { url: receipt.url };
-      if (receipt.kind === "paddle") {
-        const link = await paddleClassicReceiptFor(
-          ctx,
-          row.connection,
-          receipt.subscription,
-          receipt.payment,
-        );
-        if (link === null) throw unavailable();
-        return link;
-      }
-      const link = await orderReceipt(await polarFor(ctx, row.connection), receipt.order);
-      if (link === null) {
-        throw new Refusal(
-          "receipt_pending",
-          "The receipt is being prepared. Try again in a minute.",
-          409,
-        );
-      }
-      return link;
+      const fetchReceipt = adapterFor(row.connection).receipt?.fetch;
+      if (!fetchReceipt) throw unavailable();
+      return fetchReceipt(ctx, row.connection, row);
     },
   }),
   defineOp({
@@ -839,36 +805,24 @@ export const accountOps = [
           ),
         );
       if (!connection) throw new Refusal("not_found", "No subscription to manage", 404);
-      if (connection.provider === "lemonsqueezy") {
-        if (connection.state === "closed") {
-          throw new Refusal("not_found", "No subscription to manage", 404);
-        }
-        const client = await lemonSqueezyFor(ctx, connection);
-        const kind = live.sub.status === "past_due" ? "update_payment_method" : "customer_portal";
-        return { url: await client.subscriptionUrl(live.sub.externalSubscriptionId, kind) };
-      }
-      const [account] = await ctx.db
-        .select({ external: customerAccounts.externalCustomerId })
-        .from(customerAccounts)
-        .where(
-          and(
-            eq(customerAccounts.connectionId, live.sub.connectionId),
-            eq(customerAccounts.customerId, customerId(ctx)),
-          ),
-        )
-        .limit(1);
-      if (!account) throw new Refusal("not_found", "No subscription to manage", 404);
-      const [brand] = await ctx.db
-        .select({ brands })
-        .from(brands)
-        .innerJoin(products, eq(products.brandId, brands.id))
-        .where(eq(products.id, license.productId))
-        .limit(1);
-      const back =
-        brand && input.return_url !== undefined
+      const manage = adapterFor(connection).manage;
+      if (!manage) throw new Refusal("not_found", "No subscription to manage", 404);
+      const returnUrl = async () => {
+        const [brand] = await ctx.db
+          .select({ brands })
+          .from(brands)
+          .innerJoin(products, eq(products.brandId, brands.id))
+          .where(eq(products.id, license.productId))
+          .limit(1);
+        return brand && input.return_url !== undefined
           ? await signInTarget(ctx, brand.brands, input.return_url)
           : null;
-      const url = await customerPortalUrl(await polarFor(ctx, connection), account.external, back);
+      };
+      const url = await manage.link(ctx, connection, {
+        sub: live.sub,
+        customerId: customerId(ctx),
+        returnUrl,
+      });
       return { url };
     },
   }),

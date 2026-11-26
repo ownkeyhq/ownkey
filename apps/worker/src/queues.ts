@@ -1,22 +1,12 @@
 import {
-  afterPolarOrder,
-  applyPaddleClassicAlert,
-  applyPolarEvent,
-  applyWebhook,
+  adapterFor,
   deliverEmail,
   deliverSignupLink,
-  enqueueEmails,
-  insertedNoticeIds,
-  lemonSqueezyFor,
   log,
   type MailMessage,
   markDeadEmails,
-  type NoticeInsertRow,
   PermanentError,
   PermanentMailError,
-  parsePaddleClassicAlert,
-  parsePolarWebhook,
-  parseWebhook,
   pruneSignupLinks,
   reconcileLemonSqueezy,
   requeueStaleEmails,
@@ -78,72 +68,20 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
         WHERE id = ${eventId} AND status <> 'processed' AND (${condition})`,
     );
   const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
-  if (row.connection.provider === "paddle_classic") {
-    const event = parsePaddleClassicAlert(JSON.parse(row.event.body ?? "null"));
-    if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
-    const { statements, renewalPersisted, adjustmentAllowed } = await applyPaddleClassicAlert(
-      ctx,
-      row.connection,
-      event,
-    );
-    const completed = adjustmentAllowed ?? renewalPersisted;
-    const results = await env.DB.batch<NoticeInsertRow>([...statements, processed(completed)]);
-    await enqueueEmails(ctx, insertedNoticeIds(results));
-    if (completed && !results.at(-1)?.meta.changes) {
-      const [current] = await db
-        .select({ status: providerEvents.status })
-        .from(providerEvents)
-        .where(eq(providerEvents.id, eventId))
-        .limit(1);
-      if (current?.status !== "processed") {
-        if (adjustmentAllowed) {
-          throw new PermanentError("Paddle Classic adjustment needs historical reconciliation");
-        }
-        throw new Error("Paddle Classic renewal is waiting for its payment to be recorded");
-      }
-    }
-    return;
-  }
-  if (row.connection.provider === "polar") {
-    const event = parsePolarWebhook(row.event.body ?? "");
-    if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
-    const applied = await applyPolarEvent(ctx, row.connection, event);
-    if (!applied.followUp) {
-      const completed = applied.failure
-        ? failed(env, eventId, applied.failure, now)
-        : processed(applied.processedWhen);
-      const results = await env.DB.batch<NoticeInsertRow>([...applied.statements, completed]);
-      await enqueueEmails(ctx, insertedNoticeIds(results));
-      if (applied.processedWhen && !results.at(-1)?.meta.changes) {
-        const current = await db
+  const { webhook } = adapterFor(row.connection);
+  if (!webhook) throw new PermanentError("the connection does not support provider webhooks");
+  await webhook.apply(ctx, row.connection, row.event.body, {
+    processed,
+    failed: (error) => failed(env, eventId, error, now),
+    status: async () =>
+      (
+        await db
           .select({ status: providerEvents.status })
           .from(providerEvents)
           .where(eq(providerEvents.id, eventId))
-          .get();
-        if (current?.status !== "processed") {
-          throw new Error("Polar migration match changed before linking");
-        }
-      }
-      return;
-    }
-    if (applied.statements.length > 0) await env.DB.batch(applied.statements);
-    await afterPolarOrder(ctx, row.connection, applied.followUp);
-    await processed().run();
-    return;
-  }
-  if (row.connection.provider !== "lemonsqueezy") {
-    throw new PermanentError("the connection does not support provider webhooks");
-  }
-  const event = parseWebhook(row.event.body ?? "");
-  if (event === null) throw new PermanentError("the stored body is not a Lemon Squeezy webhook");
-  const statements = await applyWebhook(
-    ctx,
-    row.connection,
-    () => lemonSqueezyFor(ctx, row.connection),
-    event,
-  );
-  const results = await env.DB.batch<NoticeInsertRow>([...statements, processed()]);
-  await enqueueEmails(ctx, insertedNoticeIds(results));
+          .get()
+      )?.status,
+  });
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {

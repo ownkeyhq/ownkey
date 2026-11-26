@@ -343,7 +343,7 @@ Seller transports share a registry and apply the following transport rules.
 
 ## 10. Providers
 
-Each adapter: verify the signature, parse the body into normalized events, create a checkout, ensure a price, cancel or change a subscription, return a link to manage the subscription.
+Each provider has one adapter (`ProviderAdapter` in `packages/core/src/providers/adapter.ts`), looked up from the connection with `adapterFor`. It can verify the signature and parse the body into normalized events, apply a stored event, create a checkout, ensure a price, cancel a subscription at period end, move the next charge, return a link to manage the subscription, and fetch a receipt. A capability a provider lacks is absent from its adapter, and callers handle the absence instead of naming providers. The dashboard reads the connection's `capabilities` (`new_payments`, `renewals`, `price_mapping`), derived from the adapter. [docs/providers.md](docs/providers.md) is the path to add a provider.
 
 Normalized events: `payment.succeeded` (with kind `new`, `renewal` or `upgrade`, `external_payment_id`, `paid_at`), `refund.created`, `chargeback.created`, `subscription.updated` (a full snapshot with `provider_updated_at`), `subscription.migrated`, `customer.updated`. Payments and refunds are facts applied once; subscription snapshots are state applied only when newer.
 
