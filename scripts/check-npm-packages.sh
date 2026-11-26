@@ -20,7 +20,7 @@ pnpm --filter @ownkeyhq/cli pack --out "$cli"
 check_contents() {
   local archive="$1"
   shift
-  printf '%s\n' package/{CHANGELOG.md,package.json} "$@" | LC_ALL=C sort > "$scratch/expected"
+  printf '%s\n' package/{CHANGELOG.md,LICENSE,package.json} "$@" | LC_ALL=C sort > "$scratch/expected"
   tar -tzf "$archive" | LC_ALL=C sort > "$scratch/actual"
   diff -u "$scratch/expected" "$scratch/actual"
 }

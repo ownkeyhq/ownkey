@@ -6,7 +6,7 @@ The first seller is nK, the team building Ownkey: brands Ghost Kit, Lazy Blocks,
 
 Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email. Its revenue view is a minimal summary: sums and a daily series per currency for a period, filterable by brand and provider, with no MRR, churn or cohorts. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
 
-The code will be released under AGPL-3.0 when Ownkey opens to other sellers. Until then the repository is private.
+The code is licensed under AGPL-3.0-only, except the TypeScript SDK and the CLI, which are MIT ([LICENSING.md](LICENSING.md)). The repository is private until Ownkey opens to other sellers.
 
 ## 1. Terms
 
