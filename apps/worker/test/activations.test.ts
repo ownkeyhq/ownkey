@@ -1,5 +1,8 @@
 import { env, SELF } from "cloudflare:test";
+import { activate as activateSite } from "@ownkey/core";
+import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vitest";
+import { licenseForProduct } from "../../../packages/core/src/licenses/access";
 import { api, type Json, origin } from "./helpers";
 import { activations, seedLicense, seedWorld, type World } from "./lemonsqueezy";
 
@@ -85,6 +88,81 @@ describe("Lemon instance IDs", () => {
     }
     expect((await validate(key, { instance_id })).body.activation).toMatchObject({ instance_id });
     expect(await activations(id)).toHaveLength(1);
+  });
+
+  it("reuses the original Lemon ID after a site URL deactivation", async () => {
+    const { key } = await legacySite([firstId]);
+    expect((await deactivate(key, { site_url: site })).body).toEqual({ deactivated: true });
+    expect((await activate(key, site)).body).toMatchObject({ instance_id: firstId, created: true });
+    expect((await validate(key, { instance_id: firstId })).body.activation).toMatchObject({
+      instance_id: firstId,
+    });
+  });
+
+  it("returns the current site ID if the last Lemon ID is released during activation", async () => {
+    const { key } = await legacySite([firstId, secondId]);
+    expect((await deactivate(key, { instance_id: firstId })).body).toEqual({ deactivated: true });
+    const license = await licenseForProduct(
+      drizzle(env.DB),
+      {
+        id: world.product.id,
+        sellerId: world.seller.sellerId,
+        name: world.product.name,
+      },
+      key,
+    );
+    if (!license) throw new Error("Missing test license");
+
+    const siteRead = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let paused = false;
+    const database = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "prepare") {
+          return (query: string) => {
+            const prepared = target.prepare(query);
+            if (paused || !query.includes("last_seen_at FROM activations")) return prepared;
+            paused = true;
+            return {
+              bind: (...values: unknown[]) => ({
+                first: async () => {
+                  const row = await prepared.bind(...values).first();
+                  siteRead.resolve();
+                  await resume.promise;
+                  return row;
+                },
+              }),
+            };
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const repeat = activateSite(database, license, world.product.id, site, null, new Date());
+    await Promise.race([
+      siteRead.promise,
+      repeat.then(() => {
+        throw new Error("The activation did not pause after reading the site");
+      }),
+    ]);
+    let reopened: Json;
+    try {
+      expect((await deactivate(key, { instance_id: secondId })).body).toEqual({
+        deactivated: true,
+      });
+      reopened = (await activate(key, site)).body;
+    } finally {
+      resume.resolve();
+    }
+    expect(await repeat).toMatchObject({
+      ok: true,
+      activation: { instanceId: reopened.instance_id },
+    });
+    expect(
+      (await validate(key, { instance_id: reopened.instance_id })).body.activation,
+    ).toMatchObject({ instance_id: reopened.instance_id });
   });
 });
 
