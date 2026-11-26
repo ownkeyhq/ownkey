@@ -112,6 +112,7 @@ it("previews exact matches, verifies Polar writes and restores local links on re
   const other = await seedSeller();
   await env.DB.batch(
     [
+      ["cus_rejected", seller.sellerId, "rejected@example.test"],
       ["cus_match", seller.sellerId, "match@example.test"],
       ["cus_ambiguous", seller.sellerId, "duplicate@example.test"],
       ["cus_duplicate", seller.sellerId, "Duplicate@example.test"],
@@ -132,6 +133,7 @@ it("previews exact matches, verifies Polar writes and restores local links on re
 
   const profiles = new Map(
     [
+      profile("polar_rejected", "rejected@example.test"),
       profile("polar_match", " Match@example.test "),
       profile("polar_duplicate", "duplicate@example.test"),
       profile("polar_no_match", "foreign@example.test", null),
@@ -150,12 +152,13 @@ it("previews exact matches, verifies Polar writes and restores local links on re
     if (parsed.pathname === "/v1/customers/") {
       expect(parsed.searchParams.get("organization_id")).toBe(organization);
       const page = Number(parsed.searchParams.get("page"));
-      const items = [...profiles.values()].slice((page - 1) * 4, page * 4);
+      const items = [...profiles.values()].slice((page - 1) * 5, page * 5);
       return Response.json({ items, pagination: { max_page: 2 } });
     }
     const item = profiles.get(parsed.pathname.split("/").at(-1) ?? "");
     if (!item) return new Response(null, { status: 404 });
     if (init?.method === "PATCH") {
+      if (item.id === "polar_rejected") return new Response(null, { status: 422 });
       patched.push(item.id);
       expect(item.external_id).toBeNull();
       const payload = JSON.parse(String(init.body));
@@ -186,6 +189,7 @@ it("previews exact matches, verifies Polar writes and restores local links on re
   expect(dry.status).toBe(200);
   expect(dry.body).toEqual({
     planned: [
+      { polar_customer_id: "polar_rejected", customer_id: "cus_rejected" },
       matched,
       { polar_customer_id: "polar_race", customer_id: "cus_race" },
       { polar_customer_id: "polar_badverify", customer_id: "cus_badverify" },
@@ -208,6 +212,7 @@ it("previews exact matches, verifies Polar writes and restores local links on re
   expect(applied.body.linked).toEqual([recovered, matched]);
   expect(applied.body.skipped).toEqual(
     expect.arrayContaining([
+      { polar_customer_id: "polar_rejected", reason: "update_rejected" },
       { polar_customer_id: "polar_race", reason: "external_id_set" },
       { polar_customer_id: "polar_badverify", reason: "verification_failed" },
     ]),
@@ -215,7 +220,16 @@ it("previews exact matches, verifies Polar writes and restores local links on re
   expect(patched).toEqual(["polar_match", "polar_badverify"]);
   expect(await links()).toEqual([matched, recovered]);
   const replay = await api(seller.admin, "POST", linkPath, { connection, apply });
-  expect(replay).toMatchObject({ status: 200, body: { planned: [], linked: [] } });
+  expect(replay).toMatchObject({
+    status: 200,
+    body: {
+      planned: [{ polar_customer_id: "polar_rejected", customer_id: "cus_rejected" }],
+      linked: [],
+      skipped: expect.arrayContaining([
+        { polar_customer_id: "polar_rejected", reason: "update_rejected" },
+      ]),
+    },
+  });
   expect(patched).toEqual(["polar_match", "polar_badverify"]);
   expect(await links()).toEqual([matched, recovered]);
 });

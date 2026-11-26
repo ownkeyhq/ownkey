@@ -4815,7 +4815,7 @@ export interface operations {
                         skipped: {
                             polar_customer_id: string;
                             /** @enum {string} */
-                            reason: "external_id_set" | "missing_email" | "no_match" | "duplicate_email" | "external_id_in_use" | "account_conflict" | "customer_changed" | "verification_failed";
+                            reason: "external_id_set" | "missing_email" | "no_match" | "duplicate_email" | "external_id_in_use" | "account_conflict" | "customer_changed" | "update_rejected" | "verification_failed";
                         }[];
                     };
                 };

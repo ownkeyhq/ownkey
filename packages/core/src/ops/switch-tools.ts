@@ -26,6 +26,7 @@ const skippedCustomer = z.object({
     "external_id_in_use",
     "account_conflict",
     "customer_changed",
+    "update_rejected",
     "verification_failed",
   ]),
 });
@@ -223,7 +224,10 @@ export const switchToolOps = [
           skipped.push({ polar_customer_id, reason: "customer_changed" });
           continue;
         }
-        await polar.setCustomerExternalId(polar_customer_id, customer_id);
+        if (!(await polar.setCustomerExternalId(polar_customer_id, customer_id))) {
+          skipped.push({ polar_customer_id, reason: "update_rejected" });
+          continue;
+        }
         const confirmed = await polar.getCustomer(polar_customer_id, organization);
         if (confirmed.external_id === customer_id) {
           await record(match);

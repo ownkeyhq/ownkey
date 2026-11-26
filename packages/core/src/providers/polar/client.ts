@@ -61,13 +61,14 @@ export class Polar {
     return profile;
   }
 
-  async setCustomerExternalId(id: string, externalId: string): Promise<void> {
+  async setCustomerExternalId(id: string, externalId: string): Promise<boolean> {
     const response = await this.requestResponse(
       "PATCH",
       `/v1/customers/${encodeURIComponent(id)}`,
       { external_id: externalId },
     );
     await response.body?.cancel();
+    if ([404, 409, 422].includes(response.status)) return false;
     if (!response.ok) {
       throw new Refusal(
         "provider_error",
@@ -75,6 +76,7 @@ export class Polar {
         502,
       );
     }
+    return true;
   }
 
   private async readCustomerData(path: string): Promise<unknown> {

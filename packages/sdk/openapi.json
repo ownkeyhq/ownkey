@@ -9681,6 +9681,7 @@
                               "external_id_in_use",
                               "account_conflict",
                               "customer_changed",
+                              "update_rejected",
                               "verification_failed"
                             ]
                           }
