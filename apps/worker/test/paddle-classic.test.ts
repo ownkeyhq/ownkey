@@ -2954,6 +2954,48 @@ it.each(["none", "live", "archived", "combined"] as const)(
   },
 );
 
+it("caps an in-flight Classic refund at the corrected EDD payment amount", async () => {
+  const world = await fixture();
+  const { seller, connection, ids } = world;
+  await db.update(payments).set({ amount: 2040 }).where(eq(payments.id, ids.payment));
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const [classic] = await db.select().from(connections).where(eq(connections.id, connection));
+  if (!classic) throw new Error("Missing Classic connection");
+  const inFlight = await applyPaddleClassicAlert(
+    backgroundContext(env, seller.sellerId, () => {}),
+    classic,
+    {
+      alert_id: "704",
+      alert_name: "payment_refunded",
+      order_id: ids.order,
+      event_time: "2026-01-01 00:00:00",
+      currency: "USD",
+      refund_type: "full",
+      gross_refund: "20.40",
+      tax_refund: "3.40",
+    },
+  );
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payment-tax`;
+  expect(
+    await api(seller.admin, "POST", path, {
+      license: ids.license,
+      payment: ids.payment,
+      order_id: ids.order,
+      amount: 1700,
+      tax_amount: 340,
+      currency: "USD",
+      paid_at: firstPayment,
+    }),
+  ).toMatchObject({ status: 200 });
+  await env.DB.batch(inFlight.statements);
+  expect(
+    await db
+      .select({ amount: refunds.amount })
+      .from(refunds)
+      .where(eq(refunds.paymentId, ids.payment)),
+  ).toEqual([{ amount: 1700 }]);
+});
+
 it("protects already imported orders and lets a signed renewal after EDD coverage grant access", async () => {
   const world = await fixture();
   const { connection, ids, seller } = world;
