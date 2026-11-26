@@ -217,7 +217,7 @@ An upgrade (for example Personal to Agency) changes the plan on the same key. Th
 
 ## 6. Rules, each one a test
 
-1. Activating the same site or machine again returns the same `instance_id` and takes no extra slot. A deactivated site or machine that comes back gets its old row reactivated.
+1. Activating the same site or machine again returns the same `instance_id` and takes no extra slot. A deactivated site or machine that comes back gets its old row reactivated. When an imported site's original Lemon Squeezy ID has been released, activation returns a remaining active Lemon Squeezy ID or assigns an Ownkey ID when reactivating the old row.
 2. Two concurrent requests for the last slot: exactly one succeeds. The count per granted product covers active `production` sites and, in the beta, active `machine` rows. A license with `activation_limit` null skips the count. The check and the insert are one statement, backed by the unique index.
 3. Local and staging sites take no slot, by the host rules in section 6.1, up to the license's free-site cap.
 4. Site URL normalization: drop the scheme and `www.`, lower-case the host, keep the path (multisite subdirectories), drop a trailing `/`.
@@ -386,7 +386,7 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 
 * Import through the Lemon Squeezy REST API: stores, products, variants, variant files (with their version) → `releases` and zips in R2. Then customers, orders and `subscription-invoices` (→ `payments` with their real dates), subscriptions (current item price → locked price; payment method), license keys (`license-keys`: one period ending at the subscription's `renews_at`/`ends_at` or the key's `expires_at`, per section 5 "Imported history"), activations (`license-key-instances`: `name` → `site_url` and each `identifier` → an external instance ID). Import and mirroring store every Lemon Squeezy instance ID for the activation that represents its license and normalized site. A rerun creates nothing twice. Lemon Squeezy file URLs expire in 1 hour, download them at once.
 * A daily Cron compares each open Lemon Squeezy connection's keys, subscriptions, and active instances with Ownkey. It saves the differences and resumes at the saved page after a rate limit. The job writes reports and progress and may add a missing Lemon Squeezy instance ID when an active Ownkey activation already matches the license and normalized site. It does not create, change or end activations or change statuses. All other differences are report-only.
-* Existing `/v1` validation accepts each active external instance ID. Deactivating by a recorded Lemon Squeezy ID releases that ID and ends the site activation after its last active external ID is released. `/wp/v1` deactivation accepts these IDs for Lemon Squeezy clients.
+* Existing `/v1` validation accepts each active external instance ID. Deactivating by a recorded Lemon Squeezy ID releases that ID. The last release ends the site activation when the original site ID is also a recorded Lemon Squeezy ID. A site with an Ownkey ID or an original ID whose source is still unknown keeps that original ID active. `/wp/v1` deactivation accepts these IDs for Lemon Squeezy clients.
 * The connection's reconciliation report is available in the Imports drawer and through `lemonReconciliation.list`. The clean-day streak counts complete, consecutive UTC days with zero differences. Partial or stale coverage clears the reported streak.
 
 ### Polar

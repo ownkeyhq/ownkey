@@ -158,10 +158,16 @@ export async function activate(
   const canReactivate = sql`${free}
     AND NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
       AND ${siteActivation} AND ${match} AND deactivated_at IS NULL)`;
+  const reactivatedInstanceId = hasLemonIds
+    ? sql`CASE WHEN EXISTS (SELECT 1 FROM lemon_instance_ids
+        WHERE license_id = ${license.id} AND instance_id = activations.instance_id)
+      THEN ${crypto.randomUUID()} ELSE activations.instance_id END`
+    : sql`instance_id`;
   const reactivate = statement(
     d1,
     sql`UPDATE activations SET deactivated_at = NULL, kind = ${kind}, site_url = ${siteUrl.trim()},
-      reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at}
+      reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at},
+      instance_id = ${reactivatedInstanceId}
     WHERE id = (${inactive}) AND ${canReactivate}`,
   );
   const reactivated = hasLemonIds
@@ -170,10 +176,9 @@ export async function activate(
           statement(
             d1,
             sql`UPDATE lemon_instance_ids
-            SET release_id = CASE WHEN instance_id = (SELECT instance_id FROM activations
-              WHERE id = lemon_instance_ids.activation_id) THEN NULL ELSE coalesce(release_id, 'site') END,
-              updated_at = ${at}
-            WHERE license_id = ${license.id} AND activation_id = (${inactive}) AND ${canReactivate}`,
+            SET release_id = 'site', updated_at = ${at}
+            WHERE license_id = ${license.id} AND activation_id = (${inactive})
+              AND release_id IS NULL AND ${canReactivate}`,
           ),
           reactivate,
         ])
@@ -257,6 +262,8 @@ async function deactivateLemonInstance(
           (instance_id = ${instanceId} AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key}))
           OR (
             id = (SELECT activation_id FROM lemon_instance_ids WHERE ${key} AND release_id = ${releaseId})
+            AND EXISTS (SELECT 1 FROM lemon_instance_ids canonical WHERE canonical.license_id = ${license.id}
+              AND canonical.instance_id = activations.instance_id AND canonical.activation_id = activations.id)
             AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE license_id = ${license.id}
               AND activation_id = activations.id AND release_id IS NULL)
           )

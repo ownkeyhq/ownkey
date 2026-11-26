@@ -28,6 +28,66 @@ async function wp(action: string, body: Json) {
   return { status: res.status, body: (await res.json()) as Json };
 }
 
+describe("Lemon instance IDs", () => {
+  const firstId = "lemon-legacy-primary";
+  const secondId = "lemon-legacy-extra";
+  const site = "https://lemon-reactivation.example.com";
+
+  async function legacySite(ids: string[]) {
+    const license = await seedLicense(world, { key: crypto.randomUUID(), limit: 1 });
+    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?")
+      .bind(license.id)
+      .run();
+    expect((await activate(license.key, site)).status).toBe(200);
+    await env.DB.prepare("UPDATE activations SET instance_id = ? WHERE license_id = ?")
+      .bind(firstId, license.id)
+      .run();
+    for (const id of ids) {
+      await env.DB.prepare(`INSERT INTO lemon_instance_ids
+        (id, seller_id, license_id, instance_id, activation_id)
+        SELECT 'lai_' || ?, seller_id, license_id, ?, id FROM activations WHERE license_id = ?`)
+        .bind(crypto.randomUUID(), id, license.id)
+        .run();
+    }
+    return license;
+  }
+
+  it("keeps the original site ID usable during a partial backfill", async () => {
+    const { key } = await legacySite([secondId]);
+    expect((await wp("deactivate", { license: key, instance_id: secondId })).body).toEqual({
+      success: true,
+    });
+    expect((await validate(key, { instance_id: secondId })).body.activation).toBeNull();
+    expect((await validate(key, { instance_id: firstId })).body.activation).toMatchObject({
+      instance_id: firstId,
+    });
+  });
+
+  it("does not revive a retired Lemon ID when its site is reactivated", async () => {
+    const { id, key } = await legacySite([firstId, secondId]);
+    for (const instance_id of [firstId, secondId]) {
+      expect((await wp("deactivate", { license: key, instance_id })).body).toEqual({
+        success: true,
+      });
+    }
+    expect((await validate(key, { site_url: site })).body.activation).toBeNull();
+
+    const reactivated = await activate(key, site);
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.body.created).toBe(true);
+    const instance_id = reactivated.body.instance_id;
+    expect([firstId, secondId]).not.toContain(instance_id);
+    for (const retired of [firstId, secondId]) {
+      expect((await wp("deactivate", { license: key, instance_id: retired })).body).toEqual({
+        success: true,
+      });
+      expect((await validate(key, { instance_id: retired })).body.activation).toBeNull();
+    }
+    expect((await validate(key, { instance_id })).body.activation).toMatchObject({ instance_id });
+    expect(await activations(id)).toHaveLength(1);
+  });
+});
+
 describe("rule-01: the same site again returns the same instance_id and takes no slot", () => {
   it("answers a repeat with the first instance_id, however the URL is written", async () => {
     const license = await seedLicense(world, { limit: 1 });

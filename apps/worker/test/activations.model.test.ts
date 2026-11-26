@@ -208,7 +208,7 @@ describe("model: activation slots", () => {
   });
 });
 
-it("model: Lemon ID releases keep the site until the last ID and retries preserve the resulting state", async () => {
+it("model: Lemon ID releases preserve an Ownkey site ID through retries", async () => {
   const world = await seedWorld();
   const product = {
     id: world.product.id,
@@ -267,7 +267,6 @@ it("model: Lemon ID releases keep the site until the last ID and retries preserv
     for (const id of ids) {
       steps[`release ${id}`] = async () => {
         const expected = expectedIds.delete(id);
-        if (expected && expectedIds.size === 0) expectedActive = false;
         returnsCorrect &&= (await deactivate(id)) === expected;
         await read();
       };
@@ -275,7 +274,6 @@ it("model: Lemon ID releases keep the site until the last ID and retries preserv
     steps["release both IDs concurrently"] = async () => {
       const expected = expectedIds.size;
       expectedIds.clear();
-      if (expected > 0) expectedActive = false;
       const released = (await Promise.all(ids.map(deactivate))).filter(Boolean);
       returnsCorrect &&= released.length === expected;
       await read();
@@ -296,7 +294,8 @@ it("model: Lemon ID releases keep the site until the last ID and retries preserv
     return {
       steps,
       checks: {
-        "the site outlives every release but the last": () => actualActive === expectedActive,
+        "releasing Lemon IDs keeps the original Ownkey site active": () =>
+          actualActive === expectedActive,
         "a released alias cannot validate or release the site again": () =>
           returnsCorrect &&
           actualIds.join(",") === ids.filter((id) => expectedIds.has(id)).join(","),
