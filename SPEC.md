@@ -301,7 +301,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | plans | list, create, update, set granted products, map provider price, correct its external IDs, replace its plan, remove its mapping |
 | releases | create, add asset (upload, sha256 computed on the server, optional plan restriction), prepare, confirm and cancel a direct upload, publish a confirmed release, list, latest, set channel, yank, remove an obsolete asset with confirmation, issue a seller-scoped download link, read seller storage usage |
 | connections | list, create with provider-specific credentials (for example, Lemon Squeezy API key and store id, Polar organization token and webhook secret, or Paddle Classic vendor id, auth code and public key), test, set state, delete |
-| imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status |
+| imports | `lemonsqueezy` plan (dry run with a report) and run (resumable, in parts: `files`, `catalog`, `customers`, `payments`, `subscriptions`, `licenses`); `edd` register and list sources, reserve, upload, status, plan and run; connection import status, Lemon Squeezy switch readiness and Polar customer linking |
 | customers | list, get, find by email, search by part of an email, a name or a license key (at least 3 characters, up to 20 customers), update, export |
 | licenses | find by key, list (the seller's licenses newest first, filtered by state, product and brand, with counts of valid, expiring in 30 days, past due and disabled), list by customer, get (with whether it can be renewed and why not), create manual, add period, set limit, set locked price, disable, enable, transfer to another customer |
 | activations | list by license, deactivate |
@@ -335,6 +335,9 @@ Seller transports share a registry and apply the following transport rules.
   and the EDD legacy lookup used by the compatibility proxy.
 - API key creation via MCP accepts seller key scopes. REST and CLI also support the compatibility
   proxy scope. REST also admits registered proxies for release lookup and download links.
+
+- `imports.lemonsqueezy.readiness` reports counts for one Lemon Squeezy connection. It counts active and past-due subscriptions without scheduled cancellation, subscriptions without a license, subscriptions with a Polar successor, open match items across the seller's Polar connections, and distinct licenses with a canceled Lemon subscription without a successor.
+- `imports.polar.linkCustomers` previews a customer's exact normalized email match in one Polar organization. Apply sets a missing `external_id` only for an unambiguous match and confirms it with Polar before recording the Ownkey customer account. Existing external IDs that name a customer of the seller can restore a missing account link. Conflicts are reported and existing links are preserved.
 
 ## 10. Providers
 

@@ -9483,6 +9483,260 @@
         }
       }
     },
+    "/v1/imports/lemonsqueezy/readiness": {
+      "get": {
+        "operationId": "imports.lemonsqueezy.readiness",
+        "summary": "Count subscription and license records to check before switching from Lemon Squeezy.",
+        "tags": [
+          "imports"
+        ],
+        "x-scope": "read",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subscriptions_that_can_charge": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "subscriptions_without_license": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "subscriptions_with_polar_successor": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "open_polar_matches": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "licenses_canceled_without_successor": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "subscriptions_that_can_charge",
+                    "subscriptions_without_license",
+                    "subscriptions_with_polar_successor",
+                    "open_polar_matches",
+                    "licenses_canceled_without_successor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/polar/link-customers": {
+      "post": {
+        "operationId": "imports.polar.linkCustomers",
+        "summary": "Preview or apply Ownkey customer links for a Polar organization.",
+        "tags": [
+          "imports"
+        ],
+        "x-scope": "admin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connection": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "connection id"
+                  },
+                  "apply": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "connection"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "planned": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "polar_customer_id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "polar_customer_id",
+                          "customer_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "linked": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "polar_customer_id": {
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "polar_customer_id",
+                          "customer_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "polar_customer_id": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "external_id_set",
+                              "missing_email",
+                              "no_match",
+                              "duplicate_email",
+                              "external_id_in_use",
+                              "account_conflict",
+                              "customer_changed",
+                              "update_rejected",
+                              "verification_failed"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "polar_customer_id",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "planned",
+                    "linked",
+                    "skipped"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/imports/edd/sources": {
       "post": {
         "operationId": "imports.edd.registerSource",

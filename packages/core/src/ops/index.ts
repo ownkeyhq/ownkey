@@ -18,6 +18,7 @@ import { dashboardEventOps, providerEventOps } from "./provider-events";
 import { publicLicenseOps } from "./public-licenses";
 import { createRegistry } from "./registry";
 import { releaseOps } from "./releases";
+import { switchToolOps } from "./switch-tools";
 
 export const registry = createRegistry([
   ...apiKeyOps,
@@ -28,6 +29,7 @@ export const registry = createRegistry([
   ...paddleClassicOps,
   ...releaseOps,
   ...importOps,
+  ...switchToolOps,
   ...eddImportOps,
   eddLegacyOp,
   ...publicLicenseOps,
