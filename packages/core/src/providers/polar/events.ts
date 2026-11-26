@@ -885,7 +885,23 @@ export async function applyPolarEvent(
           acceptAtSameTime: firstPlanUpdateAt(s, sub),
         },
         `Polar product ${sub.product_id}`,
-        (planId) => planOfPolarProduct(ctx, connection.id, sub.product_id, planId),
+        async (planId) => {
+          const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
+          if (mapped !== null) return mapped;
+          const imported = await statement(
+            s.d1,
+            sql`SELECT 1 FROM subscriptions target
+              JOIN subscriptions source ON source.id = target.migrated_from_id
+                AND source.seller_id = target.seller_id
+              JOIN connections ON connections.id = source.connection_id
+              WHERE target.connection_id = ${s.connectionId}
+                AND target.external_subscription_id = ${sub.id}
+                AND target.seller_id = ${s.sellerId}
+                AND target.license_id IS NOT NULL
+                AND connections.provider = 'lemonsqueezy'`,
+          ).first();
+          return imported ? undefined : null;
+        },
       );
       return {
         statements: [...planChange, ...cancellation, ...subscriptionRecords(s, sub, license)],

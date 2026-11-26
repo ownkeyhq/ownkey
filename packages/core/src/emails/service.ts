@@ -42,6 +42,7 @@ interface SellerMailMessage {
 export type MailMessage = SellerMailMessage | { signupId: string; sealedLink: string };
 
 const claimStaleMs = 5 * 60 * 1000;
+const maxQueueDelaySeconds = 86_400;
 const providerNames: Record<string, string> = {
   lemonsqueezy: "Lemon Squeezy",
   paddle_classic: "Paddle Classic",
@@ -144,7 +145,7 @@ async function render(
   row: typeof emails.$inferSelect,
   message: SellerMailMessage,
   brand: typeof brands.$inferSelect | undefined,
-): Promise<Rendered> {
+): Promise<Rendered | { delaySeconds: number }> {
   const identity = {
     brandName: brand?.name ?? "Ownkey",
     logoUrl: brand?.logoUrl,
@@ -157,14 +158,7 @@ async function render(
     const { licenseId, template, customerId } = row;
     if (licenseId === null || customerId === null || !brand)
       throw new PermanentMailError("license email without a license");
-    const [account, optOutUrl, sites] = await Promise.all([
-      hostedAccountUrl(ctx, brand),
-      reminderOptOutUrl(ctx, licenseId, customerId),
-      template.startsWith("renew_reminder") ? productionSites(ctx, row.sellerId, licenseId) : 0,
-    ]);
-    const target = new URL(account);
-    target.searchParams.set("license", licenseId);
-    const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template);
+    const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template, row.createdAt);
     if (
       !period ||
       noticeKey(template, licenseId, period.paidUntil) !== row.dedupeKey ||
@@ -174,6 +168,19 @@ async function render(
     ) {
       throw new PermanentMailError("license email is no longer applicable");
     }
+    if (template === "subscription_canceled") {
+      const remaining = period.cancellationHoldUntil - ctx.now().getTime();
+      if (remaining > 0) {
+        return { delaySeconds: Math.min(Math.ceil(remaining / 1000), maxQueueDelaySeconds) };
+      }
+    }
+    const [account, optOutUrl, sites] = await Promise.all([
+      hostedAccountUrl(ctx, brand),
+      reminderOptOutUrl(ctx, licenseId, customerId),
+      template.startsWith("renew_reminder") ? productionSites(ctx, row.sellerId, licenseId) : 0,
+    ]);
+    const target = new URL(account);
+    target.searchParams.set("license", licenseId);
     const amount = period.amount ?? period.plan.amount;
     const currency = period.currency ?? period.plan.currency;
     const input = {
@@ -316,6 +323,15 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     if (row.brandId !== null && !brand)
       throw new PermanentMailError("email brand does not belong to the seller");
     const rendered = await render(ctx, row, message, brand);
+    if ("delaySeconds" in rendered) {
+      if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
+      await ctx.mailQueue.send(message, { delaySeconds: rendered.delaySeconds });
+      await ctx.db
+        .update(emails)
+        .set({ status: "queued", updatedAt: ctx.now().toISOString() })
+        .where(eq(emails.id, row.id));
+      return;
+    }
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     await ctx.mailer.send({

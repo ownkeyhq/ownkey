@@ -40,16 +40,30 @@ export type Renewability =
 
 export type RenewalSubscription = Pick<
   typeof subscriptions.$inferSelect,
-  "status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "paymentMethod"
+  "status" | "cancelAtPeriodEnd" | "currentPeriodEnd"
 > &
   Pick<typeof connections.$inferSelect, "provider" | "closesAt" | "state">;
 
 export function eligibleAtCutoff(s: RenewalSubscription): boolean {
-  if (s.closesAt === null) return false;
   return (
-    (s.provider === "lemonsqueezy" && s.paymentMethod === "paypal") ||
-    (s.currentPeriodEnd !== null && Date.parse(s.closesAt) < Date.parse(s.currentPeriodEnd))
+    s.closesAt !== null &&
+    s.currentPeriodEnd !== null &&
+    Date.parse(s.closesAt) < Date.parse(s.currentPeriodEnd)
   );
+}
+
+export function lemonCancellationHoldUntil(
+  sub: Pick<RenewalSubscription, "provider" | "status" | "cancelAtPeriodEnd"> &
+    Pick<typeof subscriptions.$inferSelect, "providerUpdatedAt">,
+): number {
+  if (
+    sub.provider === "lemonsqueezy" &&
+    (sub.status === "canceled" || sub.cancelAtPeriodEnd) &&
+    sub.providerUpdatedAt !== null
+  ) {
+    return Date.parse(sub.providerUpdatedAt) + 86_400_000;
+  }
+  return 0;
 }
 
 export function subscriptionRenewability(subs: RenewalSubscription[], now: Date): Renewability {
@@ -108,7 +122,7 @@ async function renewabilityFor(
       status: subscriptions.status,
       cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
-      paymentMethod: subscriptions.paymentMethod,
+      providerUpdatedAt: subscriptions.providerUpdatedAt,
       provider: connections.provider,
       closesAt: connections.closesAt,
       state: connections.state,
@@ -118,7 +132,20 @@ async function renewabilityFor(
     .where(
       and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
     );
-  return subscriptionRenewability(subs, ctx.now());
+  const now = ctx.now();
+  const eligibility = subscriptionRenewability(subs, now);
+  if (
+    eligibility.renewable &&
+    subs.some(
+      (sub) =>
+        sub.currentPeriodEnd !== null &&
+        Date.parse(sub.currentPeriodEnd) > now.getTime() &&
+        lemonCancellationHoldUntil(sub) > now.getTime(),
+    )
+  ) {
+    return { renewable: false, reason: "subscription_active" };
+  }
+  return eligibility;
 }
 
 const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
