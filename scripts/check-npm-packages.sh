@@ -27,7 +27,9 @@ check_contents() {
 
 check_contents "$sdk" package/dist/openapi.json package/dist/src/{client,index}.{js,d.ts} package/dist/src/openapi.d.ts
 check_contents "$cli" package/dist/bin/ownkey.mjs package/dist/src/{args,commands,context,main,output}.{js,d.ts}
-echo 'Both npm archives match their exact file lists.'
+tar -xzOf "$sdk" package/LICENSE | cmp - packages/sdk/LICENSE
+tar -xzOf "$cli" package/LICENSE | cmp - packages/cli/LICENSE
+echo 'Both npm archives match their exact file lists and ship their own LICENSE.'
 
 mkdir "$scratch/install"
 cd "$scratch/install"
