@@ -20,6 +20,7 @@ import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { isUniqueViolation } from "../ops/shared";
 import { adapterFor, type CheckoutKind, type ProviderAdapter } from "../providers/adapter";
+import { eddBillingProvider } from "../providers/edd/gateways";
 import { currencyCode, minorUnits } from "../providers/money";
 import { hasCheckoutOffers } from "./checkout-offers";
 import { eddLicenseBinding } from "./import-bindings";
@@ -326,6 +327,21 @@ async function lastBillingConnection(ctx: OpContext, licenseId: string) {
   return row?.id ?? null;
 }
 
+async function eddBillingConnection(ctx: OpContext, licenseId: string) {
+  const row = await ctx.d1
+    .prepare(
+      `SELECT CASE WHEN count(*) = 1 THEN min(c.id) END AS id FROM connections c
+       WHERE c.seller_id = ?1 AND c.provider = ?3 AND c.mode = 'live'
+         AND EXISTS (SELECT 1 FROM payments p WHERE p.seller_id = ?1 AND p.license_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM payments p JOIN connections pc ON pc.id = p.connection_id
+           WHERE p.seller_id = ?1 AND p.license_id = ?2
+             AND (pc.provider <> 'edd' OR p.imported_at IS NULL))`,
+    )
+    .bind(ctx.auth.sellerId, licenseId, eddBillingProvider)
+    .first<{ id: string | null }>();
+  return row?.id ?? null;
+}
+
 async function renewalConnection(ctx: OpContext, where: SQL) {
   const connection = await connectionRow(ctx, where);
   const usable = checkoutOf(connection, "renewal");
@@ -359,7 +375,8 @@ async function findEddRenewalRoute(ctx: OpContext, licenseId: string) {
     license.lockedRenewalAmount !== null && license.lockedRenewalCurrency !== null
       ? { amount: license.lockedRenewalAmount, currency: license.lockedRenewalCurrency }
       : await agreedPrice(ctx, licenseId);
-  const billing = await lastBillingConnection(ctx, licenseId);
+  const billing =
+    (await lastBillingConnection(ctx, licenseId)) ?? (await eddBillingConnection(ctx, licenseId));
   if (price === null || billing === null) return null;
   const brand = await brandRow(ctx, row.brandId);
   const route =

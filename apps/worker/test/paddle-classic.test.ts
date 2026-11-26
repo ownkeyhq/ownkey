@@ -2601,15 +2601,108 @@ it("renews through the brand's checkout connection at the agreed price when the 
   });
 });
 
-it.each([
-  ["no Classic evidence on its EDD payment", "evidence"],
-  ["a lifetime entitlement", "lifetime"],
-] as const)("keeps an EDD license with %s on hold", async (_case, change) => {
+async function eddOnlyWorld() {
   const world = await classicRenewalWorld();
   await brandPolarCheckout(world);
-  if (change === "evidence") {
-    await db.delete(subscriptions).where(eq(subscriptions.licenseId, world.ids.license));
-    await db.delete(externalRefs).where(eq(externalRefs.connectionId, world.connection));
+  await db.delete(subscriptions).where(eq(subscriptions.licenseId, world.ids.license));
+  await db.delete(externalRefs).where(eq(externalRefs.connectionId, world.connection));
+  return world;
+}
+
+it("renews an EDD license with only EDD payments through the seller's Classic connection at its last renewal price", async () => {
+  const world = await eddOnlyWorld();
+  await db.insert(payments).values({
+    id: `pay_eddonly_${world.ids.license}`,
+    sellerId: world.seller.sellerId,
+    customerId: world.ids.customer,
+    licenseId: world.ids.license,
+    connectionId: world.ids.source,
+    externalPaymentId: "edd-order:41",
+    externalOrderId: "41",
+    kind: "renewal",
+    amount: 2600,
+    currency: "USD",
+    paidAt: "2024-06-01T00:00:00.000Z",
+    importedAt: imported,
+  });
+  expect(await world.account()).toMatchObject({
+    renewable: true,
+    renew_blocked_by: null,
+    renewal_price: { amount: 2600, currency: "USD" },
+  });
+  const calls = fakeVendor("2027-11-20");
+  expect(await world.renew()).toMatchObject({ status: 200 });
+  expect(
+    await db
+      .select({
+        connectionId: checkouts.connectionId,
+        amount: checkouts.amount,
+        currency: checkouts.currency,
+      })
+      .from(checkouts)
+      .where(eq(checkouts.licenseId, world.ids.license)),
+  ).toEqual([{ connectionId: world.connection, amount: 2600, currency: "USD" }]);
+  expect(calls[0]?.body).toMatchObject({
+    "prices[0]": "USD:26.00",
+    "recurring_prices[0]": "USD:26.00",
+  });
+});
+
+it("renews an EDD license with only its EDD purchase at the purchase price", async () => {
+  const world = await eddOnlyWorld();
+  expect(await world.account()).toMatchObject({
+    renewable: true,
+    renewal_price: { amount: 1700, currency: "USD" },
+  });
+});
+
+it("renews an EDD license with only EDD payments through the brand's checkout when the Classic connection is legacy", async () => {
+  const world = await eddOnlyWorld();
+  await db.update(connections).set({ state: "legacy" }).where(eq(connections.id, world.connection));
+  expect(await world.account()).toMatchObject({
+    renewable: true,
+    renewal_price: { amount: 1700, currency: "USD" },
+  });
+});
+
+it.each([
+  ["a payment that is not an imported EDD payment", "native"],
+  ["no payment and a locked price", "unpaid"],
+  ["a second live Classic connection", "ambiguous"],
+  ["a lifetime entitlement", "lifetime"],
+] as const)("keeps an EDD license with %s on hold", async (_case, change) => {
+  const world = await eddOnlyWorld();
+  if (change === "native") {
+    await db.insert(payments).values({
+      id: `pay_native_${world.ids.license}`,
+      sellerId: world.seller.sellerId,
+      customerId: world.ids.customer,
+      licenseId: world.ids.license,
+      connectionId: `con_brandpolar${world.ids.license}`,
+      externalPaymentId: `polar-order-${world.ids.license}`,
+      kind: "renewal",
+      amount: 4900,
+      currency: "USD",
+      paidAt: "2020-01-01T00:00:00.000Z",
+    });
+  } else if (change === "unpaid") {
+    await db.delete(payments).where(eq(payments.licenseId, world.ids.license));
+    await db
+      .update(licenses)
+      .set({ lockedRenewalAmount: 3100, lockedRenewalCurrency: "USD" })
+      .where(eq(licenses.id, world.ids.license));
+  } else if (change === "ambiguous") {
+    const other = await seedCatalog(world.seller, "-classic-two");
+    await db.insert(connections).values({
+      id: `con_classictwo${world.ids.license}`,
+      sellerId: world.seller.sellerId,
+      brandId: other.brand.id,
+      provider: "paddle_classic",
+      mode: "live",
+      state: "active",
+      credentials: "",
+      externalStoreId: `classic-two-${world.ids.license}`,
+    });
   } else {
     await db.update(licenses).set({ paidUntil: null }).where(eq(licenses.id, world.ids.license));
   }
