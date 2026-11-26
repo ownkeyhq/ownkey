@@ -1,3 +1,4 @@
+import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
@@ -10,12 +11,7 @@ import { Sparkline } from "./sparkline.tsx";
 type Summary = Output<"overview.summary">;
 type Trend = { text: string; delta?: number; suffix?: string };
 
-const tiers = {
-  start: { name: "Start", limit: "500" },
-  grow: { name: "Grow", limit: "2,500" },
-  pro: { name: "Pro", limit: "10,000" },
-  scale: { name: "Scale", limit: "40,000" },
-};
+type Tier = Summary["valid_licenses"]["tier"];
 
 const signedCount = new Intl.NumberFormat("en", { signDisplay: "always" });
 const shortDate = new Intl.DateTimeFormat("en-GB", {
@@ -69,11 +65,15 @@ export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]
   return amount !== 0 || daily.some((day) => day.amount !== 0);
 }
 
-function tierHint(tier: Summary["valid_licenses"]["tier"], hasBrand: boolean) {
-  if (tier === "above_scale")
-    return hasBrand ? "Account above the Scale tier" : "Above the Scale tier";
-  const { name, limit } = tiers[tier];
-  return hasBrand ? `Account on the ${name} tier` : `${name} tier ≤${limit}`;
+function tierHint(tier: Tier, hasBrand: boolean) {
+  if (tier === "custom") {
+    const top = Math.max(...Object.values(hostedTiers).map((t) => t.licenses)).toLocaleString("en");
+    return hasBrand ? "Account on the Custom tier" : `Custom tier >${top}`;
+  }
+  const { name, licenses } = hostedTiers[tier];
+  return hasBrand
+    ? `Account on the ${name} tier`
+    : `${name} tier ≤${licenses.toLocaleString("en")}`;
 }
 
 export function OverviewStats({

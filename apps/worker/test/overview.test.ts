@@ -584,7 +584,7 @@ describe("overview.summary", () => {
     });
   });
 
-  it("switches from start to grow at 501 valid licenses using the unfiltered seller count", async () => {
+  it("switches from start to indie at 501 valid licenses using the unfiltered seller count", async () => {
     const seed = env.DB.prepare(`
       WITH RECURSIVE fixture(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM fixture WHERE n < ?)
       INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
@@ -605,7 +605,7 @@ describe("overview.summary", () => {
         count: 1,
         seller_count: 501,
         at_period_start: null,
-        tier: "grow",
+        tier: "indie",
       });
     } finally {
       await env.DB.batch([

@@ -6847,9 +6847,13 @@
                         "operator_managed",
                         "trial",
                         "start",
+                        "indie",
                         "grow",
+                        "studio",
                         "pro",
+                        "business",
                         "scale",
+                        "scale_100k",
                         "inactive"
                       ]
                     },
@@ -17938,10 +17942,14 @@
                           "type": "string",
                           "enum": [
                             "start",
+                            "indie",
                             "grow",
+                            "studio",
                             "pro",
+                            "business",
                             "scale",
-                            "above_scale"
+                            "scale_100k",
+                            "custom"
                           ]
                         }
                       },

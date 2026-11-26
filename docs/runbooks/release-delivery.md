@@ -22,8 +22,10 @@ each row by `_sample_interval`. Treat totals as estimates for operating the serv
 The existing operational-alert job queries delivery at 00:20 UTC. It uses the latest observed
 threshold for each seller and UTC month. On the first day of the month it also checks the prior
 month. An account that stays above its threshold can trigger the alert on successive days. Trial
-alerts at 10,000 accepted requests, Start at 100,000, Grow at 250,000, Pro at 1,000,000 and Scale
-at 4,000,000. Inactive and operator-managed sellers have no plan threshold. The alert sends a
+alerts at 10,000 accepted requests. A paid tier alerts at 100 requests per valid key in its
+limit, and at no fewer than 100,000: Start and Indie at 100,000, Grow at 250,000, Studio at
+500,000, Pro at 1,000,000, Business at 2,500,000, Scale at 5,000,000 and Scale 100K at
+10,000,000. Inactive and operator-managed sellers have no plan threshold. The alert sends a
 generic message to the existing operator inbox. Configure the inbox and the account-scoped
 Analytics Read token as described in [operational alerts](../../scripts/operational-alerts.md).
 Confirm the dataset exists after the first download in each environment.
