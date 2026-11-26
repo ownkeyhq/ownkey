@@ -307,24 +307,26 @@ export function LicensePage({
   }
 
   const renewalStatus =
-    renewal === "paid"
-      ? {
-          tone: "ok" as const,
-          label: "Renewed",
-          text:
-            license.paid_until === null
-              ? "Renewed."
-              : `Renewed until ${formatDate(license.paid_until)}.`,
-        }
-      : renewal === "late"
+    renewal === "paid" && state.status !== null
+      ? null
+      : renewal === "paid"
         ? {
-            tone: "info" as const,
-            label: "Processing",
-            text: "Payment received. Your license will update here within a few minutes.",
+            tone: "ok" as const,
+            label: "Renewed",
+            text:
+              license.paid_until === null
+                ? "Renewed."
+                : `Renewed until ${formatDate(license.paid_until)}.`,
           }
-        : renewal === "confirming"
-          ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
-          : null;
+        : renewal === "late"
+          ? {
+              tone: "info" as const,
+              label: "Processing",
+              text: "Payment received. Your license will update within a few minutes.",
+            }
+          : renewal === "confirming"
+            ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
+            : null;
 
   const stateBlock =
     renewalStatus !== null ? (

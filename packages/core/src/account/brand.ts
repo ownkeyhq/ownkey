@@ -78,6 +78,10 @@ export async function signInTarget(
       if (hosted && license !== null && /^lic_[a-z0-9]{1,40}$/.test(license)) {
         const target = new URL(await hostedAccountUrl(ctx, brand));
         target.searchParams.set("license", license);
+        const checkout = url.searchParams.get("checkout");
+        if (checkout !== null && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(checkout)) {
+          target.searchParams.set("checkout", checkout);
+        }
         return target.href;
       }
       if (!hosted && brand.embedOrigins.includes(url.origin)) {

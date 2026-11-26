@@ -51,7 +51,10 @@ async function run(path) {
       return lastStatus;
     },
     reload: async () => {
-      if (reloadFails) throw new Error("network");
+      if (reloadFails) {
+        reloadFails = false;
+        throw new Error("network");
+      }
       reloaded = true;
     },
     wait: async (ms) => {
@@ -62,7 +65,7 @@ async function run(path) {
       phases.push({ phase, clock, lastStatus, reloaded, unmounted });
     },
   });
-  return { settled, phases, calls, callsAfterStop, unmounted, lastStatus };
+  return { settled, phases, calls, callsAfterStop, unmounted, lastStatus, reloaded };
 }
 
 test("renewal confirmation keeps its promises over every order of answers, time and unmount", async () => {
@@ -85,8 +88,9 @@ test("renewal confirmation keeps its promises over every order of answers, time 
     const final = result.phases.at(-1)?.phase;
     if (result.settled) {
       assert.ok(
-        ["paid", "unavailable"].includes(result.lastStatus) && final !== "confirming",
-        `settled without a final answer: ${where}`,
+        (result.lastStatus === "unavailable" && final === null) ||
+          (result.lastStatus === "paid" && result.reloaded && final === "paid"),
+        `settled without fresh license data: ${where}`,
       );
     }
     assert.ok(result.callsAfterStop <= 1, `kept polling after 10 minutes: ${where}`);

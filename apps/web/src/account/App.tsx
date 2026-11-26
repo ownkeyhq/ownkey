@@ -590,8 +590,8 @@ function SignedIn({
   showBrand: boolean;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [selected, setSelected] = useState(
-    () => new URLSearchParams(location.search).get("license") ?? page.renewal?.license ?? null,
+  const [selected, setSelected] = useState(() =>
+    new URLSearchParams(location.search).get("license"),
   );
   const activationRefresh = useRef(0);
 
@@ -607,10 +607,9 @@ function SignedIn({
   useEffect(() => {
     if (!loading) return;
     let current = true;
-    const revision = activationRefresh.current;
     void api.get(access, page.brand.id).then(
       (account) => {
-        if (current && revision === activationRefresh.current) setLoad({ kind: "ok", account });
+        if (current) setLoad({ kind: "ok", account });
       },
       (error: unknown) => {
         if (!current) return;
@@ -634,10 +633,11 @@ function SignedIn({
     const account = await api.get(access, page.brand.id);
     if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
   }, [access, page.brand.id]);
-  const renewal = useRenewalConfirm(page, reloadAccount);
+  const renewal = useRenewalConfirm(page, load.kind === "ok", reloadAccount);
 
   function licenseHref(id: string | null) {
     const url = new URL(location.href);
+    url.searchParams.delete("checkout");
     if (id === null) url.searchParams.delete("license");
     else url.searchParams.set("license", id);
     return url.href;

@@ -75,6 +75,12 @@ export function readPage(): Page {
     : [];
   const [reference] = checkoutReferences;
   const returnUrl = back !== null && back !== "" && back.length <= 1000 ? back : null;
+  const renewal = checkoutPage || (embedded && parentOrigin === null) ? null : renewalReturn(back);
+  if (renewal !== null && search.get("license") === null) {
+    const own = new URL(location.href);
+    own.searchParams.set("license", renewal.license);
+    history.replaceState(history.state, "", own.href);
+  }
   return {
     brand: {
       id: text(brand.id),
@@ -100,7 +106,7 @@ export function readPage(): Page {
           conversionOrigin: search.get("purchase_events") === "1" ? parentOrigin : null,
         }
       : null,
-    renewal: checkoutPage || (embedded && parentOrigin === null) ? null : renewalReturn(back),
+    renewal,
     accountUrl: text(config.buyer_account_url) || null,
     supportUrl: text(config.buyer_support_url) || null,
   };

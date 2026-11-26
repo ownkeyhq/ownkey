@@ -32,24 +32,30 @@ export async function confirmRenewal(
         () => false,
       );
       if (signal.aborted) return false;
-      io.phase(reloaded ? "paid" : "late");
-      return true;
+      if (reloaded) {
+        io.phase("paid");
+        return true;
+      }
     }
     const elapsed = io.elapsed();
-    if (elapsed >= lateMs) io.phase("late");
+    if (elapsed >= lateMs || state === "paid") io.phase("late");
     if (elapsed >= stopMs) return false;
     await io.wait(elapsed >= lateMs ? latePollMs : pollMs);
     if (signal.aborted) return false;
   }
 }
 
-export function useRenewalConfirm(page: Page, reload: () => Promise<void>): RenewalPhase | null {
+export function useRenewalConfirm(
+  page: Page,
+  ready: boolean,
+  reload: () => Promise<void>,
+): RenewalPhase | null {
   const { renewal, embedded } = page;
   const brand = page.brand.id;
   const [phase, setPhase] = useState<RenewalPhase | null>(renewal === null ? null : "confirming");
 
   useEffect(() => {
-    if (renewal === null) return;
+    if (renewal === null || !ready) return;
     const { reference } = renewal;
     const controller = new AbortController();
     const started = performance.now();
@@ -70,7 +76,7 @@ export function useRenewalConfirm(page: Page, reload: () => Promise<void>): Rene
       controller.abort();
       clearTimeout(timer);
     };
-  }, [brand, embedded, renewal, reload]);
+  }, [brand, embedded, ready, renewal, reload]);
 
   return phase;
 }
