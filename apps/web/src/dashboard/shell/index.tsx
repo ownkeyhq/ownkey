@@ -23,7 +23,9 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   const pendingSearch = useRef<(() => void) | null>(null);
   const focusMobileSearch = useRef(false);
   const scroll = useRef<HTMLElement>(null);
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const section = useRouterState({
+    select: (state) => state.matches.at(-1)?.routeId.replace(/\/\$id$/, ""),
+  });
   const { requested, brands, selected } = useBrandSelection();
   const navigate = useNavigate();
   const canWrite = user.role !== "support";
@@ -40,8 +42,8 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   }, [brands, requested, selected, navigate]);
 
   useEffect(() => {
-    if (pathname) scroll.current?.scrollTo({ top: 0 });
-  }, [pathname]);
+    if (section) scroll.current?.scrollTo({ top: 0 });
+  }, [section]);
 
   useEffect(() => {
     const media = matchMedia(narrowViewport);

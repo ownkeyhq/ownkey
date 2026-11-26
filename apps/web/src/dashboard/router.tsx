@@ -196,7 +196,7 @@ function Root() {
 
   useEffect(() => {
     if (signupEnabled || !signingUp) {
-      startSession((path) => router.history.replace(path));
+      startSession((path) => router.history.replace(withDetailPath(path)));
     }
   }, [router, signingUp]);
 
@@ -205,7 +205,9 @@ function Root() {
   if (current.kind === "error") return <SessionError message={current.message} />;
   if (current.kind === "signedOut") {
     const [, params, route] = router.getMatchedRoutes(pathname);
-    if (current.notice === null && (!route || params["**"] !== undefined)) return <NotFound />;
+    const known =
+      route && params["**"] === undefined && (!("id" in params) || identifier(params.id));
+    if (current.notice === null && !known) return <NotFound />;
     return <SignIn key={String(signingUp)} notice={current.notice} signingUp={signingUp} />;
   }
   if (signingUp) return <Navigate to="/" replace />;
@@ -371,10 +373,15 @@ function replaceLegacyHash() {
   );
 }
 
+function withDetailPath(path: string) {
+  const { pathname, search, hash } = new URL(path, location.origin);
+  return (legacyDetailHref(pathname, defaultParseSearch(search)) ?? pathname + search) + hash;
+}
+
 function replaceLegacyId() {
-  const { pathname, search, hash } = location;
-  const href = legacyDetailHref(pathname, defaultParseSearch(search));
-  if (href) dashboardHistory.replace(href + hash, dashboardHistory.location.state);
+  const href = withDetailPath(location.href);
+  if (href !== location.pathname + location.search + location.hash)
+    dashboardHistory.replace(href, dashboardHistory.location.state);
 }
 
 replaceLegacyHash();

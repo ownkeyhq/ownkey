@@ -6904,6 +6904,17 @@
       "code": ["apps/web/src/dashboard/router.tsx"]
     },
     {
+      "id": "detail-malformed-id-signed-out",
+      "title": "Show not found, not sign-in, for a malformed record id",
+      "path": "/licenses/bad%20id",
+      "route": "*",
+      "url": "^/licenses/bad%20id$",
+      "steps": [],
+      "proof": "role=heading[name=/^Page not found\\.?$/]",
+      "code": ["apps/web/src/dashboard/router.tsx"],
+      "session": false
+    },
+    {
       "id": "detail-signed-out",
       "title": "Ask a signed-out visitor at a record path to sign in",
       "path": "/licenses/lic_verify01",

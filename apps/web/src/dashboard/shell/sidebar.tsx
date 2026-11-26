@@ -178,11 +178,11 @@ export function Sidebar({
             <Link
               to={to}
               className="sb-nav-item"
-              activeOptions={{ exact: true, includeSearch: false }}
+              activeOptions={{ exact: to === "/settings", includeSearch: false }}
               onClick={onNavigate}
               aria-current={
                 (to === "/settings" && inSettings) ||
-                (to === "/events" && pathname === "/match-queue")
+                (to === "/events" && /^\/match-queue(\/|$)/.test(pathname))
                   ? "true"
                   : undefined
               }
@@ -204,7 +204,7 @@ export function Sidebar({
                     key={section}
                     to={section}
                     className="sb-nav-item sb-nav-sub"
-                    activeOptions={{ exact: true, includeSearch: false }}
+                    activeOptions={{ includeSearch: false }}
                     onClick={onNavigate}
                   >
                     {text}
