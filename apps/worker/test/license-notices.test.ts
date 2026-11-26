@@ -3,13 +3,21 @@ import {
   createMessageBatch,
   createScheduledController,
   env,
+  getQueueResult,
   SELF,
 } from "cloudflare:test";
 import { type MailMessage, newId, newLicenseKey } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { explore } from "./explore";
-import { origin } from "./helpers";
+import { api, createFixtureConnection, origin } from "./helpers";
+import {
+  drain,
+  subscription as lemonSubscription,
+  post,
+  webhookBody,
+  webhookSecret,
+} from "./lemonsqueezy";
 import {
   deliverPolar,
   event,
@@ -72,7 +80,7 @@ async function seedLicense(
         ]
       : []),
   ]);
-  return { license, key, to };
+  return { license, key, to, customer };
 }
 
 async function subscribe(
@@ -83,25 +91,24 @@ async function subscribe(
     status?: string;
     cancel?: boolean;
     end?: string;
-    method?: string;
+    externalId?: string;
   } = {},
 ) {
   const id = newId("sub");
   await env.DB.prepare(
     `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
-       status, cancel_at_period_end, current_period_end, payment_method)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       status, cancel_at_period_end, current_period_end)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
       world.seller.sellerId,
       license,
       options.connection ?? world.connection,
-      id,
+      options.externalId ?? id,
       options.status ?? "active",
       options.cancel ? 1 : 0,
       options.end ?? paidUntil,
-      options.method ?? null,
     )
     .run();
   return id;
@@ -151,7 +158,9 @@ async function deliver(body: MailMessage, attempts = 1) {
       body,
     },
   ]);
-  await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, createExecutionContext());
+  const ctx = createExecutionContext();
+  await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, ctx);
+  return getQueueResult(batch, ctx);
 }
 
 it("selects the UTC windows and skips licenses the buyer cannot renew", async () => {
@@ -189,11 +198,6 @@ it("selects the UTC windows and skips licenses the buyer cannot renew", async ()
     await add();
     await subscribe(world, await add(), { cancel: true });
     await subscribe(world, await add(), { connection: world.lsConnection });
-    await subscribe(world, await add(), {
-      connection: world.lsConnection,
-      end: cutoff,
-      method: "paypal",
-    });
 
     await seedLicense(world, { until, disabled: true });
     await seedLicense(world, { until, plan: lifetime });
@@ -570,6 +574,142 @@ it.each([20, 7, 5, 0])("starts the sequence on cancellation with %s days left", 
       ...(days === 0 ? ["license_expired"] : days === 7 ? ["renew_reminder_7"] : []),
     ].sort(),
   );
+});
+
+it.each([
+  "cancel first",
+  "link first",
+  "no link",
+  "expires during hold",
+  "expiry notice sent",
+] as const)("handles a Lemon Squeezy switch or cancellation: %s", async (scenario) => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const requeue = vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  const connection = await createFixtureConnection(world.seller.admin, {
+    brand: world.brand.id,
+    provider: "lemonsqueezy",
+    mode: "live",
+    api_key: "lsq_fixture_api_key_switch",
+    store_id: "22222",
+    webhook_secret: webhookSecret,
+  });
+  expect(connection.status, connection.text).toBe(200);
+  const canceledAt = runAt + 6 * 60 * 60_000;
+  const hoursLeft =
+    scenario === "expires during hold" || scenario === "expiry notice sent" ? 12 : 72;
+  const until = new Date(canceledAt + hoursLeft * 60 * 60_000).toISOString();
+  vi.setSystemTime(canceledAt);
+  const { license, customer } = await seedLicense(world, { until });
+  const lemonId = "900";
+  await subscribe(world, license, {
+    connection: connection.body.id,
+    externalId: lemonId,
+    end: until,
+  });
+  const migrated = event(
+    "subscription.migrated",
+    subscription(newId("sub"), {
+      periodEnd: until,
+      modifiedAt: new Date(canceledAt).toISOString(),
+    }),
+    { provider: "lemon_squeezy", provider_subscription_id: lemonId },
+  );
+  const link = async () => {
+    expect((await deliverPolar(world.connection, migrated))?.retryMessages).toEqual([]);
+  };
+  const path = `/v1/licenses/${license}`;
+  const assertRenewalBlocked = async () => {
+    const session = await api(world.seller.admin, "POST", `/v1/customers/${customer}/sessions`);
+    expect(session.status).toBe(200);
+    const token = session.body.token;
+    const account = await api(token, "GET", `/v1/account?brand=${world.brand.slug}`);
+    expect(account.status).toBe(200);
+    expect(account.body.licenses).toMatchObject([
+      { id: license, renewable: false, renew_blocked_by: "subscription_active" },
+    ]);
+    expect(await api(token, "POST", `/v1/account/licenses/${license}/renew`)).toMatchObject({
+      status: 409,
+      body: { error: { code: "not_renewable" } },
+    });
+    const detail = await api(world.seller.read, "GET", path);
+    expect(detail.body.renewal).toEqual({ renewable: false, reason: "subscription_active" });
+    expect(await api(world.seller.admin, "POST", `${path}/renewal-checkout`)).toMatchObject({
+      status: 409,
+      body: { error: { code: "not_renewable" } },
+    });
+  };
+
+  if (scenario === "link first") {
+    await link();
+    await assertRenewalBlocked();
+  }
+  const raw = webhookBody(
+    "subscription_cancelled",
+    "subscriptions",
+    lemonId,
+    lemonSubscription(lemonId, {
+      status: "cancelled",
+      endsAt: until,
+      updatedAt: new Date(canceledAt).toISOString(),
+    }),
+  );
+  expect((await post(connection.body.id, raw)).status).toBe(200);
+  expect((await drain(connection.body.id)).retryMessages).toEqual([]);
+  await assertRenewalBlocked();
+
+  const cancellation = async () =>
+    (await rows(world)).find((row) => row.template === "subscription_canceled");
+  const notice = await cancellation();
+  if (scenario === "link first") {
+    expect(notice).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    return;
+  }
+  if (!notice) throw new Error("missing cancellation notice");
+  const body = { emailId: notice.id };
+  expect((await deliver(body)).retryMessages).toEqual([]);
+  expect(requeue).toHaveBeenLastCalledWith(body, { delaySeconds: 86_400 });
+  expect((await cancellation())?.status).toBe("queued");
+  expect(send).not.toHaveBeenCalled();
+
+  vi.setSystemTime(canceledAt + day / 2);
+  if (scenario === "cancel first") {
+    await link();
+    await assertRenewalBlocked();
+  } else {
+    expect((await deliver(body)).retryMessages).toEqual([]);
+    expect(requeue).toHaveBeenLastCalledWith(body, { delaySeconds: 43_200 });
+  }
+
+  if (scenario === "expiry notice sent") {
+    vi.setSystemTime(runAt + day);
+    await tick(runAt + day);
+    const expiry = (await rows(world)).find((row) => row.template === "license_expired");
+    if (!expiry) throw new Error("missing expiry notice");
+    await deliver({ emailId: expiry.id });
+    expect(send).toHaveBeenCalledTimes(1);
+  }
+  vi.setSystemTime(canceledAt + day);
+  expect((await deliver(body)).retryMessages).toEqual([]);
+  if (scenario === "cancel first") {
+    expect(send).not.toHaveBeenCalled();
+    await assertRenewalBlocked();
+  } else if (scenario === "expiry notice sent") {
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await cancellation())?.status).toBe("skipped");
+  } else {
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        subject: "Your subscription is canceled",
+      }),
+    );
+    expect((await cancellation())?.status).toBe("sent");
+    const detail = await api(world.seller.read, "GET", path);
+    expect(detail.body.renewal).toEqual({ renewable: true, reason: null });
+  }
 });
 
 it("accepts only the signed opt-out and cancels queued and future reminders for one license", async () => {

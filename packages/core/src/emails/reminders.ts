@@ -1,6 +1,7 @@
 import { and, eq, gte, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
 import {
   eligibleAtCutoff,
+  lemonCancellationHoldUntil,
   type RenewalSubscription,
   subscriptionRenewability,
 } from "../billing/checkouts";
@@ -92,7 +93,7 @@ async function renewablePeriods(
         status: subscriptions.status,
         cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
         currentPeriodEnd: subscriptions.currentPeriodEnd,
-        paymentMethod: subscriptions.paymentMethod,
+        providerUpdatedAt: subscriptions.providerUpdatedAt,
       },
       connection: {
         provider: connections.provider,
@@ -139,7 +140,8 @@ async function renewablePeriods(
   }
   return Array.from(grouped.values()).flatMap(([first, ...rest]) => {
     if (!first?.paidUntil || first.plan.interval === null) return [];
-    const subs: RenewalSubscription[] = [];
+    const subs: (RenewalSubscription &
+      Pick<typeof subscriptions.$inferSelect, "providerUpdatedAt">)[] = [];
     for (const row of [first, ...rest]) {
       if (row.subscription === null || row.subscription.id === cancelingSubscription) continue;
       if (row.connection === null) return [];
@@ -157,6 +159,10 @@ async function renewablePeriods(
         paidUntil: first.paidUntil,
         interval: first.plan.interval,
         closing,
+        cancellationHoldUntil: subs.reduce(
+          (until, sub) => Math.max(until, lemonCancellationHoldUntil(sub)),
+          0,
+        ),
         canceled: subs.some(
           (sub) => sub.cancelAtPeriodEnd || sub.status === "canceled" || sub.status === "ended",
         ),
@@ -351,8 +357,11 @@ export async function currentNoticePeriod(
   );
   if (
     period &&
-    applicableTime(template, Date.parse(period.paidUntil), now.getTime()) &&
-    (template !== "subscription_canceled" || period.canceled)
+    (template === "subscription_canceled"
+      ? period.canceled &&
+        (period.cancellationHoldUntil > 0 ||
+          applicableTime(template, Date.parse(period.paidUntil), now.getTime()))
+      : applicableTime(template, Date.parse(period.paidUntil), now.getTime()))
   ) {
     return period;
   }

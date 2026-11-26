@@ -144,13 +144,8 @@ export function licenseStateAt(now: string) {
         AND ${connections.state} = 'closed'
         AND ${connections.closesAt} IS NOT NULL
         AND julianday(${connections.closesAt}) < julianday(${now})
-        AND (
-          ${subscriptions.paymentMethod} IS 'paypal'
-          OR (
-            ${subscriptions.currentPeriodEnd} IS NOT NULL
-            AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
-          )
-        )
+        AND ${subscriptions.currentPeriodEnd} IS NOT NULL
+        AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
       )
   )`;
   return sql<z.output<typeof licenseState>>`CASE
