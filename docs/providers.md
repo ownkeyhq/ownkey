@@ -123,6 +123,11 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 
 ### Paddle Classic
 
+Paddle no longer opens Classic accounts, so Ownkey supports Classic for the subscriptions an
+existing store already has. A Classic connection takes renewals of licenses it already billed and
+manages their subscriptions. It takes no new purchases, and a brand cannot choose it as its
+checkout connection.
+
 Classic has no buyer portal. It gives each subscription its own update-payment and cancel pages.
 
 Use the Classic Transactions report and verified subscription payment to import missing EDD
@@ -136,6 +141,9 @@ and archived adjustments together exceed the corrected amount.
 The order evidence retains the original gross amount for exact EDD import replays.
 Archive verified refunds and chargebacks with `connections.importPaddleClassicAdjustment`.
 Supply the EDD order ID for EDD payments and the exact Classic order ID for both payment sources.
+The Refunds and Disputes reports name an adjustment of a subscription's first payment by the bare
+checkout order number, while the Transactions report names the same order `<number>-<payment id>`.
+Match such an adjustment to the transaction with that prefix and the same order date.
 Skip refunds that only return the order tax. The archive leaves license access unchanged.
 
 - `manage.link` posts `vendor_id`, `vendor_auth_code` and `subscription_id` to
@@ -199,6 +207,10 @@ Amounts are integers in minor units with an ISO currency code (`minorUnits` and 
 `packages/core/src/providers/money.ts`). Convert a provider's decimal strings at the boundary and
 refuse amounts that do not convert exactly. Record the payment's gross amount, tax and fee when
 the provider reports them. A license's locked renewal price is the amount before tax.
+
+A change that rewrites a stored payment amount can turn a partial refund into a full one, which
+voids the payment's period and can disable the license. Test both orders of writing the refund
+and the amount change, and the payment becoming fully refunded.
 
 Record whether the connection's prices include tax. When they do, warn the seller where the
 checkout price can lose tax, as Polar does through `connections.listPriceWarnings`.
