@@ -81,8 +81,8 @@ uses the kit and adds no parallel component.
   ignores a second click while busy, and keeps the user's input with the error beside the
   control when it fails. `WriteButton` is disabled for the support role with the tooltip "View
   only. Ask an owner or admin to make changes."
-- Status pairs a word with a 6px dot in a lightly tinted pill. Healthy states are silent in
-  lists where the default state is already clear. A list row names a blocking problem with a
+- Status pairs a word with a 6px dot in a lightly tinted pill. Pill text is 12px at weight 500.
+  Healthy states are silent in lists where the default state is already clear. A list row names a blocking problem with a
   warn status after its name and the full reason in the shared tooltip. Unknown data shows no
   status. Detail views can confirm that a payment is
   paid or a license is valid.
@@ -90,8 +90,9 @@ uses the kit and adds no parallel component.
   a rounded hover that extends past those edges, and a chevron when the row opens a drawer.
   Top-align cells and center an avatar or logomark against its row's first line. Long values
   truncate with the full value in the shared tooltip. Keys and emails wrap mid-token only with
-  `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
-  for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
+  `overflow-wrap: anywhere`. Show compact currency symbols with the currency's full
+  fractional precision, whole amounts included ($39.00). A labelled drawer section can visually hide
+  redundant column headings.
   Adjacent drawer sections use a single separator.
   Show one row per payment. Use a blue amount badge for renewals and a red badge for refunds
   and chargebacks. Put the type or adverse status in the amount tooltip. Keep the provider and
