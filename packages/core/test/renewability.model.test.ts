@@ -13,7 +13,6 @@ const active: Subscription = {
   cancelAtPeriodEnd: false,
   provider: "lemonsqueezy",
   state: "legacy",
-  paymentMethod: null,
   closesAt: cutoff,
   currentPeriodEnd: cutoff,
 };
@@ -28,7 +27,6 @@ describe("subscription renewal eligibility", () => {
     ["ended subscription", { status: "ended" }],
     ["cancellation at period end", { cancelAtPeriodEnd: true }],
     ["period end after the cutoff", { currentPeriodEnd: after }],
-    ["closing Lemon Squeezy PayPal subscription", { paymentMethod: "paypal" }],
   ] satisfies [string, Partial<Subscription>][])("allows renewal for %s", (_, changes) => {
     expect(renewability([{ ...active, ...changes }])).toEqual({ renewable: true, reason: null });
   });
@@ -39,9 +37,6 @@ describe("subscription renewal eligibility", () => {
     ["period end before the cutoff", { currentPeriodEnd: before }],
     ["period end at the cutoff", {}],
     ["equivalent ISO timestamps", { closesAt: equivalent }],
-    ["PayPal without a cutoff", { closesAt: null, paymentMethod: "paypal" }],
-    ["PayPal on another provider", { provider: "polar", paymentMethod: "paypal" }],
-    ["unrecognized processor", { paymentMethod: "PayPal" }],
   ] satisfies [string, Partial<Subscription>][])("blocks renewal for %s", (_, changes) => {
     expect(renewability([{ ...active, ...changes }])).toEqual({
       renewable: false,
@@ -51,7 +46,6 @@ describe("subscription renewal eligibility", () => {
 
   it.each([
     ["after the cutoff", { currentPeriodEnd: after }],
-    ["with PayPal", { paymentMethod: "paypal" }],
     ["with cancellation scheduled", { cancelAtPeriodEnd: true }],
   ] satisfies [string, Partial<Subscription>][])("blocks a provider retry %s", (_, changes) => {
     expect(renewability([{ ...active, ...changes, status: "past_due" }])).toEqual({
@@ -64,12 +58,7 @@ describe("subscription renewal eligibility", () => {
     ["the cutoff instant", {}, cutoff, false],
     ["a future cutoff", {}, before, false],
     ["an elapsed cutoff", {}, after, true],
-    [
-      "an elapsed cutoff for PayPal",
-      { paymentMethod: "paypal", currentPeriodEnd: before },
-      after,
-      true,
-    ],
+    ["an elapsed cutoff with an earlier period end", { currentPeriodEnd: before }, after, false],
     ["an elapsed cutoff with equal period end", { currentPeriodEnd: cutoff }, after, false],
     ["an elapsed cutoff on a legacy connection", { state: "legacy" }, after, false],
     ["an elapsed cutoff on another provider", { provider: "polar" }, after, false],
@@ -96,33 +85,28 @@ describe("subscription renewal eligibility", () => {
     for (const status of ["active", "past_due", "canceled", "ended"] as const) {
       for (const cancelAtPeriodEnd of [false, true]) {
         for (const provider of ["lemonsqueezy", "polar"] as const) {
-          for (const paymentMethod of [null, "paypal", "stripe", "legacy"]) {
-            for (const closesAt of [null, cutoff, equivalent]) {
-              for (const [currentPeriodEnd, afterCutoff] of [
-                [null, false],
-                [before, false],
-                [cutoff, false],
-                [equivalent, false],
-                [after, true],
-              ] as const) {
-                const sub = {
-                  status,
-                  cancelAtPeriodEnd,
-                  provider,
-                  state: "legacy" as const,
-                  paymentMethod,
-                  closesAt,
-                  currentPeriodEnd,
-                };
-                const stops =
-                  closesAt !== null &&
-                  (afterCutoff || (provider === "lemonsqueezy" && paymentMethod === "paypal"));
-                states.push({
-                  sub,
-                  retry: status === "past_due",
-                  charges: status === "active" && !cancelAtPeriodEnd && !stops,
-                });
-              }
+          for (const closesAt of [null, cutoff, equivalent]) {
+            for (const [currentPeriodEnd, afterCutoff] of [
+              [null, false],
+              [before, false],
+              [cutoff, false],
+              [equivalent, false],
+              [after, true],
+            ] as const) {
+              const sub = {
+                status,
+                cancelAtPeriodEnd,
+                provider,
+                state: "legacy" as const,
+                closesAt,
+                currentPeriodEnd,
+              };
+              const stops = closesAt !== null && afterCutoff;
+              states.push({
+                sub,
+                retry: status === "past_due",
+                charges: status === "active" && !cancelAtPeriodEnd && !stops,
+              });
             }
           }
         }
