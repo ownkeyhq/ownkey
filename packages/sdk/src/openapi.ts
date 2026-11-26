@@ -678,6 +678,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/imports/lemonsqueezy/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count subscription and license records to check before switching from Lemon Squeezy. */
+        get: operations["imports.lemonsqueezy.readiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/polar/link-customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or apply Ownkey customer links for a Polar organization. */
+        post: operations["imports.polar.linkCustomers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/imports/edd/sources": {
         parameters: {
             query?: never;
@@ -4683,6 +4717,105 @@ export interface operations {
                             } | null;
                             last_progress_at: string | null;
                             failure: ("unauthorized" | "provider" | "internal") | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "imports.lemonsqueezy.readiness": {
+        parameters: {
+            query: {
+                connection: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subscriptions_that_can_charge: number;
+                        subscriptions_without_license: number;
+                        subscriptions_with_polar_successor: number;
+                        open_polar_matches: number;
+                        licenses_canceled_without_successor: number;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "imports.polar.linkCustomers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description connection id */
+                    connection: string;
+                    /** @default false */
+                    apply?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        planned: {
+                            polar_customer_id: string;
+                            customer_id: string;
+                        }[];
+                        linked: {
+                            polar_customer_id: string;
+                            customer_id: string;
+                        }[];
+                        skipped: {
+                            polar_customer_id: string;
+                            /** @enum {string} */
+                            reason: "external_id_set" | "missing_email" | "no_match" | "duplicate_email" | "external_id_in_use" | "account_conflict" | "customer_changed" | "verification_failed";
                         }[];
                     };
                 };
