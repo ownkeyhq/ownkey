@@ -2875,3 +2875,40 @@ it("fills EDD tax once for a verified Classic order and refuses conflicting evid
   );
   expect(await read()).toEqual([{ amount: 1700, tax: 340 }]);
 });
+
+it("protects already imported orders and lets a signed renewal after EDD coverage grant access", async () => {
+  const world = await fixture();
+  const { connection, ids, seller } = world;
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payments`;
+  const input = {
+    license: ids.license,
+    subscription_id: ids.subscription,
+    subscription_payment_id: "302",
+    order_id: "9100-1",
+    amount: 5400,
+    tax_amount: 1080,
+    currency: "USD",
+    paid_at: "2026-05-15T00:00:00Z",
+  };
+  expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  const bindConflict = await api(seller.admin, "POST", world.path, {
+    ...world.binding,
+    order_id: input.order_id,
+  });
+  expect(bindConflict.status).toBe(409);
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  await world.deliver(world.fields("706"));
+  expect(await world.event("706")).toMatchObject({ status: "processed" });
+  expect(
+    await db
+      .select({ paidUntil: licenses.paidUntil })
+      .from(licenses)
+      .where(eq(licenses.id, ids.license)),
+  ).toEqual([{ paidUntil: "2027-06-01T00:00:00.000Z" }]);
+  expect(
+    await db
+      .select({ id: payments.externalPaymentId })
+      .from(payments)
+      .where(eq(payments.connectionId, connection)),
+  ).toEqual([{ id: "302" }]);
+});

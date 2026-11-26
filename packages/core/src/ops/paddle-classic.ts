@@ -483,6 +483,10 @@ export const paddleClassicOps = [
             AND ${eddLicenseBinding(ctx.db, sellerId)} = 1 AND EXISTS (${anchorPayment})
             AND NOT ${oneOffOrder} AND NOT ${historicalConflict}
             AND NOT EXISTS (
+              SELECT 1 FROM payments history WHERE history.connection_id = con.id
+                AND history.external_order_id = ${input.order_id} AND history.imported_at IS NOT NULL
+            )
+            AND NOT EXISTS (
               SELECT 1 FROM subscriptions s JOIN connections c ON c.id = s.connection_id
               WHERE c.provider = 'paddle_classic' AND
                 (s.license_id = licenses.id OR (s.connection_id = con.id AND s.external_order_id = ${input.order_id}))
