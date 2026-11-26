@@ -235,8 +235,8 @@ describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
       }),
     ).toMatchObject({ status: 200 });
     expect((await getAccount()).body.licenses[0]).toMatchObject({
-      renewable: true,
-      renew_blocked_by: null,
+      renewable: false,
+      renew_blocked_by: "subscription_active",
     });
 
     const update = subscription("900", {

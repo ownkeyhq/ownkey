@@ -19,15 +19,12 @@ export async function subscriptionLinkEligibility(
   const connectionOfSubscription = eq(connections.id, subscriptions.connectionId);
   const snapshotRow = sql<string>`json_array(${subscriptions.id}, ${subscriptions.updatedAt},
     ${subscriptions.status}, ${subscriptions.cancelAtPeriodEnd}, ${subscriptions.currentPeriodEnd},
-    ${subscriptions.paymentMethod}, ${connections.provider}, ${connections.closesAt}, ${connections.state})`;
+    ${connections.provider}, ${connections.closesAt}, ${connections.state})`;
   const others = await ctx.db
     .select({
       status: subscriptions.status,
       cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
-      paymentMethod: sql<
-        string | null
-      >`CASE WHEN ${connections.state} = 'closed' THEN ${subscriptions.paymentMethod} END`,
       provider: connections.provider,
       closesAt: connections.closesAt,
       state: connections.state,

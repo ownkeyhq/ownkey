@@ -1684,30 +1684,6 @@ describe("matchQueue.resolve", () => {
     }
   });
 
-  it("rule-10: a PayPal subscription left past due on a closed connection does not block the link", async () => {
-    const { sub, path } = await queueMatch();
-    const { licenseId } = await importedLicense(3900);
-    const other = await lsSubscription(licenseId, "past_due", false, "2026-01-20T00:00:00.000Z");
-    await env.DB.prepare(
-      "UPDATE subscriptions SET payment_method = 'paypal' WHERE connection_id = ? AND external_subscription_id = ?",
-    )
-      .bind(world.lsConnection, other)
-      .run();
-    const statePath = `/v1/connections/${world.lsConnection}/state`;
-    try {
-      const closed = await api(world.seller.admin, "PUT", statePath, {
-        state: "closed",
-        closes_at: "2026-01-31T00:00:00.000Z",
-      });
-      expect(closed.status, closed.text).toBe(200);
-      const resolved = await api(world.seller.admin, "POST", path, { license: licenseId });
-      expect(resolved.status, resolved.text).toBe(200);
-      expect(await findSubscription(sub.id)).toMatchObject([{ license_id: licenseId }]);
-    } finally {
-      await api(world.seller.admin, "PUT", statePath, { state: "active", closes_at: null });
-    }
-  });
-
   it("rule-10: resolves only one of two simultaneous charging subscriptions for the same license", async () => {
     const matches = [await queueMatch(), await queueMatch()] as const;
     const { licenseId } = await importedLicense(3900);
@@ -1822,7 +1798,7 @@ describe("subscription.migrated", () => {
       )
     )[0].id;
 
-  it.each(["Paddle Classic", "Lemon Squeezy"])(
+  it.each(["Paddle Classic", "Lemon Squeezy", "lemon_squeezy"])(
     "rule-10: links an active %s predecessor when the other subscription is set to cancel",
     async (provider) => {
       const { licenseId } = await importedLicense(3900);
@@ -2732,38 +2708,58 @@ describe("provider plan changes", () => {
       status: "past_due",
       modified_at: "2026-12-01T00:00:00Z",
     };
-    const update = event("subscription.updated", snapshot);
-    await deliverPolar(world.connection, update);
+    const assertProcessed = async (message: ReturnType<typeof event>) => {
+      await deliverPolar(world.connection, message);
+      expect(
+        await rows(
+          "SELECT status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+          world.connection,
+          message.id,
+        ),
+      ).toEqual([{ status: "processed", error: null }]);
+    };
+    for (const [type, status, storedStatus, modifiedAt] of [
+      ["subscription.updated", "active", "active", "2026-11-29T00:00:00Z"],
+      ["subscription.canceled", "canceled", "ended", "2026-11-30T00:00:00Z"],
+      ["subscription.past_due", "past_due", "past_due", snapshot.modified_at],
+    ]) {
+      await assertProcessed(
+        event(type, { ...snapshot, status, modified_at: modifiedAt, amount: 5300 }),
+      );
+      expect(
+        await rows(
+          "SELECT status, license_id, amount FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+          world.connection,
+          sub.id,
+        ),
+      ).toEqual([{ status: storedStatus, license_id: licenseId, amount: 5300 }]);
+    }
+    const renewal = ids();
+    await assertProcessed(
+      event(
+        "order.paid",
+        order(renewal.order, {
+          reason: "subscription_cycle",
+          subscription: snapshot,
+          product: snapshot.product_id,
+          createdAt: "2026-12-01T00:00:00Z",
+        }),
+      ),
+    );
     expect(
       await rows(
-        "SELECT status, license_id FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
-        world.connection,
-        sub.id,
+        "SELECT kind, license_id FROM payments WHERE external_payment_id = ?",
+        renewal.order,
       ),
-    ).toEqual([{ status: "past_due", license_id: licenseId }]);
-    const change = event("subscription.updated", {
-      ...snapshot,
-      status: "active",
-      product_id: "unmapped-changed-product",
-      modified_at: "2026-12-02T00:00:00Z",
+    ).toEqual([{ kind: "renewal", license_id: licenseId }]);
+    const [license] = await rows(
+      "SELECT plan_id, paid_until FROM licenses WHERE id = ?",
+      licenseId,
+    );
+    expect(license).toEqual({
+      plan_id: world.plan.id,
+      paid_until: "2027-12-20T00:00:00.000Z",
     });
-    await deliverPolar(world.connection, change);
-    expect(
-      await rows(
-        "SELECT status, error FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
-        world.connection,
-        change.id,
-      ),
-    ).toEqual([
-      { status: "failed", error: "Polar product unmapped-changed-product has no plan in Ownkey" },
-    ]);
-    expect(
-      await rows(
-        "SELECT status, license_id FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
-        world.connection,
-        sub.id,
-      ),
-    ).toEqual([{ status: "active", license_id: licenseId }]);
   });
 
   it.each(["payment", "plan change", "cancellation"])(

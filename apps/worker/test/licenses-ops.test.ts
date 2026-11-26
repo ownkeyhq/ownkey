@@ -240,39 +240,6 @@ describe("licenses.list and renewal eligibility", () => {
     });
   });
 
-  it("stops counting a PayPal retry after its Lemon Squeezy connection closes", async () => {
-    const world = await seedWorld();
-    const license = await seedLicense(world);
-    await env.DB.prepare(
-      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, payment_method)
-       VALUES ('sub_paypal_cutoff', ?, ?, ?, 'paypal-cutoff', 'past_due', 'paypal')`,
-    )
-      .bind(world.seller.sellerId, license.id, world.connection)
-      .run();
-
-    for (const [connectionState, state, pastDue] of [
-      ["active", "past_due", 1],
-      ["closed", "valid", 0],
-    ] as const) {
-      const connection = await api(
-        world.seller.admin,
-        "PUT",
-        `/v1/connections/${world.connection}/state`,
-        { state: connectionState, closes_at: "2026-11-30T00:00:00Z" },
-      );
-      expect(connection.status).toBe(200);
-
-      const list = await api(world.seller.read, "GET", "/v1/licenses");
-      expect(list.status).toBe(200);
-      expect(list.body.licenses).toMatchObject([{ id: license.id, state }]);
-      expect(list.body.counts.past_due).toBe(pastDue);
-
-      const detail = await api(world.seller.read, "GET", `/v1/licenses/${license.id}`);
-      expect(detail.status).toBe(200);
-      expect(detail.body.state).toBe(state);
-    }
-  });
-
   it("keeps past-due license views in sync with renewal eligibility across subscription cutoffs", async () => {
     const world = await seedWorld();
     const license = await seedLicense(world);
