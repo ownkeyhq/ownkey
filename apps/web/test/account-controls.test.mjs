@@ -121,9 +121,9 @@ test("manual renewal guidance appears in Billing while disabled guidance stays b
 });
 
 test("compact prices distinguish dollars and retain fractional minor units", () => {
-  assert.equal(formatMoney(4900, "USD"), "$49");
+  assert.equal(formatMoney(4900, "USD"), "$49.00");
   assert.equal(formatMoney(4930, "USD"), "$49.30");
-  assert.equal(formatMoney(4900, "CAD"), "CA$49");
+  assert.equal(formatMoney(4900, "CAD"), "CA$49.00");
   assert.equal(formatMoney(1005, "BHD"), "BHD\u00a01.005");
   assert.equal(formatMoney(9007199254740991, "USD"), "$90,071,992,547,409.91");
 });

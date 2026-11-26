@@ -82,6 +82,8 @@
 
 .status-pill {
   padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
