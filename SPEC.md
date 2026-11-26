@@ -185,7 +185,7 @@ A `past_due` subscription is not renewable while the provider may still retry th
 
 A `paused` Paddle Classic subscription has no scheduled next charge and blocks self-serve renewal while the provider can resume it. The account shows the subscription as paused and continues to show the license's own status and paid-through date.
 
-A disabled license, a lifetime license, and the subscription rules above are checked first, in that order, and their reason is the one reported. An EDD-bound license that would otherwise be renewable is held with `edd_billing_unverified` instead (section 10). So an EDD license whose Paddle Classic subscription is active shows "Renews on" like any other subscription, and a paused or past-due one shows that state.
+A disabled license, a lifetime license, and the subscription rules in this section, the Lemon Squeezy cutover hold included, are checked first, in that order, and their reason is the one reported. An EDD-bound license that would otherwise be renewable is held with `edd_billing_unverified` instead (section 10). So an EDD license whose Paddle Classic subscription is active shows "Renews on" like any other subscription, and a paused or past-due one shows that state.
 
 ### Renewing from the account page
 
