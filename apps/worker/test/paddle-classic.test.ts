@@ -2414,10 +2414,19 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
       passthrough: JSON.stringify({ ownkey_checkout_id: link.id }),
       expires: link.expiresAt?.slice(0, 10),
     });
-    expect(calls[0]?.body.return_url).toMatch(/^https:\/\//);
+    expect(calls[0]?.body.return_url).toMatch(
+      new RegExp(
+        `^https://api-staging\\.ownkey\\.dev/account/[\\w-]+\\?license=${world.ids.license}&checkout=${link.id}$`,
+      ),
+    );
+    const status = async () =>
+      (await api(null, "GET", `/app/account/${world.brand.id}/checkout/status?checkout=${link.id}`))
+        .body;
+    expect(await status()).toEqual({ state: "processing" });
 
     const alerts = checkoutAlerts(world, link.id);
     for (const name of order) await world.deliver(alerts[name]);
+    expect(await status()).toEqual({ state: "paid" });
     expect(JSON.parse((await world.event("802"))?.body ?? "{}").passthrough).toBe(link.id);
     const renewed = await renewalRecords(world);
     expect(renewed.payments).toEqual([
