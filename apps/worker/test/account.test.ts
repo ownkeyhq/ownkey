@@ -240,7 +240,7 @@ describe("rule-17: a sign-in link", () => {
     }
   });
 
-  it("retains the hosted license target through sign-in and drops other URL fields", async () => {
+  it("retains the hosted license and renewal checkout through sign-in and drops other URL fields", async () => {
     const path = `/account/${world.brand.slug}`;
     const target = new URL(
       await linkFor(buyer, `${origin}${path}?license=${license.id}&next=other#old`),
@@ -248,6 +248,15 @@ describe("rule-17: a sign-in link", () => {
     expect(target.origin).toBe(origin);
     expect(target.pathname).toBe(path);
     expect(target.search).toBe(`?license=${license.id}`);
+    const checkout = "chk_0123456789abcdefghjk";
+    const renewal = new URL(
+      await linkFor(buyer, `${origin}${path}?license=${license.id}&checkout=${checkout}`),
+    );
+    expect(renewal.search).toBe(`?license=${license.id}&checkout=${checkout}`);
+    const malformed = new URL(
+      await linkFor(buyer, `${origin}${path}?license=${license.id}&checkout=../x`),
+    );
+    expect(malformed.search).toBe(`?license=${license.id}`);
     expect(new URLSearchParams(target.hash.slice(1)).has("ownkey_code")).toBe(true);
     const foreign = new URL(
       await linkFor(buyer, `https://evil.example${path}?license=${license.id}`),

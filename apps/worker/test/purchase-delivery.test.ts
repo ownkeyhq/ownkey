@@ -294,7 +294,7 @@ it("returns from Polar to the registered purchase page and reports only applied 
   expect(
     checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body,
   ).toMatchObject({
-    success_url: `${purchase}?checkout=${renewal.body.id}`,
+    success_url: `${storefront}/account/?license=${license.id}&checkout=${renewal.body.id}`,
     metadata: { ownkey_checkout_id: renewal.body.id },
   });
   expect((await status(renewal.body.id)).body).toEqual({ state: "processing" });

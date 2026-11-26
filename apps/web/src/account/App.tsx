@@ -12,6 +12,7 @@ import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
 import { PurchaseView } from "./PurchaseView.tsx";
+import { useRenewalConfirm } from "./renewal-confirm.ts";
 import { reportSignInFailure } from "./sign-in-diagnostics.ts";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
@@ -627,8 +628,19 @@ function SignedIn({
     return () => window.removeEventListener("popstate", restoreLicense);
   }, []);
 
+  const reloadAccount = useCallback(async () => {
+    const revision = ++activationRefresh.current;
+    const account = await api.get(access, page.brand.id).catch((error: unknown) => {
+      fail(error);
+      throw error;
+    });
+    if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
+  }, [access, page.brand.id, fail]);
+  const renewal = useRenewalConfirm(page, load.kind === "ok", reloadAccount);
+
   function licenseHref(id: string | null) {
     const url = new URL(location.href);
+    url.searchParams.delete("checkout");
     if (id === null) url.searchParams.delete("license");
     else url.searchParams.set("license", id);
     return url.href;
@@ -769,6 +781,7 @@ function SignedIn({
             access={access}
             page={page}
             titleAside={titleAside}
+            renewal={page.renewal?.license === license.id ? renewal : null}
             back={
               single ? null : (
                 <a

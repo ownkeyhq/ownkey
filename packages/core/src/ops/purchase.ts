@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { buyerStorefront, publicBrand, purchaseAccountUrl } from "../account/brand";
+import { publicBrand, purchaseAccountUrl } from "../account/brand";
 import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../account/downloads";
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
 import { checkouts } from "../db/schema";
@@ -50,7 +50,7 @@ export const purchaseRegistry = createRegistry([
         return { state: "unavailable" };
       }
       const brand = await publicBrand(ctx, input.brand);
-      if (brand === null || buyerStorefront(brand) === null) return { state: "unavailable" };
+      if (brand === null) return { state: "unavailable" };
       const [checkout] = await ctx.db
         .select({ status: checkouts.status, expiresAt: checkouts.expiresAt, kind: checkouts.kind })
         .from(checkouts)

@@ -435,6 +435,18 @@ function successUrl(ctx: OpContext, brand: typeof brands.$inferSelect, id: strin
   return url.href;
 }
 
+async function renewalSuccessUrl(
+  ctx: OpContext,
+  brand: typeof brands.$inferSelect,
+  licenseId: string,
+  id: string,
+) {
+  const url = new URL(buyerStorefront(brand)?.accountUrl ?? (await accountUrlOf(ctx, brand)));
+  url.searchParams.set("license", licenseId);
+  url.searchParams.set("checkout", id);
+  return url.href;
+}
+
 export async function createRenewalCheckout(
   ctx: OpContext,
   licenseId: string,
@@ -498,7 +510,7 @@ export async function createRenewalCheckout(
     offers: [{ productId: mapping.productId, ...checkout.price(amount, currency, connection) }],
     customer: row.customer,
     ownkeyCheckoutId: id,
-    successUrl: await successUrl(ctx, brand, id),
+    successUrl: await renewalSuccessUrl(ctx, brand, licenseId, id),
   });
   try {
     await ctx.db.insert(checkouts).values({
