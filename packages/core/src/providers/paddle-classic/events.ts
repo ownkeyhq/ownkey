@@ -614,9 +614,9 @@ export async function applyPaddleClassicAlert(
   const confirmImported = statement(
     d1,
     sql`
-    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
     SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
-      p.id, p.id, ${now}, ${now}
+      p.id, p.id, CASE WHEN p.connection_id = ${connectionId} THEN ${time} END, ${now}, ${now}
     FROM payments p WHERE NOT ${oneOffOrder} AND (
       (p.id = (${importedPayment}) AND p.paid_at > ${cutoff})
       OR (p.id = (${historicalPayment}) AND p.currency = ${event.currency}

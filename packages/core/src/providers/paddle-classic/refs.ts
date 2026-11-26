@@ -1,8 +1,7 @@
-export const taxOrderRef = "paddle-classic-tax-order";
-
 import { sql } from "drizzle-orm";
 
 export const initialOrderRef = "paddle-classic-initial-payment";
+export const taxOrderRef = "paddle-classic-tax-order";
 export const renewalOrderRef = "paddle-classic-renewal-order";
 export const renewalPaymentRef = "paddle-classic-renewal-payment";
 export const confirmedRenewalRef = "paddle-classic-confirmed-renewal";

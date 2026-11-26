@@ -2897,7 +2897,11 @@ it("protects already imported orders and lets a signed renewal after EDD coverag
   });
   expect(bindConflict.status).toBe(409);
   expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
-  await world.deliver(world.fields("706"));
+  await db
+    .update(licensePeriods)
+    .set({ eddPaymentCoveredThrough: "2026-05-15T09:00:00.000Z" })
+    .where(eq(licensePeriods.licenseId, ids.license));
+  await world.deliver(world.fields("706", { event_time: "2026-05-15 14:23:11" }));
   expect(await world.event("706")).toMatchObject({ status: "processed" });
   expect(
     await db
