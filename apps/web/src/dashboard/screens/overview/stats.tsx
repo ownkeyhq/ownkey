@@ -67,7 +67,7 @@ export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]
 
 function tierHint(tier: Tier, hasBrand: boolean) {
   if (tier === "custom") {
-    const top = hostedTiers.scale_100k.licenses.toLocaleString("en");
+    const top = Math.max(...Object.values(hostedTiers).map((t) => t.licenses)).toLocaleString("en");
     return hasBrand ? "Account on the Custom tier" : `Custom tier >${top}`;
   }
   const { name, licenses } = hostedTiers[tier];
