@@ -1,5 +1,12 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useRouter,
+  useRouterState,
+  useSearch,
+} from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { errorText } from "../../../shared/errors.ts";
 import { formatMaskedKey } from "../../../shared/format.ts";
@@ -64,7 +71,8 @@ export function useCustomerSearch(query: string) {
 }
 
 export function Customers() {
-  const { q, id, tab, license, payment, product, status, sort, currency } = useSearch({
+  const { id } = useParams({ strict: false });
+  const { q, tab, license, payment, product, status, sort, currency } = useSearch({
     from: "/customers",
   });
   const { filter: brand, filterReady } = useBrandSelection();
@@ -124,13 +132,15 @@ export function Customers() {
     if ((searching && !queryTooLong && !firstPage) || list.error) return;
     if (wholeLicense) {
       void navigate({
-        to: "/licenses",
-        search: { id: wholeLicense, ...(brand && { brand }) },
+        to: "/licenses/$id",
+        params: { id: wholeLicense },
+        search: brand ? { brand } : {},
         replace: input.fromLegacy || query === q,
       });
     } else if (legacy !== undefined || urlQuery !== q) {
       setInput((previous) => ({ ...previous, nextSource: urlQuery ?? "" }));
-      void navigate({
+      void router.navigate({
+        to: ".",
         search: (previous) => ({ ...previous, q: urlQuery }),
         state: (previous) => {
           const next = { ...previous };
@@ -148,6 +158,7 @@ export function Customers() {
     list.error,
     navigate,
     q,
+    router,
     query,
     queryTooLong,
     searching,
@@ -156,9 +167,9 @@ export function Customers() {
   ]);
 
   function detailOrigin() {
-    const search = router.state.location.search;
+    const { pathname, search } = router.state.location;
     return JSON.stringify([
-      search.id,
+      pathname,
       search.brand,
       search.q,
       search.tab,
@@ -171,7 +182,8 @@ export function Customers() {
 
   function openDetail(kind: "license" | "payment", value: string) {
     const from = detailOrigin();
-    void navigate({
+    void router.navigate({
+      to: ".",
       search: (previous) => ({
         ...previous,
         license: kind === "license" ? value : undefined,
@@ -189,7 +201,8 @@ export function Customers() {
       router.history.back();
       return;
     }
-    void navigate({
+    void router.navigate({
+      to: ".",
       replace: true,
       search: (previous) => ({ ...previous, license: undefined, payment: undefined }),
       state: (previous) => ({ ...previous, customerDetailFrom: undefined }),
@@ -339,9 +352,9 @@ export function Customers() {
           onBack={backFromDetail}
           onClose={() =>
             void navigate({
+              to: "/customers",
               search: (previous) => ({
                 ...previous,
-                id: undefined,
                 tab: undefined,
                 license: undefined,
                 payment: undefined,
@@ -421,11 +434,12 @@ function CustomerTable({
             key: id,
             onOpen: () =>
               matched === "key" && licenseId
-                ? void navigate({ to: "/licenses", search: { id: licenseId } })
+                ? void navigate({ to: "/licenses/$id", params: { id: licenseId } })
                 : void navigate({
+                    to: "/customers/$id",
+                    params: { id },
                     search: (previous) => ({
                       ...previous,
-                      id,
                       tab: undefined,
                       license: undefined,
                       payment: undefined,

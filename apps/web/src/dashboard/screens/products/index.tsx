@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
@@ -14,7 +14,8 @@ import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
 
 export function Products() {
-  const { id, tab, sort } = useSearch({ from: "/products" });
+  const { id } = useParams({ strict: false });
+  const { tab, sort } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
@@ -37,7 +38,9 @@ export function Products() {
       key: product.id,
       onOpen: () =>
         void navigate({
-          search: (previous) => ({ ...previous, id: product.id, tab: undefined }),
+          to: "/products/$id",
+          params: { id: product.id },
+          search: (previous) => ({ ...previous, tab: undefined }),
         }),
       cells: [
         <span key="product" className="flex min-w-0 items-start gap-2">
@@ -187,7 +190,9 @@ export function Products() {
           onCreated={(productId) => {
             setCreating(false);
             void navigate({
-              search: (previous) => ({ ...previous, id: productId, tab: "plans" }),
+              to: "/products/$id",
+              params: { id: productId },
+              search: (previous) => ({ ...previous, tab: "plans" }),
             });
           }}
         />
@@ -198,7 +203,8 @@ export function Products() {
           tab={tab ?? "overview"}
           onClose={() =>
             void navigate({
-              search: (previous) => ({ ...previous, id: undefined, tab: undefined }),
+              to: "/products",
+              search: (previous) => ({ ...previous, tab: undefined }),
             })
           }
         />

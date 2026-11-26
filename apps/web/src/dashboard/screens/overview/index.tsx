@@ -151,7 +151,7 @@ function TopProducts({ products }: { products: Output<"overview.summary">["top_p
         ]}
         rows={products.map((product) => ({
           key: product.product_id,
-          onOpen: () => void navigate({ to: "/products", search: { id: product.product_id } }),
+          onOpen: () => void navigate({ to: "/products/$id", params: { id: product.product_id } }),
           cells: [
             <Truncate key="name">{product.name}</Truncate>,
             product.currency ? formatMoney(product.amount, product.currency) : "0",

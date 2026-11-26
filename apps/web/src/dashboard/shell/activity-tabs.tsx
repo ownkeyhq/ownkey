@@ -12,7 +12,7 @@ export function ActivityTabs() {
         <Link
           key={to}
           to={to}
-          activeOptions={{ exact: true, includeSearch: false }}
+          activeOptions={{ includeSearch: false }}
           className="border-b border-transparent pt-2 pb-[10px] hover:text-fg focus-visible:outline-offset-[-2px] aria-[current=page]:border-fg aria-[current=page]:text-fg"
         >
           {label}

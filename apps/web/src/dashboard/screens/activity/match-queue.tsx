@@ -1,4 +1,4 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   Confirm,
@@ -42,7 +42,8 @@ function reasonLabel(reason: string) {
 }
 
 export function MatchQueue() {
-  const { id, resolved = false, connection, sort } = useSearch({ from: "/match-queue" });
+  const { id } = useParams({ strict: false });
+  const { resolved = false, connection, sort } = useSearch({ from: "/match-queue" });
   const navigate = useNavigate({ from: "/match-queue" });
   const { filter: brand, filterReady } = useBrandSelection();
   const list = useOp(
@@ -75,7 +76,6 @@ export function MatchQueue() {
                 search: (previous) => ({
                   ...previous,
                   sort: value === "oldest" ? value : undefined,
-                  id: undefined,
                 }),
               });
             }}
@@ -91,7 +91,6 @@ export function MatchQueue() {
               search: (previous) => ({
                 ...previous,
                 resolved: value === "resolved",
-                id: undefined,
               }),
             })
           }
@@ -113,7 +112,6 @@ export function MatchQueue() {
               search: (previous) => ({
                 ...previous,
                 connection: value === "all" ? undefined : value,
-                id: undefined,
               }),
             });
           }}
@@ -168,7 +166,7 @@ export function MatchQueue() {
               rows={items.map((item) => ({
                 key: item.id,
                 onOpen: () =>
-                  void navigate({ search: (previous) => ({ ...previous, id: item.id }) }),
+                  void navigate({ to: "/match-queue/$id", params: { id: item.id }, search: true }),
                 cells: [
                   <ConnectionName
                     key="connection"
@@ -197,7 +195,7 @@ export function MatchQueue() {
           id={id}
           resolved={resolved}
           connections={connections.data}
-          onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
+          onClose={() => void navigate({ to: "/match-queue", search: true })}
         />
       ) : null}
     </Page>

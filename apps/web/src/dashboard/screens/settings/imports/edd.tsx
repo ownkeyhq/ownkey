@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useContext, useId, useState } from "react";
 import { ApiError } from "../../../../shared/errors.ts";
 import type { Output } from "../../../api.ts";
@@ -33,7 +33,8 @@ export function EddStores({
   brands: readonly Brand[];
   sidebarBrand: string | undefined;
 }) {
-  const { id, source, job } = useSearch({ from: "/settings/imports" });
+  const { id } = useParams({ strict: false });
+  const { source, job } = useSearch({ from: "/settings/imports" });
   const navigate = useNavigate({ from: "/settings/imports" });
   const [adding, setAdding] = useState(false);
   const { data, error, refetch } = useOp("imports.edd.listSources", {});
@@ -48,7 +49,6 @@ export function EddStores({
     void navigate({
       search: (previous) => ({
         ...previous,
-        id: undefined,
         source: next,
         job: undefined,
       }),

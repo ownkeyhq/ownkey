@@ -73,8 +73,8 @@
     },
     {
       "route": "/products",
-      "path": "/products?id=prd_verifyblocks",
-      "url": "^/products\\?id=prd_verifyblocks$",
+      "path": "/products/prd_verifyblocks",
+      "url": "^/products/prd_verifyblocks$",
       "id": "forced-colors-popover",
       "title": "Give the instructions formatting popover a system outline",
       "steps": [
@@ -101,8 +101,8 @@
     },
     {
       "route": "/customers",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "path": "/customers/cus_verify01?license=lic_verify01",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "id": "forced-colors-menu",
       "title": "Give the license actions menu a system outline",
       "steps": [
@@ -124,8 +124,8 @@
     },
     {
       "route": "/customers",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "path": "/customers/cus_verify01?license=lic_verify01",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "id": "forced-colors-dialog",
       "title": "Give the confirmation dialog a system outline",
       "steps": [
@@ -151,8 +151,8 @@
     },
     {
       "route": "/customers",
-      "path": "/customers?id=cus_verify01",
-      "url": "^/customers\\?id=cus_verify01$",
+      "path": "/customers/cus_verify01",
+      "url": "^/customers/cus_verify01$",
       "id": "forced-colors-drawer",
       "title": "Give the customer drawer a system outline",
       "steps": [
@@ -627,9 +627,9 @@
     {
       "id": "imports-lemon",
       "title": "Show import progress and history",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "wait": "role=dialog >> [role=progressbar]"
@@ -655,7 +655,7 @@
     {
       "id": "imports-lemon-reconciliation",
       "title": "Open the daily reconciliation report",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
       "proof": [
         "role=dialog >> role=heading[name=\"Daily reconciliation\"s]",
@@ -670,9 +670,9 @@
     {
       "id": "imports-lemon-support",
       "title": "Support can read progress with import controls disabled",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "wait": "role=dialog >> text=\"Paused at Payments. Continue to pick up where it stopped.\""
@@ -697,9 +697,9 @@
     {
       "id": "imports-lemon-dry-run",
       "title": "Dry run reports an unmatched product",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "respond": "**/app/ops/imports.lemonsqueezy.plan",
@@ -783,9 +783,9 @@
     {
       "id": "imports-lemon-run",
       "title": "Import continues after a provider countdown",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "respond": "**/app/ops/imports.lemonsqueezy.run",
@@ -936,9 +936,9 @@
     {
       "id": "imports-lemon-reload",
       "title": "Pause the countdown and recover the paused import after reload",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "respond": "**/app/ops/imports.lemonsqueezy.run",
@@ -1107,9 +1107,9 @@
     {
       "id": "imports-lemon-retry",
       "title": "Continue after an import request fails",
-      "path": "/settings/imports?id=con_verifylemon",
+      "path": "/settings/imports/con_verifylemon",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifylemon$",
+      "url": "^/settings/imports/con_verifylemon$",
       "steps": [
         {
           "respond": "**/app/ops/imports.lemonsqueezy.run",
@@ -1256,7 +1256,7 @@
       "title": "Connect the Studio store as a legacy connection",
       "path": "/settings/imports?brand=brd_verifystudio",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bid=con_[\\w-]+\\b).*$",
+      "url": "^/settings/imports/con_[\\w-]+\\?brand=brd_verifystudio$",
       "steps": [
         {
           "click": "role=button[name=\"Connect Lemon Squeezy\"s] >> nth=0"
@@ -1304,9 +1304,9 @@
     {
       "id": "imports-lemon-skipped-files",
       "title": "Show a completed import with no Files run",
-      "path": "/settings/imports?id=con_verifyomittedfiles",
+      "path": "/settings/imports/con_verifyomittedfiles",
       "route": "/settings/imports",
-      "url": "^/settings/imports\\?id=con_verifyomittedfiles$",
+      "url": "^/settings/imports/con_verifyomittedfiles$",
       "steps": [
         {
           "wait": "role=dialog >> text=\"Import finished. Files were skipped.\""
@@ -1331,9 +1331,9 @@
     {
       "id": "imports-lemon-legacy-support",
       "title": "Show the deadline to support without a legacy write control",
-      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "path": "/settings/connections/con_verifyomittedfiles",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "url": "^/settings/connections/con_verifyomittedfiles$",
       "role": "support",
       "steps": [
         {
@@ -1354,9 +1354,9 @@
     {
       "id": "imports-lemon-legacy-owner",
       "title": "Show the owner action to switch to legacy",
-      "path": "/settings/connections?id=con_verifyomittedfiles",
+      "path": "/settings/connections/con_verifyomittedfiles",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifyomittedfiles$",
+      "url": "^/settings/connections/con_verifyomittedfiles$",
       "role": "owner",
       "steps": [
         {
@@ -2295,7 +2295,7 @@
       "title": "Open a license from the table and keep it open after reload",
       "path": "/licenses",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify06$",
+      "url": "^/licenses/lic_verify06$",
       "steps": [
         {
           "click": "tr >> role=button[name=/Buyer 08.*Layout Blocks/]"
@@ -2328,9 +2328,9 @@
     {
       "id": "license-drawer-payment",
       "title": "Open the payment that funded a license period",
-      "path": "/licenses?id=lic_verify01",
+      "path": "/licenses/lic_verify01",
       "route": "/payments",
-      "url": "^/payments\\?id=pay_verifyannual$",
+      "url": "^/payments/pay_verifyannual$",
       "steps": [
         {
           "click": "role=dialog >> summary:has-text(\"Periods\")"
@@ -2354,9 +2354,9 @@
     {
       "id": "license-drawer-customer",
       "title": "Open the customer’s Licenses section from the license",
-      "path": "/licenses?id=lic_verifyrenewal",
+      "path": "/licenses/lic_verifyrenewal",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify09&tab=licenses$",
+      "url": "^/customers/cus_verify09\\?tab=licenses$",
       "steps": [
         {
           "click": "role=dialog >> role=link[name=\"Buyer 09\"s]"
@@ -2381,9 +2381,9 @@
     {
       "id": "license-renewal-link",
       "title": "Create a renewal link and copy the URL",
-      "path": "/licenses?id=lic_verifyrenewal",
+      "path": "/licenses/lic_verifyrenewal",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "url": "^/licenses/lic_verifyrenewal$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2423,9 +2423,9 @@
     {
       "id": "license-renewal-lifetime",
       "title": "Explain why the lifetime license cannot have a renewal link",
-      "path": "/licenses?id=lic_verify06",
+      "path": "/licenses/lic_verify06",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify06$",
+      "url": "^/licenses/lic_verify06$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2452,9 +2452,9 @@
     {
       "id": "license-renewal-active",
       "title": "Explain why the active license cannot have a renewal link",
-      "path": "/licenses?id=lic_verifymany12",
+      "path": "/licenses/lic_verifymany12",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verifymany12$",
+      "url": "^/licenses/lic_verifymany12$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2481,9 +2481,9 @@
     {
       "id": "license-support-actions",
       "title": "Show disabled renewal and Add period actions to support",
-      "path": "/licenses?id=lic_verifyrenewal",
+      "path": "/licenses/lic_verifyrenewal",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "url": "^/licenses/lic_verifyrenewal$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2514,9 +2514,9 @@
     {
       "id": "license-period-exact-preview",
       "title": "Preview exact UTC dates and reject an end before the start",
-      "path": "/licenses?id=lic_verifyrenewal",
+      "path": "/licenses/lic_verifyrenewal",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "url": "^/licenses/lic_verifyrenewal$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2575,9 +2575,9 @@
     {
       "id": "license-period-exact-submit",
       "title": "Save an exact UTC period and see the new paid-until date",
-      "path": "/licenses?id=lic_verifyrenewal",
+      "path": "/licenses/lic_verifyrenewal",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verifyrenewal$",
+      "url": "^/licenses/lic_verifyrenewal$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -2717,7 +2717,7 @@
       "pending": true,
       "path": "/payments",
       "route": "/payments",
-      "url": "^/payments\\?id=pay_verifychargeback$",
+      "url": "^/payments/pay_verifychargeback$",
       "steps": [
         {
           "respond": "**/app/ops/payments.get",
@@ -2871,9 +2871,9 @@
     {
       "id": "payment-drawer-reload",
       "title": "Open a payment drawer from its URL after reload",
-      "path": "/payments?id=pay_verifychargeback",
+      "path": "/payments/pay_verifychargeback",
       "route": "/payments",
-      "url": "^/payments\\?id=pay_verifychargeback$",
+      "url": "^/payments/pay_verifychargeback$",
       "steps": [
         {
           "wait": "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\""
@@ -2910,7 +2910,7 @@
       "title": "Open a chargeback and show the amount returned",
       "path": "/payments",
       "route": "/payments",
-      "url": "^/payments\\?id=pay_verifychargeback$",
+      "url": "^/payments/pay_verifychargeback$",
       "steps": [
         {
           "click": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
@@ -2942,7 +2942,7 @@
       "title": "Open a partly refunded payment without a customer or reported tax",
       "path": "/payments",
       "route": "/payments",
-      "url": "^/payments\\?id=pay_verifypartial$",
+      "url": "^/payments/pay_verifypartial$",
       "steps": [
         {
           "wait": "tr:has-text(\"No customer\") >> .sr-only:has-text(\"Partly refunded\")"
@@ -2976,9 +2976,9 @@
     {
       "id": "payment-drawer-license",
       "title": "Open the linked license from a payment",
-      "path": "/payments?id=pay_verifychargeback",
+      "path": "/payments/pay_verifychargeback",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses/lic_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=/^Open license/]"
@@ -3003,9 +3003,9 @@
     {
       "id": "payment-drawer-customer",
       "title": "Open a payment from the linked customer profile",
-      "path": "/payments?id=pay_verifychargeback",
+      "path": "/payments/pay_verifychargeback",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=payments&payment=pay_verifychargeback$",
+      "url": "^/customers/cus_verify01\\?tab=payments&payment=pay_verifychargeback$",
       "steps": [
         {
           "click": "role=dialog[name=/^Payment from Buyer 01/] >> role=link[name=/^Open customer/]"
@@ -3101,9 +3101,9 @@
     {
       "id": "product-drawer-checkout-readiness",
       "title": "Open the plans that block checkout from the product",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products/prd_verifybundle",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "url": "^/products/prd_verifybundle\\?tab=plans$",
       "steps": [
         {
           "wait": "role=dialog >> text=\"Publisher Annual has a first price that differs from its renewal price.\""
@@ -3124,7 +3124,7 @@
       "title": "Open the bundle overview",
       "path": "/products",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle$",
+      "url": "^/products/prd_verifybundle$",
       "steps": [
         {
           "click": "role=button[name=/Publisher Bundle.*publisher-bundle/]"
@@ -3150,9 +3150,9 @@
     {
       "id": "product-drawer-plans",
       "title": "See bundle grants and provider prices",
-      "path": "/products?id=prd_verifybundle&tab=plans",
+      "path": "/products/prd_verifybundle?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "url": "^/products/prd_verifybundle\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
@@ -3178,9 +3178,9 @@
     {
       "id": "product-drawer-releases",
       "title": "See the bundle releases",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [],
       "proof": [
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"2.1.0-beta.1\"",
@@ -3199,9 +3199,9 @@
     {
       "id": "product-release-assets",
       "title": "Expand a release with a plan-only asset",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "hidden": "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"publisher-bundle.zip\""
@@ -3228,9 +3228,9 @@
     {
       "id": "product-logo-owner",
       "title": "Upload a product logo, see it in the drawer, and remove it",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products/prd_verifybundle",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle$",
+      "url": "^/products/prd_verifybundle$",
       "steps": [
         { "click": "role=dialog >> role=button[name=\"Edit logo\"s]" },
         {
@@ -3264,9 +3264,9 @@
     {
       "id": "product-no-plans",
       "title": "Read a product with no plans",
-      "path": "/products?id=prd_verifythemes&tab=plans",
+      "path": "/products/prd_verifythemes?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifythemes&tab=plans$",
+      "url": "^/products/prd_verifythemes\\?tab=plans$",
       "steps": [],
       "proof": "role=dialog[name=/^Studio Themes\\.?$/] >> text=\"No plans yet\"",
       "code": [
@@ -3284,7 +3284,7 @@
       "title": "Create a product for the second brand and land on its plans",
       "path": "/products",
       "route": "/products",
-      "url": "^/products\\?id=prd_[^&]+&tab=plans$",
+      "url": "^/products/prd_[\\w-]+\\?tab=plans$",
       "steps": [
         {
           "click": "role=button[name=\"Create product\"s] >> nth=0"
@@ -3361,9 +3361,9 @@
     {
       "id": "product-key-prefix-invalid",
       "title": "Refuse a one-letter key prefix before sending it",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products/prd_verifybundle",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle$",
+      "url": "^/products/prd_verifybundle$",
       "steps": [
         {
           "click": "role=dialog >> div:has(> dt:has-text(\"Key prefix\")) >> role=button[name=\"Edit\"s]"
@@ -3388,9 +3388,9 @@
     {
       "id": "product-edit-instructions",
       "title": "Fill, undo, format, and save buyer instructions",
-      "path": "/products?id=prd_verifyblocks",
+      "path": "/products/prd_verifyblocks",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks$",
+      "url": "^/products/prd_verifyblocks$",
       "steps": [
         {
           "click": "role=dialog >> div:has(> dt:has-text(\"Buyer instructions\")) >> role=button[name=\"Edit\"s]"
@@ -3580,9 +3580,9 @@
     {
       "id": "product-instructions-load-failure",
       "title": "Keep product edits when the instructions editor fails to load",
-      "path": "/products?id=prd_verifyblocks",
+      "path": "/products/prd_verifyblocks",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks$",
+      "url": "^/products/prd_verifyblocks$",
       "steps": [
         {
           "respond": "**/assets/instruction-editor-*.js",
@@ -3613,9 +3613,9 @@
     {
       "id": "products-support-read-only",
       "title": "Show product writes disabled to support",
-      "path": "/products?id=prd_verifybundle",
+      "path": "/products/prd_verifybundle",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle$",
+      "url": "^/products/prd_verifybundle$",
       "steps": [],
       "proof": [
         "role=dialog >> role=button[name=\"Edit name\"s][disabled]",
@@ -3632,9 +3632,9 @@
     {
       "id": "plan-create-single",
       "title": "Create a single plan and see the price it renews at",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
@@ -3674,9 +3674,9 @@
     {
       "id": "plan-create-bundle",
       "title": "Create a bundle that grants a second product",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
@@ -3725,9 +3725,9 @@
     {
       "id": "plan-create-lifetime",
       "title": "Create a lifetime plan priced in yen",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Create plan\"s]"
@@ -3788,9 +3788,9 @@
     {
       "id": "plan-price-note",
       "title": "Warn that a price edit applies to new buyers only",
-      "path": "/products?id=prd_verifybundle&tab=plans",
+      "path": "/products/prd_verifybundle?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "url": "^/products/prd_verifybundle\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
@@ -3832,9 +3832,9 @@
     {
       "id": "plan-price-actions-cancel",
       "title": "Cancel a provider price correction and restore focus to its action button",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
@@ -3868,9 +3868,9 @@
     {
       "id": "plan-price-actions-support",
       "title": "View provider price actions in read-only mode",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "proof": "#product-plans >> role=button[name=\"Map to plan\"s][disabled]",
       "code": [
         "apps/web/src/dashboard/screens/products/plans.tsx",
@@ -3894,9 +3894,9 @@
     {
       "id": "plan-map-price",
       "title": "Map a provider price to a plan",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
@@ -3939,9 +3939,9 @@
     {
       "id": "plan-remove-grant",
       "title": "Confirm before a bundle stops granting a product (after plan-create-bundle)",
-      "path": "/products?id=prd_verifyblocks&tab=plans",
+      "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifyblocks&tab=plans$",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Verify catalog bundle(?: |$)/]"
@@ -3985,9 +3985,9 @@
     {
       "id": "plan-map-price-duplicate",
       "title": "Refuse a second new-purchase price on the same connection",
-      "path": "/products?id=prd_verifybundle&tab=plans",
+      "path": "/products/prd_verifybundle?tab=plans",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=plans$",
+      "url": "^/products/prd_verifybundle\\?tab=plans$",
       "steps": [
         {
           "click": "#product-plans >> role=button[name=/^Publisher Annual(?: |$)/]"
@@ -4016,9 +4016,9 @@
     {
       "id": "release-publish-form",
       "title": "Open the publish release form",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Publish release\"s]"
@@ -4041,9 +4041,9 @@
     {
       "id": "release-publish-invalid-files",
       "title": "Keep invalid files from publishing, with the reason beside each file",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Publish release\"s]"
@@ -4097,9 +4097,9 @@
     {
       "id": "release-publish-files-fail",
       "title": "Publish a stable release with a shared and a plan-only file; the second upload fails and the release stays on beta",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "writes": true,
       "steps": [
         {
@@ -4170,9 +4170,9 @@
     {
       "id": "release-add-files-retry",
       "title": "Add the missing plan-only file to the beta release, then move it to stable",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "writes": true,
       "steps": [
         {
@@ -4238,13 +4238,13 @@
     {
       "id": "release-upload-survives-tab-back",
       "title": "Back to the previous tab of the same product keeps an upload running, without asking, and the release goes stable",
-      "path": "/products?id=prd_verifybundle&tab=overview",
+      "path": "/products/prd_verifybundle?tab=overview",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "writes": true,
       "steps": [
         {
-          "historyPush": "/products?id=prd_verifybundle&tab=releases"
+          "historyPush": "/products/prd_verifybundle?tab=releases"
         },
         {
           "click": "role=dialog >> role=button[name=\"Publish release\"s]"
@@ -4279,7 +4279,7 @@
           "hidden": "role=dialog >> role=progressbar"
         },
         {
-          "historyPush": "/products?id=prd_verifybundle&tab=releases"
+          "historyPush": "/products/prd_verifybundle?tab=releases"
         }
       ],
       "proof": ["role=dialog >> tr:has-text(\"9.9.8\"):has-text(\"Stable\")"],
@@ -4290,9 +4290,9 @@
     {
       "id": "release-create",
       "title": "Publish a beta release without files",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Publish release\"s]"
@@ -4347,9 +4347,9 @@
     {
       "id": "release-move-channel",
       "title": "Move the beta release to stable",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.1.0-beta.1\"s]"
@@ -4380,9 +4380,9 @@
     {
       "id": "release-yank",
       "title": "Yank a release after confirming",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.1.0-beta.1\"s]"
@@ -4419,9 +4419,9 @@
     {
       "id": "release-copy-link",
       "title": "Copy a one-hour download link for a file",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
@@ -4442,9 +4442,9 @@
     {
       "id": "release-remove-file-confirmation",
       "title": "Warn before removing an archived release file",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
@@ -4475,9 +4475,9 @@
     {
       "id": "release-remove-file-cancel",
       "title": "Cancel removal and keep the file in the release",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
@@ -4510,9 +4510,9 @@
     {
       "id": "releases-support-read-only",
       "title": "Show release writes disabled to support",
-      "path": "/products?id=prd_verifybundle&tab=releases",
+      "path": "/products/prd_verifybundle?tab=releases",
       "route": "/products",
-      "url": "^/products\\?id=prd_verifybundle&tab=releases$",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
@@ -4615,7 +4615,7 @@
       "title": "Read the failed event and its error",
       "path": "/events?status=failed",
       "route": "/events",
-      "url": "^/events\\?(?=.*status=failed)(?=.*id=evt_verifyfailed2).+$",
+      "url": "^/events/evt_verifyfailed2\\?status=failed$",
       "steps": [
         {
           "click": "role=button[name=/^subscription_updated/]"
@@ -4636,9 +4636,9 @@
     {
       "id": "event-replay",
       "title": "Replay a failed event and show its updated status",
-      "path": "/events?status=failed&id=evt_verifyfailed2",
+      "path": "/events/evt_verifyfailed2?status=failed",
       "route": "/events",
-      "url": "^/events\\?status=failed&id=evt_verifyfailed2$",
+      "url": "^/events/evt_verifyfailed2\\?status=failed$",
       "steps": [
         {
           "click": "role=dialog[name=/^subscription_updated\\.?$/] >> role=button[name=\"Replay event\"s]"
@@ -4664,9 +4664,9 @@
     {
       "id": "event-replay-support",
       "title": "Support sees the disabled Replay event action",
-      "path": "/events?status=failed&id=evt_verifyfailed2",
+      "path": "/events/evt_verifyfailed2?status=failed",
       "route": "/events",
-      "url": "^/events\\?status=failed&id=evt_verifyfailed2$",
+      "url": "^/events/evt_verifyfailed2\\?status=failed$",
       "steps": [],
       "proof": [
         "role=dialog[name=/^subscription_updated\\.?$/] >> button[disabled]:has-text(\"Replay event\")",
@@ -4773,9 +4773,9 @@
     {
       "id": "event-pending",
       "title": "Pending events offer no replay",
-      "path": "/events?id=evt_verifypending",
+      "path": "/events/evt_verifypending",
       "route": "/events",
-      "url": "^/events\\?id=evt_verifypending$",
+      "url": "^/events/evt_verifypending$",
       "steps": [
         {
           "wait": "role=dialog[name=/^subscription\\.updated\\.?$/] >> text=\"Pending\""
@@ -4866,7 +4866,7 @@
       "title": "Read the subscription and its candidate licenses",
       "path": "/match-queue",
       "route": "/match-queue",
-      "url": "^/match-queue\\?id=mtq_verifyopen1$",
+      "url": "^/match-queue/mtq_verifyopen1$",
       "steps": [
         {
           "click": "role=button[name=/^verify-migration-one/]"
@@ -4899,7 +4899,7 @@
       "title": "Link a subscription to a candidate license",
       "path": "/match-queue",
       "route": "/match-queue",
-      "url": "^/match-queue\\?id=mtq_verifyopen1$",
+      "url": "^/match-queue/mtq_verifyopen1$",
       "steps": [
         {
           "click": "role=button[name=/^verify-migration-one/]"
@@ -4928,7 +4928,7 @@
       ],
       "proof": [
         "role=dialog[name=\"Matched subscription.\"s] >> role=heading[name=\"Linked license\"s]",
-        "role=dialog[name=\"Matched subscription.\"s] >> a[href=\"/customers?id=cus_verify01\"]:has-text(\"Open customer\")"
+        "role=dialog[name=\"Matched subscription.\"s] >> a[href=\"/customers/cus_verify01\"]:has-text(\"Open customer\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/activity/match-queue.tsx",
@@ -4944,9 +4944,9 @@
     {
       "id": "match-resolve-support",
       "title": "Support can find licenses and sees disabled Link buttons",
-      "path": "/match-queue?id=mtq_verifyopen2",
+      "path": "/match-queue/mtq_verifyopen2",
       "route": "/match-queue",
-      "url": "^/match-queue\\?id=mtq_verifyopen2$",
+      "url": "^/match-queue/mtq_verifyopen2$",
       "steps": [
         {
           "fill": "role=textbox[name=\"License key or customer email\"s]",
@@ -4973,9 +4973,9 @@
     {
       "id": "match-find",
       "title": "Find another license by key",
-      "path": "/match-queue?id=mtq_verifyopen2",
+      "path": "/match-queue/mtq_verifyopen2",
       "route": "/match-queue",
-      "url": "^/match-queue\\?id=mtq_verifyopen2$",
+      "url": "^/match-queue/mtq_verifyopen2$",
       "steps": [
         {
           "fill": "role=textbox[name=\"License key or customer email\"s]",
@@ -5132,7 +5132,7 @@
       "title": "Open a brand drawer",
       "path": "/settings/brands",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands/brd_verifystudio$",
       "steps": [
         {
           "click": "role=button[name=/^Verification Studio for Independent/]"
@@ -5156,7 +5156,7 @@
     {
       "id": "brand-checkout-save",
       "title": "Set a webhook secret, then clear and restore a brand's checkout connection and see it persisted",
-      "path": "/settings/connections?id=con_verifypolar",
+      "path": "/settings/connections/con_verifypolar",
       "route": "/settings/brands",
       "url": "^/settings/brands$",
       "steps": [
@@ -5232,9 +5232,9 @@
     {
       "id": "brand-checkout-missing-secret",
       "title": "A checkout connection without a webhook secret warns that keys cannot be issued",
-      "path": "/settings/brands?id=brd_verifystudio",
+      "path": "/settings/brands/brd_verifystudio",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands/brd_verifystudio$",
       "steps": [],
       "proof": [
         "role=dialog >> role=alert >> text=\"Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret is set.\"",
@@ -5252,9 +5252,9 @@
     {
       "id": "brand-checkout-support",
       "title": "Support sees the disabled checkout controls",
-      "path": "/settings/brands?id=brd_verifystudio",
+      "path": "/settings/brands/brd_verifystudio",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands/brd_verifystudio$",
       "steps": [],
       "proof": [
         "button[aria-label=\"Checkout connection\"][disabled][data-disabled-reason^=\"View only.\"]",
@@ -5297,7 +5297,7 @@
       "title": "Open a connection drawer",
       "path": "/settings/connections",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "url": "^/settings/connections/con_verifypolar$",
       "steps": [
         {
           "click": "tr:has-text(\"No webhook secret\") >> role=button[name=/^Polar · Test(?: |$)/]"
@@ -5320,9 +5320,9 @@
     {
       "id": "connection-test",
       "title": "Run a connection test and see the refusal for synthetic credentials",
-      "path": "/settings/connections?id=con_verifypaddle",
+      "path": "/settings/connections/con_verifypaddle",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifypaddle$",
+      "url": "^/settings/connections/con_verifypaddle$",
       "steps": [
         {
           "click": "role=button[name=\"Test connection\"s]"
@@ -5344,9 +5344,9 @@
     {
       "id": "connection-test-support",
       "title": "Support sees the disabled connection test",
-      "path": "/settings/connections?id=con_verifypolar",
+      "path": "/settings/connections/con_verifypolar",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifypolar$",
+      "url": "^/settings/connections/con_verifypolar$",
       "steps": [],
       "proof": "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Test connection\")",
       "code": [
@@ -5363,9 +5363,9 @@
     {
       "id": "brand-logo-owner",
       "title": "Upload and remove a brand logo from its light and dark previews",
-      "path": "/settings/brands?id=brd_verifyworkshop",
+      "path": "/settings/brands/brd_verifyworkshop",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "url": "^/settings/brands/brd_verifyworkshop$",
       "steps": [
         {
           "files": "role=dialog >> input[type=\"file\"]",
@@ -5414,9 +5414,9 @@
     {
       "id": "brand-logo-support",
       "title": "Support sees the logo previews and disabled write actions",
-      "path": "/settings/brands?id=brd_verifystudio",
+      "path": "/settings/brands/brd_verifystudio",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands/brd_verifystudio$",
       "steps": [],
       "proof": [
         "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Replace\")",
@@ -5454,9 +5454,9 @@
     {
       "id": "brand-edit",
       "title": "Edit a brand field from its row and see the saved value",
-      "path": "/settings/brands?id=brd_verifyworkshop",
+      "path": "/settings/brands/brd_verifyworkshop",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "url": "^/settings/brands/brd_verifyworkshop$",
       "steps": [
         {
           "click": "role=dialog >> div:has(> dt:text-is(\"Sender name\")) >> role=button[name=\"Edit\"s]"
@@ -5523,9 +5523,9 @@
     {
       "id": "brand-edit-support",
       "title": "Support sees the brand Edit actions disabled",
-      "path": "/settings/brands?id=brd_verifyworkshop",
+      "path": "/settings/brands/brd_verifyworkshop",
       "route": "/settings/brands",
-      "url": "^/settings/brands\\?id=brd_verifyworkshop$",
+      "url": "^/settings/brands/brd_verifyworkshop$",
       "steps": [],
       "proof": [
         "role=dialog >> button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Edit\") >> nth=0",
@@ -5596,9 +5596,9 @@
     {
       "id": "connection-delete-in-use",
       "title": "A refused delete explains it and offers Set closed",
-      "path": "/settings/connections?id=con_verifypaddle",
+      "path": "/settings/connections/con_verifypaddle",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifypaddle$",
+      "url": "^/settings/connections/con_verifypaddle$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
@@ -5633,9 +5633,9 @@
     {
       "id": "connection-delete-checkout",
       "title": "A refused delete of a brand's checkout connection points to the brand",
-      "path": "/settings/connections?id=con_verifypolar",
+      "path": "/settings/connections/con_verifypolar",
       "route": "/settings/connections",
-      "url": "^/settings/brands\\?id=brd_verifystudio$",
+      "url": "^/settings/brands/brd_verifystudio$",
       "steps": [
         {
           "click": "role=dialog >> role=button[name=\"Connection actions\"s]"
@@ -5670,9 +5670,9 @@
     {
       "id": "connection-replace-key",
       "title": "Replace a Lemon Squeezy API key without showing it",
-      "path": "/settings/connections?id=con_verifylemon",
+      "path": "/settings/connections/con_verifylemon",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "url": "^/settings/connections/con_verifylemon$",
       "steps": [
         {
           "click": "role=dialog >> div:has(> dt:text-is(\"API key\")) >> role=button[name=\"Replace\"s]"
@@ -5702,9 +5702,9 @@
     {
       "id": "connection-state",
       "title": "Set a closing date on a legacy connection",
-      "path": "/settings/connections?id=con_verifylemon",
+      "path": "/settings/connections/con_verifylemon",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "url": "^/settings/connections/con_verifylemon$",
       "steps": [
         {
           "click": "role=dialog >> div:has(> dt:text-is(\"State\")) >> role=button[name=\"Change\"s]"
@@ -5737,9 +5737,9 @@
     {
       "id": "connections-support",
       "title": "Support sees connection writes disabled",
-      "path": "/settings/connections?id=con_verifylemon",
+      "path": "/settings/connections/con_verifylemon",
       "route": "/settings/connections",
-      "url": "^/settings/connections\\?id=con_verifylemon$",
+      "url": "^/settings/connections/con_verifylemon$",
       "steps": [],
       "proof": [
         "button[disabled][data-disabled-reason^=\"View only.\"]:has-text(\"Add connection\")",
@@ -5779,7 +5779,7 @@
       "title": "Open the seeded API key drawer",
       "path": "/settings/api-keys",
       "route": "/settings/api-keys",
-      "url": "^/settings/api-keys\\?id=apk_verifyread$",
+      "url": "^/settings/api-keys/apk_verifyread$",
       "steps": [
         {
           "click": "role=button[name=\"Fixture read key\"s]"
@@ -5864,9 +5864,9 @@
     {
       "id": "api-key-revoke",
       "title": "Confirm revoke and see the persisted revocation",
-      "path": "/settings/api-keys?id=apk_verifyread",
+      "path": "/settings/api-keys/apk_verifyread",
       "route": "/settings/api-keys",
-      "url": "^/settings/api-keys\\?id=apk_verifyread$",
+      "url": "^/settings/api-keys/apk_verifyread$",
       "steps": [
         {
           "click": "role=button[name=\"Revoke key\"s]"
@@ -5898,7 +5898,7 @@
     {
       "id": "api-keys-revoked",
       "title": "A revoked key leaves the active list and shows under the revoked toggle",
-      "path": "/settings/api-keys?id=apk_verifyread",
+      "path": "/settings/api-keys/apk_verifyread",
       "route": "/settings/api-keys",
       "url": "^/settings/api-keys$",
       "steps": [
@@ -5953,7 +5953,7 @@
       "title": "A customer drawer survives reload",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers/cus_verify01$",
       "steps": [
         {
           "click": "tr:has-text(\"buyer@example.test\") >> role=button[name=/^Buyer 01(?: |$)/]"
@@ -6114,7 +6114,7 @@
       "title": "Open the license for a whole-key search",
       "path": "/customers",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses/lic_verify01$",
       "steps": [
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
@@ -6138,7 +6138,7 @@
       "title": "Open the license for an imported key containing @",
       "path": "/customers",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify02$",
+      "url": "^/licenses/lic_verify02$",
       "steps": [
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
@@ -6196,7 +6196,7 @@
       "title": "Open a license from a matching key fragment",
       "path": "/customers",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses/lic_verify01$",
       "steps": [
         {
           "fill": "role=searchbox[name=\"Search by email, name or key\"s]",
@@ -6241,7 +6241,7 @@
       "title": "Open a license from an old key bookmark",
       "path": "/#/customers?q=VERIFY-DEMO-01",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses/lic_verify01$",
       "steps": [],
       "proof": "role=dialog[name=/^Publisher Bundle/] >> text=\"VERIFY-DEMO-01\"",
       "code": [
@@ -6257,9 +6257,9 @@
     {
       "id": "customer-drawer-profile",
       "title": "See customer profile",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers/cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers/cus_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=\"Buyer 01\"s] >> summary:has-text(\"Details\")"
@@ -6280,9 +6280,9 @@
     {
       "id": "customer-drawer-licenses",
       "title": "Open both licenses from the customer profile",
-      "path": "/customers?id=cus_verify01&tab=licenses",
+      "path": "/customers/cus_verify01?tab=licenses",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=licenses&license=lic_verify02$",
+      "url": "^/customers/cus_verify01\\?tab=licenses&license=lic_verify02$",
       "steps": [
         {
           "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"lic_verify01\"]"
@@ -6324,9 +6324,9 @@
     {
       "id": "customer-drawer-payments",
       "title": "Open a customer payment, reload it and see its refunds",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers/cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&payment=pay_verifyannual$",
+      "url": "^/customers/cus_verify01\\?payment=pay_verifyannual$",
       "steps": [
         {
           "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifyannual\"]"
@@ -6366,9 +6366,9 @@
     {
       "id": "customer-drawer-emails",
       "title": "See customer emails",
-      "path": "/customers?id=cus_verify01&tab=emails",
+      "path": "/customers/cus_verify01?tab=emails",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&tab=emails$",
+      "url": "^/customers/cus_verify01\\?tab=emails$",
       "steps": [],
       "proof": [
         "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
@@ -6384,9 +6384,9 @@
     {
       "id": "customer-no-licenses",
       "title": "See a customer without licenses",
-      "path": "/customers?id=cus_verify04",
+      "path": "/customers/cus_verify04",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify04$",
+      "url": "^/customers/cus_verify04$",
       "steps": [],
       "proof": [
         "role=dialog[name=\"Buyer 04\"s] >> text=\"No licenses\"",
@@ -6406,9 +6406,9 @@
     {
       "id": "customer-long-email",
       "title": "Show the full 254-character email in the header",
-      "path": "/customers?id=cus_verify02&tab=profile",
+      "path": "/customers/cus_verify02?tab=profile",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify02&tab=profile$",
+      "url": "^/customers/cus_verify02\\?tab=profile$",
       "steps": [],
       "proof": "role=dialog[name=/^Buyer 02\\.?$/] >> text=/^a{64}@b{63}\\.c{63}\\.d{56}\\.test$/",
       "code": [
@@ -6422,9 +6422,9 @@
     {
       "id": "add-period",
       "title": "Open Add period",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
@@ -6449,9 +6449,9 @@
     {
       "id": "set-site-limit",
       "title": "Open Set site limit",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
@@ -6476,9 +6476,9 @@
     {
       "id": "set-renewal-price",
       "title": "Open Set locked renewal price",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
@@ -6506,9 +6506,9 @@
     {
       "id": "disable-license",
       "title": "Open Disable license",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Publisher Bundle/] >> role=button[name=\"License actions\"s]"
@@ -6533,9 +6533,9 @@
     {
       "id": "deactivate-site",
       "title": "Open the site deactivation confirmation",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "minWidth": 641,
@@ -6563,9 +6563,9 @@
     {
       "id": "send-sign-in-link",
       "title": "Open the sign-in link form",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers/cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers/cus_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Customer actions\"s]"
@@ -6590,9 +6590,9 @@
     {
       "id": "customer-support-license-actions",
       "title": "Support can see disabled license actions",
-      "path": "/customers?id=cus_verify01&license=lic_verify01",
+      "path": "/customers/cus_verify01?license=lic_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01&license=lic_verify01$",
+      "url": "^/customers/cus_verify01\\?license=lic_verify01$",
       "steps": [
         {
           "wait": "li:has-text(\"site-01.example.test\") >> button:disabled"
@@ -6624,9 +6624,9 @@
     {
       "id": "customer-support-send-sign-in-link",
       "title": "Support can see the disabled sign-in link action",
-      "path": "/customers?id=cus_verify01",
+      "path": "/customers/cus_verify01",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify01$",
+      "url": "^/customers/cus_verify01$",
       "steps": [
         {
           "click": "role=dialog[name=/^Buyer 01\\.?$/] >> role=button[name=\"Customer actions\"s]"
@@ -6651,9 +6651,9 @@
     {
       "id": "customer-support-enable-license",
       "title": "Support can see the disabled Enable action",
-      "path": "/customers?id=cus_verify07&tab=licenses&license=lic_verify05",
+      "path": "/customers/cus_verify07?tab=licenses&license=lic_verify05",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verify07&tab=licenses&license=lic_verify05$",
+      "url": "^/customers/cus_verify07\\?tab=licenses&license=lic_verify05$",
       "steps": [
         {
           "click": "role=button[name=\"License actions\"s]"
@@ -6697,7 +6697,7 @@
       "title": "Open a customer found by a name fragment in the palette",
       "path": "/products",
       "route": "/customers",
-      "url": "^/customers\\?id=cus_verifymaria$",
+      "url": "^/customers/cus_verifymaria$",
       "steps": [
         {
           "wait": "role=heading[name=/^Products\\.?$/]"
@@ -6730,7 +6730,7 @@
       "title": "Open a license found by a key fragment in the palette",
       "path": "/products",
       "route": "/licenses",
-      "url": "^/licenses\\?id=lic_verify01$",
+      "url": "^/licenses/lic_verify01$",
       "steps": [
         {
           "wait": "role=heading[name=/^Products\\.?$/]"
@@ -6765,7 +6765,7 @@
     {
       "id": "drawer-escape",
       "title": "Escape closes the drawer",
-      "path": "/customers?id=cus_verify01&tab=licenses&q=buyer",
+      "path": "/customers/cus_verify01?tab=licenses&q=buyer",
       "route": "/customers",
       "url": "^/customers\\?q=buyer$",
       "steps": [
@@ -6878,7 +6878,7 @@
       "title": "Search inside mobile navigation and dismiss the query with Escape",
       "path": "/overview",
       "route": "/overview",
-      "url": "^/products\\?id=prd_verifybundle$",
+      "url": "^/products/prd_verifybundle$",
       "maxWidth": 759,
       "steps": [
         { "click": "role=button[name=\"Menu\"s]" },
@@ -6893,6 +6893,84 @@
       ],
       "proof": "role=dialog[name=/^Publisher Bundle/]",
       "code": ["apps/web/src/dashboard/shell/**"]
+    },
+    {
+      "id": "detail-legacy-query",
+      "title": "Open a drawer from an old ?id= bookmark",
+      "path": "/customers?tab=emails&id=cus_verify01",
+      "route": "/customers",
+      "url": "^/customers/cus_verify01\\?tab=emails$",
+      "steps": [],
+      "proof": "role=dialog[name=\"Buyer 01\"s] >> text=\"Emails\"",
+      "code": ["apps/web/src/dashboard/router.tsx", "apps/web/src/dashboard/detail-url.ts"],
+      "seller": "full"
+    },
+    {
+      "id": "detail-legacy-hash",
+      "title": "Open a drawer from an old hash bookmark",
+      "path": "/#/customers/cus_verify01",
+      "route": "/customers",
+      "url": "^/customers/cus_verify01$",
+      "steps": [],
+      "proof": "role=dialog[name=\"Buyer 01\"s]",
+      "code": ["apps/web/src/dashboard/router.tsx", "apps/web/src/dashboard/detail-url.ts"],
+      "seller": "full"
+    },
+    {
+      "id": "detail-malformed-id",
+      "title": "Show not found for a malformed record id",
+      "path": "/licenses/bad%20id",
+      "route": "*",
+      "url": "^/licenses/bad%20id$",
+      "steps": [],
+      "proof": "role=heading[name=/^Page not found\\.?$/]",
+      "code": ["apps/web/src/dashboard/router.tsx"]
+    },
+    {
+      "id": "detail-extra-segment",
+      "title": "Show not found below a record path",
+      "path": "/licenses/lic_verify01/extra",
+      "route": "*",
+      "url": "^/licenses/lic_verify01/extra$",
+      "steps": [],
+      "proof": "role=heading[name=/^Page not found\\.?$/]",
+      "code": ["apps/web/src/dashboard/router.tsx"]
+    },
+    {
+      "id": "detail-malformed-id-signed-out",
+      "title": "Show not found, not sign-in, for a malformed record id",
+      "path": "/licenses/bad%20id",
+      "route": "*",
+      "url": "^/licenses/bad%20id$",
+      "steps": [],
+      "proof": "role=heading[name=/^Page not found\\.?$/]",
+      "code": ["apps/web/src/dashboard/router.tsx"],
+      "session": false
+    },
+    {
+      "id": "detail-nav-current",
+      "title": "Keep the section current in the sidebar while a record is open",
+      "path": "/customers/cus_verify01",
+      "route": "/customers",
+      "url": "^/customers/cus_verify01$",
+      "steps": [],
+      "proof": [
+        "role=dialog[name=\"Buyer 01\"s]",
+        "nav[aria-label=\"Main\"] a[href=\"/customers\"][aria-current=\"page\"]"
+      ],
+      "code": ["apps/web/src/dashboard/shell/**"],
+      "seller": "full"
+    },
+    {
+      "id": "detail-signed-out",
+      "title": "Ask a signed-out visitor at a record path to sign in",
+      "path": "/licenses/lic_verify01",
+      "route": "/licenses",
+      "url": "^/licenses/lic_verify01$",
+      "steps": [],
+      "proof": "role=textbox[name=\"Email\"s]",
+      "code": ["apps/web/src/dashboard/router.tsx", "apps/web/src/dashboard/auth/**"],
+      "session": false
     },
     {
       "id": "not-found",

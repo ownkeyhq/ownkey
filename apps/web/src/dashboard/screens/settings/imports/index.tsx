@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatDate } from "../../../../shared/format.ts";
 import {
@@ -23,7 +23,7 @@ import { LemonSqueezyImport } from "./lemonsqueezy.tsx";
 import { importProgress, useImportStatus } from "./progress.ts";
 
 export function Imports() {
-  const { id } = useSearch({ from: "/settings/imports" });
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate({ from: "/settings/imports" });
   const { selected: sidebarBrand } = useBrandSelection();
   const [adding, setAdding] = useState(false);
@@ -59,9 +59,10 @@ export function Imports() {
   );
 
   function open(next: string | undefined) {
-    void navigate({
-      search: (previous) => ({ ...previous, id: next, source: undefined, job: undefined }),
-    });
+    const search = { source: undefined, job: undefined };
+    void (next
+      ? navigate({ to: "/settings/imports/$id", params: { id: next }, search })
+      : navigate({ to: "/settings/imports", search }));
   }
 
   return (

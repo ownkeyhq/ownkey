@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
@@ -23,7 +23,8 @@ const statusOptions = [
 ];
 
 export function Licenses() {
-  const { id, product, status, sort } = useSearch({ from: "/licenses" });
+  const { id } = useParams({ strict: false });
+  const { product, status, sort } = useSearch({ from: "/licenses" });
   const { filter: brand, filterReady } = useBrandSelection();
   const navigate = useNavigate({ from: "/licenses" });
   const filters: DashboardInput<"licenses.listForDashboard"> = {
@@ -60,7 +61,7 @@ export function Licenses() {
         <Link
           from="/licenses"
           to="/licenses"
-          search={(previous) => ({ ...previous, status: value, id: undefined })}
+          search={(previous) => ({ ...previous, status: value })}
           aria-label={`${label} (${amount})`}
           className="rounded-sm hover:text-muted"
         >
@@ -93,7 +94,6 @@ export function Licenses() {
                 search: (previous) => ({
                   ...previous,
                   sort: value === "oldest" || value === "expires" ? value : undefined,
-                  id: undefined,
                 }),
               })
             }
@@ -107,7 +107,7 @@ export function Licenses() {
           onChange={(value) => {
             const next = parseLicenseState(value);
             void navigate({
-              search: (previous) => ({ ...previous, status: next, id: undefined }),
+              search: (previous) => ({ ...previous, status: next }),
             });
           }}
         />
@@ -127,7 +127,6 @@ export function Licenses() {
                 search: (previous) => ({
                   ...previous,
                   product: value === "all" ? undefined : value,
-                  id: undefined,
                 }),
               })
             }
@@ -157,7 +156,7 @@ export function Licenses() {
         <>
           <LicensesTable
             licenses={rows}
-            onOpen={(id) => void navigate({ search: (previous) => ({ ...previous, id }) })}
+            onOpen={(id) => void navigate({ to: "/licenses/$id", params: { id }, search: true })}
           />
           {list.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -181,7 +180,7 @@ export function Licenses() {
         <LicenseDrawer
           key={id}
           id={id}
-          onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
+          onClose={() => void navigate({ to: "/licenses", search: true })}
         />
       ) : null}
     </Page>

@@ -25,11 +25,16 @@ function FixLink({ product, fix }: { product: string; fix: ReadinessFix }) {
   const className =
     "shrink-0 text-fg underline decoration-border underline-offset-3 hover:decoration-current";
   return "brand" in fix ? (
-    <Link to="/settings/brands" search={{ id: fix.brand }} className={className}>
+    <Link to="/settings/brands/$id" params={{ id: fix.brand }} className={className}>
       {fix.label}
     </Link>
   ) : (
-    <Link to="/products" search={{ id: product, tab: fix.tab }} className={className}>
+    <Link
+      to="/products/$id"
+      params={{ id: product }}
+      search={{ tab: fix.tab }}
+      className={className}
+    >
       {fix.label}
     </Link>
   );
