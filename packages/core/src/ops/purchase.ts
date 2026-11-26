@@ -3,7 +3,7 @@ import { z } from "zod";
 import { buyerStorefront, publicBrand, purchaseAccountUrl } from "../account/brand";
 import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../account/downloads";
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
-import { checkouts, connections } from "../db/schema";
+import { checkouts } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -32,7 +32,7 @@ async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>
 export const purchaseRegistry = createRegistry([
   defineOp({
     name: "purchase.checkoutStatus",
-    summary: "Read the public payment status of a branded Polar checkout.",
+    summary: "Read the public payment status of a branded checkout.",
     scope: "public",
     input: z.object({
       brand: ref("brand"),
@@ -54,13 +54,11 @@ export const purchaseRegistry = createRegistry([
       const [checkout] = await ctx.db
         .select({ status: checkouts.status, expiresAt: checkouts.expiresAt, kind: checkouts.kind })
         .from(checkouts)
-        .innerJoin(connections, eq(checkouts.connectionId, connections.id))
         .where(
           and(
             eq(checkouts.id, id),
             eq(checkouts.brandId, brand.id),
             eq(checkouts.sellerId, brand.sellerId),
-            eq(connections.provider, "polar"),
           ),
         )
         .limit(1);

@@ -199,13 +199,14 @@ export function LicensePage({
   const statePrimary =
     state.status === null
       ? null
-      : license.renewable && state.renewPrimary
+      : state.canRenew && state.renewPrimary
         ? "renew"
         : paymentPrimary
           ? "manage"
           : null;
 
   function renewButton(primary: boolean) {
+    const resume = state.resumePage;
     return (
       <button
         type="button"
@@ -213,13 +214,18 @@ export function LicensePage({
         disabled={busy !== null}
         onClick={() =>
           void run("renew", async () => {
+            if (resume !== null) {
+              const { url } = await api.manage(access, license.id, page.returnUrl, resume);
+              openTab(url, "Open the payment method page", "renew");
+              return;
+            }
             const { url } = await api.renew(access, license.id);
             if (page.embedded) openTab(url, "Open the checkout", "renew");
             else if (alive.current) location.assign(url);
           })
         }
       >
-        {busy === "renew" ? "Opening…" : renewLabel}
+        {busy === "renew" ? "Opening…" : resume !== null ? `Renew in ${provider}` : renewLabel}
       </button>
     );
   }
@@ -540,10 +546,10 @@ export function LicensePage({
             )}
           </div>
         )}
-        {((license.renewable && statePrimary !== "renew") ||
+        {((state.canRenew && statePrimary !== "renew") ||
           (showManage && statePrimary !== "manage")) && (
           <div className="row">
-            {license.renewable && statePrimary !== "renew" && renewButton(state.renewPrimary)}
+            {state.canRenew && statePrimary !== "renew" && renewButton(state.renewPrimary)}
             {showManage && statePrimary !== "manage" && manageButton(Boolean(paymentPrimary))}
           </div>
         )}
