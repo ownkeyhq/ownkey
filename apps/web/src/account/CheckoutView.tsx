@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type CheckoutState } from "./api.ts";
 
-type State = CheckoutState | "checking" | "failed";
+type State = CheckoutState | "checking" | "failed" | "opening";
 
 const content: Record<State, [string, string]> = {
   checking: ["Checking your payment.", "One moment."],
@@ -9,22 +9,27 @@ const content: Record<State, [string, string]> = {
   paid: ["Payment confirmed.", "Check your email for the download."],
   unavailable: ["We can't see this payment yet.", "It may still go through."],
   failed: ["Payment status did not load.", "Try checking again, or open your account."],
+  opening: ["Your purchases are in your account.", "Open it to download and see your keys."],
 };
 
 export function CheckoutView({
   brand,
   reference,
+  openingAccount,
   conversionOrigin,
   accountUrl,
   supportUrl,
 }: {
   brand: string;
   reference: string | null;
+  openingAccount: boolean;
   conversionOrigin: string | null;
   accountUrl: string | null;
   supportUrl: string | null;
 }) {
-  const [state, setState] = useState<State>(reference === null ? "unavailable" : "checking");
+  const [state, setState] = useState<State>(
+    reference !== null ? "checking" : openingAccount ? "opening" : "unavailable",
+  );
 
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const [inFlight, setInFlight] = useState(reference !== null);
@@ -87,7 +92,7 @@ export function CheckoutView({
             All purchases
           </a>
         )}
-        {state !== "paid" && state !== "unavailable" && (
+        {state !== "paid" && state !== "unavailable" && state !== "opening" && (
           <button
             type="button"
             className="btn"
