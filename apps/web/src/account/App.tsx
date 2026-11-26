@@ -1,7 +1,8 @@
 import { takeAccountFragment } from "@ownkey/embed";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../shared/Avatar.tsx";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
@@ -465,9 +466,12 @@ function SignInForm({
               type="button"
               className="btn"
               aria-disabled={state === "resending"}
+              aria-busy={state === "resending" || undefined}
               onClick={() => send(true)}
             >
-              {state === "resending" ? "Sending…" : "Send again"}
+              <BusySwap busy={state === "resending"} label="Sending…">
+                Send again
+              </BusySwap>
             </button>
             <button
               type="button"
@@ -532,18 +536,23 @@ function SignInForm({
             disabled={sendingNow}
             aria-label={sendingNow ? "Sending…" : "Email me a sign-in link"}
           >
-            {sendingNow ? (
-              <LoaderCircle size={16} strokeWidth={1.75} className="spinner" aria-hidden="true" />
-            ) : (
+            <BusySwap busy={sendingNow} label={null}>
               <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-            )}
+            </BusySwap>
           </button>
         </div>
       ) : (
         <>
           {input}
-          <button type="submit" className="btn btn-primary btn-large" disabled={sendingNow}>
-            {sendingNow ? "Sending…" : "Email me a sign-in link"}
+          <button
+            type="submit"
+            className="btn btn-primary btn-large"
+            disabled={sendingNow}
+            aria-busy={sendingNow || undefined}
+          >
+            <BusySwap busy={sendingNow} label="Sending…">
+              Email me a sign-in link
+            </BusySwap>
           </button>
           <p className="small muted sign-in-hint">
             No password. The link works once, for 15 minutes.
@@ -830,9 +839,12 @@ function SignOutButton({ logout, onSignOut }: { logout: Logout; onSignOut: () =>
       type="button"
       className="btn btn-small btn-soft"
       disabled={logout === "pending"}
+      aria-busy={logout === "pending" || undefined}
       onClick={onSignOut}
     >
-      {logout === "pending" ? "Signing out…" : "Sign out"}
+      <BusySwap busy={logout === "pending"} label="Signing out…">
+        Sign out
+      </BusySwap>
     </button>
   );
 }

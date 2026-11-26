@@ -488,19 +488,6 @@ details[open] > summary > .disclosure-chevron {
 .purchase-item-title {
   overflow-wrap: anywhere;
 }
-.spinner {
-  animation: spin 800ms linear infinite;
-}
-@keyframes spin {
-  to {
-    rotate: 360deg;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
-}
 
 .account-skeleton {
   display: grid;

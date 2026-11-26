@@ -1,5 +1,6 @@
 import { ArrowUpRight, Ellipsis, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
 import { formatDate, formatMoney } from "../shared/format.ts";
@@ -214,6 +215,7 @@ export function LicensePage({
         type="button"
         className={`btn${primary ? " btn-primary" : ""}`}
         disabled={busy !== null}
+        aria-busy={busy === "renew" || undefined}
         onClick={() =>
           void run("renew", async () => {
             if (resume !== null) {
@@ -227,7 +229,9 @@ export function LicensePage({
           })
         }
       >
-        {busy === "renew" ? "Opening…" : resume !== null ? `Renew in ${provider}` : renewLabel}
+        <BusySwap busy={busy === "renew"} label="Opening…">
+          {resume !== null ? `Renew in ${provider}` : renewLabel}
+        </BusySwap>
       </button>
     );
   }
@@ -267,10 +271,10 @@ export function LicensePage({
           triggerClassName={className}
           disabled={busy !== null}
           trigger={
-            <>
+            <BusySwap busy={busy === "manage"} label="Opening…">
               <ProviderMark provider={subscription.provider} className="provider-mark" />
-              {busy === "manage" ? "Opening…" : manageLabel}
-            </>
+              {manageLabel}
+            </BusySwap>
           }
           items={pages.map((target) => ({
             label: labels[target],
@@ -284,15 +288,16 @@ export function LicensePage({
         type="button"
         className={className}
         disabled={busy !== null}
+        aria-busy={busy === "manage" || undefined}
         onClick={() => openManage(first)}
       >
-        <ProviderMark provider={subscription.provider} className="provider-mark" />
-        {busy === "manage"
-          ? "Opening…"
-          : state.updatePayment || first === "update_payment"
+        <BusySwap busy={busy === "manage"} label="Opening…">
+          <ProviderMark provider={subscription.provider} className="provider-mark" />
+          {state.updatePayment || first === "update_payment"
             ? "Update payment method"
             : manageLabel}
-        <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+          <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+        </BusySwap>
       </button>
     );
   }
@@ -372,9 +377,12 @@ export function LicensePage({
                         type="button"
                         className={`btn btn-large purchase-download${billingPrimary ? "" : " btn-primary"}`}
                         disabled={busy !== null}
+                        aria-busy={busy === "download" || undefined}
                         onClick={() => download("download")}
                       >
-                        {busy === "download" ? "Preparing…" : `Download ${release.version}`}
+                        <BusySwap busy={busy === "download"} label="Preparing…">
+                          {`Download ${release.version}`}
+                        </BusySwap>
                       </button>
                     )}
                     <div className="row download-extras">
@@ -476,9 +484,12 @@ export function LicensePage({
                         className="btn btn-small"
                         aria-label={`Download ${item.version}`}
                         disabled={busy !== null}
+                        aria-busy={busy === `version:${item.version}` || undefined}
                         onClick={() => download(`version:${item.version}`, undefined, item.version)}
                       >
-                        {busy === `version:${item.version}` ? "Preparing…" : "Download"}
+                        <BusySwap busy={busy === `version:${item.version}`} label="Preparing…">
+                          Download
+                        </BusySwap>
                       </button>
                     </div>
                     {actionFeedback(`version:${item.version}`)}
@@ -571,9 +582,11 @@ export function LicensePage({
             const receiptLabel = `Receipt for ${paymentKinds[payment.kind].toLowerCase()} on ${paid}`;
             const receiptContent = (
               <>
-                <ProviderMark className="provider-mark" provider={payment.provider} />
-                {busy === source ? "Opening…" : "Receipt"}
-                <ArrowUpRight size={14} aria-hidden="true" />
+                <BusySwap busy={busy === source} label="Opening…">
+                  <ProviderMark className="provider-mark" provider={payment.provider} />
+                  Receipt
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </BusySwap>
               </>
             );
             return (
