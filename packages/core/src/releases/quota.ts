@@ -1,4 +1,5 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
+import { type HostedTierId, hostedTierCase, hostedTierList, hostedTiers } from "../billing/tiers";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -11,7 +12,7 @@ export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 export function sellerTier(sellerId: string | SQLWrapper) {
   return sql`SELECT CASE
-      WHEN plan IN ('start', 'grow', 'pro', 'scale') THEN plan
+      WHEN plan IN (${hostedTierList}) THEN plan
       WHEN plan IS NULL AND trial_ends_at IS NULL THEN 'operator_managed'
       WHEN plan IS NULL AND trial_ends_at > ${storageClock} THEN 'trial'
       ELSE 'inactive'
@@ -30,10 +31,7 @@ function usageQuery(sellerId: string) {
       CASE tier
         WHEN 'operator_managed' THEN NULL
         WHEN 'trial' THEN ${5 * gb}
-        WHEN 'start' THEN ${25 * gb}
-        WHEN 'grow' THEN ${100 * gb}
-        WHEN 'pro' THEN ${250 * gb}
-        WHEN 'scale' THEN ${500 * gb}
+        ${hostedTierCase((id) => hostedTiers[id].storageGb * gb)}
         ELSE 0
       END AS storage_limit_bytes,
       (SELECT coalesce(sum(size), 0) FROM release_assets WHERE seller_id = ${sellerId}) AS committed_bytes,
@@ -43,7 +41,7 @@ function usageQuery(sellerId: string) {
 }
 
 interface Quota {
-  tier: "operator_managed" | "trial" | "start" | "grow" | "pro" | "scale" | "inactive";
+  tier: "operator_managed" | "trial" | HostedTierId | "inactive";
   file_limit_bytes: number | null;
   storage_limit_bytes: number | null;
   committed_bytes: number;

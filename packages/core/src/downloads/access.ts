@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { hostedTierCase, monthlyDownloadThreshold } from "../billing/tiers";
 import {
   activations,
   licenses,
@@ -38,8 +39,9 @@ function downloadQuery(db: Db, licenseId: string | null, assetIds: string[], sel
   return db
     .select({
       monthlyThreshold: sql<number>`CASE (${sellerTier(releaseAssets.sellerId)})
-        WHEN 'trial' THEN 10000 WHEN 'start' THEN 100000 WHEN 'grow' THEN 250000
-        WHEN 'pro' THEN 1000000 WHEN 'scale' THEN 4000000 ELSE 0 END`.as("monthly_threshold"),
+        WHEN 'trial' THEN 10000 ${hostedTierCase(monthlyDownloadThreshold)} ELSE 0 END`.as(
+        "monthly_threshold",
+      ),
       sellerId: releaseAssets.sellerId,
       assetId: releaseAssets.id,
       filename: releaseAssets.filename,

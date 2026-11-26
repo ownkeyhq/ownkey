@@ -647,10 +647,23 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 
 * Hosted Ownkey launches as a paid service with a 14-day trial that requires no card. There is no free hosted tier. Sellers can self-host Ownkey in their own Cloudflare account under AGPL-3.0 without paying Ownkey.
 * A daily Cron writes the count of valid licenses (`active`, with `paid_until` in the future or null) to `usage_daily`.
-* Tiers: Start up to 500, Grow up to 2,500, Pro up to 10,000, Scale up to 40,000 valid keys. Prices are tracked in Linear GEN-41.
-* The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier.
+* Tiers, by valid keys, in USD:
+
+  | Tier | Valid keys | Monthly | Yearly | Total storage |
+  | --- | ---: | ---: | ---: | ---: |
+  | Start | up to 500 | $9 | $90 | 25 GB |
+  | Indie | up to 1,000 | $15 | $150 | 50 GB |
+  | Grow | up to 2,500 | $25 | $250 | 100 GB |
+  | Studio | up to 5,000 | $39 | $390 | 150 GB |
+  | Pro | up to 10,000 | $59 | $590 | 250 GB |
+  | Business | up to 25,000 | $99 | $990 | 400 GB |
+  | Scale | up to 50,000 | $169 | $1,690 | 600 GB |
+  | Scale 100K | up to 100,000 | $279 | $2,790 | 1,000 GB |
+
+  Above 100,000 valid keys the tier is Custom, priced by agreement through support@ownkey.dev. The API reports it as `custom`.
+* The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier, if there is one.
 * Ownkey's own subscription is sold through Polar. The nK seller is internal and does not pay.
-* Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Start, Grow, Pro, and Scale allow 5 GB per file and 25, 100, 250, and 500 GB in total respectively. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
+* Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Every paid tier allows 5 GB per file and the total storage in the tier table. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
 * Committed bytes include every stored release asset, including yanked and beta assets. Reservations count until publication or cleanup. Plan grants add no bytes. Writes that would exceed either limit are refused before R2 receives the file. A downgrade preserves existing files and download eligibility.
 * A seller may permanently remove a release file after confirming that downloads for that file and version will end. A newer stable release must provide an equivalent file for every affected plan and target. Downloads for other files and release metadata stay available under the usual rules. The stored bytes count against quota until removal from R2 succeeds. A failed removal can be retried. Yank continues to retain files.
 * `releases.storageUsage` (`GET /v1/storage/usage`) gives the authenticated seller their plan limits, committed and reserved bytes, available capacity, and committed and reserved bytes per product.

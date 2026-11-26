@@ -105,9 +105,13 @@ beta and yanked files for as long as they are stored. Bundle access shares the s
 | --- | ---: | ---: |
 | Trial | 1 GB | 5 GB |
 | Start | 5 GB | 25 GB |
+| Indie | 5 GB | 50 GB |
 | Grow | 5 GB | 100 GB |
+| Studio | 5 GB | 150 GB |
 | Pro | 5 GB | 250 GB |
-| Scale | 5 GB | 500 GB |
+| Business | 5 GB | 400 GB |
+| Scale | 5 GB | 600 GB |
+| Scale 100K | 5 GB | 1,000 GB |
 
 Limits use decimal units. If an upload exceeds either limit, Ownkey refuses it before
 issuing a transfer grant. A downgrade can leave the account above its new limit. Existing

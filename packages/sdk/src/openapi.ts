@@ -3831,7 +3831,7 @@ export interface operations {
                         committed_bytes: number;
                         reserved_bytes: number;
                         /** @enum {string} */
-                        tier: "operator_managed" | "trial" | "start" | "grow" | "pro" | "scale" | "inactive";
+                        tier: "operator_managed" | "trial" | "start" | "indie" | "grow" | "studio" | "pro" | "business" | "scale" | "scale_100k" | "inactive";
                         file_limit_bytes: number | null;
                         storage_limit_bytes: number | null;
                         available_bytes: number | null;
@@ -7473,7 +7473,7 @@ export interface operations {
                             at_period_start: number | null;
                             seller_count: number;
                             /** @enum {string} */
-                            tier: "start" | "grow" | "pro" | "scale" | "above_scale";
+                            tier: "start" | "indie" | "grow" | "studio" | "pro" | "business" | "scale" | "scale_100k" | "custom";
                         };
                         production_sites: number;
                         top_products: {

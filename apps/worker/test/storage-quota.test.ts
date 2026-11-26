@@ -80,9 +80,13 @@ it("shares the budget across simultaneous uploads and reports pre-migration yank
 
 it.each([
   ["start", 25_000_000_000],
+  ["indie", 50_000_000_000],
   ["grow", 100_000_000_000],
+  ["studio", 150_000_000_000],
   ["pro", 250_000_000_000],
-  ["scale", 500_000_000_000],
+  ["business", 400_000_000_000],
+  ["scale", 600_000_000_000],
+  ["scale_100k", 1_000_000_000_000],
 ])("reports the %s storage tier from the seller record", async (plan, limit) => {
   const seller = await seedSeller();
   await env.DB.prepare("UPDATE sellers SET plan = ?, trial_ends_at = ? WHERE id = ?")

@@ -12,9 +12,13 @@ const tierLabels: Record<StorageUsage["tier"], string> = {
   operator_managed: "Operator managed",
   trial: "Trial",
   start: "Start",
+  indie: "Indie",
   grow: "Grow",
+  studio: "Studio",
   pro: "Pro",
+  business: "Business",
   scale: "Scale",
+  scale_100k: "Scale 100K",
   inactive: "Inactive",
 };
 

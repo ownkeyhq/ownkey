@@ -1,5 +1,6 @@
 import { and, asc, count, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { hostedTierIds, licenseTier } from "../billing/tiers";
 import {
   activations,
   brands,
@@ -24,7 +25,7 @@ const summaryInput = z.object({
   ...brandFilter,
   provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
 });
-const tier = z.enum(["start", "grow", "pro", "scale", "above_scale"]);
+const tier = z.enum([...hostedTierIds, "custom"]);
 
 const summaryOutput = z.object({
   period: summaryInput.shape.period.unwrap(),
@@ -90,14 +91,6 @@ const historyOutput = z.object({
 
 function shiftDays(time: string, days: number): string {
   return new Date(Date.parse(time) + days * dayMs).toISOString();
-}
-
-function licenseTier(count: number): z.output<typeof tier> {
-  if (count <= 500) return "start";
-  if (count <= 2500) return "grow";
-  if (count <= 10_000) return "pro";
-  if (count <= 40_000) return "scale";
-  return "above_scale";
 }
 
 const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;

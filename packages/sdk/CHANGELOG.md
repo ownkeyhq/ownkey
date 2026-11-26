@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Breaking: `overview.summary` reports `valid_licenses.tier` on the eight-tier hosted ladder, `start`, `indie`, `grow`, `studio`, `pro`, `business`, `scale` and `scale_100k`. Above 100,000 valid licenses it reports `custom`, which replaces `above_scale`.
+- `releases.storageUsage` reports the new `indie`, `studio`, `business` and `scale_100k` tiers in `tier`.
+- Upload or remove a product logo with `products.uploadLogo` and `products.removeLogo`. Products and `account.get` licenses return it in `logo_url`.
+- Read what a connection supports in `capabilities`: new payments, renewals, and whether prices map by product or by price.
+- List differences from a Lemon Squeezy reconciliation with `lemonReconciliation.list`.
+- Count the records to check before switching from Lemon Squeezy with `imports.lemonsqueezy.readiness`, and link Ownkey customers to a Polar organization with `imports.polar.linkCustomers`.
+- Apply a Polar discount with `discount_id` and pass up to 5 attribution values in `metadata` to `checkouts.createForPlan`.
+- `account.get` lists a subscription's `manage_pages` and its `renew_page`, and `account.manageSubscription` opens one of them with `page`.
+
 ## 0.2.0
 
 - Install the Ownkey SDK from npm as `@ownkeyhq/sdk`.
