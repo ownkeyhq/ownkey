@@ -2620,7 +2620,7 @@ it.each([
   });
 });
 
-it("cancels the license's other subscription even while Paddle has not listed the next payment", async () => {
+it("rule-10: cancels the license's other subscription even while Paddle has not listed the next payment", async () => {
   const world = await classicRenewalWorld();
   const calls = fakeVendor(null);
   expect((await world.renew()).status).toBe(200);
