@@ -536,6 +536,21 @@
       ]
     },
     {
+      "id": "imports-lemon-reconciliation",
+      "title": "Open the daily reconciliation report",
+      "path": "/settings/imports?id=con_verifylemon",
+      "route": "/settings/imports",
+      "proof": [
+        "role=dialog >> role=heading[name=\"Daily reconciliation\"s]",
+        "role=dialog >> text=\"No daily reconciliation has completed yet.\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/imports/lemon-reconciliation.tsx",
+        "packages/core/src/ops/lemon-reconciliation.ts",
+        "packages/core/src/providers/lemonsqueezy/reconcile.ts"
+      ]
+    },
+    {
       "id": "imports-lemon-support",
       "title": "Support can read progress with import controls disabled",
       "path": "/settings/imports?id=con_verifylemon",

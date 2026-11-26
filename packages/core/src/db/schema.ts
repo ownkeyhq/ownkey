@@ -766,3 +766,51 @@ export const externalRefs = sqliteTable(
     ),
   ],
 );
+
+const lemonReconciliationResources = [
+  "license-keys",
+  "subscriptions",
+  "license-key-instances",
+] as const;
+
+export const lemonReconciliationRuns = sqliteTable(
+  "lemon_reconciliation_runs",
+  {
+    ...owned("lrr"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    startedOn: text("started_on").notNull(),
+    attemptedOn: text("attempted_on").notNull(),
+    completedOn: text("completed_on"),
+    resource: text("resource", { enum: lemonReconciliationResources }).notNull(),
+    next: text("next").notNull(),
+    cleanDays: integer("clean_days").notNull().default(0),
+  },
+  (t) => [uniqueIndex("lemon_reconciliation_runs_scan").on(t.connectionId, t.startedOn)],
+);
+
+export const lemonReconciliationMismatches = sqliteTable(
+  "lemon_reconciliation_mismatches",
+  {
+    ...owned("lrm"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    startedOn: text("started_on").notNull(),
+    resource: text("resource", { enum: lemonReconciliationResources }).notNull(),
+    externalId: text("external_id").notNull(),
+    field: text("field").notNull(),
+    ownkey: text("ownkey"),
+    lemonSqueezy: text("lemon_squeezy"),
+  },
+  (t) => [
+    uniqueIndex("lemon_reconciliation_mismatches_record").on(
+      t.connectionId,
+      t.startedOn,
+      t.resource,
+      t.externalId,
+      t.field,
+    ),
+  ],
+);

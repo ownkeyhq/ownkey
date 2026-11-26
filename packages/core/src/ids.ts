@@ -33,6 +33,8 @@ const idPrefixes = [
   "sip",
   "imp",
   "xrf",
+  "lrr",
+  "lrm",
 ] as const;
 
 export type IdPrefix = (typeof idPrefixes)[number];

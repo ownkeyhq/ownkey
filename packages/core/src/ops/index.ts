@@ -8,6 +8,7 @@ import { customerOps, dashboardCustomerOps } from "./customers";
 import { eddLegacyOp } from "./edd-legacy";
 import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
+import { lemonReconciliationOp } from "./lemon-reconciliation";
 import { dashboardLicenseOps, licenseOps } from "./licenses";
 import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
@@ -26,6 +27,7 @@ export const registry = createRegistry([
   ...productOps,
   ...planOps,
   ...connectionOps,
+  lemonReconciliationOp,
   ...paddleClassicOps,
   ...releaseOps,
   ...importOps,

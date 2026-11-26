@@ -1,0 +1,188 @@
+import { createScheduledController, env } from "cloudflare:test";
+import { afterEach, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { api, seedSeller } from "./helpers";
+import { licenseKey, seedLicense, seedWorld, subscription } from "./lemonsqueezy";
+
+const expiry = "2027-02-01T00:00:00.000Z";
+const changed = "2027-01-01T00:00:00.000Z";
+const today = new Date().toISOString().slice(0, 10);
+const previous = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+
+function tick(date: string) {
+  return worker.scheduled(
+    createScheduledController({
+      cron: "0 3 * * *",
+      scheduledTime: Date.parse(`${date}T03:00:00Z`),
+    }),
+    env,
+  );
+}
+
+async function fixture() {
+  const world = await seedWorld();
+  const license = await seedLicense(world, { paidUntil: expiry });
+  await env.DB.prepare(
+    "UPDATE licenses SET source = 'lemonsqueezy', external_license_id = '123', external_limit = 1 WHERE id = ?",
+  )
+    .bind(license.id)
+    .run();
+  const path = `/v1/connections/${world.connection}/lemon-reconciliation`;
+  const key = {
+    type: "license-keys",
+    id: "123",
+    attributes: licenseKey({ key: license.key, expiresAt: expiry }),
+  };
+  return { world, license, path, key };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it("counts consecutive clean days and records one difference for a changed expiry", async () => {
+  const { world, license, path, key } = await fixture();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+  const earlier = new Date(Date.parse(previous) - 86_400_000).toISOString().slice(0, 10);
+  await tick(earlier);
+  await tick(previous);
+  const clean = await api(world.seller.read, "GET", path);
+  expect(clean.body).toEqual({
+    completed_on: previous,
+    clean_days: 2,
+    in_progress: false,
+    mismatches: [],
+    next_offset: null,
+  });
+
+  await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+    .bind(changed, license.id)
+    .run();
+  await tick(today);
+  const report = await api(world.seller.read, "GET", path);
+  expect(report.body).toEqual({
+    completed_on: today,
+    clean_days: 0,
+    in_progress: false,
+    next_offset: null,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "paid_until",
+        ownkey: changed,
+        lemon_squeezy: expiry,
+      },
+    ],
+  });
+  const outsider = await seedSeller("other-reconciliation");
+  expect((await api(outsider.read, "GET", path)).status).toBe(404);
+});
+
+it("resumes at a rate-limited page and reports an activation created in Lemon Squeezy", async () => {
+  const { world, license, path, key } = await fixture();
+  const next = "https://api.lemonsqueezy.com/v1/license-keys?page%5Bnumber%5D=2";
+  const requests: string[] = [];
+  let limited = true;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    requests.push(url.href);
+    if (url.href === next && limited)
+      return new Response(null, { status: 429, headers: { "Retry-After": "0" } });
+    if (url.pathname === "/v1/license-keys" && url.href !== next)
+      return Response.json({ data: [key], links: { next } });
+    if (url.pathname === "/v1/license-key-instances")
+      return Response.json({
+        data: [
+          {
+            id: "345",
+            type: "license-key-instances",
+            attributes: { license_key_id: 123, identifier: "synthetic-instance" },
+          },
+        ],
+      });
+    return Response.json({ data: [] });
+  });
+  await tick(previous);
+  const count = requests.length;
+  await tick(previous);
+  expect(requests).toHaveLength(count);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: null,
+    clean_days: 0,
+    in_progress: true,
+  });
+
+  limited = false;
+  await tick(today);
+  expect(requests[count]).toBe(next);
+  expect((await api(world.seller.read, "GET", `${path}?offset=0`)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    in_progress: false,
+    mismatches: [
+      {
+        resource: "license-key-instances",
+        external_id: "345",
+        field: "active",
+        ownkey: false,
+        lemon_squeezy: true,
+      },
+    ],
+  });
+  expect(
+    await env.DB.prepare("SELECT count(*) as n FROM activations WHERE license_id = ?")
+      .bind(license.id)
+      .first("n"),
+  ).toBe(0);
+});
+
+it("compares the stored subscription period end when Lemon renews_at differs", async () => {
+  const { world, path } = await fixture();
+  await env.DB.prepare(`
+    INSERT INTO subscriptions (id, seller_id, connection_id, external_subscription_id,
+      status, cancel_at_period_end, current_period_end, amount, currency)
+    VALUES ('sub_lemonfixture', ?, ?, '900', 'canceled', 1, ?, 4900, 'USD')
+  `)
+    .bind(world.seller.sellerId, world.connection, expiry)
+    .run();
+  const source = subscription("900", { status: "cancelled", endsAt: expiry, renewsAt: changed });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/v1/prices/42")
+      return Response.json({ data: { attributes: { unit_price: 4900 } } });
+    if (path.startsWith("/v1/stores/"))
+      return Response.json({
+        data: { id: path.split("/").at(-1), attributes: { name: "Synthetic", currency: "USD" } },
+      });
+    return Response.json({
+      data:
+        path === "/v1/subscriptions"
+          ? [{ id: "900", type: "subscriptions", attributes: source }]
+          : [],
+    });
+  });
+  await tick(previous);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: previous,
+    clean_days: 1,
+    mismatches: [],
+  });
+  source.ends_at = changed;
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "subscriptions",
+        external_id: "900",
+        field: "current_period_end",
+        ownkey: expiry,
+        lemon_squeezy: changed,
+      },
+    ],
+  });
+});

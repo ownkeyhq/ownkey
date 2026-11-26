@@ -18,6 +18,7 @@ import {
   parsePolarWebhook,
   parseWebhook,
   pruneSignupLinks,
+  reconcileLemonSqueezy,
   requeueStaleEmails,
   sendDueLicenseNotices,
   statement,
@@ -359,6 +360,10 @@ export async function scheduled(
         ),
       ),
       recordDailyUsage(env.DB, controller.scheduledTime),
+      reconcileLemonSqueezy(
+        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+        controller.scheduledTime,
+      ),
     ]);
     for (const result of results) {
       if (result.status === "rejected") throw result.reason;
