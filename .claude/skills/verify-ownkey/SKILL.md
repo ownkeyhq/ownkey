@@ -22,7 +22,7 @@ For a new checkout, run `pnpm install`, then `start`, `seed`, `doctor`, and `che
 Run `stop` when the verification is finished. `check` and `shot` also start the Worker if needed
 and rebuild dashboard assets when reusing it, so the browser sees worktree edits. Pass
 `--width <px>`, `--theme light|dark`, or `--role owner|support` to either browser command.
-The default is 1280px, light, and owner. Run `shot --path '/customers?id=cus_verify01'` to open the seeded customer drawer.
+The default is 1280px, light, and owner. Run `shot --path '/customers?id=cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the seeded buyer.
 
 The CLI uses the installed Google Chrome binary at
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver
@@ -57,7 +57,7 @@ has its own ports and data. The background Worker log is in the verification tem
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
   Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
-  has an active Polar subscription that will charge. A renewable
+  has an active Polar subscription that will charge. The account buyer also has `VERIFY-ACCOUNT-EDD`, an EDD-bound monthly license that ends in 20 days with an active Paddle Classic subscription. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Overview has 40 payments over 90 days for six customers of the main brand. Polar purchases and
   renewals use USD, and EDD purchases and their Paddle Classic renewals use EUR. Workshop's only payment is the legacy Lemon Squeezy one with a partial refund.

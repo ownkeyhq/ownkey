@@ -318,6 +318,20 @@
       ]
     },
     {
+      "id": "buyer-account-edd-classic-renews",
+      "title": "Show an active Paddle Classic subscription on an EDD license as renewing",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccountedd",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountedd$",
+      "steps": [{ "wait": "text=/^Renews on /" }, { "hidden": "text=/Updates stop/" }],
+      "proof": "text=/^Renews on .+ for €15\\.$/",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/billing/checkouts.ts"
+      ]
+    },
+    {
       "id": "sign-in",
       "title": "Signed-out dashboard",
       "path": "/",
@@ -2025,7 +2039,7 @@
         }
       ],
       "proof": [
-        "tr:has-text(\"Layout Blocks · Blocks Monthly\") >> :text-is(\"Expiring\"):visible",
+        "tr:has-text(\"Layout Blocks · Blocks Monthly\"):has-text(\"Buyer 01\") >> :text-is(\"Expiring\"):visible",
         "role=button[name=\"Status: Expiring\"s]"
       ],
       "code": ["apps/web/src/dashboard/screens/licenses/**", "packages/core/src/ops/licenses.ts"],

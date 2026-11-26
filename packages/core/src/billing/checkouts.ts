@@ -105,18 +105,43 @@ export async function renewability(ctx: OpContext, licenseId: string): Promise<R
   return renewabilityFor(ctx, licenseId, license);
 }
 
+type RenewalLicense = {
+  disabledAt: string | null;
+  interval: (typeof plans.$inferSelect)["interval"];
+  eddBound: number;
+};
+
+export function licenseRenewability(
+  license: RenewalLicense,
+  subs: (RenewalSubscription & Pick<typeof subscriptions.$inferSelect, "providerUpdatedAt">)[],
+  now: Date,
+): Renewability {
+  if (license.disabledAt !== null) return { renewable: false, reason: "disabled" };
+  if (license.interval === null) return { renewable: false, reason: "lifetime" };
+  const eligibility = subscriptionRenewability(subs, now);
+  if (!eligibility.renewable) return eligibility;
+  if (
+    subs.some(
+      (sub) =>
+        sub.currentPeriodEnd !== null &&
+        Date.parse(sub.currentPeriodEnd) > now.getTime() &&
+        lemonCancellationHoldUntil(sub) > now.getTime(),
+    )
+  ) {
+    return { renewable: false, reason: "subscription_active" };
+  }
+  if (license.eddBound) return { renewable: false, reason: "edd_billing_unverified" };
+  return eligibility;
+}
+
 async function renewabilityFor(
   ctx: OpContext,
   licenseId: string,
-  license: {
-    disabledAt: string | null;
-    interval: (typeof plans.$inferSelect)["interval"];
-    eddBound: number;
-  },
+  license: RenewalLicense,
 ): Promise<Renewability> {
-  if (license.eddBound) return { renewable: false, reason: "edd_billing_unverified" };
-  if (license.disabledAt !== null) return { renewable: false, reason: "disabled" };
-  if (license.interval === null) return { renewable: false, reason: "lifetime" };
+  if (license.disabledAt !== null || license.interval === null) {
+    return licenseRenewability(license, [], ctx.now());
+  }
   const subs = await ctx.db
     .select({
       status: subscriptions.status,
@@ -132,20 +157,7 @@ async function renewabilityFor(
     .where(
       and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
     );
-  const now = ctx.now();
-  const eligibility = subscriptionRenewability(subs, now);
-  if (
-    eligibility.renewable &&
-    subs.some(
-      (sub) =>
-        sub.currentPeriodEnd !== null &&
-        Date.parse(sub.currentPeriodEnd) > now.getTime() &&
-        lemonCancellationHoldUntil(sub) > now.getTime(),
-    )
-  ) {
-    return { renewable: false, reason: "subscription_active" };
-  }
-  return eligibility;
+  return licenseRenewability(license, subs, ctx.now());
 }
 
 const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
