@@ -28,7 +28,7 @@ export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
 export { requestBrowserSignIn, runBrowserSession } from "./ops/browser-session";
-export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
+export { webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { dashboardRegistry, registry } from "./ops/index";
 export { buildOpenApi, inputSchema, nonPathInput, usesQuery } from "./ops/openapi";
