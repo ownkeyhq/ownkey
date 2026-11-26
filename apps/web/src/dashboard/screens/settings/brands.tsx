@@ -240,15 +240,11 @@ function CheckoutConnection({
   const savedConnection = connections.find((connection) => connection.id === saved);
   const checkoutOptions = connections
     .filter(
-      ({ brand_id, state, provider }) =>
-        brand_id === brand.id &&
-        state === "active" &&
-        provider !== "lemonsqueezy" &&
-        provider !== "paddle_classic" &&
-        provider !== "edd",
+      ({ brand_id, state, capabilities }) =>
+        brand_id === brand.id && state === "active" && capabilities.new_payments,
     )
-    .map(({ id, label, provider, has_webhook_secret }) => {
-      const disabled = provider === "polar" && !has_webhook_secret;
+    .map(({ id, label, has_webhook_secret }) => {
+      const disabled = !has_webhook_secret;
       return { value: id, label: disabled ? `${label} · No webhook secret` : label, disabled };
     });
   const choices = [{ value: none, label: "None" }, ...checkoutOptions];
@@ -337,7 +333,7 @@ function CheckoutConnection({
           )}
         </p>
       ) : null}
-      {savedConnection?.provider === "polar" && !savedConnection.has_webhook_secret ? (
+      {savedConnection?.capabilities.new_payments && !savedConnection.has_webhook_secret ? (
         <p className="ok-text-links mt-3 text-[13px] text-warn" role="alert">
           Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret
           is set.{" "}

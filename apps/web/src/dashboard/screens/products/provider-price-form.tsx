@@ -67,8 +67,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const choices = distinguishConnections(connections.data?.connections ?? []).filter(
-    ({ provider, state }) =>
-      (provider === "polar" || provider === "lemonsqueezy") && state !== "closed",
+    ({ capabilities, state }) => capabilities.price_mapping !== null && state !== "closed",
   );
   const selected =
     connection === undefined
@@ -100,11 +99,11 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
     if (billing.unit !== null && !validInteger(billing.count, 1, 36)) {
       next.interval_count = intervalError;
     }
-    if (selected.provider === "polar" && productId === null) {
+    if (selected.capabilities.price_mapping === "product" && productId === null) {
       next.external_product_id = "Enter the Polar product ID.";
     }
-    const polarPurchase = selected.provider === "polar" && kind === "new";
-    const conflictingPrice = polarPurchase
+    const productPurchase = selected.capabilities.price_mapping === "product" && kind === "new";
+    const conflictingPrice = productPurchase
       ? plan.provider_prices.find(
           (price) =>
             price.connection_id === selected.id &&
@@ -112,7 +111,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
             (priceId === null || price.external_price_id !== priceId),
         )
       : undefined;
-    const otherPlan = polarPurchase
+    const otherPlan = productPurchase
       ? plans.data?.plans.find(
           (other) =>
             other.id !== plan.id &&
@@ -133,7 +132,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         existingId === null
           ? `This plan already has a ${kindNames[kind]} price on this connection, and it can't be changed here yet.`
           : `This plan already has a ${kindNames[kind]} price on this connection. Enter its price ID, ${existingId}, to change it.`;
-    } else if (selected.provider === "lemonsqueezy" && priceId === null) {
+    } else if (selected.capabilities.price_mapping === "price" && priceId === null) {
       next.external_price_id = "Enter the Lemon Squeezy variant ID.";
     }
     setErrors(next);

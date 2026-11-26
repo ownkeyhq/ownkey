@@ -8,6 +8,7 @@ import {
   connectionTaxBehaviors,
 } from "../db/schema";
 import { newId } from "../ids";
+import { capabilitiesOf } from "../providers/adapter";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
 import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
@@ -43,6 +44,11 @@ const connectionOut = z.object({
   closes_at: z.string().nullable(),
   external_store_id: z.string().nullable(),
   has_webhook_secret: z.boolean(),
+  capabilities: z.object({
+    new_payments: z.boolean(),
+    renewals: z.boolean(),
+    price_mapping: z.enum(["product", "price"]).nullable(),
+  }),
   ...timestamps,
 });
 
@@ -56,6 +62,7 @@ function toConnection(row: ConnectionRow): z.input<typeof connectionOut> {
     closes_at: row.closesAt,
     external_store_id: row.externalStoreId,
     has_webhook_secret: row.webhookSecret !== null,
+    capabilities: capabilitiesOf(row),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };

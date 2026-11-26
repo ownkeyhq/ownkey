@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import type { Renewability } from "../billing/checkouts";
+import { afterOrder } from "../billing/follow-up";
 import { subscriptionLinkEligibility } from "../billing/subscription-link";
 import {
   connectionColumns,
@@ -37,7 +38,6 @@ import {
   subscriptionLinkRecords,
   subscriptionRecords,
 } from "../providers/polar/events";
-import { afterPolarOrder } from "../providers/polar/follow-up";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { paymentProductFilter, readPaymentProducts } from "./payment-products";
@@ -132,7 +132,7 @@ async function finishMatch(ctx: OpContext, row: typeof matchQueue.$inferSelect, 
     .orderBy(desc(payments.paidAt), desc(payments.id))
     .get();
   if (payment) {
-    await afterPolarOrder(ctx, payment.connection, {
+    await afterOrder(ctx, payment.connection, {
       orderId: payment.orderId,
       subscriptionId: row.externalSubscriptionId,
     });

@@ -5206,6 +5206,37 @@
                           "has_webhook_secret": {
                             "type": "boolean"
                           },
+                          "capabilities": {
+                            "type": "object",
+                            "properties": {
+                              "new_payments": {
+                                "type": "boolean"
+                              },
+                              "renewals": {
+                                "type": "boolean"
+                              },
+                              "price_mapping": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "product",
+                                      "price"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "new_payments",
+                              "renewals",
+                              "price_mapping"
+                            ],
+                            "additionalProperties": false
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -5222,6 +5253,7 @@
                           "closes_at",
                           "external_store_id",
                           "has_webhook_secret",
+                          "capabilities",
                           "created_at",
                           "updated_at"
                         ],
@@ -5383,6 +5415,37 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "new_payments": {
+                          "type": "boolean"
+                        },
+                        "renewals": {
+                          "type": "boolean"
+                        },
+                        "price_mapping": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "product",
+                                "price"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "new_payments",
+                        "renewals",
+                        "price_mapping"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -5399,6 +5462,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "capabilities",
                     "created_at",
                     "updated_at"
                   ],
@@ -5536,6 +5600,37 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "new_payments": {
+                          "type": "boolean"
+                        },
+                        "renewals": {
+                          "type": "boolean"
+                        },
+                        "price_mapping": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "product",
+                                "price"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "new_payments",
+                        "renewals",
+                        "price_mapping"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -5552,6 +5647,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "capabilities",
                     "created_at",
                     "updated_at"
                   ],
@@ -5820,6 +5916,37 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "new_payments": {
+                          "type": "boolean"
+                        },
+                        "renewals": {
+                          "type": "boolean"
+                        },
+                        "price_mapping": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "product",
+                                "price"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "new_payments",
+                        "renewals",
+                        "price_mapping"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -5836,6 +5963,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "capabilities",
                     "created_at",
                     "updated_at"
                   ],

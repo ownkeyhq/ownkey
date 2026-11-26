@@ -1,33 +1,27 @@
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { connections } from "../../db/schema";
+import { afterOrder } from "../../billing/follow-up";
+import { type connections, customerAccounts } from "../../db/schema";
+import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
+import { enqueueEmails } from "../../emails/service";
 import { log } from "../../log";
+import { polarFor } from "../../ops/connections";
 import { Refusal } from "../../ops/registry";
+import type { CheckoutRequest, ProviderAdapter } from "../adapter";
+import { PermanentError } from "../plan-changes";
 import { receiptUrl } from "../receipt-url";
 import type { Polar } from "./client";
-import { checkoutOffersMetadataKey, type PolarSubscription, polarSubscription } from "./events";
+import {
+  applyPolarEvent,
+  checkoutOffersMetadataKey,
+  type PolarSubscription,
+  parsePolarWebhook,
+  polarSubscription,
+  subscriptionRecords,
+} from "./events";
+import { verifyStandardWebhook } from "./webhook";
 
-export interface PolarCheckoutInput {
-  kind: "new" | "renewal";
-  offers: readonly { productId: string; amount: number; currency: string }[];
-  snapshot?: boolean;
-  discountId?: string | undefined;
-  metadata?: Readonly<Record<string, string>> | undefined;
-  customer?: { id: string; email: string; name: string | null } | undefined;
-  ownkeyCheckoutId: string;
-  successUrl: string | null;
-  returnUrl?: string | undefined;
-}
-
-export interface PolarCheckout {
-  id: string;
-  url: string;
-  expires_at: string;
-}
-
-export async function createPolarCheckout(
-  polar: Polar,
-  input: PolarCheckoutInput,
-): Promise<PolarCheckout> {
+async function createPolarCheckout(polar: Polar, input: CheckoutRequest) {
   const body = {
     products: input.offers.map((offer) => offer.productId),
     prices: Object.fromEntries(
@@ -60,20 +54,20 @@ export async function createPolarCheckout(
     ...(input.successUrl ? { success_url: input.successUrl } : {}),
     ...(input.returnUrl ? { return_url: input.returnUrl } : {}),
   };
-  const out = await polar.request<PolarCheckout>(
+  const out = await polar.request<{ id: string; url: string; expires_at: string }>(
     "POST",
     "/v1/checkouts/",
     body,
     undefined,
     input.kind === "new" ? "2026-04" : undefined,
   );
-  return { id: out.id, url: out.url, expires_at: out.expires_at };
+  return { id: out.id, url: out.url, expiresAt: out.expires_at };
 }
 
 // Polar keeps an ad-hoc checkout price on the subscription it creates and charges it again at
 // every renewal (proved in the sandbox, stage m4 log), so every checkout carries its amount as
 // an ad-hoc price and never depends on the product's catalog price, which the seller can change.
-export function ensurePrice(
+function ensurePrice(
   amount: number,
   currency: string,
   connection: Pick<typeof connections.$inferSelect, "id" | "taxBehavior">,
@@ -99,15 +93,15 @@ async function patchSubscription(
   return polarSubscription.parse(out);
 }
 
-export function setNextCharge(polar: Polar, id: string, at: string) {
+function setNextCharge(polar: Polar, id: string, at: string) {
   return patchSubscription(polar, id, { current_billing_period_end: at });
 }
 
-export function cancelAtPeriodEnd(polar: Polar, id: string) {
+function cancelAtPeriodEnd(polar: Polar, id: string) {
   return patchSubscription(polar, id, { cancel_at_period_end: true });
 }
 
-export async function customerPortalUrl(
+async function customerPortalUrl(
   polar: Polar,
   polarCustomerId: string,
   returnUrl: string | null,
@@ -133,7 +127,7 @@ async function readReceiptLink(response: Response) {
   throw new Refusal("provider_error", "Polar could not provide a receipt. Try again.", 502);
 }
 
-export async function orderReceipt(polar: Polar, orderId: string) {
+async function orderReceipt(polar: Polar, orderId: string) {
   const order = `/v1/orders/${encodeURIComponent(orderId)}`;
   const signal = AbortSignal.timeout(8000);
   const receipt = await polar.requestResponse(
@@ -158,3 +152,120 @@ export async function orderReceipt(polar: Polar, orderId: string) {
   }
   throw new Refusal("provider_error", "Polar could not provide a receipt. Try again.", 502);
 }
+
+const noSubscription = () => new Refusal("not_found", "No subscription to manage", 404);
+
+export const polarAdapter: ProviderAdapter = {
+  webhook: {
+    path: "polar",
+    accept: async ({ raw, header, secret, now }) => {
+      const headers = {
+        id: header("webhook-id") ?? "",
+        timestamp: header("webhook-timestamp") ?? "",
+        signature: header("webhook-signature") ?? "",
+      };
+      if (secret === null || !(await verifyStandardWebhook(secret, headers, raw, now))) {
+        return {
+          kind: "refuse",
+          status: 401,
+          code: "invalid_signature",
+          message: "The signature does not match",
+        };
+      }
+      const event = parsePolarWebhook(raw);
+      if (event === null) {
+        return {
+          kind: "refuse",
+          status: 400,
+          code: "invalid_body",
+          message: "Not a Polar webhook body",
+        };
+      }
+      return { kind: "record", eventId: headers.id, type: event.type, body: raw };
+    },
+    apply: async (ctx, connection, body, marks) => {
+      const event = parsePolarWebhook(body ?? "");
+      if (event === null) throw new PermanentError("the stored body is not a Polar webhook");
+      const applied = await applyPolarEvent(ctx, connection, event);
+      if (!applied.followUp) {
+        const completed = applied.failure
+          ? marks.failed(applied.failure)
+          : marks.processed(applied.processedWhen);
+        const results = await ctx.d1.batch<NoticeInsertRow>([...applied.statements, completed]);
+        await enqueueEmails(ctx, insertedNoticeIds(results));
+        if (
+          applied.processedWhen &&
+          !results.at(-1)?.meta.changes &&
+          (await marks.status()) !== "processed"
+        ) {
+          throw new Error("Polar migration match changed before linking");
+        }
+        return;
+      }
+      if (applied.statements.length > 0) await ctx.d1.batch(applied.statements);
+      await afterOrder(ctx, connection, applied.followUp);
+      await marks.processed().run();
+    },
+  },
+  checkout: {
+    kinds: ["new", "renewal"],
+    price: ensurePrice,
+    create: async (ctx, connection, request) =>
+      createPolarCheckout(await polarFor(ctx, connection), request),
+  },
+  cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
+    await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
+  },
+  moveNextCharge: async (ctx, connection, { externalSubscriptionId, at, licenseId }) => {
+    const moved = await setNextCharge(await polarFor(ctx, connection), externalSubscriptionId, at);
+    await ctx.d1.batch(
+      subscriptionRecords(
+        {
+          d1: ctx.d1,
+          sellerId: connection.sellerId,
+          connectionId: connection.id,
+          now: ctx.now().toISOString(),
+        },
+        moved,
+        sql`(SELECT id FROM licenses WHERE id = ${licenseId})`,
+      ),
+    );
+  },
+  manage: {
+    available: (sub) => sub.status !== "ended",
+    link: async (ctx, connection, { sub, customerId, returnUrl }) => {
+      const [account] = await ctx.db
+        .select({ external: customerAccounts.externalCustomerId })
+        .from(customerAccounts)
+        .where(
+          and(
+            eq(customerAccounts.connectionId, sub.connectionId),
+            eq(customerAccounts.customerId, customerId),
+          ),
+        )
+        .limit(1);
+      if (!account) throw noSubscription();
+      return customerPortalUrl(
+        await polarFor(ctx, connection),
+        account.external,
+        await returnUrl(),
+      );
+    },
+  },
+  receipt: {
+    available: () => true,
+    fetch: async (ctx, connection, payment) => {
+      const link = await orderReceipt(await polarFor(ctx, connection), payment.externalPaymentId);
+      if (link === null) {
+        throw new Refusal(
+          "receipt_pending",
+          "The receipt is being prepared. Try again in a minute.",
+          409,
+        );
+      }
+      return link;
+    },
+  },
+  priceKey: "product",
+  subscriptionRules: { cancelHoldMs: 0, pastDueEndsAtClose: false },
+};

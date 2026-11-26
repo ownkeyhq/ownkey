@@ -1,7 +1,7 @@
 import { and, eq, gte, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
 import {
+  cancellationHoldUntil,
   eligibleAtCutoff,
-  lemonCancellationHoldUntil,
   type RenewalSubscription,
   subscriptionRenewability,
 } from "../billing/checkouts";
@@ -160,7 +160,7 @@ async function renewablePeriods(
         interval: first.plan.interval,
         closing,
         cancellationHoldUntil: subs.reduce(
-          (until, sub) => Math.max(until, lemonCancellationHoldUntil(sub)),
+          (until, sub) => Math.max(until, cancellationHoldUntil(sub)),
           0,
         ),
         canceled: subs.some(

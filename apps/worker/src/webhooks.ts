@@ -1,17 +1,4 @@
-import {
-  authenticatePaddleClassic,
-  eventIdOf,
-  isUnrelatedPaddleClassicAlert,
-  log,
-  newId,
-  parsePaddleClassicAlert,
-  parsePolarWebhook,
-  parseWebhook,
-  savePaddleClassicOneOffReceipt,
-  verifySignature,
-  verifyStandardWebhook,
-  webhookSecretOf,
-} from "@ownkey/core";
+import { log, newId, type ProviderAdapter, webhookSecretOf } from "@ownkey/core";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -24,51 +11,9 @@ import type { Context } from "hono";
 import { type AppEnv, secretsOf } from "./context";
 
 const maxBodyBytes = 1_000_000;
-const lemonSqueezyAccountLinks = new Set([
-  "update_payment_method",
-  "customer_portal",
-  "update_customer_portal",
-  "customer_portal_update_subscription",
-]);
 
 function refuse(c: Context<AppEnv>, status: 400 | 401 | 404 | 413, code: string, message: string) {
   return c.json({ error: { code, message } }, status);
-}
-
-export async function lemonSqueezyWebhook(c: Context<AppEnv>) {
-  const connectionId = c.req.param("connection_id") ?? "";
-  if (!/^con_[0-9a-z]{1,40}$/.test(connectionId)) {
-    return refuse(c, 404, "not_found", "No such webhook endpoint");
-  }
-  if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) {
-    return refuse(c, 413, "too_large", "The body is over 1 MB");
-  }
-  const raw = await c.req.text();
-  if (raw.length > maxBodyBytes) return refuse(c, 413, "too_large", "The body is over 1 MB");
-  const db = drizzle(c.env.DB);
-  const [connection] = await db
-    .select(connectionColumns)
-    .from(connections)
-    .where(
-      and(
-        eq(connections.id, connectionId),
-        eq(connections.provider, "lemonsqueezy"),
-        ne(connections.state, "closed"),
-      ),
-    )
-    .limit(1);
-  if (!connection) return refuse(c, 404, "not_found", "No such webhook endpoint");
-  const secret = await webhookSecretOf(secretsOf(c.env).credentialsKey, connection);
-  if (secret === null || !(await verifySignature(secret, raw, c.req.header("x-signature") ?? ""))) {
-    return refuse(c, 401, "invalid_signature", "The signature does not match");
-  }
-  const event = parseWebhook(raw);
-  if (event === null) return refuse(c, 400, "invalid_body", "Not a Lemon Squeezy webhook body");
-
-  const body = JSON.stringify(event, (key, value) =>
-    lemonSqueezyAccountLinks.has(key) ? undefined : value,
-  );
-  return recordEvent(c, connection, await eventIdOf(raw), event.meta.event_name, body);
 }
 
 async function recordEvent(
@@ -130,54 +75,38 @@ async function readConnection(c: Context<AppEnv>, provider: string) {
   return connection ?? null;
 }
 
-async function readBody(c: Context<AppEnv>): Promise<string | null> {
-  if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) return null;
-  const raw = await c.req.text();
-  return raw.length > maxBodyBytes ? null : raw;
-}
-
-export async function polarWebhook(c: Context<AppEnv>) {
-  const connection = await readConnection(c, "polar");
-  if (connection === null) return refuse(c, 404, "not_found", "No such webhook endpoint");
-  const raw = await readBody(c);
-  if (raw === null) return refuse(c, 413, "too_large", "The body is over 1 MB");
-  const secret = await webhookSecretOf(secretsOf(c.env).credentialsKey, connection);
-  const headers = {
-    id: c.req.header("webhook-id") ?? "",
-    timestamp: c.req.header("webhook-timestamp") ?? "",
-    signature: c.req.header("webhook-signature") ?? "",
-  };
-  if (secret === null || !(await verifyStandardWebhook(secret, headers, raw, new Date()))) {
-    return refuse(c, 401, "invalid_signature", "The signature does not match");
-  }
-  const event = parsePolarWebhook(raw);
-  if (event === null) return refuse(c, 400, "invalid_body", "Not a Polar webhook body");
-  return recordEvent(c, connection, headers.id, event.type, raw);
-}
-
-export async function paddleClassicWebhook(c: Context<AppEnv>) {
-  const connection = await readConnection(c, "paddle_classic");
-  if (!connection) return refuse(c, 404, "not_found", "No such webhook endpoint");
-  const media = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (media !== "application/x-www-form-urlencoded") {
-    return refuse(c, 400, "invalid_body", "Expected a Paddle Classic form body");
-  }
-  if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) {
-    return refuse(c, 413, "too_large", "The body is over 1 MB");
-  }
-  const bytes = await c.req.arrayBuffer();
-  if (bytes.byteLength > maxBodyBytes) return refuse(c, 413, "too_large", "The body is over 1 MB");
-  const raw = new TextDecoder().decode(bytes);
-  const key = await webhookSecretOf(secretsOf(c.env).credentialsKey, connection);
-  const fields = key === null ? null : await authenticatePaddleClassic(raw, key);
-  if (!fields) return refuse(c, 401, "invalid_signature", "The signature does not match");
-  const event = parsePaddleClassicAlert(fields);
-  if (!event) {
-    if (isUnrelatedPaddleClassicAlert(fields)) {
-      await savePaddleClassicOneOffReceipt(c.env.DB, connection, fields);
-      return c.json({ ok: true });
+export function providerWebhook(
+  provider: string,
+  webhook: NonNullable<ProviderAdapter["webhook"]>,
+) {
+  return async (c: Context<AppEnv>) => {
+    const connection = await readConnection(c, provider);
+    if (connection === null) return refuse(c, 404, "not_found", "No such webhook endpoint");
+    if (webhook.mediaType) {
+      const media = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (media !== webhook.mediaType.type) {
+        return refuse(c, 400, "invalid_body", webhook.mediaType.refusal);
+      }
     }
-    return refuse(c, 400, "invalid_body", "Invalid Paddle Classic alert");
-  }
-  return recordEvent(c, connection, event.alert_id, event.alert_name, JSON.stringify(event));
+    if (Number(c.req.header("content-length") ?? "0") > maxBodyBytes) {
+      return refuse(c, 413, "too_large", "The body is over 1 MB");
+    }
+    const bytes = await c.req.arrayBuffer();
+    if (bytes.byteLength > maxBodyBytes) {
+      return refuse(c, 413, "too_large", "The body is over 1 MB");
+    }
+    const outcome = await webhook.accept({
+      raw: new TextDecoder().decode(bytes),
+      header: (name) => c.req.header(name),
+      secret: await webhookSecretOf(secretsOf(c.env).credentialsKey, connection),
+      connection,
+      d1: c.env.DB,
+      now: new Date(),
+    });
+    if (outcome.kind === "refuse") {
+      return refuse(c, outcome.status, outcome.code, outcome.message);
+    }
+    if (outcome.kind === "acknowledge") return c.json({ ok: true });
+    return recordEvent(c, connection, outcome.eventId, outcome.type, outcome.body);
+  };
 }

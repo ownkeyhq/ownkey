@@ -28,7 +28,7 @@ export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
 export { requestBrowserSignIn, runBrowserSession } from "./ops/browser-session";
-export { lemonSqueezyFor, polarFor, webhookSecretOf } from "./ops/connections";
+export { webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";
 export { dashboardRegistry, registry } from "./ops/index";
 export { buildOpenApi, inputSchema, nonPathInput, usesQuery } from "./ops/openapi";
@@ -43,24 +43,17 @@ export {
   type Upload,
 } from "./ops/registry";
 export { signupRegistry } from "./ops/signup";
+export {
+  adapterFor,
+  type ProviderAdapter,
+  webhookAdapters,
+} from "./providers/adapter";
 export { sweepEddSnapshots } from "./providers/edd/jobs";
-export {
-  applyWebhook,
-  eventIdOf,
-  parseWebhook,
-  verifySignature,
-} from "./providers/lemonsqueezy/events";
+export { eventIdOf } from "./providers/lemonsqueezy/events";
 export { reconcileLemonSqueezy } from "./providers/lemonsqueezy/reconcile";
-export {
-  applyPaddleClassicAlert,
-  isUnrelatedPaddleClassicAlert,
-  parsePaddleClassicAlert,
-  savePaddleClassicOneOffReceipt,
-} from "./providers/paddle-classic/events";
+export { applyPaddleClassicAlert } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { PermanentError } from "./providers/plan-changes";
-export { applyPolarEvent, parsePolarWebhook } from "./providers/polar/events";
-export { afterPolarOrder } from "./providers/polar/follow-up";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { sweepStorageReservations } from "./releases/quota";
 export { contentTypeOf } from "./releases/store";

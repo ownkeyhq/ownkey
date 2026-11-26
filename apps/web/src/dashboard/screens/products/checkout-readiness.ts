@@ -18,11 +18,12 @@ function planBlock(plan: Plan, connection: Connection): string | null {
     (price) =>
       price.connection_id === connection.id &&
       price.kind === "new" &&
-      (connection.provider === "polar" ? price.external_product_id : price.external_price_id) !==
-        null,
+      (connection.capabilities.price_mapping === "product"
+        ? price.external_product_id
+        : price.external_price_id) !== null,
   );
   if (!mapping) return "has no price on the brand's checkout connection";
-  if (connection.provider !== "polar") return null;
+  if (!connection.capabilities.new_payments) return null;
   if (
     plan.price_amount !== null &&
     plan.renewal_amount !== null &&

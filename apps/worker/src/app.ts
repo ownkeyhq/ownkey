@@ -1,4 +1,4 @@
-import { buildOpenApi, log, registry } from "@ownkey/core";
+import { buildOpenApi, log, registry, webhookAdapters } from "@ownkey/core";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
@@ -7,7 +7,7 @@ import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
 import { mountDashboardPages, mountWeb } from "./web";
-import { lemonSqueezyWebhook, paddleClassicWebhook, polarWebhook } from "./webhooks";
+import { providerWebhook } from "./webhooks";
 import { wordpress } from "./wp";
 
 export const app = new Hono<AppEnv>();
@@ -75,9 +75,9 @@ app.get("/download/:token", download);
 app.get("/download/edd/:token", eddDownload);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
-app.post("/webhooks/lemonsqueezy/:connection_id", lemonSqueezyWebhook);
-app.post("/webhooks/paddle-classic/:connection_id", paddleClassicWebhook);
-app.post("/webhooks/polar/:connection_id", polarWebhook);
+for (const { provider, webhook } of webhookAdapters()) {
+  app.post(`/webhooks/${webhook.path}/:connection_id`, providerWebhook(provider, webhook));
+}
 
 mountWeb(app);
 mountSignInDiagnostics(app);
