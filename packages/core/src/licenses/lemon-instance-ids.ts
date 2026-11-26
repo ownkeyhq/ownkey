@@ -32,26 +32,25 @@ export async function mirrorLemonActivation(
   const target = sql`license_id = ${license.id} AND product_id = ${license.productId}
     AND site_url_normalized = ${site.normalized} AND kind <> 'machine'`;
   const activeSite = sql`SELECT id FROM activations WHERE ${target} AND deactivated_at IS NULL`;
-  const mappedSite = sql`SELECT activation_id FROM lemon_instance_ids WHERE ${key}`;
-  const writable = sql`NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key}
-      AND (release_id IS NOT NULL OR activation_id NOT IN (SELECT id FROM activations WHERE ${target})))
+  const fresh = sql`NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key})
     AND NOT EXISTS (SELECT 1 FROM activations WHERE ${key} AND NOT (${target}))`;
   const inactive = sql`SELECT id FROM activations
     WHERE ${target} AND deactivated_at IS NOT NULL AND (
-      id = (${mappedSite}) OR instance_id = ${instanceId}
+      instance_id = ${instanceId}
       OR EXISTS (SELECT 1 FROM lemon_instance_ids
         WHERE license_id = activations.license_id AND instance_id = activations.instance_id
           AND activation_id = activations.id)
     )
-    ORDER BY id = (${mappedSite}) DESC, instance_id = ${instanceId} DESC, deactivated_at DESC, id
+    ORDER BY instance_id = ${instanceId} DESC, deactivated_at DESC, id
     LIMIT 1`;
   const kind = siteKind(site.url);
-  const [, , , result] = await d1.batch<{ active: number }>([
+  const aliasId = newId("lai");
+  const [, , , , result] = await d1.batch<{ active: number }>([
     statement(
       d1,
       sql`UPDATE activations SET deactivated_at = NULL, site_url = ${site.url}, kind = ${kind},
         last_seen_at = ${at}, updated_at = ${at}
-        WHERE id = (${inactive}) AND ${writable} AND NOT EXISTS (${activeSite})`,
+        WHERE id = (${inactive}) AND ${fresh} AND NOT EXISTS (${activeSite})`,
     ),
     statement(
       d1,
@@ -59,16 +58,21 @@ export async function mirrorLemonActivation(
         site_url_normalized, kind, first_seen_at, last_seen_at, created_at, updated_at)
         SELECT ${newId("act")}, ${license.sellerId}, ${license.id}, ${license.productId}, ${instanceId},
           ${site.url}, ${site.normalized}, ${kind}, ${at}, ${at}, ${at}, ${at}
-        WHERE ${writable} AND NOT EXISTS (${activeSite})`,
+        WHERE ${fresh} AND NOT EXISTS (${activeSite})`,
+    ),
+    recordLemonInstanceIds(
+      d1,
+      sql`SELECT ${aliasId}, ${license.sellerId}, ${license.id}, ${instanceId}, id, NULL
+        FROM (${activeSite}) WHERE ${fresh}`,
     ),
     statement(
       d1,
-      sql`INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
-        SELECT ${newId("lai")}, ${license.sellerId}, ${license.id}, ${instanceId}, id
-        FROM (${activeSite}) WHERE ${writable}
-        ON CONFLICT (license_id, instance_id) DO UPDATE
-        SET activation_id = excluded.activation_id, updated_at = ${at}
-        WHERE activation_id <> excluded.activation_id`,
+      sql`UPDATE lemon_instance_ids
+        SET activation_id = (SELECT activation_id FROM lemon_instance_ids WHERE id = ${aliasId}),
+          updated_at = ${at}
+        WHERE license_id = ${license.id} AND release_id IS NULL
+          AND activation_id IN (SELECT id FROM activations WHERE ${target} AND deactivated_at IS NOT NULL)
+          AND EXISTS (SELECT 1 FROM lemon_instance_ids WHERE id = ${aliasId})`,
     ),
     statement(
       d1,

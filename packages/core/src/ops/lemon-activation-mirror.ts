@@ -56,10 +56,13 @@ export const lemonActivationMirrorOp = defineOp({
     }
 
     const siteUrl = input.site_url ?? "";
-    const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(siteUrl) ? siteUrl : `http://${siteUrl}`);
+    const scheme = /^[a-z][a-z0-9+.-]*:(\/\/)?/i.exec(siteUrl);
+    const bareHost = !scheme || /^[a-z0-9.-]+:\d+(?:[/?#]|$)/i.test(siteUrl);
+    const url = URL.parse(bareHost ? `http://${siteUrl}` : siteUrl);
     const normalized = normalizeSiteUrl(siteUrl);
     if (
       !url ||
+      (!bareHost && !scheme?.[1]) ||
       !["http:", "https:"].includes(url.protocol) ||
       url.username ||
       url.password ||

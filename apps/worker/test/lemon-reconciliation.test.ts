@@ -190,14 +190,14 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
 it("mirrors concurrent Lemon IDs on one site and reconciles the live aliases", async () => {
   const { world, license, path, key } = await fixture();
   const mirror = await mirrorClient(world);
-  const site = "https://www.example.com/blog/";
+  const site = "https://www.example.com:8080/blog/";
   const first = {
     action: "activate",
     key: license.key,
     instance_id: "mirror-first",
     site_url: site,
   };
-  const second = { ...first, instance_id: "mirror-second", site_url: "example.com/blog" };
+  const second = { ...first, instance_id: "mirror-second", site_url: "example.com:8080/blog" };
   const success = { status: 200, body: { active: true } };
   expect(await Promise.all([mirror(first), mirror(second), mirror(first)])).toEqual([
     success,
@@ -205,7 +205,7 @@ it("mirrors concurrent Lemon IDs on one site and reconciles the live aliases", a
     success,
   ]);
   const [activation] = await activations(license.id);
-  expect(activation?.site_url_normalized).toBe("example.com/blog");
+  expect(activation?.site_url_normalized).toBe("example.com:8080/blog");
   expect(await activations(license.id)).toHaveLength(1);
 
   const release = (instance_id: string) =>
@@ -290,7 +290,7 @@ it("restores an unrecorded legacy ID on the inactive row after Lemon confirms it
   expect(await mirror(activation)).toEqual({ status: 200, body: { active: false } });
 });
 
-it("restores unreleased Lemon IDs when a locally deactivated site comes back", async () => {
+it("keeps a local deactivation on replay and restores unreleased aliases with a fresh Lemon ID", async () => {
   const { world, license } = await fixture();
   const mirror = await mirrorClient(world);
   const site_url = "https://example.com/mirrored/";
@@ -306,14 +306,47 @@ it("restores unreleased Lemon IDs when a locally deactivated site comes back", a
   expect(await activate("mirror-original")).toEqual(active);
   expect(await activate("mirror-alias")).toEqual(active);
   await deactivateLocal();
-  expect(await activate("mirror-alias")).toEqual(active);
-  await deactivateLocal();
+  expect(await activate("mirror-alias")).toEqual({ status: 200, body: { active: false } });
   expect(await activate("mirror-another")).toEqual(active);
   for (const instance_id of ["mirror-original", "mirror-alias", "mirror-another"]) {
     const local = await api(null, "POST", `${root}/validate`, { key: license.key, instance_id });
     expect(local.body.activation).toMatchObject({ instance_id });
   }
   expect(await activations(license.id)).toHaveLength(1);
+});
+
+it("keeps an explicitly deactivated Ownkey ID inactive while mirroring a fresh Lemon ID", async () => {
+  const { world, license } = await fixture();
+  const mirror = await mirrorClient(world);
+  const site_url = "https://example.com/mirrored/";
+  const root = `/v1/products/${world.product.id}/licenses`;
+  const own = await api(null, "POST", `${root}/activate`, { key: license.key, site_url });
+  const native = own.body.instance_id;
+  expect(native).toEqual(expect.any(String));
+  const activate = (instance_id: string) =>
+    mirror({ action: "activate", key: license.key, instance_id, site_url });
+  const validate = async (instance_id: string) =>
+    (await api(null, "POST", `${root}/validate`, { key: license.key, instance_id })).body
+      .activation;
+
+  expect(await activate("earlier-lemon-id")).toEqual({ status: 200, body: { active: true } });
+  expect(await activate("released-lemon-id")).toEqual({ status: 200, body: { active: true } });
+  expect(
+    await mirror({ action: "deactivate", key: license.key, instance_id: "released-lemon-id" }),
+  ).toEqual({ status: 200, body: { active: false } });
+  expect(
+    (await api(null, "POST", `${root}/deactivate`, { key: license.key, instance_id: native })).body,
+  ).toEqual({ deactivated: true });
+  expect(await activate("earlier-lemon-id")).toEqual({ status: 200, body: { active: false } });
+  expect(await validate(native)).toBeNull();
+
+  expect(await activate("fresh-lemon-id")).toEqual({ status: 200, body: { active: true } });
+  expect(await validate("earlier-lemon-id")).toMatchObject({ instance_id: "earlier-lemon-id" });
+  expect(await validate("released-lemon-id")).toBeNull();
+  expect(await validate(native)).toBeNull();
+  expect((await activations(license.id)).filter((row) => row.deactivated_at === null)).toEqual([
+    expect.objectContaining({ instance_id: "fresh-lemon-id" }),
+  ]);
 });
 
 it("counts live Lemon IDs without counting the preserved Ownkey ID of a mirrored site", async () => {
@@ -374,6 +407,7 @@ it("admits only the registered proxy and scopes the mirror to its seller and Lem
     400,
   );
   expect(await activations(license.id)).toEqual([]);
+  expect((await mirror({ ...payload, site_url: "ftp:/example.com" })).status).toBe(400);
   expect(await activations(manual.id)).toEqual([]);
 });
 
