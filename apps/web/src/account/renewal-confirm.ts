@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.ts";
+import { api, type CheckoutState } from "./api.ts";
 import type { Page } from "./context.ts";
 
 export type RenewalPhase = "confirming" | "late" | "paid";
@@ -9,10 +9,38 @@ const lateMs = 60_000;
 const latePollMs = 10_000;
 const stopMs = 10 * 60_000;
 
-function dropReference() {
-  const url = new URL(location.href);
-  url.searchParams.delete("checkout");
-  history.replaceState(history.state, "", url.href);
+export async function confirmRenewal(
+  signal: AbortSignal,
+  io: {
+    status: () => Promise<CheckoutState>;
+    reload: () => Promise<void>;
+    wait: (ms: number) => Promise<void>;
+    elapsed: () => number;
+    phase: (phase: RenewalPhase | null) => void;
+  },
+): Promise<boolean> {
+  while (true) {
+    const state = await io.status().catch(() => null);
+    if (signal.aborted) return false;
+    if (state === "unavailable") {
+      io.phase(null);
+      return true;
+    }
+    if (state === "paid") {
+      const reloaded = await io.reload().then(
+        () => true,
+        () => false,
+      );
+      if (signal.aborted) return false;
+      io.phase(reloaded ? "paid" : "late");
+      return true;
+    }
+    const elapsed = io.elapsed();
+    if (elapsed >= lateMs) io.phase("late");
+    if (elapsed >= stopMs) return false;
+    await io.wait(elapsed >= lateMs ? latePollMs : pollMs);
+    if (signal.aborted) return false;
+  }
 }
 
 export function useRenewalConfirm(page: Page, reload: () => Promise<void>): RenewalPhase | null {
@@ -23,38 +51,23 @@ export function useRenewalConfirm(page: Page, reload: () => Promise<void>): Rene
   useEffect(() => {
     if (renewal === null) return;
     const { reference } = renewal;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     const started = performance.now();
-
-    function settle(next: RenewalPhase | null) {
-      setPhase(next);
-      if (!embedded) dropReference();
-    }
-
-    async function check() {
-      const state = await api.checkoutStatus(brand, reference, false).then(
-        (result) => result.state,
-        () => null,
-      );
-      if (!active) return;
-      if (state === "unavailable") return settle(null);
-      if (state === "paid") {
-        const reloaded = await reload().then(
-          () => true,
-          () => false,
-        );
-        if (active) settle(reloaded ? "paid" : "late");
-        return;
-      }
-      const elapsed = performance.now() - started;
-      if (elapsed >= lateMs) setPhase("late");
-      if (elapsed < stopMs) timer = setTimeout(check, elapsed >= lateMs ? latePollMs : pollMs);
-    }
-
-    void check();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void confirmRenewal(controller.signal, {
+      status: async () => (await api.checkoutStatus(brand, reference, false)).state,
+      reload,
+      wait: (ms) => new Promise((resolve) => (timer = setTimeout(resolve, ms))),
+      elapsed: () => performance.now() - started,
+      phase: setPhase,
+    }).then((settled) => {
+      if (!settled || embedded) return;
+      const url = new URL(location.href);
+      url.searchParams.delete("checkout");
+      history.replaceState(history.state, "", url.href);
+    });
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [brand, embedded, renewal, reload]);
