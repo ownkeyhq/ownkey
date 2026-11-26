@@ -1,7 +1,6 @@
 import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput } from "../../api.ts";
 import { Status, type Tone } from "../../kit/index.ts";
-import { Tooltip } from "../../kit/tooltip.tsx";
 
 export type CustomerSummary = DashboardOutput<"customers.listSummaries">["customers"][number];
 type SubscriptionStatus = CustomerSummary["status"];
@@ -41,9 +40,9 @@ export function CustomerRevenue({ revenue }: { revenue: CustomerSummary["revenue
   ) : (
     <span className="block tabular-nums">
       {revenue.map(({ currency, amount }) => (
-        <Tooltip key={currency} content={currency}>
-          <span className="block wrap-anywhere">{formatMoney(amount, currency)}</span>
-        </Tooltip>
+        <span key={currency} className="block wrap-anywhere">
+          {formatMoney(amount, currency)}
+        </span>
       ))}
     </span>
   );
