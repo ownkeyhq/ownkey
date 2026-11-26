@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
 import { SiteFavicon } from "../../../shared/SiteFavicon.tsx";
 import type { Output } from "../../api.ts";
@@ -38,7 +38,8 @@ type Brand = Output<"brands.list">["brands"][number];
 const none = "none";
 
 export function Brands() {
-  const { brand, id } = useSearch({ from: "/settings/brands" });
+  const { id } = useParams({ strict: false });
+  const { brand } = useSearch({ from: "/settings/brands" });
   const navigate = useNavigate({ from: "/settings/brands" });
   const brands = useOp("brands.list", {});
   const connections = useOp("connections.list", {});
@@ -50,7 +51,9 @@ export function Brands() {
   const selected = all?.find((item) => item.id === id);
 
   function open(next: string | undefined) {
-    void navigate({ search: (previous) => ({ ...previous, id: next }) });
+    void (next
+      ? navigate({ to: "/settings/brands/$id", params: { id: next }, search: true })
+      : navigate({ to: "/settings/brands", search: true }));
   }
 
   const error = (!brands.data && brands.error) || (!connections.data && connections.error);
@@ -337,7 +340,7 @@ function CheckoutConnection({
         <p className="ok-text-links mt-3 text-[13px] text-warn" role="alert">
           Buyers can pay, but Ownkey cannot issue their keys until this connection's webhook secret
           is set.{" "}
-          <Link to="/settings/connections" search={{ id: savedConnection.id }}>
+          <Link to="/settings/connections/$id" params={{ id: savedConnection.id }}>
             Open connection
           </Link>
         </p>

@@ -49,8 +49,9 @@ export function LicenseDrawer({
             </span>
           ) : null}
           <Link
-            to="/customers"
-            search={{ id: customer.data.id, tab: "licenses" }}
+            to="/customers/$id"
+            params={{ id: customer.data.id }}
+            search={{ tab: "licenses" }}
             className="inline-flex max-w-full min-w-0 items-center gap-1.5"
           >
             <Avatar name={customer.data.name} email={customer.data.email} size={18} />
@@ -76,12 +77,7 @@ export function LicenseDrawer({
       <div className="ok-text-links grid gap-4 justify-items-start text-muted">
         <p>It may have been removed, or the link is from another account.</p>
         {onClose ? (
-          <Link
-            from="/licenses"
-            to="/licenses"
-            search={(previous) => ({ ...previous, id: undefined })}
-            replace
-          >
+          <Link from="/licenses" to="/licenses" search={true} replace>
             Licenses
           </Link>
         ) : null}

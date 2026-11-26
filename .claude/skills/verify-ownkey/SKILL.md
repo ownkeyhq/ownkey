@@ -22,7 +22,7 @@ For a new checkout, run `pnpm install`, then `start`, `seed`, `doctor`, and `che
 Run `stop` when the verification is finished. `check` and `shot` also start the Worker if needed
 and rebuild dashboard assets when reusing it, so the browser sees worktree edits. Pass
 `--width <px>`, `--theme light|dark`, or `--role owner|support` to either browser command.
-The default is 1280px, light, and owner. Run `shot --path '/customers?id=cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the seeded buyer.
+The default is 1280px, light, and owner. Run `shot --path '/customers/cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the seeded buyer.
 
 The CLI uses the installed Google Chrome binary at
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver

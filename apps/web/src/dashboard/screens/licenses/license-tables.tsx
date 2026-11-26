@@ -185,7 +185,7 @@ export function PeriodsTable({
         return {
           key: period.id,
           ...(paymentId
-            ? { onOpen: () => void navigate({ to: "/payments", search: { id: paymentId } }) }
+            ? { onOpen: () => void navigate({ to: "/payments/$id", params: { id: paymentId } }) }
             : {}),
           cells: [
             <div key="period" className="whitespace-normal">
@@ -284,8 +284,8 @@ export function SubscriptionsList({
                         <Link
                           key="payment"
                           className="underline decoration-border underline-offset-4 hover:decoration-current"
-                          to="/payments"
-                          search={{ id: latestPayment.id }}
+                          to="/payments/$id"
+                          params={{ id: latestPayment.id }}
                         >
                           Open latest payment
                         </Link>,

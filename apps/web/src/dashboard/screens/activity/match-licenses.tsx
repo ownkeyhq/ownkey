@@ -94,7 +94,11 @@ function MatchLicenseRow({
       </div>
       {onLink ? null : (
         <div className="ok-text-links text-[13px]">
-          <Link to="/customers" search={(previous) => ({ brand: previous.brand, id: customer.id })}>
+          <Link
+            to="/customers/$id"
+            params={{ id: customer.id }}
+            search={(previous) => ({ brand: previous.brand })}
+          >
             Open customer
           </Link>
         </div>

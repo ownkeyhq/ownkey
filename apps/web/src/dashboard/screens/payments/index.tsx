@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useId } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
@@ -34,7 +34,8 @@ const periods = [
 ];
 
 export function Payments() {
-  const { id, provider, product, sort, period, from, to } = useSearch({ from: "/payments" });
+  const { id } = useParams({ strict: false });
+  const { provider, product, sort, period, from, to } = useSearch({ from: "/payments" });
   const navigate = useNavigate({ from: "/payments" });
   const { filter: brand, filterReady } = useBrandSelection();
   const connections = useOp("connections.list", {});
@@ -83,7 +84,6 @@ export function Payments() {
     void navigate({
       search: (previous) => ({
         ...previous,
-        id: undefined,
         period: next?.value,
         from: value === "custom" ? shiftDays(now, -30).slice(0, 10) : undefined,
         to: value === "custom" ? shiftDays(now, 0).slice(0, 10) : undefined,
@@ -105,7 +105,6 @@ export function Payments() {
                 search: (previous) => ({
                   ...previous,
                   sort: value === "oldest" ? value : undefined,
-                  id: undefined,
                 }),
               })
             }
@@ -124,7 +123,6 @@ export function Payments() {
               search: (previous) => ({
                 ...previous,
                 provider: paymentProviders.find((provider) => provider === value),
-                id: undefined,
               }),
             })
           }
@@ -151,7 +149,6 @@ export function Payments() {
                 search: (previous) => ({
                   ...previous,
                   product: value === "all" ? undefined : value,
-                  id: undefined,
                 }),
               })
             }
@@ -176,7 +173,6 @@ export function Payments() {
                     void navigate({
                       search: (previous) => ({
                         ...previous,
-                        id: undefined,
                         period: undefined,
                         [key]: value,
                       }),
@@ -219,7 +215,7 @@ export function Payments() {
         <>
           <PaymentsTable
             payments={rows}
-            onOpen={(id) => void navigate({ search: (previous) => ({ ...previous, id }) })}
+            onOpen={(id) => void navigate({ to: "/payments/$id", params: { id }, search: true })}
           />
           {list.hasNextPage ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -243,7 +239,7 @@ export function Payments() {
         <PaymentDrawer
           key={id}
           id={id}
-          onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
+          onClose={() => void navigate({ to: "/payments", search: true })}
         />
       ) : null}
     </Page>

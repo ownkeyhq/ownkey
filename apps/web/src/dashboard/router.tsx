@@ -1,4 +1,5 @@
 import {
+  type AnyRoute,
   createBrowserHistory,
   createRootRoute,
   createRoute,
@@ -8,6 +9,7 @@ import {
   Link,
   lazyRouteComponent,
   Navigate,
+  notFound,
   Outlet,
   retainSearchParams,
   useRouter,
@@ -16,6 +18,7 @@ import {
 import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
+import { identifier, legacyDetailHref } from "./detail-url.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
 import { Events } from "./screens/activity/events.tsx";
@@ -37,17 +40,8 @@ import { Shell } from "./shell/index.tsx";
 
 type Search = Record<string, unknown>;
 
-function identifier(value: unknown) {
-  return typeof value === "string" && /^[\w-]{1,80}$/.test(value) ? value : undefined;
-}
-
 function oneOf<const V extends string>(value: unknown, values: readonly V[]): V | undefined {
   return values.find((option) => option === value);
-}
-
-function drawerSearch(search: Search): { id?: string | undefined } {
-  const id = identifier(search.id);
-  return id === undefined ? {} : { id };
 }
 
 function brandSearch(search: Search): { brand?: string | undefined } {
@@ -56,7 +50,6 @@ function brandSearch(search: Search): { brand?: string | undefined } {
 }
 
 type CustomerSearch = {
-  id?: string | undefined;
   q?: string | undefined;
   license?: string | undefined;
   payment?: string | undefined;
@@ -68,11 +61,10 @@ type CustomerSearch = {
 };
 
 function customerSearch(search: Search): CustomerSearch {
-  const drawer = drawerSearch(search);
   const q = typeof search.q === "string" ? search.q.trim() : "";
-  const tab = drawer.id && oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
-  const license = drawer.id && identifier(search.license);
-  const payment = !license && drawer.id && identifier(search.payment);
+  const tab = oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
+  const license = identifier(search.license);
+  const payment = !license && identifier(search.payment);
   const product = identifier(search.product);
   const status = parseSubscriptionStatus(search.status);
   const currency = currencySearch(search.currency);
@@ -81,7 +73,6 @@ function customerSearch(search: Search): CustomerSearch {
     currency ? ["payments", "licenses", "revenue"] : ["payments", "licenses"],
   );
   return {
-    ...drawer,
     ...(q && { q }),
     ...(tab && { tab }),
     ...(license && { license }),
@@ -94,7 +85,6 @@ function customerSearch(search: Search): CustomerSearch {
 }
 
 type LicenseSearch = {
-  id?: string | undefined;
   product?: string | undefined;
   status?: LicenseState | undefined;
   sort?: "oldest" | "expires" | undefined;
@@ -104,11 +94,10 @@ function licenseSearch(search: Search): LicenseSearch {
   const product = identifier(search.product);
   const status = parseLicenseState(search.status);
   const sort = oneOf(search.sort, ["oldest", "expires"]);
-  return { ...drawerSearch(search), ...(product && { product }), ...(status && { status }), sort };
+  return { ...(product && { product }), ...(status && { status }), sort };
 }
 
 type PaymentSearch = {
-  id?: string | undefined;
   provider?: (typeof paymentProviders)[number] | undefined;
   period?: (typeof paymentPeriods)[number]["value"] | undefined;
   from?: string | undefined;
@@ -150,7 +139,6 @@ function paymentSearch(search: Search): PaymentSearch {
   const product = identifier(search.product);
   const sort = dateSortOptions.find(({ value }) => value === search.sort)?.value;
   return {
-    ...drawerSearch(search),
     ...(provider && { provider }),
     ...(period && { period: period.value }),
     ...(from && { from }),
@@ -161,20 +149,17 @@ function paymentSearch(search: Search): PaymentSearch {
 }
 
 type ProductSearch = {
-  id?: string | undefined;
   tab?: "overview" | "plans" | "releases" | undefined;
   sort?: "newest" | "oldest" | undefined;
 };
 
 function productSearch(search: Search): ProductSearch {
-  const drawer = drawerSearch(search);
-  const tab = drawer.id && oneOf(search.tab, ["overview", "plans", "releases"]);
+  const tab = oneOf(search.tab, ["overview", "plans", "releases"]);
   const sort = oneOf(search.sort, ["newest", "oldest"]);
-  return { ...drawer, ...(tab && { tab }), sort };
+  return { ...(tab && { tab }), sort };
 }
 
 type EventSearch = {
-  id?: string | undefined;
   connection?: string | undefined;
   status?: "pending" | "processed" | "failed" | undefined;
   sort?: "oldest" | undefined;
@@ -185,7 +170,6 @@ function eventSearch(search: Search): EventSearch {
   const status = oneOf(search.status, ["pending", "processed", "failed"]);
   const sort = oneOf(search.sort, ["oldest"]);
   return {
-    ...drawerSearch(search),
     ...(connection && { connection }),
     ...(status && { status }),
     sort,
@@ -193,13 +177,11 @@ function eventSearch(search: Search): EventSearch {
 }
 
 function matchSearch(search: Search): {
-  id?: string | undefined;
   resolved?: boolean | undefined;
   connection?: string | undefined;
   sort?: "oldest" | undefined;
 } {
   return {
-    ...drawerSearch(search),
     ...(typeof search.resolved === "boolean" && { resolved: search.resolved }),
     connection: identifier(search.connection),
     sort: oneOf(search.sort, ["oldest"]),
@@ -222,11 +204,8 @@ function Root() {
   if (current.kind === "checking") return null;
   if (current.kind === "error") return <SessionError message={current.message} />;
   if (current.kind === "signedOut") {
-    if (
-      current.notice === null &&
-      !Object.hasOwn(router.routesByPath, pathname.replace(/\/$/, "") || "/")
-    )
-      return <NotFound />;
+    const [, params, route] = router.getMatchedRoutes(pathname);
+    if (current.notice === null && (!route || params["**"] !== undefined)) return <NotFound />;
     return <SignIn key={String(signingUp)} notice={current.notice} signingUp={signingUp} />;
   }
   if (signingUp) return <Navigate to="/" replace />;
@@ -254,6 +233,19 @@ const rootRoute = createRootRoute({
   validateSearch: brandSearch,
   search: { middlewares: [retainSearchParams(["brand"])] },
 });
+function detailRoute<TParent extends AnyRoute>(parent: TParent) {
+  return createRoute({
+    getParentRoute: () => parent,
+    path: "$id",
+    params: {
+      parse: ({ id }) => {
+        if (!identifier(id)) throw notFound();
+        return { id };
+      },
+    },
+  });
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
@@ -309,20 +301,17 @@ const settingsRoute = createRoute({
 const brandsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/brands",
-  validateSearch: drawerSearch,
   component: Brands,
 });
 const connectionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/connections",
-  validateSearch: drawerSearch,
   component: Connections,
 });
 const importsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/imports",
   validateSearch: (search: Search) => ({
-    ...drawerSearch(search),
     source: identifier(search.source),
     job: identifier(search.job),
   }),
@@ -331,7 +320,6 @@ const importsRoute = createRoute({
 const apiKeysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/api-keys",
-  validateSearch: drawerSearch,
   component: ApiKeys,
 });
 const usageRoute = createRoute({
@@ -377,27 +365,37 @@ function replaceLegacyHash() {
       delete params.q;
     }
   }
-  dashboardHistory.replace(target + defaultStringifySearch(params), state);
+  dashboardHistory.replace(
+    legacyDetailHref(target, params) ?? target + defaultStringifySearch(params),
+    state,
+  );
+}
+
+function replaceLegacyId() {
+  const { pathname, search, hash } = location;
+  const href = legacyDetailHref(pathname, defaultParseSearch(search));
+  if (href) dashboardHistory.replace(href + hash, dashboardHistory.location.state);
 }
 
 replaceLegacyHash();
+replaceLegacyId();
 
 export const router = createRouter({
   history: dashboardHistory,
   routeTree: rootRoute.addChildren([
     indexRoute,
     overviewRoute,
-    customersRoute,
-    licensesRoute,
-    paymentsRoute,
-    productsRoute,
-    eventsRoute,
-    matchQueueRoute,
+    customersRoute.addChildren([detailRoute(customersRoute)]),
+    licensesRoute.addChildren([detailRoute(licensesRoute)]),
+    paymentsRoute.addChildren([detailRoute(paymentsRoute)]),
+    productsRoute.addChildren([detailRoute(productsRoute)]),
+    eventsRoute.addChildren([detailRoute(eventsRoute)]),
+    matchQueueRoute.addChildren([detailRoute(matchQueueRoute)]),
     settingsRoute,
-    brandsRoute,
-    connectionsRoute,
-    importsRoute,
-    apiKeysRoute,
+    brandsRoute.addChildren([detailRoute(brandsRoute)]),
+    connectionsRoute.addChildren([detailRoute(connectionsRoute)]),
+    importsRoute.addChildren([detailRoute(importsRoute)]),
+    apiKeysRoute.addChildren([detailRoute(apiKeysRoute)]),
     usageRoute,
     signupRoute,
     signupConfirmRoute,

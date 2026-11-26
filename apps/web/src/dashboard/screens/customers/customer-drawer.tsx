@@ -152,7 +152,7 @@ export function CustomerDrawer({
                 licenses={licenses.data.licenses}
                 catalog={records.catalog}
                 onPick={
-                  onPickLicense ?? ((id) => void navigate({ to: "/licenses", search: { id } }))
+                  onPickLicense ?? ((id) => void navigate({ to: "/licenses/$id", params: { id } }))
                 }
               />
             ) : (
@@ -170,7 +170,7 @@ export function CustomerDrawer({
                 payments={records.transactions}
                 connections={records.connectionNames}
                 onPick={
-                  onPickPayment ?? ((id) => void navigate({ to: "/payments", search: { id } }))
+                  onPickPayment ?? ((id) => void navigate({ to: "/payments/$id", params: { id } }))
                 }
               />
             ) : (

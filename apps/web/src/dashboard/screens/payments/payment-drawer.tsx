@@ -46,12 +46,7 @@ export function PaymentDrawer({
       <div className="ok-text-links grid gap-4 justify-items-start text-muted">
         <p>It may have been removed, or the link is from another account.</p>
         {onClose ? (
-          <Link
-            from="/payments"
-            to="/payments"
-            search={(previous) => ({ ...previous, id: undefined })}
-            replace
-          >
+          <Link from="/payments" to="/payments" search={true} replace>
             Payments
           </Link>
         ) : null}
@@ -183,8 +178,9 @@ function RelatedRecord({
     <ul className="ok-action-list" data-no-last-divider>
       <li className="ok-action-row">
         <Link
-          to={kind === "license" ? "/licenses" : "/customers"}
-          search={kind === "license" ? { id } : { id, tab: "payments" }}
+          to={kind === "license" ? "/licenses/$id" : "/customers/$id"}
+          params={{ id }}
+          search={kind === "license" ? {} : { tab: "payments" }}
           className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-(--radius-row) py-2.5 text-left"
         >
           <span className="sr-only">Open {kind}</span>

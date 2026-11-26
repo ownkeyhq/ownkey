@@ -29,8 +29,11 @@ export function useChangeBrand(selected: string | undefined) {
     const request = ++latest.current;
     if (brand === selected) return false;
     const location = router.state.location;
-    const { pathname, search } = location;
-    const { connection, product, id } = search;
+    const { search } = location;
+    const { connection, product } = search;
+    const open = router.state.matches.find((match) => match.routeId.endsWith("/$id"));
+    const id = open && "id" in open.params ? open.params.id : undefined;
+    const pathname = open ? open.routeId.slice(0, -"/$id".length) : location.pathname;
     const [connections, products, detail, sources] = brand
       ? await Promise.all([
           typeof connection === "string" || (id && connectionRoutes.has(pathname))
@@ -61,7 +64,7 @@ export function useChangeBrand(selected: string | undefined) {
     const foreignSource = sources?.sources.every((source) => source.id !== search.source);
 
     await router.navigate({
-      to: ".",
+      to: foreignDetail ? ".." : ".",
       unsafeRelative: "path",
       search: {
         ...search,
@@ -72,7 +75,7 @@ export function useChangeBrand(selected: string | undefined) {
         ...(typeof product === "string" && matchingProduct(product) === false
           ? { product: undefined }
           : {}),
-        ...(foreignDetail ? { id: undefined, tab: undefined } : {}),
+        ...(foreignDetail ? { tab: undefined } : {}),
         ...(foreignSource ? { source: undefined, job: undefined } : {}),
       },
       hash: true,
