@@ -2738,3 +2738,181 @@ it("rule-10: cancels the license's other subscription even while Paddle has not 
   expect(await world.event("802")).not.toMatchObject({ status: "processed" });
   expect((await renewalRecords(world)).payments).toHaveLength(1);
 });
+
+it("imports Classic history once and archives refunds without extending the license", async () => {
+  const { connection, ids, seller } = await fixture();
+  const base = `/v1/connections/${connection}/paddle-classic`;
+  const input = {
+    license: ids.license,
+    subscription_id: ids.subscription,
+    subscription_payment_id: "302",
+    order_id: "9100-1",
+    amount: 1700,
+    tax_amount: 340,
+    currency: "USD",
+    paid_at: firstPayment,
+  };
+  const path = `${base}/historical-payments`;
+  const [created, retry] = await Promise.all([
+    api(seller.admin, "POST", path, input),
+    api(seller.admin, "POST", path, input),
+  ]);
+  expect(created.status).toBe(200);
+  expect(retry.status).toBe(200);
+  expect(retry.body).toEqual(created.body);
+  for (const changed of [
+    { amount: 1800 },
+    { subscription_payment_id: "303" },
+    { order_id: "9100-2" },
+  ]) {
+    expect((await api(seller.admin, "POST", path, { ...input, ...changed })).status).toBe(409);
+  }
+  const rows = await db.select().from(payments).where(eq(payments.connectionId, connection));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      id: created.body.payment,
+      licenseId: ids.license,
+      amount: 1700,
+      taxAmount: 340,
+      importedAt: expect.any(String),
+    }),
+  ]);
+  const [classic] = await db.select().from(connections).where(eq(connections.id, connection));
+  if (!classic) throw new Error("Missing Classic connection");
+  await expect(
+    applyPaddleClassicAlert(
+      backgroundContext(env, seller.sellerId, () => {}),
+      classic,
+      {
+        alert_id: "702",
+        alert_name: "payment_refunded",
+        order_id: input.order_id,
+        event_time: "2024-06-03 00:00:00",
+        currency: "USD",
+        refund_type: "full",
+        gross_refund: "20.40",
+        tax_refund: "3.40",
+      },
+    ),
+  ).rejects.toThrow("historical reconciliation");
+  const adjustmentPath = `${base}/historical-adjustments`;
+  const adjustment = {
+    payment: created.body.payment,
+    order_id: input.order_id,
+    adjustment_id: "701",
+    kind: "refund",
+    amount: 1700,
+    tax_amount: 340,
+    currency: "USD",
+    refunded_at: "2024-06-03T00:00:00Z",
+  };
+  const taxOnly = await api(seller.admin, "POST", adjustmentPath, { ...adjustment, amount: 0 });
+  expect(taxOnly.status).toBe(400);
+  expect(
+    await db
+      .select()
+      .from(historicalPaddleAdjustments)
+      .where(eq(historicalPaddleAdjustments.connectionId, connection)),
+  ).toEqual([]);
+  const archived = await api(seller.admin, "POST", adjustmentPath, adjustment);
+  expect(archived.status).toBe(200);
+  expect((await api(seller.admin, "POST", adjustmentPath, adjustment)).body).toEqual(archived.body);
+  expect(
+    await db
+      .select()
+      .from(historicalPaddleAdjustments)
+      .where(eq(historicalPaddleAdjustments.connectionId, connection)),
+  ).toEqual([
+    expect.objectContaining({ id: archived.body.adjustment, amount: 1700, taxAmount: 340 }),
+  ]);
+  expect(await db.select().from(refunds).where(eq(refunds.connectionId, connection))).toEqual([]);
+  expect(
+    await db
+      .select({ id: licensePeriods.id })
+      .from(licensePeriods)
+      .where(eq(licensePeriods.licenseId, ids.license)),
+  ).toEqual([{ id: ids.license.replace("lic_", "per_") }]);
+  expect(
+    await db
+      .select({ paidUntil: licenses.paidUntil })
+      .from(licenses)
+      .where(eq(licenses.id, ids.license)),
+  ).toEqual([{ paidUntil: expiry }]);
+});
+
+it("fills EDD tax once for a verified Classic order and refuses conflicting evidence", async () => {
+  const { connection, ids, seller } = await fixture({ importPurchase: true });
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payment-tax`;
+  const input = {
+    license: ids.license,
+    payment: ids.payment,
+    order_id: ids.order,
+    amount: 1700,
+    tax_amount: 340,
+    currency: "USD",
+    paid_at: firstPayment,
+  };
+  const read = () =>
+    db
+      .select({ amount: payments.amount, tax: payments.taxAmount })
+      .from(payments)
+      .where(eq(payments.id, ids.payment));
+  expect((await api(seller.admin, "POST", path, { ...input, amount: 1800 })).status).toBe(409);
+  expect(
+    (await api(seller.admin, "POST", path, { ...input, paid_at: "2024-06-04T00:00:00Z" })).status,
+  ).toBe(409);
+  expect(await read()).toEqual([{ amount: 1700, tax: null }]);
+  const [filled, retry] = await Promise.all([
+    api(seller.admin, "POST", path, input),
+    api(seller.admin, "POST", path, input),
+  ]);
+  expect(filled.status).toBe(200);
+  expect(retry.status).toBe(200);
+  expect(retry.body).toEqual({ payment: ids.payment });
+  expect((await api(seller.admin, "POST", path, { ...input, tax_amount: 350 })).status).toBe(409);
+  expect((await api(seller.admin, "POST", path, { ...input, order_id: "9100-2" })).status).toBe(
+    409,
+  );
+  expect(await read()).toEqual([{ amount: 1700, tax: 340 }]);
+});
+
+it("protects already imported orders and lets a signed renewal after EDD coverage grant access", async () => {
+  const world = await fixture();
+  const { connection, ids, seller } = world;
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payments`;
+  const input = {
+    license: ids.license,
+    subscription_id: ids.subscription,
+    subscription_payment_id: "302",
+    order_id: "9100-1",
+    amount: 5400,
+    tax_amount: 1080,
+    currency: "USD",
+    paid_at: "2026-05-15T00:00:00Z",
+  };
+  expect((await api(seller.admin, "POST", path, input)).status).toBe(200);
+  const bindConflict = await api(seller.admin, "POST", world.path, {
+    ...world.binding,
+    order_id: input.order_id,
+  });
+  expect(bindConflict.status).toBe(409);
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  await db
+    .update(licensePeriods)
+    .set({ eddPaymentCoveredThrough: "2026-05-15T09:00:00.000Z" })
+    .where(eq(licensePeriods.licenseId, ids.license));
+  await world.deliver(world.fields("706", { event_time: "2026-05-15 14:23:11" }));
+  expect(await world.event("706")).toMatchObject({ status: "processed" });
+  expect(
+    await db
+      .select({ paidUntil: licenses.paidUntil })
+      .from(licenses)
+      .where(eq(licenses.id, ids.license)),
+  ).toEqual([{ paidUntil: "2027-06-01T00:00:00.000Z" }]);
+  expect(
+    await db
+      .select({ id: payments.externalPaymentId })
+      .from(payments)
+      .where(eq(payments.connectionId, connection)),
+  ).toEqual([{ id: "302" }]);
+});
