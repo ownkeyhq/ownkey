@@ -2954,6 +2954,42 @@ it.each(["none", "live", "archived", "combined"] as const)(
   },
 );
 
+it("settles a purchase refund that becomes full after correcting its gross amount", async () => {
+  const world = await fixture();
+  const { seller, connection, ids } = world;
+  await db.update(payments).set({ amount: 2040 }).where(eq(payments.id, ids.payment));
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  await world.deliver({
+    alert_id: "704",
+    alert_name: "payment_refunded",
+    order_id: ids.order,
+    event_time: "2026-01-01 00:00:00",
+    currency: "USD",
+    refund_type: "partial",
+    gross_refund: "17.00",
+    tax_refund: "0.00",
+  });
+  const read = () =>
+    db
+      .select({ reason: licenses.disabledReason })
+      .from(licenses)
+      .where(eq(licenses.id, ids.license));
+  expect(await read()).toEqual([{ reason: null }]);
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payment-tax`;
+  expect(
+    await api(seller.admin, "POST", path, {
+      license: ids.license,
+      payment: ids.payment,
+      order_id: ids.order,
+      amount: 1700,
+      tax_amount: 340,
+      currency: "USD",
+      paid_at: firstPayment,
+    }),
+  ).toMatchObject({ status: 200 });
+  expect(await read()).toEqual([{ reason: "refund" }]);
+});
+
 it("caps an in-flight Classic refund at the corrected EDD payment amount", async () => {
   const world = await fixture();
   const { seller, connection, ids } = world;

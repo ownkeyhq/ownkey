@@ -3,7 +3,12 @@ import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
 import { connections, historicalPaddleAdjustments, subscriptions } from "../db/schema";
 import { newId } from "../ids";
-import { hasPaymentMoneyColumns, hasPaymentReceiptColumn, statement } from "../licenses/ledger";
+import {
+  hasPaymentMoneyColumns,
+  hasPaymentReceiptColumn,
+  settle,
+  statement,
+} from "../licenses/ledger";
 import { eddLicenseRef, selectEddSources } from "../providers/edd/connection";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import {
@@ -179,9 +184,10 @@ export const paddleClassicOps = [
         ? sql`coalesce((SELECT sum(h.amount) FROM historical_paddle_adjustments h
             WHERE h.payment_id = p.id), 0)`
         : sql`0`;
+      const liveRefunds = sql`(SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${payment})`;
       const refundsExceed = sql`(p.amount <> ${amount} AND
-        coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id), 0)
-          + ${archived} > ${amount})`;
+        coalesce(${liveRefunds}, 0) + ${archived} > ${amount})`;
+      const grossCorrectionRef = newId("xrf");
       const candidate = sql`
         SELECT p.id FROM payments p
         JOIN licenses l ON l.id = p.license_id AND l.seller_id = p.seller_id AND l.customer_id = p.customer_id
@@ -215,7 +221,8 @@ export const paddleClassicOps = [
           ctx.d1,
           sql`
           INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
-          SELECT ${newId("xrf")}, ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id, ${note}, ${now}, ${now}
+          SELECT CASE WHEN p.amount <> ${amount} THEN ${grossCorrectionRef} ELSE ${newId("xrf")} END,
+            ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id, ${note}, ${now}, ${now}
           FROM payments p WHERE p.id = (${candidate}) AND p.tax_amount IS NULL AND NOT ${refundsExceed}
           ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
         ),
@@ -229,6 +236,13 @@ export const paddleClassicOps = [
           ctx.d1,
           sql`SELECT id FROM payments
           WHERE id = (${candidate}) AND amount = ${amount} AND tax_amount = ${tax} AND EXISTS (${exact})`,
+        ),
+        ...settle(
+          ctx.d1,
+          sql`CASE WHEN ${liveRefunds} = ${amount}
+            AND EXISTS (SELECT 1 FROM external_refs WHERE id = ${grossCorrectionRef})
+            THEN ${license} END`,
+          now,
         ),
       ]);
       if (blocked?.results[0]) {
