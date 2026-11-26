@@ -158,7 +158,7 @@ async function render(
     const { licenseId, template, customerId } = row;
     if (licenseId === null || customerId === null || !brand)
       throw new PermanentMailError("license email without a license");
-    const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template);
+    const period = await currentNoticePeriod(ctx, row.sellerId, licenseId, template, row.createdAt);
     if (
       !period ||
       noticeKey(template, licenseId, period.paidUntil) !== row.dedupeKey ||

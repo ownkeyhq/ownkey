@@ -344,6 +344,7 @@ export async function currentNoticePeriod(
   sellerId: string,
   licenseId: string,
   template: LicenseNotice,
+  queuedAt: string,
 ) {
   const now = ctx.now();
   const hasColumn = await hasReminderOptOut(ctx.d1);
@@ -359,7 +360,7 @@ export async function currentNoticePeriod(
     period &&
     (template === "subscription_canceled"
       ? period.canceled &&
-        (period.cancellationHoldUntil > 0 ||
+        (period.cancellationHoldUntil > Date.parse(queuedAt) ||
           applicableTime(template, Date.parse(period.paidUntil), now.getTime()))
       : applicableTime(template, Date.parse(period.paidUntil), now.getTime()))
   ) {

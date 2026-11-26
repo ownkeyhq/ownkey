@@ -712,6 +712,41 @@ it.each([
   }
 });
 
+it("keeps the expiry cutoff for a notice queued after an earlier Lemon Squeezy hold", async () => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const until = new Date(runAt + day / 2).toISOString();
+  const { license } = await seedLicense(world, { until });
+  const lemon = await subscribe(world, license, {
+    connection: world.lsConnection,
+    status: "canceled",
+    end: until,
+  });
+  await env.DB.prepare("UPDATE subscriptions SET provider_updated_at = ? WHERE id = ?")
+    .bind(new Date(runAt - 2 * day).toISOString(), lemon)
+    .run();
+  const polar = await subscribe(world, license, { end: until });
+  await deliverPolar(
+    world.connection,
+    event(
+      "subscription.canceled",
+      subscription(polar, {
+        status: "canceled",
+        periodEnd: until,
+        modifiedAt: new Date(runAt).toISOString(),
+      }),
+    ),
+  );
+  const [notice] = await rows(world);
+  if (!notice) throw new Error("missing cancellation notice");
+
+  vi.setSystemTime(runAt + day);
+  expect((await deliver({ emailId: notice.id })).retryMessages).toEqual([]);
+  expect(send).not.toHaveBeenCalled();
+  expect((await rows(world))[0]?.status).toBe("failed");
+});
+
 it("accepts only the signed opt-out and cancels queued and future reminders for one license", async () => {
   const world = await seedPolarWorld();
   publish();
