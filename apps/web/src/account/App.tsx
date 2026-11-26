@@ -173,6 +173,20 @@ export function App({ page }: { page: Page }) {
     exchange(page.initialCode);
   }, [exchange, page.initialCode]);
 
+  const openAccount =
+    page.checkout?.reference === null &&
+    page.accountUrl !== null &&
+    page.parentOrigin !== null &&
+    page.initialCode === null;
+  useEffect(() => {
+    if (openAccount && page.parentOrigin !== null) {
+      window.parent.postMessage(
+        { type: "ownkey:open-account", url: page.accountUrl },
+        page.parentOrigin,
+      );
+    }
+  }, [openAccount, page.accountUrl, page.parentOrigin]);
+
   const canRestore = page.checkout === null || page.waitingForPurchase || purchase !== null;
   const browserSignedIn = session.kind === "signedIn" && session.access.kind === "browser";
   useEffect(
@@ -320,6 +334,7 @@ export function App({ page }: { page: Page }) {
         <CheckoutView
           brand={page.brand.id}
           reference={page.checkout.reference}
+          openingAccount={openAccount}
           conversionOrigin={page.checkout.conversionOrigin}
           accountUrl={page.accountUrl}
           supportUrl={page.supportUrl}

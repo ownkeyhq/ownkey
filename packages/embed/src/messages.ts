@@ -13,6 +13,7 @@ export type FrameMessage =
   | { type: "close" }
   | { type: "purchase-ready" }
   | { type: "purchase-completed"; reference: string }
+  | { type: "open-account"; url: string }
   | { type: "browser-request"; request: BrowserRequest };
 export type ParentMessage =
   | { type: "code"; code: string }
@@ -94,6 +95,17 @@ export function prepareCheckoutReturn(href: string, saved: unknown) {
   return { reference, publicUrl, frameReturn: url.href };
 }
 
+export function accountTarget(url: string, href: string): string | null {
+  const target = URL.parse(url);
+  const current = new URL(href);
+  return target !== null &&
+    target.protocol === "https:" &&
+    target.origin === current.origin &&
+    target.pathname !== current.pathname
+    ? target.href
+    : null;
+}
+
 export function frameSrc(
   ownkeyOrigin: string,
   brand: string,
@@ -136,6 +148,9 @@ export function readFrameMessage(
   if (data.type === "ownkey:purchase-completed") {
     const reference = checkoutReference(data.reference);
     return reference === null ? null : { type: "purchase-completed", reference };
+  }
+  if (data.type === "ownkey:open-account" && typeof data.url === "string") {
+    return { type: "open-account", url: data.url };
   }
   if (data.type === "ownkey:browser-request") {
     const request = readBrowserRequest(data);
