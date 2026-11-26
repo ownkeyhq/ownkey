@@ -556,7 +556,7 @@ export const accountOps = [
                 current_period_end: live.sub.currentPeriodEnd,
                 manageable: managePagesOf(live).length > 0,
                 manage_pages: [...managePagesOf(live)],
-                renew_page: renewPageOf(live),
+                renew_page: r.reason === "subscription_paused" ? renewPageOf(live) : null,
               }
             : null,
           latest_release:

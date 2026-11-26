@@ -51,7 +51,14 @@ const subscriptionPayment = {
   initial_payment: z.enum(["0", "1"]),
   subscription_payment_id: classicSubscriptionId,
 };
-const passthrough = z.string().max(1000).optional().catch(undefined);
+const passthrough = z
+  .string()
+  .max(1000)
+  .optional()
+  .catch(undefined)
+  .transform((value) => checkoutIdOf(value) ?? undefined);
+const ownkeyCheckoutId = z.string().regex(/^chk_[0-9a-hjkmnp-tv-z]{20}$/);
+const ownkeyCheckout = z.object({ ownkey_checkout_id: ownkeyCheckoutId });
 const refund = {
   refund_type: z.enum(["full", "vat", "partial"]),
   gross_refund: decimal,
@@ -179,21 +186,18 @@ function alertTime(value: string) {
   return eddUtcDate(value);
 }
 
-const ownkeyCheckout = z.object({
-  ownkey_checkout_id: z.string().regex(/^chk_[0-9a-hjkmnp-tv-z]{20}$/),
-});
-
-export function classicPassthrough(checkoutId: string) {
-  return JSON.stringify({ ownkey_checkout_id: checkoutId });
-}
-
 function checkoutIdOf(value: string | undefined) {
   if (value === undefined) return null;
+  if (ownkeyCheckoutId.safeParse(value).success) return value;
   try {
     return ownkeyCheckout.safeParse(JSON.parse(value)).data?.ownkey_checkout_id ?? null;
   } catch {
     return null;
   }
+}
+
+export function classicPassthrough(checkoutId: string) {
+  return JSON.stringify({ ownkey_checkout_id: checkoutId });
 }
 
 export function dateAtMidnight(value: string) {
@@ -373,8 +377,8 @@ async function applyCheckoutAlert(
     subscription,
     statement(
       d1,
-      sql`UPDATE licenses SET locked_renewal_amount = ${amount},
-        locked_renewal_currency = ${event.currency}, updated_at = ${now}
+      sql`UPDATE licenses SET locked_renewal_amount = ${checkout.amount},
+        locked_renewal_currency = ${checkout.currency}, updated_at = ${now}
       WHERE seller_id = ${sellerId} AND id = ${checkout.licenseId} AND NOT ${recorded}`,
     ),
     insertPayment(
@@ -448,9 +452,8 @@ export async function applyPaddleClassicAlert(
     (event.alert_name === "subscription_created" ||
       (event.alert_name === "subscription_payment_succeeded" && event.initial_payment === "1"))
   ) {
-    const checkoutId = checkoutIdOf(event.passthrough);
-    if (checkoutId !== null) {
-      return applyCheckoutAlert(ctx, connection, event, checkoutId, time, now);
+    if (event.passthrough !== undefined) {
+      return applyCheckoutAlert(ctx, connection, event, event.passthrough, time, now);
     }
   }
   const { id: connectionId, sellerId } = connection;

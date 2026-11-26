@@ -145,21 +145,23 @@ Classic has no buyer portal. It gives each subscription its own update-payment a
   Classic returns no checkout id, so `checkouts.external_checkout_id` stays null and the expiry
   is midnight UTC of the `expires` date.
 - The `subscription_created` and initial `subscription_payment_succeeded` alerts carry
-  `passthrough`. A payment alert for a renewal checkout records the payment under its `order_id`
-  and runs `afterOrder`, which cancels the license's other subscriptions and calls
-  `moveNextCharge`.
+  `passthrough`; the stored event keeps only the validated checkout id. A payment alert for a
+  renewal checkout records the payment under its `order_id`, locks the checkout's price, and runs
+  `afterOrder`, which cancels the license's other subscriptions and calls `moveNextCharge`.
 - `moveNextCharge` lists the next unpaid payment with `/api/2.0/subscription/payments`
   (`is_paid=0`, rows carry `id` and `payout_date`) and moves it with
   `/api/2.0/subscription/payments_reschedule` (`payment_id`, `date`). Classic dates have no time,
   so the charge lands on the `paid_until` date. A `success: false` answer is logged and the move
-  skipped; no answer retries.
+  skipped; no answer, or no unpaid payment listed yet, retries.
 - One vendor account serves every brand of the seller (`sharedAcrossBrands`).
 - Tax. Ownkey stores Classic amounts before tax: `sale_gross` minus `payment_tax` from the alert,
   and EDD's order total minus its tax for imported history. The pay-link price follows the vendor
   account's sales tax setting (Paddle's "Do you support tax inclusive/exclusive pricing?" help
   article): with tax added on top, the buyer pays the price plus tax and the amount before tax
-  equals the price; with tax included, tax comes out of the price. Ownkey cannot read the setting
-  through the API, so check it in the Classic dashboard before the first live renewal.
+  equals the price; with tax included, tax comes out of the price. Ownkey locks the checkout's
+  price, not the recorded amount, so an inclusive account does not lower the price at every
+  renewal. Ownkey cannot read the setting through the API, so check it in the Classic dashboard
+  before the first live renewal.
 
 Sources: the Classic Subscription API reference (List Users, Cancel User, List Payments,
 Reschedule Payment), the Product API reference (Generate Pay Link), the

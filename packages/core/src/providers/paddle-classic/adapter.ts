@@ -212,7 +212,7 @@ async function moveNextPayment(
   const [next] = listed.data.response
     .filter((row) => !row.is_paid && row.subscription_id === subscription)
     .sort((a, b) => a.payout_date.localeCompare(b.payout_date));
-  if (!next) return;
+  if (!next) throw new Error("Paddle Classic has not scheduled the next payment yet");
   if (next.payout_date !== date) {
     const moved = await vendorCall(ctx, connection, "subscription/payments_reschedule", {
       payment_id: next.id,

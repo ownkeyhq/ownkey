@@ -318,16 +318,34 @@ async function lastBillingConnection(ctx: OpContext, licenseId: string) {
              ORDER BY r.created_at DESC LIMIT 1),
            (SELECT s.connection_id FROM subscriptions s JOIN connections sc ON sc.id = s.connection_id
              WHERE s.seller_id = ?1 AND s.license_id = ?2 AND sc.provider <> 'edd'
-             ORDER BY s.created_at DESC LIMIT 1),
-           c.id) END AS id
+             ORDER BY s.created_at DESC LIMIT 1)) END AS id
        FROM last JOIN connections c ON c.id = last.connection_id AND c.seller_id = ?1`,
     )
     .bind(ctx.auth.sellerId, licenseId)
-    .first<{ id: string }>();
+    .first<{ id: string | null }>();
   return row?.id ?? null;
 }
 
-async function eddRenewalRoute(ctx: OpContext, licenseId: string) {
+async function renewalConnection(ctx: OpContext, where: SQL) {
+  const connection = await connectionRow(ctx, where);
+  const usable = checkoutOf(connection, "renewal");
+  const closing =
+    usable?.connection.closesAt != null &&
+    Date.parse(usable.connection.closesAt) <= ctx.now().getTime();
+  return usable && !closing ? usable : null;
+}
+
+const eddRoutes = new WeakMap<OpContext, Map<string, ReturnType<typeof findEddRenewalRoute>>>();
+
+function eddRenewalRoute(ctx: OpContext, licenseId: string) {
+  let routes = eddRoutes.get(ctx);
+  if (!routes) eddRoutes.set(ctx, (routes = new Map()));
+  let route = routes.get(licenseId);
+  if (!route) routes.set(licenseId, (route = findEddRenewalRoute(ctx, licenseId)));
+  return route;
+}
+
+async function findEddRenewalRoute(ctx: OpContext, licenseId: string) {
   const [row] = await ctx.db
     .select({ license: licenses, brandId: products.brandId })
     .from(licenses)
@@ -336,26 +354,28 @@ async function eddRenewalRoute(ctx: OpContext, licenseId: string) {
     .limit(1);
   if (!row) return null;
   const { license } = row;
+  if (license.paidUntil === null) return null;
   const price =
     license.lockedRenewalAmount !== null && license.lockedRenewalCurrency !== null
       ? { amount: license.lockedRenewalAmount, currency: license.lockedRenewalCurrency }
       : await agreedPrice(ctx, licenseId);
   const billing = await lastBillingConnection(ctx, licenseId);
   if (price === null || billing === null) return null;
-  const now = ctx.now().getTime();
   const brand = await brandRow(ctx, row.brandId);
-  for (const id of [billing, brand.checkoutConnectionId]) {
-    if (id === null) continue;
-    const connection = await connectionRow(ctx, eq(connections.id, id));
-    const usable = checkoutOf(connection, "renewal");
-    if (!usable || (usable.connection.closesAt && Date.parse(usable.connection.closesAt) <= now)) {
-      continue;
-    }
-    if (id !== billing && usable.connection.brandId !== brand.id) continue;
-    const mapping = await mappedProduct(ctx, usable.connection.id, license.planId, usable.priceKey);
-    if (mapping) return { brand, ...usable, mapping, price };
-  }
-  return null;
+  const route =
+    (await renewalConnection(ctx, eq(connections.id, billing))) ??
+    (brand.checkoutConnectionId === null
+      ? null
+      : await renewalConnection(
+          ctx,
+          and(
+            eq(connections.id, brand.checkoutConnectionId),
+            eq(connections.brandId, brand.id),
+          ) as SQL,
+        ));
+  if (!route) return null;
+  const mapping = await mappedProduct(ctx, route.connection.id, license.planId, route.priceKey);
+  return mapping ? { brand, ...route, mapping, price } : null;
 }
 
 export async function renewalPrice(

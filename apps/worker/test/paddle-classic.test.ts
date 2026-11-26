@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { applyPaddleClassicAlert, authenticatePaddleClassic } from "@ownkey/core";
 import {
   activations,
+  brands,
   checkouts,
   connections,
   customers,
@@ -2413,6 +2414,7 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
 
     const alerts = checkoutAlerts(world, link.id);
     for (const name of order) await world.deliver(alerts[name]);
+    expect(JSON.parse((await world.event("802"))?.body ?? "{}").passthrough).toBe(link.id);
     const renewed = await renewalRecords(world);
     expect(renewed.payments).toEqual([
       {
@@ -2479,6 +2481,14 @@ it("renews a paused Classic subscription through its update-payment page and off
   expect(
     await db.select().from(checkouts).where(eq(checkouts.licenseId, world.ids.license)),
   ).toEqual([]);
+  await db
+    .update(licenses)
+    .set({ disabledAt: "2026-11-01T00:00:00.000Z", disabledReason: "manual" })
+    .where(eq(licenses.id, world.ids.license));
+  expect(await world.account()).toMatchObject({
+    renew_blocked_by: "disabled",
+    subscription: { status: "paused", renew_page: null },
+  });
 });
 
 it("prices a Classic renewal at the subscription amount, else the last renewal, else the purchase", async () => {
@@ -2542,4 +2552,66 @@ it("holds an EDD license until its plan is mapped to a Classic plan", async () =
   const world = await classicRenewalWorld();
   await db.delete(providerPrices).where(eq(providerPrices.connectionId, world.connection));
   expect(await world.account()).toMatchObject({ renewable: false, renew_blocked_by: null });
+});
+
+async function brandPolarCheckout(world: Awaited<ReturnType<typeof classicRenewalWorld>>) {
+  const polar = `con_brandpolar${world.ids.license}`;
+  await db.batch([
+    db.insert(connections).values({
+      id: polar,
+      sellerId: world.seller.sellerId,
+      brandId: world.brand.id,
+      provider: "polar",
+      mode: "sandbox",
+      state: "active",
+      credentials: "",
+      externalStoreId: `polar-${world.ids.license}`,
+    }),
+    db.insert(providerPrices).values({
+      sellerId: world.seller.sellerId,
+      connectionId: polar,
+      planId: world.plan.id,
+      kind: "new",
+      amount: 4900,
+      currency: "USD",
+      externalProductId: `polar-product-${world.ids.license}`,
+    }),
+    db.update(brands).set({ checkoutConnectionId: polar }).where(eq(brands.id, world.brand.id)),
+  ]);
+}
+
+it("keeps an EDD license on hold when its Classic plan is unmapped, even with a mapped Polar checkout", async () => {
+  const world = await classicRenewalWorld();
+  await brandPolarCheckout(world);
+  await db.delete(providerPrices).where(eq(providerPrices.connectionId, world.connection));
+  expect(await world.account()).toMatchObject({ renewable: false, renewal_price: null });
+});
+
+it("renews through the brand's checkout connection at the agreed price when the Classic connection is legacy", async () => {
+  const world = await classicRenewalWorld();
+  await brandPolarCheckout(world);
+  await db.update(connections).set({ state: "legacy" }).where(eq(connections.id, world.connection));
+  expect(await world.account()).toMatchObject({
+    renewable: true,
+    renewal_price: { amount: 1700, currency: "USD" },
+  });
+});
+
+it.each([
+  ["no Classic evidence on its EDD payment", "evidence"],
+  ["a lifetime entitlement", "lifetime"],
+] as const)("keeps an EDD license with %s on hold", async (_case, change) => {
+  const world = await classicRenewalWorld();
+  await brandPolarCheckout(world);
+  if (change === "evidence") {
+    await db.delete(subscriptions).where(eq(subscriptions.licenseId, world.ids.license));
+    await db.delete(externalRefs).where(eq(externalRefs.connectionId, world.connection));
+  } else {
+    await db.update(licenses).set({ paidUntil: null }).where(eq(licenses.id, world.ids.license));
+  }
+  expect(await world.account()).toMatchObject({ renewable: false, renew_blocked_by: null });
+  expect(await world.renew()).toMatchObject({
+    status: 409,
+    body: { error: { code: "not_renewable" } },
+  });
 });
