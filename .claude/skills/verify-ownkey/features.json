@@ -279,7 +279,7 @@
           "wait": "role=link[name=/Publisher Bundle/] >> text=\"3 sites · 2 per product\""
         },
         {
-          "click": "role=link[name=/Publisher Bundle/]"
+          "click": "role=link[name=/Publisher Bundle/] >> text=\"3 sites · 2 per product\""
         }
       ],
       "proof": [
@@ -415,6 +415,21 @@
         "packages/core/src/ops/account.ts",
         "packages/core/src/billing/checkouts.ts",
         "packages/core/src/providers/paddle-classic/**"
+      ]
+    },
+    {
+      "id": "buyer-account-edd-only-renew-price",
+      "title": "Offer Renew at the last paid price on an EDD license with only EDD payments",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddonly",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddonly$",
+      "steps": [{ "wait": ".license-state >> text=\"Expired\"" }],
+      "proof": ".license-state >> .btn-primary:has-text(\"Renew for $79 a year\")",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/providers/edd/gateways.ts"
       ]
     },
     {

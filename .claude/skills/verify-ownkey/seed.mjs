@@ -567,6 +567,40 @@ function fixtures() {
     external_payment_id: "edd-order:993",
     external_order_id: "993",
   });
+  owned("licenses", "lic_verifyaccounteddonly", {
+    customer_id: accountCustomer,
+    product_id: product,
+    plan_id: bundlePlan,
+    key: "VERIFY-ACCOUNT-EDD-ONLY",
+    key_normalized: "VERIFY-ACCOUNT-EDD-ONLY",
+    paid_until: day(-5),
+    activation_limit: 50,
+    source: "edd",
+    external_license_id: "994",
+  });
+  owned("external_refs", "xrf_verifyaccounteddonly", {
+    connection_id: edd,
+    kind: "edd-license",
+    external_id: "994",
+    target_id: "lic_verifyaccounteddonly",
+  });
+  for (const [suffix, kind, amount, paid_at, order] of [
+    ["new", "new", 12900, day(-735), "994"],
+    ["renewal", "renewal", 7900, day(-370), "995"],
+  ]) {
+    owned("payments", `pay_verifyaccounteddonly${suffix}`, {
+      customer_id: accountCustomer,
+      license_id: "lic_verifyaccounteddonly",
+      connection_id: edd,
+      kind,
+      amount,
+      currency: "USD",
+      paid_at,
+      imported_at: day(-30),
+      external_payment_id: `edd-order:${order}`,
+      external_order_id: order,
+    });
+  }
   for (const [name, product_id, site] of [
     ["editorial", product, "network.example.test/editorial"],
     ["shop", product, "network.example.test/shop"],
