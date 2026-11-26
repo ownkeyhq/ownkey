@@ -96,18 +96,14 @@ export function Truncate({
   className?: string;
 }) {
   return (
-    <Tooltip content={title ?? (typeof children === "string" ? children : undefined)}>
+    <Tooltip content={title ?? (typeof children === "string" ? children : undefined)} overflowOnly>
       <span className={cn("block min-w-0 truncate", className)}>{children}</span>
     </Tooltip>
   );
 }
 
-export function Mono({ children, title }: { children: ReactNode; title?: string }) {
-  return (
-    <Tooltip content={title}>
-      <span className="font-mono text-[0.93em]">{children}</span>
-    </Tooltip>
-  );
+export function Mono({ children }: { children: ReactNode }) {
+  return <span className="font-mono text-[0.93em]">{children}</span>;
 }
 
 export function count(n: number, one: string, many = `${one}s`) {
