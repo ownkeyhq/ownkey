@@ -172,12 +172,17 @@ async function loadPlan(ctx: OpContext, planId: string) {
   return plan as z.input<typeof planOut>;
 }
 
-async function checkMappingBrand(ctx: OpContext, plan: PlanRow, brandId: string) {
+async function checkMappingBrand(
+  ctx: OpContext,
+  plan: PlanRow,
+  connection: { brandId: string; provider: string },
+) {
+  if (adapterFor(connection).sharedAcrossBrands) return;
   const [product] = await ctx.db
     .select({ brandId: products.brandId })
     .from(products)
     .where(and(eq(products.id, plan.productId), eq(products.sellerId, ctx.auth.sellerId)));
-  if (product?.brandId !== brandId) {
+  if (product?.brandId !== connection.brandId) {
     throw new Refusal("conflict", "The connection belongs to another brand", 409);
   }
 }
@@ -236,7 +241,7 @@ async function changeMapping(
   if (!row) throw new Refusal("not_found", "No provider price mapping", 404);
   const plan = await findPlan(ctx, input.plan);
   const connection = await findPaymentConnection(ctx, row.connectionId);
-  await checkMappingBrand(ctx, plan, connection.brandId);
+  await checkMappingBrand(ctx, plan, connection);
 
   const planId = "planId" in change ? change.planId : input.plan;
   const productId =
@@ -246,7 +251,7 @@ async function changeMapping(
   const priceId =
     "planId" in change ? row.externalPriceId : (change.externalPriceId ?? row.externalPriceId);
   if (planId !== plan.id) {
-    await checkMappingBrand(ctx, await findPlan(ctx, planId), connection.brandId);
+    await checkMappingBrand(ctx, await findPlan(ctx, planId), connection);
   }
   const alreadyApplied = (current: PriceRow) =>
     current.planId === planId &&
@@ -521,7 +526,7 @@ export const planOps = [
     handler: async (ctx, input) => {
       const plan = await findPlan(ctx, input.plan);
       const connection = await findPaymentConnection(ctx, input.connection_id);
-      await checkMappingBrand(ctx, plan, connection.brandId);
+      await checkMappingBrand(ctx, plan, connection);
       const values = {
         planId: plan.id,
         amount: input.amount,
@@ -597,7 +602,7 @@ export const planOps = [
       const row = await findMapping(ctx, input.mapping);
       if (!row) return { removed: false };
       const connection = await findPaymentConnection(ctx, row.connectionId);
-      await checkMappingBrand(ctx, plan, connection.brandId);
+      await checkMappingBrand(ctx, plan, connection);
       await requireMappingRevision(row, input);
       const [removed] = await ctx.db
         .delete(providerPrices)

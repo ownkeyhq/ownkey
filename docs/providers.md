@@ -33,8 +33,10 @@ capability.
 | `cancelAtPeriodEnd` | Stops a subscription's future charges: an active, past-due or paused one | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
 | `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
 | `manage.pages`, `manage.link` | The provider pages the account offers for a subscription (`portal`, `update_payment`, `cancel`; none hides Manage), and the URL of one | `account.get`, `account.manageSubscription` |
+| `manage.resumePage` | The page whose payment resumes a paused subscription; the account's Renew opens it instead of a checkout | `account.get` (`subscription.renew_page`) |
 | `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
 | `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
+| `sharedAcrossBrands` | One provider account serves every brand of the seller, so any brand's plan maps to it | `plans.mapProviderPrice` and the other mapping operations |
 | `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
 
 The dashboard reads `capabilities` from `connections.list`: `new_payments` and `renewals` come
@@ -133,9 +135,36 @@ Classic has no buyer portal. It gives each subscription its own update-payment a
   end of the paid period, which Ownkey stores as `current_period_end`. When the call fails, a
   subscription that `subscription/users` lists with `state=deleted` counts as canceled.
 - Updating the card on a subscription paused after failed payments makes Paddle charge it at
-  once and reactivate it.
+  once and reactivate it. `manage.resumePage` is `update_payment`, so Renew on a paused
+  subscription opens that page and no pay link is offered.
+- `checkout.create` (renewals only) posts `product_id` (the Classic subscription plan id from the
+  plan's `external_price_id`), `prices[0]` and `recurring_prices[0]` as `USD:17.00`,
+  `trial_days=0`, `quantity_variable=0`, `discountable=0`, `customer_email`, `passthrough`
+  `{"ownkey_checkout_id":"chk_…"}`, `return_url` and `expires` (`YYYY-MM-DD`, two days ahead) to
+  `/api/2.0/product/generate_pay_link`. The answer is `{ success: true, response: { url } }`;
+  Classic returns no checkout id, so `checkouts.external_checkout_id` stays null and the expiry
+  is midnight UTC of the `expires` date.
+- The `subscription_created` and initial `subscription_payment_succeeded` alerts carry
+  `passthrough`; the stored event keeps only the validated checkout id. A payment alert for a
+  renewal checkout records the payment under its `order_id`, locks the checkout's price, and runs
+  `afterOrder`, which cancels the license's other subscriptions and calls `moveNextCharge`.
+- `moveNextCharge` lists the next unpaid payment with `/api/2.0/subscription/payments`
+  (`is_paid=0`, rows carry `id` and `payout_date`) and moves it with
+  `/api/2.0/subscription/payments_reschedule` (`payment_id`, `date`). Classic dates have no time,
+  so the charge lands on the `paid_until` date. A `success: false` answer is logged and the move
+  skipped; no answer, or no unpaid payment listed yet, retries.
+- One vendor account serves every brand of the seller (`sharedAcrossBrands`).
+- Tax. Ownkey stores Classic amounts before tax: `sale_gross` minus `payment_tax` from the alert,
+  and EDD's order total minus its tax for imported history. The pay-link price follows the vendor
+  account's sales tax setting (Paddle's "Do you support tax inclusive/exclusive pricing?" help
+  article): with tax added on top, the buyer pays the price plus tax and the amount before tax
+  equals the price; with tax included, tax comes out of the price. Ownkey locks the checkout's
+  price, not the recorded amount, so an inclusive account does not lower the price at every
+  renewal. Ownkey cannot read the setting through the API, so check it in the Classic dashboard
+  before the first live renewal.
 
-Sources: the Classic Subscription API reference (List Users, Cancel User), the
+Sources: the Classic Subscription API reference (List Users, Cancel User, List Payments,
+Reschedule Payment), the Product API reference (Generate Pay Link), the
 `subscription_cancelled` alert reference and the payment failures guide on classic.paddle.com.
 
 ## 4. Idempotency keys

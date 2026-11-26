@@ -7980,6 +7980,8 @@ export interface operations {
                                 manageable: boolean;
                                 /** @description provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel */
                                 manage_pages: ("portal" | "update_payment" | "cancel")[];
+                                /** @description the provider page that renews the license by resuming its paused subscription; the provider charges at once */
+                                renew_page: ("portal" | "update_payment" | "cancel") | null;
                             } | null;
                             latest_release: {
                                 version: string;
