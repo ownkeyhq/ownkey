@@ -259,12 +259,15 @@ async function applyAdjustment(
   if (result.results.length !== 1 || !payment.licenseId || payment.currency !== event.currency) {
     throw new PermanentError("Paddle Classic adjustment has ambiguous payment evidence");
   }
-  const archivedOrder = (await hasHistoricalPaddleAdjustments(d1))
+  const importedOrder = sql`EXISTS (SELECT 1 FROM payments p
+    WHERE p.id = ${payment.id} AND p.connection_id = ${connectionId} AND ${time} <= p.imported_at)`;
+  const archivedAdjustment = (await hasHistoricalPaddleAdjustments(d1))
     ? sql`EXISTS (SELECT 1 FROM historical_paddle_adjustments h JOIN payments p ON p.id = h.payment_id
         WHERE h.seller_id = ${sellerId} AND h.external_order_id = ${event.order_id}
           AND (h.connection_id <> ${connectionId} OR h.payment_id <> ${payment.id}
             OR ${time} <= p.imported_at))`
     : sql`0`;
+  const archivedOrder = sql`(${importedOrder} OR ${archivedAdjustment})`;
   const archived = await statement(d1, sql`SELECT ${archivedOrder} AS matched`).first<number>(
     "matched",
   );
@@ -585,29 +588,40 @@ export async function applyPaddleClassicAlert(
   const nativePayment = sql`p.connection_id = ${connectionId} AND p.kind = 'renewal'
     AND p.external_payment_id = ${event.subscription_payment_id}
     AND p.external_order_id = ${event.order_id} AND p.external_subscription_id = ${event.subscription_id}`;
+  const license = sql`${sub.licenseId}`;
+  const cutoff = importedPaymentCutoff(license, true);
+  const historicalPayment = sql`SELECT p.id FROM payments p
+    WHERE p.seller_id = ${sellerId} AND p.license_id = ${license}
+      AND p.imported_at IS NOT NULL AND ${nativePayment}`;
   const renewalPersisted = sql`NOT ${oneOffOrder} AND (EXISTS (${importedPayment}) OR EXISTS (
-    SELECT 1 FROM payments p WHERE p.seller_id = ${sellerId} AND p.license_id = ${sub.licenseId}
-      AND ${nativePayment}
+    SELECT 1 FROM payments p WHERE p.seller_id = ${sellerId} AND p.license_id = ${license}
+      AND ${nativePayment} AND (p.imported_at IS NULL OR ${time} <= ${cutoff} OR EXISTS (
+        SELECT 1 FROM external_refs r WHERE r.connection_id = ${connectionId}
+          AND r.kind = ${confirmedRenewalRef} AND r.external_id = p.id AND r.target_id = p.id
+      ))
   ))`;
   const evidence = await statement(
     d1,
-    sql`SELECT EXISTS (${importedPayment}) AS imported, ${oneOffOrder} AS oneOff`,
+    sql`SELECT EXISTS (${importedPayment}) OR EXISTS (${historicalPayment}) AS imported,
+      ${oneOffOrder} AS oneOff`,
   ).first<{ imported: number; oneOff: number }>();
   if (evidence?.oneOff) throw new PermanentError("Paddle Classic renewal matches a one-off order");
   const alreadyImported = evidence?.imported;
   if (!alreadyImported && sub.paymentCutoff !== null && time <= sub.paymentCutoff) {
     throw new Error("Paddle Classic renewal is waiting for its historical EDD payment binding");
   }
-  const license = sql`${sub.licenseId}`;
-  const cutoff = importedPaymentCutoff(license, true);
+  const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   const confirmImported = statement(
     d1,
     sql`
-    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, created_at, updated_at)
+    INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
     SELECT ${newId("xrf")}, ${sellerId}, ${connectionId}, ${confirmedRenewalRef},
-      p.id, p.id, ${now}, ${now}
-    FROM payments p WHERE p.id = (${importedPayment})
-      AND p.paid_at > ${cutoff} AND NOT ${oneOffOrder}
+      p.id, p.id, CASE WHEN p.connection_id = ${connectionId} THEN ${time} END, ${now}, ${now}
+    FROM payments p WHERE NOT ${oneOffOrder} AND (
+      (p.id = (${importedPayment}) AND p.paid_at > ${cutoff})
+      OR (p.id = (${historicalPayment}) AND p.currency = ${event.currency}
+        AND p.amount = ${amount} AND NOT coalesce(${cutoff} >= ${time}, 0))
+    )
     ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
   );
   const applied = [
@@ -636,7 +650,6 @@ export async function applyPaddleClassicAlert(
     ...settle(d1, license, now),
   ];
   if (alreadyImported) return { statements: applied, renewalPersisted };
-  const amount = minor(event.sale_gross, event.payment_tax, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic payment amount");
   const statements = [
     insertPayment(

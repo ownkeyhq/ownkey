@@ -26,15 +26,17 @@ export function importedPaymentCutoff(licenseId: SQL, requireUnlinkedPeriod = fa
 
 const ledgerPayment = (alias: string) => {
   const payment = sql.raw(alias);
-  return sql`(
-    ${payment}.imported_at IS NULL OR EXISTS (
+  const cutoff = importedPaymentCutoff(sql`${payment}.license_id`);
+  return sql`${payment}.kind IN ('new', 'renewal') AND (
+    (${payment}.imported_at IS NULL AND NOT coalesce(${cutoff} >= ${payment}.paid_at, 0))
+    OR (${payment}.imported_at IS NOT NULL AND EXISTS (
       SELECT 1 FROM subscriptions s JOIN external_refs r ON r.connection_id = s.connection_id
       WHERE s.license_id = ${payment}.license_id AND s.seller_id = ${payment}.seller_id
         AND r.kind = ${confirmedRenewalRef} AND r.external_id = ${payment}.id
         AND r.target_id = ${payment}.id AND r.seller_id = s.seller_id
-    )
-  ) AND ${payment}.kind IN ('new', 'renewal')
-    AND NOT coalesce(${importedPaymentCutoff(sql`${payment}.license_id`)} >= ${payment}.paid_at, 0)`;
+        AND NOT coalesce(${cutoff} >= coalesce(r.note, ${payment}.paid_at), 0)
+    ))
+  )`;
 };
 
 function fullyRefunded(paymentId: SQL): SQL {

@@ -125,6 +125,15 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 
 Classic has no buyer portal. It gives each subscription its own update-payment and cancel pages.
 
+Use the Classic Transactions report and verified subscription payment to import missing EDD
+history with `connections.importPaddleClassicPayment`. The operation records Total minus Tax and
+the reported Tax in minor units. It creates no paid period. Use
+`connections.fillPaddleClassicPaymentTax` when the exact report order matches the EDD payment's
+license, pre-tax amount and currency within two days and the payment has no tax recorded.
+Archive verified refunds and chargebacks with `connections.importPaddleClassicAdjustment`.
+Supply the EDD order ID for EDD payments and the exact Classic order ID for both payment sources.
+Skip refunds that only return the order tax. The archive leaves license access unchanged.
+
 - `manage.link` posts `vendor_id`, `vendor_auth_code` and `subscription_id` to
   `/api/2.0/subscription/users` and returns the row's `update_url` or `cancel_url`. Without a
   `state` filter the call lists active, past-due, trialing and paused subscriptions, never
