@@ -147,7 +147,7 @@ function ProductSections({
             {
               label: "Logo",
               value: product.logo_url ? (
-                <BrandLogoTile brand={product} />
+                <BrandLogoTile brand={product} className="align-top" />
               ) : (
                 <span className="text-muted">Not set</span>
               ),

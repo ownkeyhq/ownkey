@@ -42,7 +42,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   doctor
   seed
   signin --seller full|empty --role owner|support
-  shot --path </path?query> [--click <selector>]... --out <file.png>
+  shot --path </path?query> [--click <selector>]... [--hover <selector>] [--eval <js>] --out <file.png>
   list [--affected <base>]
   check <id>...|--all [--out <dir>] [--block <url glob>]
   buyer-instructions --out <dir>
@@ -64,6 +64,8 @@ const {
     path: { type: "string" },
     out: { type: "string" },
     click: { type: "string", multiple: true, default: [] },
+    hover: { type: "string" },
+    eval: { type: "string" },
     affected: { type: "string" },
     block: { type: "string" },
     all: { type: "boolean" },
@@ -365,6 +367,8 @@ async function shot(config) {
         values.click.map((click) => ({ click })),
       );
       await settle(page);
+      if (values.hover) await page.locator(values.hover).first().hover();
+      if (values.eval) print(JSON.stringify(await page.evaluate(values.eval)));
       const file = resolve(values.out);
       await screenshot(page, file);
       if (failures.length) throw new Error(failures.join("; "));

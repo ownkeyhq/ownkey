@@ -689,13 +689,15 @@ function SignedIn({
     </div>
   );
 
+  const titleAside = showBrand ? null : avatar;
+
   return (
     <>
-      {(showBrand || account === null || avatar) && (
+      {(showBrand || account === null) && (
         <header className="row account-header">
           {showBrand && <BrandMark brand={page.brand} />}
           {account === null && <SignOutButton logout={logout} onSignOut={onSignOut} />}
-          {avatar}
+          {showBrand && avatar}
         </header>
       )}
       {logout === "failed" && account === null && <SignOutError />}
@@ -730,6 +732,7 @@ function SignedIn({
               <h1>
                 No purchases. <span className="muted">Not with this email.</span>
               </h1>
+              {titleAside}
             </div>
             <p className="muted">
               If you bought with a different email address, sign in with that address.
@@ -756,6 +759,7 @@ function SignedIn({
             license={license}
             access={access}
             page={page}
+            titleAside={titleAside}
             back={
               single ? null : (
                 <a
@@ -774,6 +778,7 @@ function SignedIn({
           <section className="account-view">
             <div className="spread title-row">
               <h1>Purchases.</h1>
+              {titleAside}
             </div>
             <ul className="list-card">
               {licenses.map((item) => {
@@ -783,7 +788,7 @@ function SignedIn({
                 return (
                   <li className="list-row" key={item.id}>
                     <a
-                      className="list-row list-link"
+                      className="list-link"
                       href={licenseHref(item.id)}
                       onClick={(event) => navigate(event, item.id)}
                     >

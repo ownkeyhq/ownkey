@@ -60,6 +60,10 @@
 }
 .title-row {
   align-items: start;
+  gap: 16px;
+}
+.title-row > .account-popover {
+  margin-top: calc((var(--title-size) * 1.2 - 32px) / 2);
 }
 .license-title {
   flex: 1;
@@ -75,6 +79,7 @@
   gap: 16px;
 }
 .account-popover .menu-trigger {
+  display: flex;
   width: 32px;
   height: 32px;
 }
@@ -87,8 +92,11 @@
 }
 .account-menu .account-identity {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+}
+.account-identity > .wrap {
+  margin-top: calc((30px - 1lh) / 2);
 }
 .account-menu .account-actions {
   border-top: 1px solid var(--border);
@@ -141,6 +149,7 @@
 
 .list-link {
   display: flex;
+  padding: 14px 16px;
   align-items: center;
   gap: 12px;
   color: inherit;
@@ -169,9 +178,6 @@
 .provider-round {
   border-radius: 50%;
 }
-.purchase-item-title {
-  font-size: 16px;
-}
 
 .product-identity {
   display: flex;
@@ -179,11 +185,15 @@
   gap: 9px;
   min-width: 0;
 }
+.list-link .product-identity {
+  font-size: 16px;
+}
 
 .product-logo {
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
+  margin-top: calc((1lh - 28px) / 2);
   border-radius: 7px;
   object-fit: contain;
 }
@@ -280,6 +290,9 @@ details[open] > summary > .disclosure-chevron {
 
 .download-extras {
   flex-wrap: nowrap;
+}
+.download-row > .download-extras:first-child {
+  margin-inline-start: -8px;
 }
 .download-groups {
   display: grid;
@@ -398,7 +411,7 @@ details[open] > summary > .disclosure-chevron {
   margin-top: 4px;
 }
 @media (max-width: 380px) {
-  .activation-list {
+  .activation-list:not(:has(.site-row)) {
     padding-inline: 16px;
   }
   .activation-row {
@@ -574,7 +587,7 @@ details[open] > summary > .disclosure-chevron {
   align-items: center;
   gap: 12px 24px;
   margin-top: 4px;
-  padding: 16px 16px 16px 20px;
+  padding: 16px 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--frame);

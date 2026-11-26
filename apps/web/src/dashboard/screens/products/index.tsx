@@ -44,7 +44,11 @@ export function Products() {
         }),
       cells: [
         <span key="product" className="flex min-w-0 items-start gap-2">
-          {product.logo_url ? <BrandLogoTile brand={product} /> : null}
+          {product.logo_url ? (
+            <BrandLogoTile brand={product} />
+          ) : (
+            <span className="size-5 shrink-0" />
+          )}
           <span className="min-w-0">
             <span className="flex min-w-0 items-center gap-2">
               <Truncate>{product.name}</Truncate>

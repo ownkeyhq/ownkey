@@ -181,11 +181,16 @@ function RelatedRecord({
           to={kind === "license" ? "/licenses/$id" : "/customers/$id"}
           params={{ id }}
           search={kind === "license" ? {} : { tab: "payments" }}
-          className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-(--radius-row) py-2.5 text-left"
+          className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-(--radius-row) py-2.5 text-left"
         >
           <span className="sr-only">Open {kind}</span>
           <span className="min-w-0">{children}</span>
-          <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" className="text-muted" />
+          <ChevronRight
+            size={14}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="mt-1 text-muted"
+          />
         </Link>
       </li>
     </ul>

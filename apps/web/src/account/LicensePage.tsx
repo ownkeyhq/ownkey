@@ -40,6 +40,7 @@ export function LicensePage({
   access,
   page,
   back,
+  titleAside,
   onActivationRemoved,
   onError,
 }: {
@@ -47,6 +48,7 @@ export function LicensePage({
   access: AccountAccess;
   page: Page;
   back: ReactNode;
+  titleAside: ReactNode;
   onActivationRemoved: (id: string) => void;
   onError: (error: unknown) => string;
 }) {
@@ -337,6 +339,7 @@ export function LicensePage({
               </span>
             </h1>
           </div>
+          {titleAside}
         </div>
         {stateBlock}
       </div>

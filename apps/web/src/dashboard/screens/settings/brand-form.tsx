@@ -103,7 +103,7 @@ export function ColorSwatch({ color }: { color: string }) {
   return (
     <span
       aria-hidden="true"
-      className="size-4 shrink-0 rounded-[6px] border border-border"
+      className="size-4 shrink-0 rounded-[6px] shadow-[inset_0_0_0_0.5px_var(--ring)]"
       style={{ backgroundColor: color }}
     />
   );

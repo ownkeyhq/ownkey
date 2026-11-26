@@ -138,7 +138,7 @@ export function Attention({ items }: { items: AttentionItem[] }) {
           >
             <span
               className={cn(
-                "min-w-0 flex-[1_1_340px] wrap-anywhere before:mr-2.5 before:mb-px before:inline-block before:size-1.5 before:rounded-full max-[760px]:flex-auto",
+                "min-w-0 flex-[1_1_340px] -indent-4 pl-4 wrap-anywhere before:mr-2.5 before:mb-px before:inline-block before:size-1.5 before:rounded-full max-[760px]:flex-auto",
                 id === "failed" ? "before:bg-danger" : "before:bg-warn",
               )}
             >
