@@ -2266,7 +2266,7 @@ async function classicRenewalWorld(status: "canceled" | "paused" = "canceled") {
   return { ...world, token, account, renew };
 }
 
-function fakeVendor(nextPayout: string) {
+function fakeVendor(nextPayout: string | null) {
   const calls: { path: string; body: Record<string, string> }[] = [];
   const answers: Record<string, () => unknown> = {
     "/api/2.0/product/generate_pay_link": () => ({
@@ -2275,8 +2275,12 @@ function fakeVendor(nextPayout: string) {
     }),
     "/api/2.0/subscription/payments": () => ({
       success: true,
-      response: [{ id: 7001, subscription_id: 555, is_paid: 0, payout_date: nextPayout }],
+      response:
+        nextPayout === null
+          ? []
+          : [{ id: 7001, subscription_id: 555, is_paid: 0, payout_date: nextPayout }],
     }),
+    "/api/2.0/subscription/users_cancel": () => ({ success: true }),
     "/api/2.0/subscription/payments_reschedule": () => ({ success: true }),
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -2311,8 +2315,8 @@ function checkoutAlerts(world: Awaited<ReturnType<typeof classicRenewalWorld>>, 
     initial_payment: "1",
     event_time: "2026-11-20 10:00:00",
     next_bill_date: "2027-11-20",
-    sale_gross: "20.40",
-    payment_tax: "3.40",
+    sale_gross: "17.00",
+    payment_tax: "2.83",
     passthrough,
   });
   return { created, paid };
@@ -2419,7 +2423,7 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
     expect(renewed.payments).toEqual([
       {
         kind: "renewal",
-        amount: 1700,
+        amount: 1417,
         currency: "USD",
         externalPaymentId: "9200-1",
         checkoutId: link.id,
@@ -2614,4 +2618,30 @@ it.each([
     status: 409,
     body: { error: { code: "not_renewable" } },
   });
+});
+
+it("cancels the license's other subscription even while Paddle has not listed the next payment", async () => {
+  const world = await classicRenewalWorld();
+  const calls = fakeVendor(null);
+  expect((await world.renew()).status).toBe(200);
+  const [link] = await db
+    .select()
+    .from(checkouts)
+    .where(eq(checkouts.licenseId, world.ids.license));
+  if (!link) throw new Error("Missing checkout");
+  await db
+    .update(subscriptions)
+    .set({ status: "active", cancelAtPeriodEnd: false })
+    .where(eq(subscriptions.externalSubscriptionId, world.ids.subscription));
+  const alerts = checkoutAlerts(world, link.id);
+  await world.deliver(alerts.created);
+  await world.deliver(alerts.paid);
+  expect(calls.map((call) => call.path)).toEqual([
+    "/api/2.0/product/generate_pay_link",
+    "/api/2.0/subscription/users_cancel",
+    "/api/2.0/subscription/payments",
+  ]);
+  expect(calls[1]?.body).toMatchObject({ subscription_id: world.ids.subscription });
+  expect(await world.event("802")).not.toMatchObject({ status: "processed" });
+  expect((await renewalRecords(world)).payments).toHaveLength(1);
 });

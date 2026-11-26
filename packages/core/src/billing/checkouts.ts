@@ -338,10 +338,10 @@ async function renewalConnection(ctx: OpContext, where: SQL) {
 const eddRoutes = new WeakMap<OpContext, Map<string, ReturnType<typeof findEddRenewalRoute>>>();
 
 function eddRenewalRoute(ctx: OpContext, licenseId: string) {
-  let routes = eddRoutes.get(ctx);
-  if (!routes) eddRoutes.set(ctx, (routes = new Map()));
-  let route = routes.get(licenseId);
-  if (!route) routes.set(licenseId, (route = findEddRenewalRoute(ctx, licenseId)));
+  const routes = eddRoutes.get(ctx) ?? new Map();
+  eddRoutes.set(ctx, routes);
+  const route = routes.get(licenseId) ?? findEddRenewalRoute(ctx, licenseId);
+  routes.set(licenseId, route);
   return route;
 }
 
