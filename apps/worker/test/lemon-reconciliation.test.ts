@@ -1,8 +1,17 @@
-import { createScheduledController, env } from "cloudflare:test";
+import { createExecutionContext, createScheduledController, env } from "cloudflare:test";
+import { hashApiKey } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { app } from "../src/app";
 import worker from "../src/index";
-import { api, seedSeller } from "./helpers";
-import { licenseKey, seedLicense, seedWorld, subscription } from "./lemonsqueezy";
+import { api, type Json, origin, seedSeller } from "./helpers";
+import {
+  activations,
+  licenseKey,
+  seedLicense,
+  seedWorld,
+  subscription,
+  type World,
+} from "./lemonsqueezy";
 
 const expiry = "2027-02-01T00:00:00.000Z";
 const changed = "2027-01-01T00:00:00.000Z";
@@ -34,6 +43,35 @@ async function fixture() {
     attributes: licenseKey({ key: license.key, expiresAt: expiry }),
   };
   return { world, license, path, key };
+}
+
+async function mirrorClient(world: World) {
+  const { body } = await api(world.seller.admin, "POST", "/v1/api-keys", {
+    name: "plugins-api",
+    scope: "proxy",
+  });
+  const bindings = { ...env, TRUSTED_PROXY_KEY_SHA256: await hashApiKey(body.key) };
+  const product = world.product.id;
+  return async (
+    input: Json,
+    options: { bearer?: string | null; productId?: string; browser?: boolean } = {},
+  ) => {
+    const { bearer = body.key, productId = product, browser } = options;
+    const res = await app.fetch(
+      new Request(`${origin}/v1/products/${productId}/licenses/lemon-activation-mirror`, {
+        method: "POST",
+        headers: {
+          ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+          ...(browser ? { Origin: "https://example.com" } : {}),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+      }),
+      bindings,
+      createExecutionContext(),
+    );
+    return { status: res.status, body: (await res.json()) as Json };
+  };
 }
 
 beforeEach(() => vi.setSystemTime(new Date(`${today}T05:00:00Z`)));
@@ -147,6 +185,135 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
       .bind(license.id)
       .first("n"),
   ).toBe(0);
+});
+
+it("mirrors concurrent Lemon IDs on one site and reconciles the live aliases", async () => {
+  const { world, license, path, key } = await fixture();
+  const mirror = await mirrorClient(world);
+  const site = "https://www.example.com/blog/";
+  const first = {
+    action: "activate",
+    key: license.key,
+    instance_id: "mirror-first",
+    site_url: site,
+  };
+  const second = { ...first, instance_id: "mirror-second", site_url: "http://example.com/blog" };
+  const success = { status: 200, body: { active: true } };
+  expect(await Promise.all([mirror(first), mirror(second), mirror(first)])).toEqual([
+    success,
+    success,
+    success,
+  ]);
+  const [activation] = await activations(license.id);
+  expect(activation?.site_url_normalized).toBe("example.com/blog");
+  expect(await activations(license.id)).toHaveLength(1);
+
+  const release = (instance_id: string) =>
+    mirror({ action: "deactivate", key: license.key, instance_id });
+  const inactive = { status: 200, body: { active: false } };
+  expect(await release(first.instance_id)).toEqual(inactive);
+  expect(await release(first.instance_id)).toEqual(inactive);
+  expect(await mirror(first)).toEqual(inactive);
+  expect(await mirror(second)).toEqual(success);
+
+  const verify = async (instance_id: string) =>
+    api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
+      key: license.key,
+      instance_id,
+    });
+  expect((await verify(first.instance_id)).body.activation).toBeNull();
+  expect((await verify(second.instance_id)).body.activation).toMatchObject({
+    instance_id: second.instance_id,
+  });
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const route = new URL(String(input)).pathname;
+    if (route === "/v1/license-key-instances") {
+      return Response.json({
+        data: [
+          {
+            type: "license-key-instances",
+            id: "301",
+            attributes: { license_key_id: 123, identifier: second.instance_id, name: site },
+          },
+        ],
+      });
+    }
+    return Response.json({
+      data:
+        route === "/v1/license-keys"
+          ? [{ ...key, attributes: { ...key.attributes, instances_count: 1 } }]
+          : [],
+    });
+  });
+  await tick(previous);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: previous,
+    mismatches: [],
+  });
+
+  expect(await release(second.instance_id)).toEqual(inactive);
+  expect((await activations(license.id))[0]?.deactivated_at).toEqual(expect.any(String));
+  const third = { ...first, instance_id: "mirror-third" };
+  expect(await mirror(third)).toEqual(success);
+  expect(await mirror(first)).toEqual(inactive);
+  expect(await mirror(second)).toEqual(inactive);
+  expect(await activations(license.id)).toEqual([
+    expect.objectContaining({ instance_id: activation?.instance_id, deactivated_at: null }),
+  ]);
+});
+
+it("admits only the registered proxy and scopes the mirror to its seller and Lemon license", async () => {
+  const { world, license } = await fixture();
+  const mirror = await mirrorClient(world);
+  const foreign = await seedWorld();
+  const manual = await seedLicense(world);
+  const unregistered = await api(world.seller.admin, "POST", "/v1/api-keys", {
+    name: "Unregistered",
+    scope: "proxy",
+  });
+  const payload = {
+    action: "activate",
+    key: license.key,
+    instance_id: "mirror-authorized",
+    site_url: "https://example.com",
+  };
+  expect((await mirror(payload, { bearer: null })).status).toBe(401);
+  expect((await mirror(payload, { bearer: world.seller.admin })).status).toBe(403);
+  expect((await mirror(payload, { bearer: unregistered.body.key })).status).toBe(403);
+  expect((await mirror(payload, { browser: true })).status).toBe(403);
+  expect((await mirror(payload, { productId: foreign.product.id })).status).toBe(404);
+  expect((await mirror({ ...payload, key: manual.key })).status).toBe(404);
+  expect((await mirror({ ...payload, site_url: undefined })).status).toBe(400);
+  expect((await mirror({ ...payload, site_url: "https://user:pass@example.com" })).status).toBe(
+    400,
+  );
+  expect(await activations(license.id)).toEqual([]);
+  expect(await activations(manual.id)).toEqual([]);
+});
+
+it("reports a missing deactivation and rejects a replay on a different site", async () => {
+  const { world, license } = await fixture();
+  const mirror = await mirrorClient(world);
+  const payload = { key: license.key, instance_id: "mirror-delayed" };
+  const deactivate = { ...payload, action: "deactivate" };
+  expect(await mirror(deactivate)).toMatchObject({
+    status: 404,
+    body: { error: { code: "instance_not_found" } },
+  });
+  const activate = { ...payload, action: "activate", site_url: "http://example.com" };
+  expect((await mirror(activate)).body).toEqual({ active: true });
+  expect(await mirror({ ...activate, site_url: "http://example.org" })).toMatchObject({
+    status: 409,
+    body: { error: { code: "instance_conflict" } },
+  });
+  expect((await mirror(deactivate)).body).toEqual({ active: false });
+  expect(await activations(license.id)).toEqual([
+    expect.objectContaining({
+      site_url_normalized: "example.com",
+      deactivated_at: expect.any(String),
+    }),
+  ]);
 });
 
 it("backfills IDs for a matching site and keeps reporting an unmatched site and changed limit", async () => {
