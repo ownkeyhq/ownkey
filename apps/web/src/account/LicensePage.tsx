@@ -102,6 +102,8 @@ export function LicensePage({
   }
 
   const state = licenseState(license);
+  const manageReturn = URL.parse(page.returnUrl ?? "");
+  manageReturn?.searchParams.delete("checkout");
   const canRenew = state.canRenew && renewal !== "confirming" && renewal !== "late";
   const bundle = license.bundle_downloads;
   const release = license.latest_release;
@@ -223,7 +225,12 @@ export function LicensePage({
         onClick={() =>
           void run("renew", async () => {
             if (resume !== null) {
-              const { url } = await api.manage(access, license.id, page.returnUrl, resume);
+              const { url } = await api.manage(
+                access,
+                license.id,
+                manageReturn?.href ?? null,
+                resume,
+              );
               openTab(url, "Open the payment method page", "renew");
               return;
             }
@@ -242,7 +249,7 @@ export function LicensePage({
 
   function openManage(target: ManagePage) {
     void run("manage", async () => {
-      const { url } = await api.manage(access, license.id, page.returnUrl, target);
+      const { url } = await api.manage(access, license.id, manageReturn?.href ?? null, target);
       openTab(
         url,
         target === "cancel"
@@ -307,7 +314,7 @@ export function LicensePage({
   }
 
   const renewalStatus =
-    renewal === "paid" && state.status !== null
+    renewal === "paid" && state.status?.tone === "danger"
       ? null
       : renewal === "paid"
         ? {

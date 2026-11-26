@@ -30,7 +30,7 @@ async function run(path) {
   const settled = await confirmRenewal(controller.signal, {
     status: async () => {
       calls += 1;
-      if (clock >= 600_000) callsAfterStop += 1;
+      if (clock >= 600_000 && lastStatus !== "paid") callsAfterStop += 1;
       while (rest.length > 0) {
         const name = rest.shift();
         if (name === "reload fails") reloadFails = true;
@@ -65,7 +65,7 @@ async function run(path) {
       phases.push({ phase, clock, lastStatus, reloaded, unmounted });
     },
   });
-  return { settled, phases, calls, callsAfterStop, unmounted, lastStatus, reloaded };
+  return { settled, phases, calls, callsAfterStop, unmounted, lastStatus, reloaded, clock };
 }
 
 test("renewal confirmation keeps its promises over every order of answers, time and unmount", async () => {
@@ -91,6 +91,13 @@ test("renewal confirmation keeps its promises over every order of answers, time 
         (result.lastStatus === "unavailable" && final === null) ||
           (result.lastStatus === "paid" && result.reloaded && final === "paid"),
         `settled without fresh license data: ${where}`,
+      );
+    }
+    if (!result.settled) {
+      assert.ok(result.unmounted || result.clock >= 600_000, `stopped early: ${where}`);
+      assert.ok(
+        result.unmounted || result.lastStatus !== "paid",
+        `gave up on a paid renewal: ${where}`,
       );
     }
     assert.ok(result.callsAfterStop <= 1, `kept polling after 10 minutes: ${where}`);

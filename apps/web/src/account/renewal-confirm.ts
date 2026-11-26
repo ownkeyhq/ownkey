@@ -39,7 +39,7 @@ export async function confirmRenewal(
     }
     const elapsed = io.elapsed();
     if (elapsed >= lateMs || state === "paid") io.phase("late");
-    if (elapsed >= stopMs) return false;
+    if (elapsed >= stopMs && state !== "paid") return false;
     await io.wait(elapsed >= lateMs ? latePollMs : pollMs);
     if (signal.aborted) return false;
   }

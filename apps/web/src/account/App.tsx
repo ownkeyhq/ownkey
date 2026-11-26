@@ -630,9 +630,12 @@ function SignedIn({
 
   const reloadAccount = useCallback(async () => {
     const revision = ++activationRefresh.current;
-    const account = await api.get(access, page.brand.id);
+    const account = await api.get(access, page.brand.id).catch((error: unknown) => {
+      fail(error);
+      throw error;
+    });
     if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
-  }, [access, page.brand.id]);
+  }, [access, page.brand.id, fail]);
   const renewal = useRenewalConfirm(page, load.kind === "ok", reloadAccount);
 
   function licenseHref(id: string | null) {
