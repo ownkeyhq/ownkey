@@ -330,14 +330,23 @@ function statusOf(sub: LsSubscription): "active" | "past_due" | "canceled" | "en
   }
 }
 
+export function subscriptionState(sub: LsSubscription) {
+  const status = statusOf(sub);
+  const periodEnd = sub.ends_at ?? sub.renews_at;
+  return {
+    status,
+    cancelAtPeriodEnd: sub.cancelled || status === "canceled",
+    currentPeriodEnd: periodEnd === null ? null : isoOf(periodEnd),
+  };
+}
+
 export function subscriptionRecords(
   s: Scope,
   sub: LsSubscription,
   amount: { amount: number; currency: string } | null,
 ): Statement[] {
-  const status = statusOf(sub);
+  const { status, cancelAtPeriodEnd, currentPeriodEnd } = subscriptionState(sub);
   const updatedAt = isoOf(sub.updated_at);
-  const periodEnd = sub.ends_at ?? sub.renews_at;
   const orderId = String(sub.order_id);
   return [
     statement(
@@ -346,8 +355,8 @@ export function subscriptionRecords(
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           payment_method, external_order_id, created_at, updated_at)
         VALUES (${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
-          ${sub.id}, ${status}, ${sub.cancelled || status === "canceled" ? 1 : 0}, ${amount?.amount ?? null},
-          ${amount?.currency ?? null}, ${periodEnd === null ? null : isoOf(periodEnd)}, ${updatedAt},
+          ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
+          ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
           ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now})
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,

@@ -8,6 +8,7 @@ import { LoadFailure } from "../../customers/load-failure.tsx";
 import { importError } from "./import-error.ts";
 import { LegacyNotice } from "./lemon-connection.tsx";
 import { driveLemonImport } from "./lemon-loop.ts";
+import { LemonReconciliation } from "./lemon-reconciliation.tsx";
 import { DryRun, History, ProgressRows } from "./lemon-report.tsx";
 import {
   countsSummary,
@@ -221,6 +222,7 @@ export function LemonSqueezyImport({
       ) : (
         <Skeleton label="Loading imports…" />
       )}
+      <LemonReconciliation key={id} connection={id} />
     </Drawer>
   );
 }

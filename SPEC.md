@@ -384,7 +384,8 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 | `order_refunded`, `subscription_payment_refunded` | refund of that payment: void its period (section 5) |
 
 * Import through the Lemon Squeezy REST API: stores, products, variants, variant files (with their version) → `releases` and zips in R2. Then customers, orders and `subscription-invoices` (→ `payments` with their real dates), subscriptions (current item price → locked price; payment method), license keys (`license-keys`: one period ending at the subscription's `renews_at`/`ends_at` or the key's `expires_at`, per section 5 "Imported history"), activations (`license-key-instances`: `identifier` → `instance_id`, `name` → `site_url`). External ids are stored, so a rerun creates nothing twice. Lemon Squeezy file URLs expire in 1 hour, download them at once.
-* A daily Cron compares subscriptions and keys with the Lemon Squeezy API and records differences.
+* A daily Cron compares each open Lemon Squeezy connection's keys, subscriptions, and active instances with Ownkey. It saves the differences and resumes at the saved page after a rate limit. The job writes reports and progress only.
+* The connection's reconciliation report is available in the Imports drawer and through `lemonReconciliation.list`. The clean-day streak counts complete, consecutive UTC days with zero differences. Partial or stale coverage clears the reported streak.
 
 ### Polar
 
