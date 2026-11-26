@@ -18,6 +18,7 @@ const fieldLabels: Record<string, string> = {
   active_instances: "Active instances",
   status: "Status",
   comparable: "Comparable record",
+  listed: "Included in the scan",
   pricing_model: "Pricing model",
   cancel_at_period_end: "Cancels at period end",
   current_period_end: "Current period ends",

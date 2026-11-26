@@ -39,6 +39,7 @@ const page = z.object({
   links: z.object({ next: z.string().nullish() }).optional(),
   meta: z.object({ page: z.object({ total: z.int().nonnegative() }) }).optional(),
 });
+const resource = z.object({ data: page.shape.data.element });
 const instance = z.object({ license_key_id: z.int(), identifier: z.string() });
 const remoteKey = lsLicenseKey.pick({ expires_at: true, activation_limit: true }).extend({
   disabled: z.union([z.boolean(), z.literal(0), z.literal(1)]).transform(Boolean),
@@ -161,7 +162,7 @@ async function comparePage(
       .select({
         externalId: licenses.externalLicenseId,
         disabledAt: licenses.disabledAt,
-        limit: licenses.externalLimit,
+        limit: licenses.activationLimit,
         paidUntil: licenses.paidUntil,
         periodEnd: sql<string | null>`(
         SELECT s.current_period_end FROM subscriptions s
@@ -301,10 +302,50 @@ async function restartResource(ctx: OpContext, connection: ConnectionRow, run: R
   return result[1]?.meta.changes ? { ...run, next } : null;
 }
 
+async function confirmUnobserved(
+  ctx: OpContext,
+  client: LemonSqueezy,
+  connection: ConnectionRow,
+  run: Run,
+  sourceIds: string[],
+  amounts: Map<number, number | string>,
+  currency: () => Promise<string>,
+) {
+  const missing = await statement(
+    ctx.d1,
+    sql`
+    SELECT DISTINCT local.external_id FROM (${missingLocalRows(run, connection)}) local
+    WHERE local.external_id NOT IN (SELECT value FROM json_each(${JSON.stringify(sourceIds)}))
+      AND NOT EXISTS (SELECT 1 FROM lemon_reconciliation_mismatches seen WHERE ${sourceRows(run)}
+        AND seen.external_id = local.external_id AND seen.field = 'observed')
+  `,
+  ).all<{ external_id: string }>();
+  const differences: Difference[] = [];
+  for (const { external_id: id } of missing.results) {
+    const result = await client.get<unknown>(`/v1/${run.resource}/${encodeURIComponent(id)}`, null);
+    if (result === null) {
+      differences.push({
+        id: newId("lrm"),
+        externalId: id,
+        field: "present",
+        ownkey: true,
+        lemonSqueezy: false,
+      });
+    } else {
+      const { data } = resource.parse(result);
+      if (data.id !== id) throw new Error("Unexpected Lemon Squeezy resource ID");
+      differences.push(
+        { id: newId("lrm"), externalId: id, field: "listed", ownkey: true, lemonSqueezy: false },
+        ...(await comparePage(ctx, connection, client, run, [data], amounts, currency)),
+      );
+    }
+  }
+  return differences;
+}
+
 async function savePage(
   ctx: OpContext,
   run: Run,
-  connection: ConnectionRow,
   day: string,
   yesterday: string,
   sourceIds: string[],
@@ -313,37 +354,24 @@ async function savePage(
 ) {
   const current = scanPosition(run);
   const writes = [];
-  const resourceFinished = following?.resource !== run.resource;
   if (run.resource !== "license-key-instances") {
-    const observations = sourceIds.map((id) => ({ id: newId("lrm"), externalId: id }));
-    writes.push(
-      statement(
-        ctx.d1,
-        sql`
-      INSERT OR IGNORE INTO lemon_reconciliation_mismatches
-        (id, seller_id, connection_id, started_on, resource, external_id, field)
-      SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn},
-        ${run.resource}, json_extract(value, '$.externalId'), 'observed'
-      FROM json_each(${JSON.stringify(observations)})
-      WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
-    `,
-      ),
-    );
-    if (resourceFinished) {
+    if (following?.resource === run.resource) {
+      const observations = sourceIds.map((externalId) => ({ id: newId("lrm"), externalId }));
       writes.push(
         statement(
           ctx.d1,
           sql`
         INSERT OR IGNORE INTO lemon_reconciliation_mismatches
-          (id, seller_id, connection_id, started_on, resource, external_id, field, ownkey, lemon_squeezy)
-        SELECT 'lrm_' || lower(hex(randomblob(10))), ${run.sellerId}, ${run.connectionId},
-          ${run.startedOn}, ${run.resource}, local.external_id, 'present', 'true', 'false'
-        FROM (${missingLocalRows(run, connection)}) local
-        WHERE NOT EXISTS (SELECT 1 FROM lemon_reconciliation_mismatches seen WHERE ${sourceRows(run)}
-          AND seen.external_id = local.external_id AND seen.field = 'observed')
-          AND EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
+          (id, seller_id, connection_id, started_on, resource, external_id, field)
+        SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn},
+          ${run.resource}, json_extract(value, '$.externalId'), 'observed'
+        FROM json_each(${JSON.stringify(observations)})
+        WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
       `,
         ),
+      );
+    } else {
+      writes.push(
         statement(
           ctx.d1,
           sql`
@@ -419,11 +447,12 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
       connections.id,
     );
 
-  // The catalog API allows 300 requests per minute. Count actual fetches, including retries.
-  let budget = 250;
+  // Lemon Squeezy allows 300 requests per minute. Cron has a 15-minute wall limit.
+  const sent: number[] = [];
+  const deadline = Date.now() + 12 * 60_000;
   const exhausted = new Set<string>();
   for (const connection of rows) {
-    if (budget === 0) break;
+    if (Date.now() >= deadline) break;
     const [previous] = await ctx.db
       .select()
       .from(runs)
@@ -469,12 +498,20 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           ...ctx,
           fetch: async (input, init) => {
             const key = new Headers(init?.headers).get("Authorization") ?? "";
-            if (budget === 0 || exhausted.has(key)) {
+            const earliest = sent.length === 250 ? (sent[0] ?? 0) + 60_000 : 0;
+            if (Math.max(Date.now(), earliest) >= deadline || exhausted.has(key)) {
               deferred = true;
               throw new Error("Lemon Squeezy request budget exhausted");
             }
-            budget--;
-            const response = await ctx.fetch(input, { ...init, redirect: "error" });
+            const wait = earliest - Date.now();
+            if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+            while (sent.length && (sent[0] ?? 0) <= Date.now() - 60_000) sent.shift();
+            sent.push(Date.now());
+            const response = await ctx.fetch(input, {
+              ...init,
+              redirect: "error",
+              signal: AbortSignal.timeout(Math.max(1, Math.min(30_000, deadline - Date.now()))),
+            });
             if (response.status === 429 || response.headers.get("X-Ratelimit-Remaining") === "0")
               exhausted.add(key);
             return response;
@@ -504,7 +541,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           current = restarted;
         }
       }
-      while (budget > 0) {
+      while (Date.now() < deadline) {
         const position = cursor.parse(JSON.parse(current.next));
         visited.add(new URL(position.url, "https://api.lemonsqueezy.com").href);
         const result = page.parse(await client.get(position.url));
@@ -543,23 +580,21 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           currency,
         );
         if (
-          !(await savePage(
-            ctx,
-            current,
-            connection,
-            day,
-            yesterday,
-            ids,
-            following,
-            differences,
-          )) ||
+          current.resource !== "license-key-instances" &&
+          following?.resource !== current.resource
+        )
+          differences.push(
+            ...(await confirmUnobserved(ctx, client, connection, current, ids, amounts, currency)),
+          );
+        if (
+          !(await savePage(ctx, current, day, yesterday, ids, following, differences)) ||
           !following
         )
           break;
         current = { ...current, ...following };
       }
     } catch {
-      if (!deferred && budget > 0)
+      if (!deferred && Date.now() < deadline)
         log("warn", "lemon_reconciliation_deferred", { connection_id: connection.id });
     }
   }

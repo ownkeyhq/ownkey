@@ -202,7 +202,11 @@ it("reports Ownkey records missing from the provider lists", async () => {
   `)
     .bind(world.seller.sellerId, world.connection)
     .run();
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    /\/\d+$/.test(new URL(String(input)).pathname)
+      ? new Response(null, { status: 404 })
+      : Response.json({ data: [] }),
+  );
   await tick(today);
   const report = await api(world.seller.read, "GET", path);
   expect(report.body).toMatchObject({
@@ -353,4 +357,53 @@ it("keeps incomplete coverage out of the streak across all two-day retry outcome
       expect(calls).toBe(callsBeforeSecondRepeat);
     }
   }
+});
+
+it("checks a key by ID before reporting that a page omitted it", async () => {
+  const { world, path, key } = await fixture();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    new URL(String(input)).pathname === "/v1/license-keys/123"
+      ? Response.json({ data: key })
+      : Response.json({ data: [] }),
+  );
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "listed",
+        ownkey: true,
+        lemon_squeezy: false,
+      },
+    ],
+  });
+});
+
+it("detects a changed Ownkey activation limit when the imported limit is unchanged", async () => {
+  const { world, license, path, key } = await fixture();
+  await env.DB.prepare("UPDATE licenses SET activation_limit = 4 WHERE id = ?")
+    .bind(license.id)
+    .run();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "activation_limit",
+        ownkey: 4,
+        lemon_squeezy: 1,
+      },
+    ],
+  });
 });
