@@ -418,7 +418,7 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 
 ### Paddle Classic (EDD subscriptions stay here)
 
-Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownkey imports EDD's licenses and activations and takes over Paddle Classic's subscription alerts.
+Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownkey imports EDD's licenses and activations and takes over Paddle Classic's subscription alerts. A Classic connection takes renewals and manages subscriptions of the licenses it bills. It takes no new purchases, and a brand cannot choose it as its checkout connection.
 
 * Signature: `p_signature`, RSA-SHA1 over the PHP-serialized, sorted alert fields, verified with the vendor public key.
 * Alerts: `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_payment_succeeded` (new period), `subscription_payment_failed`, `subscription_payment_refunded`, `payment_refunded`, `payment_dispute_created`.
