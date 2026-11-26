@@ -9,7 +9,7 @@ const content: Record<State, [string, string]> = {
   paid: ["Payment confirmed.", "Check your email for the download."],
   unavailable: ["We can't see this payment yet.", "It may still go through."],
   failed: ["Payment status did not load.", "Try checking again, or open your account."],
-  opening: ["Your purchases are in your account.", "Sign in to download and see your keys."],
+  opening: ["Your purchases are in your account.", "Open it to download and see your keys."],
 };
 
 export function CheckoutView({
