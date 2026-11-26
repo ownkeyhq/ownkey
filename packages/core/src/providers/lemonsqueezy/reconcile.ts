@@ -302,6 +302,21 @@ async function restartResource(ctx: OpContext, connection: ConnectionRow, run: R
   return result[1]?.meta.changes ? { ...run, next } : null;
 }
 
+function recordDifferences(ctx: OpContext, run: Run, differences: Difference[]) {
+  return statement(
+    ctx.d1,
+    sql`
+    INSERT OR IGNORE INTO lemon_reconciliation_mismatches
+      (id, seller_id, connection_id, started_on, resource, external_id, field, ownkey, lemon_squeezy)
+    SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn}, ${run.resource},
+      json_extract(value, '$.externalId'), json_extract(value, '$.field'),
+      value -> '$.ownkey', value -> '$.lemonSqueezy'
+    FROM json_each(${JSON.stringify(differences)})
+    WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)})
+  `,
+  );
+}
+
 async function confirmUnobserved(
   ctx: OpContext,
   client: LemonSqueezy,
@@ -318,11 +333,14 @@ async function confirmUnobserved(
     WHERE local.external_id NOT IN (SELECT value FROM json_each(${JSON.stringify(sourceIds)}))
       AND NOT EXISTS (SELECT 1 FROM lemon_reconciliation_mismatches seen WHERE ${sourceRows(run)}
         AND seen.external_id = local.external_id AND seen.field = 'observed')
+    ORDER BY local.external_id
   `,
   ).all<{ external_id: string }>();
-  const differences: Difference[] = [];
   for (const { external_id: id } of missing.results) {
     const result = await client.get<unknown>(`/v1/${run.resource}/${encodeURIComponent(id)}`, null);
+    const differences: Difference[] = [
+      { id: newId("lrm"), externalId: id, field: "observed", ownkey: null, lemonSqueezy: null },
+    ];
     if (result === null) {
       differences.push({
         id: newId("lrm"),
@@ -332,15 +350,33 @@ async function confirmUnobserved(
         lemonSqueezy: false,
       });
     } else {
-      const { data } = resource.parse(result);
-      if (data.id !== id) throw new Error("Unexpected Lemon Squeezy resource ID");
-      differences.push(
-        { id: newId("lrm"), externalId: id, field: "listed", ownkey: true, lemonSqueezy: false },
-        ...(await comparePage(ctx, connection, client, run, [data], amounts, currency)),
-      );
+      const parsed = resource.safeParse(result);
+      if (!parsed.success || parsed.data.data.id !== id || parsed.data.data.type !== run.resource) {
+        differences.push({
+          id: newId("lrm"),
+          externalId: id,
+          field: "comparable",
+          ownkey: true,
+          lemonSqueezy: false,
+        });
+      } else {
+        differences.push(
+          { id: newId("lrm"), externalId: id, field: "listed", ownkey: true, lemonSqueezy: false },
+          ...(await comparePage(
+            ctx,
+            connection,
+            client,
+            run,
+            [parsed.data.data],
+            amounts,
+            currency,
+          )),
+        );
+      }
     }
+    const stored = await recordDifferences(ctx, run, differences).run();
+    if (!stored.meta.changes) break;
   }
-  return differences;
 }
 
 async function savePage(
@@ -356,18 +392,17 @@ async function savePage(
   const writes = [];
   if (run.resource !== "license-key-instances") {
     if (following?.resource === run.resource) {
-      const observations = sourceIds.map((externalId) => ({ id: newId("lrm"), externalId }));
       writes.push(
-        statement(
-          ctx.d1,
-          sql`
-        INSERT OR IGNORE INTO lemon_reconciliation_mismatches
-          (id, seller_id, connection_id, started_on, resource, external_id, field)
-        SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn},
-          ${run.resource}, json_extract(value, '$.externalId'), 'observed'
-        FROM json_each(${JSON.stringify(observations)})
-        WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
-      `,
+        recordDifferences(
+          ctx,
+          run,
+          sourceIds.map((externalId) => ({
+            id: newId("lrm"),
+            externalId,
+            field: "observed",
+            ownkey: null,
+            lemonSqueezy: null,
+          })),
         ),
       );
     } else {
@@ -382,22 +417,7 @@ async function savePage(
       );
     }
   }
-  if (differences.length) {
-    writes.push(
-      statement(
-        ctx.d1,
-        sql`
-      INSERT OR IGNORE INTO lemon_reconciliation_mismatches
-        (id, seller_id, connection_id, started_on, resource, external_id, field, ownkey, lemon_squeezy)
-      SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn}, ${run.resource},
-        json_extract(value, '$.externalId'), json_extract(value, '$.field'),
-        value -> '$.ownkey', value -> '$.lemonSqueezy'
-      FROM json_each(${JSON.stringify(differences)})
-      WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
-    `,
-      ),
-    );
-  }
+  if (differences.length) writes.push(recordDifferences(ctx, run, differences));
   writes.push(
     statement(
       ctx.d1,
@@ -583,9 +603,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           current.resource !== "license-key-instances" &&
           following?.resource !== current.resource
         )
-          differences.push(
-            ...(await confirmUnobserved(ctx, client, connection, current, ids, amounts, currency)),
-          );
+          await confirmUnobserved(ctx, client, connection, current, ids, amounts, currency);
         if (
           !(await savePage(ctx, current, day, yesterday, ids, following, differences)) ||
           !following

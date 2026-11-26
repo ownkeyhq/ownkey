@@ -407,3 +407,36 @@ it("detects a changed Ownkey activation limit when the imported limit is unchang
     ],
   });
 });
+
+it("keeps confirmed absences when a later lookup is rate limited", async () => {
+  const { world, path } = await fixture();
+  const second = await seedLicense(world, { paidUntil: expiry });
+  await env.DB.prepare(
+    "UPDATE licenses SET source = 'lemonsqueezy', external_license_id = '456' WHERE id = ?",
+  )
+    .bind(second.id)
+    .run();
+  let blocked = true;
+  const checked: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const remotePath = new URL(String(input)).pathname;
+    const id = remotePath.split("/")[3];
+    if (!id) return Response.json({ data: [] });
+    checked.push(id);
+    if (id === "456" && blocked)
+      return new Response(null, { status: 429, headers: { "Retry-After": "0" } });
+    return new Response(null, { status: 404 });
+  });
+  await tick(previous);
+  blocked = false;
+  await tick(today);
+
+  expect(checked).toEqual(["123", "456", "456"]);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    mismatches: [
+      { external_id: "123", field: "present", ownkey: true, lemon_squeezy: false },
+      { external_id: "456", field: "present", ownkey: true, lemon_squeezy: false },
+    ],
+  });
+});
