@@ -139,6 +139,9 @@ async function renewabilityFor(
   licenseId: string,
   license: RenewalLicense,
 ): Promise<Renewability> {
+  if (license.disabledAt !== null || license.interval === null) {
+    return licenseRenewability(license, [], ctx.now());
+  }
   const subs = await ctx.db
     .select({
       status: subscriptions.status,
