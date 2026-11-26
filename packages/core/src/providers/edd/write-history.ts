@@ -3,6 +3,7 @@ import { connections } from "../../db/schema";
 import { newId } from "../../ids";
 import { statement } from "../../licenses/ledger";
 import type { OpContext } from "../../ops/context";
+import { taxOrderRef } from "../paddle-classic/refs";
 import { eddLicenseRef, selectEddSources } from "./connection";
 import type { EddHistoricalSale } from "./history";
 import type { planEddImportForSeller } from "./preflight";
@@ -123,6 +124,12 @@ export async function writeEddHistoricalSale(
     WHERE connection_id = ${connectionId} AND kind = ${eddOrderLicenseRef}
       AND external_id >= ${`${sourceId}:`} AND external_id < ${`${sourceId};`}
     LIMIT ${bindings.length + 1}`;
+  const sourceAmount = sql`CASE WHEN p.tax_amount IS NULL THEN p.amount ELSE coalesce((
+    SELECT json_extract(r.note, '$.gross')
+    FROM connections c JOIN external_refs r ON r.connection_id = c.id AND r.kind = ${taxOrderRef}
+    WHERE c.seller_id = p.seller_id AND c.provider = 'paddle_classic'
+      AND r.seller_id = p.seller_id AND r.target_id = p.id
+  ), p.amount) END`;
   try {
     const [insert, , read] = await d1.batch<{ code: string }>([
       statement(
@@ -156,7 +163,7 @@ export async function writeEddHistoricalSale(
               AND p.seller_id = ${sellerId} AND p.customer_id = ${customerId} AND p.license_id IS ${licenseId}
               AND p.checkout_id IS NULL AND p.external_subscription_id IS NULL
               AND p.imported_at = p.created_at AND p.imported_at >= p.paid_at
-              AND p.kind = ${kind} AND p.amount = ${amount} AND p.currency = ${currency} AND p.paid_at = ${paidAt}
+              AND p.kind = ${kind} AND ${sourceAmount} = ${amount} AND p.currency = ${currency} AND p.paid_at = ${paidAt}
           ) AND (SELECT count(*) FROM order_refs) = (SELECT count(*) FROM expected)
             AND NOT EXISTS (
               SELECT 1 FROM expected e WHERE NOT EXISTS (

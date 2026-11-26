@@ -279,7 +279,7 @@ async function applyAdjustment(
       ? payment.amount
       : minor(event.gross_refund, event.tax_refund, event.currency);
   if (amount === null) throw new PermanentError("Invalid Paddle Classic refund amount");
-  const remaining = sql`max(0, ${payment.amount} - coalesce((
+  const remaining = sql`max(0, (SELECT amount FROM payments WHERE id = ${payment.id}) - coalesce((
     SELECT sum(amount) FROM refunds WHERE payment_id = ${payment.id}
   ), 0))`;
   const adjustmentAllowed = sql`NOT (${archivedOrder})`;

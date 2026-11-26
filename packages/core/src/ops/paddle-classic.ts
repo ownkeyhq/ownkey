@@ -3,7 +3,12 @@ import { z } from "zod";
 import { eddLicenseBinding } from "../billing/import-bindings";
 import { connections, historicalPaddleAdjustments, subscriptions } from "../db/schema";
 import { newId } from "../ids";
-import { hasPaymentMoneyColumns, hasPaymentReceiptColumn, statement } from "../licenses/ledger";
+import {
+  hasPaymentMoneyColumns,
+  hasPaymentReceiptColumn,
+  settle,
+  statement,
+} from "../licenses/ledger";
 import { eddLicenseRef, selectEddSources } from "../providers/edd/connection";
 import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import {
@@ -162,6 +167,8 @@ export const paddleClassicOps = [
       const { payment, license, order_id: order, amount, tax_amount: tax, currency } = input;
       const paidAt = new Date(input.paid_at).toISOString();
       const note = JSON.stringify({ paidAt, tax });
+      const gross = amount + tax;
+      const grossNote = JSON.stringify({ paidAt, tax, gross });
       if (!(await hasPaymentMoneyColumns(ctx.d1))) {
         throw new Refusal("unavailable", "Payment tax storage is unavailable", 503);
       }
@@ -173,7 +180,16 @@ export const paddleClassicOps = [
         payment,
       );
       const exact = sql`SELECT 1 FROM external_refs WHERE connection_id = ${connection}
-        AND kind = ${taxOrderRef} AND external_id = ${order} AND target_id = ${payment} AND note = ${note}`;
+        AND kind = ${taxOrderRef} AND external_id = ${order} AND target_id = ${payment}
+        AND note IN (${note}, ${grossNote})`;
+      const archived = (await hasHistoricalPaddleAdjustments(ctx.d1))
+        ? sql`coalesce((SELECT sum(h.amount) FROM historical_paddle_adjustments h
+            WHERE h.payment_id = p.id), 0)`
+        : sql`0`;
+      const liveRefunds = sql`(SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${payment})`;
+      const refundsExceed = sql`(p.amount <> ${amount} AND
+        coalesce(${liveRefunds}, 0) + ${archived} > ${amount})`;
+      const grossCorrectionRef = newId("xrf");
       const candidate = sql`
         SELECT p.id FROM payments p
         JOIN licenses l ON l.id = p.license_id AND l.seller_id = p.seller_id AND l.customer_id = p.customer_id
@@ -183,7 +199,7 @@ export const paddleClassicOps = [
         WHERE p.id = ${payment} AND p.seller_id = ${sellerId} AND l.id = ${license} AND l.source = 'edd'
           AND src.provider = 'edd' AND src.mode = 'live' AND src.brand_id = product.brand_id
           AND p.imported_at IS NOT NULL AND p.external_payment_id = 'edd-order:' || p.external_order_id
-          AND p.amount = ${amount} AND p.currency = ${currency}
+          AND p.amount IN (${amount}, ${gross}) AND p.currency = ${currency}
           AND ${paidAt} <= ${now} AND abs(unixepoch(p.paid_at) - unixepoch(${paidAt})) <= 172800
           AND NOT ${conflict}
           AND NOT EXISTS (
@@ -194,28 +210,52 @@ export const paddleClassicOps = [
             SELECT 1 FROM external_refs r WHERE r.connection_id = ${connection}
               AND r.kind IN (${orderRefs})
               AND ((r.external_id = ${order} AND r.target_id IS NOT p.id)
-                OR (r.target_id = p.id AND r.external_id <> ${order}))
+                OR (r.target_id = p.id AND r.external_id <> ${order})
+                OR (r.kind = ${taxOrderRef} AND r.external_id = ${order}
+                  AND r.note IS NOT ${note} AND r.note IS NOT ${grossNote}))
           )`;
-      const [, , matched] = await ctx.d1.batch<{ id: string }>([
+      const [blocked, , , matched] = await ctx.d1.batch<{ id: string }>([
+        statement(
+          ctx.d1,
+          sql`SELECT p.id FROM payments p
+          WHERE p.id = (${candidate}) AND p.tax_amount IS NULL AND ${refundsExceed}`,
+        ),
         statement(
           ctx.d1,
           sql`
           INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
-          SELECT ${newId("xrf")}, ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id, ${note}, ${now}, ${now}
-          FROM payments p WHERE p.id = (${candidate}) AND p.tax_amount IS NULL
+          SELECT CASE WHEN p.amount <> ${amount} THEN ${grossCorrectionRef} ELSE ${newId("xrf")} END,
+            ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id,
+            CASE WHEN p.amount <> ${amount} THEN ${grossNote} ELSE ${note} END, ${now}, ${now}
+          FROM payments p WHERE p.id = (${candidate}) AND p.tax_amount IS NULL AND NOT ${refundsExceed}
           ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
         ),
         statement(
           ctx.d1,
-          sql`UPDATE payments SET tax_amount = ${tax}, updated_at = ${now}
-          WHERE id = (${candidate}) AND tax_amount IS NULL AND EXISTS (${exact})`,
+          sql`UPDATE payments AS p SET amount = ${amount}, tax_amount = ${tax}, updated_at = ${now}
+          WHERE p.id = (${candidate}) AND p.tax_amount IS NULL AND NOT ${refundsExceed}
+            AND EXISTS (${exact})`,
         ),
         statement(
           ctx.d1,
           sql`SELECT id FROM payments
-          WHERE id = (${candidate}) AND tax_amount = ${tax} AND EXISTS (${exact})`,
+          WHERE id = (${candidate}) AND amount = ${amount} AND tax_amount = ${tax} AND EXISTS (${exact})`,
+        ),
+        ...settle(
+          ctx.d1,
+          sql`CASE WHEN ${liveRefunds} = ${amount}
+            AND EXISTS (SELECT 1 FROM external_refs WHERE id = ${grossCorrectionRef})
+            THEN ${license} END`,
+          now,
         ),
       ]);
+      if (blocked?.results[0]) {
+        throw new Refusal(
+          "refunds_exceed_corrected_amount",
+          "Recorded refunds exceed the corrected pre-tax payment amount",
+          409,
+        );
+      }
       if (!matched?.results[0]) {
         throw new Refusal("conflict", "The Classic order or EDD tax evidence conflicts", 409);
       }
