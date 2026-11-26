@@ -53,7 +53,9 @@ export class LemonSqueezy {
     private readonly fetcher: typeof fetch,
   ) {}
 
-  async get<T>(path: string): Promise<T> {
+  async get<T>(path: string): Promise<T>;
+  async get<T>(path: string, ifMissing: null): Promise<T | null>;
+  async get<T>(path: string, ifMissing?: null): Promise<T | null> {
     const url = path.startsWith("https://") ? path : `${apiBase}${path}`;
     if (!url.startsWith(`${apiBase}/`))
       throw new Error("refusing a Lemon Squeezy URL on another host");
@@ -68,6 +70,7 @@ export class LemonSqueezy {
       });
       if (res.ok) return (await res.json()) as T;
       await res.body?.cancel();
+      if (res.status === 404 && ifMissing === null) return null;
       if ((res.status === 429 || res.status >= 500) && attempt < 2) {
         const wait = Number(res.headers.get("retry-after") ?? "1");
         await new Promise((r) =>

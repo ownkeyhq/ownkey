@@ -185,6 +185,8 @@ A `past_due` subscription is not renewable while the provider may still retry th
 
 A `paused` Paddle Classic subscription has no scheduled next charge and blocks self-serve renewal while the provider can resume it. The account shows the subscription as paused and continues to show the license's own status and paid-through date.
 
+A disabled license, a lifetime license, and the subscription rules in this section, the Lemon Squeezy cutover hold included, are checked first, in that order, and their reason is the one reported. An EDD-bound license that would otherwise be renewable is held with `edd_billing_unverified` instead (section 10). So an EDD license whose Paddle Classic subscription is active shows "Renews on" like any other subscription, and a paused or past-due one shows that state.
+
 ### Renewing from the account page
 
 1. The customer presses Renew on a renewable key.
@@ -382,7 +384,8 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 | `order_refunded`, `subscription_payment_refunded` | refund of that payment: void its period (section 5) |
 
 * Import through the Lemon Squeezy REST API: stores, products, variants, variant files (with their version) → `releases` and zips in R2. Then customers, orders and `subscription-invoices` (→ `payments` with their real dates), subscriptions (current item price → locked price; payment method), license keys (`license-keys`: one period ending at the subscription's `renews_at`/`ends_at` or the key's `expires_at`, per section 5 "Imported history"), activations (`license-key-instances`: `identifier` → `instance_id`, `name` → `site_url`). External ids are stored, so a rerun creates nothing twice. Lemon Squeezy file URLs expire in 1 hour, download them at once.
-* A daily Cron compares subscriptions and keys with the Lemon Squeezy API and records differences.
+* A daily Cron compares each open Lemon Squeezy connection's keys, subscriptions, and active instances with Ownkey. It saves the differences and resumes at the saved page after a rate limit. The job writes reports and progress only.
+* The connection's reconciliation report is available in the Imports drawer and through `lemonReconciliation.list`. The clean-day streak counts complete, consecutive UTC days with zero differences. Partial or stale coverage clears the reported streak.
 
 ### Polar
 
@@ -430,7 +433,7 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * `imports.edd.catchUp` is an admin operation for one previously imported EDD license. Use the verified final snapshot, exact unchanged source and entitlement identity, expected Ownkey state, and a proven payment cutoff. A newer observation can extend a finite expiry or advance coverage on the original period. The operation updates the period and `paid_until` in one compare-and-set batch. It preserves period identity and `created_at`, activations, and payment history. A conflicting period, payment, checkout, disable, or mapping requires reconciliation before cutover.
 * `imports.edd.reconcileActivation` is an admin operation for one exact EDD Software Licensing site on a previously imported license. After EDD activation writes stop, supply the verified source, license, product, site and observation time with the expected Ownkey row or its absence. Ownkey can insert the `edd-{site_id}` row, including an inactive audit row, or change the active state of that exact row. Changed or ambiguous identities, another active row for the same license, product and normalized site, and stale observations conflict. Replays of the same observation are idempotent. Activation timestamps record the cutover observation. The operation preserves existing instance IDs, other activations and the license and its history.
 * Import EDD Software Licensing sites as activations and generate an `instance_id` for each imported site. The public deactivation operation also accepts a key and site URL for clients without an `instance_id`.
-* The EDD source binding keeps Ownkey renewal checkout and reminders on hold even after the Paddle Classic subscription is bound. Releasing the hold requires separate billing and price verification.
+* The EDD source binding keeps Ownkey renewal checkout and reminders on hold even after the Paddle Classic subscription is bound. The hold applies only where renewal would otherwise be offered: a subscription that charges, is paused, or is past due reports its own reason (section 5). Releasing the hold requires separate billing and price verification.
 
 ### Public beta and later providers
 

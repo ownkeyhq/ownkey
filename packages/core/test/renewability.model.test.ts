@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { subscriptionRenewability } from "../src/billing/checkouts";
+import { licenseRenewability, subscriptionRenewability } from "../src/billing/checkouts";
 
 const cutoff = "2027-03-31T00:00:00.000Z";
 const before = "2027-03-30T23:59:59.999Z";
@@ -144,5 +144,66 @@ describe("subscription renewal eligibility", () => {
         }
       }
     }
+  });
+});
+
+describe("license renewal eligibility", () => {
+  const year = { disabledAt: null, interval: "year", eddBound: 0 } as const;
+  const edd = { ...year, eddBound: 1 };
+  const classic = (changes: Partial<Subscription>) => ({
+    ...active,
+    provider: "paddle_classic" as const,
+    state: "active" as const,
+    closesAt: null,
+    currentPeriodEnd: after,
+    providerUpdatedAt: null,
+    ...changes,
+  });
+
+  it.each([
+    ["an active Classic subscription", edd, [classic({})], "subscription_active"],
+    ["a paused Classic subscription", edd, [classic({ status: "paused" })], "subscription_paused"],
+    ["a past-due Classic subscription", edd, [classic({ status: "past_due" })], "past_due"],
+    [
+      "a canceled Classic subscription",
+      edd,
+      [classic({ status: "canceled" })],
+      "edd_billing_unverified",
+    ],
+    [
+      "a scheduled cancellation",
+      edd,
+      [classic({ cancelAtPeriodEnd: true })],
+      "edd_billing_unverified",
+    ],
+    ["no subscription", edd, [], "edd_billing_unverified"],
+    ["a disabled EDD license", { ...edd, disabledAt: before }, [classic({})], "disabled"],
+    ["a lifetime EDD license", { ...edd, interval: null }, [], "lifetime"],
+    ["a license outside EDD", year, [], null],
+    [
+      "a Lemon cancellation hold on an EDD license",
+      edd,
+      [
+        {
+          ...active,
+          status: "canceled",
+          state: "active",
+          closesAt: null,
+          currentPeriodEnd: after,
+          providerUpdatedAt: before,
+        },
+      ],
+      "subscription_active",
+    ],
+  ] satisfies [
+    string,
+    Parameters<typeof licenseRenewability>[0],
+    Parameters<typeof licenseRenewability>[1],
+    string | null,
+  ][])("answers %s", (_, license, subs, reason) => {
+    expect(licenseRenewability(license, subs, preCutoff)).toEqual({
+      renewable: reason === null,
+      reason,
+    });
   });
 });

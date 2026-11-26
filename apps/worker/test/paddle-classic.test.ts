@@ -1204,7 +1204,7 @@ it("retries a missing binding, dedupes an imported first payment and renews the 
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it("binds a paused profile without a price, keeps the EDD hold and settles a signed resumption once", async () => {
+it("binds a paused profile without a price, reports each Classic state over the EDD hold and settles a signed resumption once", async () => {
   const world = await fixture();
   const { seller, ids } = world;
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
@@ -1241,7 +1241,7 @@ it("binds a paused profile without a price, keeps the EDD hold and settles a sig
           key: fixtureKey,
           paid_until: expiry,
           renewable: false,
-          renew_blocked_by: null,
+          renew_blocked_by: "subscription_paused",
           subscription: {
             status: "paused",
             current_period_end: null,
@@ -1257,15 +1257,18 @@ it("binds a paused profile without a price, keeps the EDD hold and settles a sig
     status: 200,
     body: { subscriptions: [{ status: "paused", current_period_end: null }] },
   });
-  for (const [key, path] of [
-    [seller.admin, `/v1/licenses/${ids.license}/renewal-checkout`],
-    [token, `/v1/account/licenses/${ids.license}/renew`],
-  ] as const) {
-    expect(await api(key, "POST", path)).toMatchObject({
-      status: 409,
-      body: { error: { code: "not_renewable", message: expect.stringContaining("EDD") } },
-    });
-  }
+  const refusesRenewal = async (message: string) => {
+    for (const [key, path] of [
+      [seller.admin, `/v1/licenses/${ids.license}/renewal-checkout`],
+      [token, `/v1/account/licenses/${ids.license}/renew`],
+    ] as const) {
+      expect(await api(key, "POST", path)).toMatchObject({
+        status: 409,
+        body: { error: { code: "not_renewable", message: expect.stringContaining(message) } },
+      });
+    }
+  };
+  await refusesRenewal("paused subscription");
 
   const alert = world.fields("60");
   await world.deliver(alert);
@@ -1282,11 +1285,13 @@ it("binds a paused profile without a price, keeps the EDD hold and settles a sig
           key: fixtureKey,
           paid_until: "2027-06-01T00:00:00.000Z",
           renewable: false,
+          renew_blocked_by: "subscription_active",
           subscription: { status: "active", current_period_end: "2027-05-15T00:00:00.000Z" },
         },
       ],
     },
   });
+  await refusesRenewal("renews by itself");
   expect(
     await db.select().from(payments).where(eq(payments.connectionId, world.connection)),
   ).toMatchObject([
@@ -1316,6 +1321,22 @@ it("binds a paused profile without a price, keeps the EDD hold and settles a sig
   expect(await storedSubscription()).toMatchObject([
     { status: "active", amount: null, currency: null },
   ]);
+  const accountState = async () => {
+    const account = await api(token, "GET", `/v1/account?brand=${world.input.brand}`);
+    const [license] = account.body.licenses;
+    return { renewable: license.renewable, renew_blocked_by: license.renew_blocked_by };
+  };
+  const setStatus = (status: "past_due" | "canceled") =>
+    db
+      .update(subscriptions)
+      .set({ status })
+      .where(eq(subscriptions.connectionId, world.connection));
+  await setStatus("past_due");
+  expect(await accountState()).toEqual({ renewable: false, renew_blocked_by: "past_due" });
+  await refusesRenewal("retrying");
+  await setStatus("canceled");
+  expect(await accountState()).toEqual({ renewable: false, renew_blocked_by: null });
+  await refusesRenewal("EDD");
 });
 
 it("clears a Classic billing date on pause and applies only a strictly newer status snapshot", async () => {

@@ -354,6 +354,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/lemon-reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List differences from a completed Lemon Squeezy reconciliation and read the clean-day streak. */
+        get: operations["lemonReconciliation.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/paddle-classic/historical-adjustments": {
         parameters: {
             query?: never;
@@ -3481,6 +3498,58 @@ export interface operations {
                         /** @constant */
                         deleted: true;
                         id: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "lemonReconciliation.list": {
+        parameters: {
+            query?: {
+                completed_on?: string;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        completed_on: string | null;
+                        clean_days: number;
+                        in_progress: boolean;
+                        mismatches: {
+                            /** @enum {string} */
+                            resource: "license-keys" | "subscriptions" | "license-key-instances";
+                            external_id: string;
+                            field: string;
+                            ownkey: string | number | boolean | null;
+                            lemon_squeezy: string | number | boolean | null;
+                        }[];
+                        next_offset: number | null;
                     };
                 };
             };

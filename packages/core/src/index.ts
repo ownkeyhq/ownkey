@@ -50,6 +50,7 @@ export {
   parseWebhook,
   verifySignature,
 } from "./providers/lemonsqueezy/events";
+export { reconcileLemonSqueezy } from "./providers/lemonsqueezy/reconcile";
 export {
   applyPaddleClassicAlert,
   isUnrelatedPaddleClassicAlert,
