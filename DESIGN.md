@@ -19,6 +19,10 @@ without Tailwind (`apps/worker/test/web-assets.test.ts`).
   outline drawn over the content, never a 1px `--border`.
 - An avatar, logo or icon beside text centers on the text's first line, whatever the size of
   that line: a list row, a drawer header or a page title.
+- A busy button shows a 16px spinner left of its busy label (`shared/BusySwap.tsx`). The new
+  label fades in and the button's width eases to fit over 200ms. The busy button keeps full
+  opacity and `aria-busy`, while the controls it blocks look disabled. With reduced motion only
+  the fade remains and the spinner stands still.
 - The account page belongs to the brand: its logo and `brands.colors.primary` replace the
   Ownkey accent. Nothing else of the brand is themed, so every brand stays readable.
 - The dashboard and account share the tokens, Geist type, two-tone headings and pill buttons

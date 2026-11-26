@@ -1,6 +1,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ComponentProps, type ReactNode, useContext } from "react";
+import { BusySwap } from "../../shared/BusySwap.tsx";
 import { Button as ButtonPrimitive } from "../components/ui/button.tsx";
 import { cn } from "../lib/utils.ts";
 import { READ_ONLY, RoleContext } from "./role.tsx";
@@ -30,15 +31,9 @@ export function Button({
       aria-busy={busy || undefined}
       className={cn("aria-busy:cursor-progress aria-busy:opacity-100", className)}
     >
-      <span className={busy ? "opacity-55" : undefined}>
-        {busy ? (busyLabel ?? children) : children}
-      </span>
-      {busy ? (
-        <span
-          className="size-3 rounded-full border-[1.5px] border-current border-r-transparent motion-safe:animate-[spin_700ms_linear_infinite]"
-          aria-hidden="true"
-        />
-      ) : null}
+      <BusySwap busy={busy} label={busyLabel ?? children}>
+        {children}
+      </BusySwap>
     </ButtonPrimitive>
   );
   return (
