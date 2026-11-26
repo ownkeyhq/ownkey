@@ -1,3 +1,4 @@
+import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import type { Output } from "../../api.ts";
 import { Empty, Page, Rows, Section, Status, Table } from "../../kit/index.ts";
@@ -8,19 +9,12 @@ import { formatBytes } from "../products/format-bytes.ts";
 
 type StorageUsage = Output<"releases.storageUsage">;
 
-const tierLabels: Record<StorageUsage["tier"], string> = {
-  operator_managed: "Operator managed",
-  trial: "Trial",
-  start: "Start",
-  indie: "Indie",
-  grow: "Grow",
-  studio: "Studio",
-  pro: "Pro",
-  business: "Business",
-  scale: "Scale",
-  scale_100k: "Scale 100K",
-  inactive: "Inactive",
-};
+function tierLabel(tier: StorageUsage["tier"]) {
+  if (tier === "operator_managed") return "Operator managed";
+  if (tier === "trial") return "Trial";
+  if (tier === "inactive") return "Inactive";
+  return hostedTiers[tier].name;
+}
 
 function storageSize(bytes: number | null) {
   return bytes === null ? "Unlimited" : formatBytes(bytes, 1000);
@@ -65,7 +59,7 @@ function AccountStorage({ usage }: { usage: StorageUsage }) {
       <div className="tabular-nums">
         <Rows
           items={[
-            { label: "Plan", value: tierLabels[tier] },
+            { label: "Plan", value: tierLabel(tier) },
             { label: "Storage limit", value: storageSize(storage_limit_bytes) },
             { label: "File size limit", value: storageSize(file_limit_bytes) },
             { label: "Stored", value: storageSize(committed_bytes) },

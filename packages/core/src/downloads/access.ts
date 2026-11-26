@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { hostedTierCase, monthlyDownloadThreshold } from "../billing/tiers";
+import { monthlyDownloadThreshold } from "../billing/tiers";
 import {
   activations,
   licenses,
@@ -11,7 +11,7 @@ import {
 } from "../db/schema";
 import type { Db } from "../ops/context";
 import { chunks } from "../ops/shared";
-import { sellerTier } from "../releases/quota";
+import { hostedTierCase, sellerTier } from "../releases/quota";
 import type { EddDownloadGrant } from "./edd-grant";
 
 type Denial =

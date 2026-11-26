@@ -1,5 +1,5 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
-import { type HostedTierId, hostedTierCase, hostedTierList, hostedTiers } from "../billing/tiers";
+import { type HostedTierId, hostedTierIds, hostedTiers } from "../billing/tiers";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -9,6 +9,12 @@ const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
 const directReservationMs = 24 * 60 * 60 * 1000;
 export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
+const hostedTierList = sql.raw(hostedTierIds.map((id) => `'${id}'`).join(", "));
+
+export function hostedTierCase(value: (id: HostedTierId) => number) {
+  return sql.raw(hostedTierIds.map((id) => `WHEN '${id}' THEN ${value(id)}`).join(" "));
+}
 
 export function sellerTier(sellerId: string | SQLWrapper) {
   return sql`SELECT CASE

@@ -4,9 +4,11 @@
 
 - Breaking: `overview.summary` reports `valid_licenses.tier` on the eight-tier hosted ladder, `start`, `indie`, `grow`, `studio`, `pro`, `business`, `scale` and `scale_100k`. Above 100,000 valid licenses it reports `custom`, which replaces `above_scale`.
 - `releases.storageUsage` reports the new `indie`, `studio`, `business` and `scale_100k` tiers in `tier`.
-- Upload or remove a product logo with `ownkey products upload-logo <product>` and `ownkey products remove-logo <product>`.
+- Remove a product logo with `ownkey products remove-logo <product>`.
 - List differences from a Lemon Squeezy reconciliation with `ownkey lemon-reconciliation list <connection>`.
 - Count the records to check before switching from Lemon Squeezy with `ownkey imports lemonsqueezy readiness`, and link Ownkey customers to a Polar organization with `ownkey imports polar link-customers`.
+- `ownkey releases remove-asset` removes a file from a yanked release without a replacement. A release that is not yanked still needs a newer stable release with a verified equivalent file.
+- A repeated `ownkey licenses activate` on a site returns the site's current `instance_id`.
 
 ## 0.2.0
 

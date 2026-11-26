@@ -10,6 +10,8 @@
 - Count the records to check before switching from Lemon Squeezy with `imports.lemonsqueezy.readiness`, and link Ownkey customers to a Polar organization with `imports.polar.linkCustomers`.
 - Apply a Polar discount with `discount_id` and pass up to 5 attribution values in `metadata` to `checkouts.createForPlan`.
 - `account.get` lists a subscription's `manage_pages` and its `renew_page`, and `account.manageSubscription` opens one of them with `page`.
+- `releases.removeAsset` removes a file from a yanked release without a replacement. A release that is not yanked still needs a newer stable release with a verified equivalent file.
+- A repeated `licenses.activate` on a site returns the site's current `instance_id`.
 
 ## 0.2.0
 
