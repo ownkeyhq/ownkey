@@ -30,9 +30,9 @@ capability.
 | `checkout.kinds` | Which checkouts the provider opens: `new`, `renewal` | `createPlanCheckout`, `createRenewalCheckout`, dashboard flags |
 | `checkout.price` | Returns the amount and currency the checkout charges (SPEC section 5, `ensurePrice`) | `packages/core/src/billing/checkouts.ts` |
 | `checkout.create` | Opens a hosted checkout and returns its id, URL and expiry | `packages/core/src/billing/checkouts.ts` |
-| `cancelAtPeriodEnd` | Stops a subscription at the end of its period | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
+| `cancelAtPeriodEnd.statuses`, `cancelAtPeriodEnd.run` | Which subscription states it can stop, and the call that stops their future charges | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
 | `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
-| `manage.available`, `manage.link` | Whether the account shows Manage, and the provider page it opens | `account.get`, `account.manageSubscription` |
+| `manage.pages`, `manage.link` | The provider pages the account offers for a subscription (`portal`, `update_payment`, `cancel`; none hides Manage), and the URL of one | `account.get`, `account.manageSubscription` |
 | `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
 | `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
 | `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
@@ -104,14 +104,38 @@ sends.
   for a locked amount (SPEC section 5) first needs `checkout.price` to become an asynchronous step
   that receives the plan and interval and caches the price in `provider_prices` with kind
   `locked`.
-- `cancelAtPeriodEnd` must leave the subscription active until its period ends.
+- `cancelAtPeriodEnd.run` stops every future charge without a refund and without touching the
+  license's `paid_until`. Prefer the provider's cancel at period end. List in `statuses` each
+  state the provider can cancel: a paused subscription that resumes charges, so include
+  `paused` where the provider can cancel it. The call must succeed when it runs again after a
+  cancellation the provider already applied, because the queue retries the whole follow-up.
 - `moveNextCharge` stores the snapshot the provider returns, so the account shows the new date.
-- `manage.link` returns a URL the buyer opens at click time. Read it from the provider on each
-  request, because portal and update links expire.
+- `manage.link` returns a URL the buyer opens at click time for the requested page. Read it
+  from the provider on each request, because portal and update links expire. Accept only an
+  HTTPS URL on the provider's own host.
 - `receipt.fetch` throws `Refusal("receipt_pending", ..., 409)` while the provider prepares a
   receipt and `Refusal("not_found", ..., 404)` when there will be none.
 
 Provider URLs, keys, auth codes and signed links never reach `log()` arguments (rule 14).
+
+### Paddle Classic
+
+Classic has no buyer portal. It gives each subscription its own update-payment and cancel pages.
+
+- `manage.link` posts `vendor_id`, `vendor_auth_code` and `subscription_id` to
+  `/api/2.0/subscription/users` and returns the row's `update_url` or `cancel_url`. Without a
+  `state` filter the call lists active, past-due, trialing and paused subscriptions, never
+  deleted ones. Errors come back as HTTP 200 with `success: false`.
+- `cancelAtPeriodEnd.run` posts the same three fields to `/api/2.0/subscription/users_cancel`.
+  Classic has no scheduled cancel: the subscription turns `deleted` at once and Paddle charges
+  nothing more. Its `subscription_cancelled` alert carries `cancellation_effective_date`, the
+  end of the paid period, which Ownkey stores as `current_period_end`. When the call fails, a
+  subscription that `subscription/users` lists with `state=deleted` counts as canceled.
+- Updating the card on a subscription paused after failed payments makes Paddle charge it at
+  once and reactivate it.
+
+Sources: the Classic Subscription API reference (List Users, Cancel User), the
+`subscription_cancelled` alert reference and the payment failures guide on classic.paddle.com.
 
 ## 4. Idempotency keys
 

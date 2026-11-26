@@ -104,17 +104,26 @@ export interface PolarCall {
   body: Json;
 }
 
-// The Polar and Lemon Squeezy APIs as far as Ownkey calls them. Subscription patches answer
+// The Polar, Lemon Squeezy and Paddle Classic vendor APIs as far as Ownkey calls them. Subscription patches answer
 // with the stored snapshot changed and modified_at moved on.
 export function fakeProviders() {
   const calls: PolarCall[] = [];
   const subs = new Map<string, Json>();
   const checkoutDetails = new Map<string, Json>();
   const customerProfiles = new Map<string, Json>();
+  const classic: Record<string, (fields: Record<string, string>) => Response> = {
+    "/api/2.0/subscription/users_cancel": () => Response.json({ success: true }),
+    "/api/2.0/subscription/users": () => Response.json({ success: true, response: [] }),
+  };
   let checkouts = 0;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const method = init?.method ?? "GET";
+    if (url.host === "vendors.paddle.com") {
+      const fields = Object.fromEntries(new URLSearchParams(String(init?.body)));
+      calls.push({ method, path: `${url.host}${url.pathname}`, body: fields });
+      return classic[url.pathname]?.(fields) ?? new Response("{}", { status: 404 });
+    }
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, path: `${url.host}${url.pathname}`, body });
     if (url.host === "api.lemonsqueezy.com") return new Response("{}", { status: 200 });
@@ -162,7 +171,7 @@ export function fakeProviders() {
     }
     return new Response("{}", { status: 404 });
   });
-  return { calls, subs, checkoutDetails, customerProfiles, spy };
+  return { calls, subs, checkoutDetails, customerProfiles, classic, spy };
 }
 
 export interface SubOptions {

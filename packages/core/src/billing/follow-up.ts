@@ -113,14 +113,15 @@ export async function cancelOtherSubscriptions(
       and(
         eq(subscriptions.licenseId, licenseId),
         ne(subscriptions.id, keep),
-        inArray(subscriptions.status, ["active", "past_due"]),
+        inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
       ),
     );
   for (const { sub, connection } of others) {
     const cancel = adapterFor(connection).cancelAtPeriodEnd;
     if (connection.state === "closed" || !cancel) continue;
-    await cancel(ctx, connection, sub.externalSubscriptionId);
+    if (!cancel.statuses.some((status) => status === sub.status)) continue;
+    await cancel.run(ctx, connection, sub.externalSubscriptionId);
     await ctx.db
       .update(subscriptions)
       .set({ cancelAtPeriodEnd: true, status: "canceled", updatedAt: ctx.now().toISOString() })

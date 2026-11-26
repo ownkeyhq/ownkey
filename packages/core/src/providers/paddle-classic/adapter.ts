@@ -1,7 +1,9 @@
 import { z } from "zod";
+import type { ConnectionRow } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
-import { paddleClassicReceiptFor } from "../../ops/connections";
+import { connectionCredentials, paddleClassicReceiptFor } from "../../ops/connections";
+import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
 import type { ProviderAdapter, ReceiptPayment } from "../adapter";
 import { PermanentError } from "../plan-changes";
@@ -74,6 +76,59 @@ export async function classicPaymentReceipt(
   }
 }
 
+async function vendorCall(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  path: "subscription/users" | "subscription/users_cancel",
+  fields: Record<string, string>,
+): Promise<unknown> {
+  if (!connection.externalStoreId) return null;
+  const { api_key } = await connectionCredentials(ctx, connection);
+  const host = connection.mode === "sandbox" ? "sandbox-vendors.paddle.com" : "vendors.paddle.com";
+  const response = await ctx
+    .fetch(`https://${host}/api/2.0/${path}`, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+      body: new URLSearchParams({
+        vendor_id: connection.externalStoreId,
+        vendor_auth_code: api_key,
+        ...fields,
+      }),
+    })
+    .catch(() => null);
+  return response?.ok ? await response.json().catch(() => null) : null;
+}
+
+const paddlePage = z
+  .url({ protocol: /^https$/, hostname: /^([a-z0-9-]+\.)*paddle\.com$/ })
+  .optional()
+  .catch(undefined);
+const subscriptionUsers = z.object({
+  success: z.literal(true),
+  response: z.array(
+    z.object({ subscription_id: paymentId, update_url: paddlePage, cancel_url: paddlePage }),
+  ),
+});
+
+async function subscriptionUser(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  subscription: string,
+  state?: "deleted",
+) {
+  const users = subscriptionUsers.safeParse(
+    await vendorCall(ctx, connection, "subscription/users", {
+      subscription_id: subscription,
+      ...(state ? { state } : {}),
+    }),
+  );
+  if (!users.success) return undefined;
+  return users.data.response.find((row) => row.subscription_id === subscription) ?? null;
+}
+
+const noSubscription = () => new Refusal("not_found", "No subscription to manage", 404);
+
 function renewalReceipt(payment: ReceiptPayment) {
   if (payment.kind !== "renewal") return null;
   const subscription = classicSubscriptionId.safeParse(payment.externalSubscriptionId);
@@ -140,6 +195,40 @@ export const paddleClassicAdapter: ProviderAdapter = {
         }
         throw new Error("Paddle Classic renewal is waiting for its payment to be recorded");
       }
+    },
+  },
+  cancelAtPeriodEnd: {
+    statuses: ["active", "past_due", "paused"],
+    run: async (ctx, connection, externalSubscriptionId) => {
+      const cancel = await vendorCall(ctx, connection, "subscription/users_cancel", {
+        subscription_id: externalSubscriptionId,
+      });
+      if (z.object({ success: z.literal(true) }).safeParse(cancel).success) return;
+      if (await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted")) return;
+      throw new Error("Paddle Classic did not cancel the subscription");
+    },
+  },
+  manage: {
+    pages: (sub, connection) =>
+      connection.state === "closed"
+        ? []
+        : sub.status === "past_due"
+          ? ["update_payment"]
+          : sub.status === "active" || sub.status === "paused"
+            ? ["update_payment", "cancel"]
+            : [],
+    link: async (ctx, connection, { sub, page }) => {
+      if (!classicSubscriptionId.safeParse(sub.externalSubscriptionId).success) {
+        throw noSubscription();
+      }
+      const user = await subscriptionUser(ctx, connection, sub.externalSubscriptionId);
+      if (user === null) throw noSubscription();
+      const url =
+        page === "cancel" ? user?.cancel_url : page === "update_payment" ? user?.update_url : null;
+      if (!url) {
+        throw new Refusal("provider_error", "Paddle could not open the page. Try again.", 502);
+      }
+      return url;
     },
   },
   receipt: {

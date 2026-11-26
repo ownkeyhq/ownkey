@@ -496,32 +496,38 @@ function fixtures() {
       source: "manual",
     });
   }
-  owned("licenses", "lic_verifyaccountedd", {
-    customer_id: accountCustomer,
-    product_id: blocks,
-    plan_id: blocksPlan,
-    key: "VERIFY-ACCOUNT-EDD",
-    key_normalized: "VERIFY-ACCOUNT-EDD",
-    paid_until: day(20),
-    activation_limit: 3,
-    source: "edd",
-    external_license_id: "990",
-  });
-  owned("external_refs", "xrf_verifyaccountedd", {
-    connection_id: edd,
-    kind: "edd-license",
-    external_id: "990",
-    target_id: "lic_verifyaccountedd",
-  });
-  owned("subscriptions", "sub_verifyaccountedd", {
-    license_id: "lic_verifyaccountedd",
-    connection_id: legacyPaddle,
-    external_subscription_id: "2990",
-    status: "active",
-    amount: 1500,
-    currency: "EUR",
-    current_period_end: day(20),
-  });
+  for (const [name, fixtureKey, external, status, paid_until, current_period_end] of [
+    ["edd", "VERIFY-ACCOUNT-EDD", "990", "active", day(20), day(20)],
+    ["eddpaused", "VERIFY-ACCOUNT-EDD-PAUSED", "991", "paused", day(-15), null],
+    ["eddpastdue", "VERIFY-ACCOUNT-EDD-PAST-DUE", "992", "past_due", day(-3), day(-3)],
+  ]) {
+    owned("licenses", `lic_verifyaccount${name}`, {
+      customer_id: accountCustomer,
+      product_id: blocks,
+      plan_id: blocksPlan,
+      key: fixtureKey,
+      key_normalized: fixtureKey,
+      paid_until,
+      activation_limit: 3,
+      source: "edd",
+      external_license_id: external,
+    });
+    owned("external_refs", `xrf_verifyaccount${name}`, {
+      connection_id: edd,
+      kind: "edd-license",
+      external_id: external,
+      target_id: `lic_verifyaccount${name}`,
+    });
+    owned("subscriptions", `sub_verifyaccount${name}`, {
+      license_id: `lic_verifyaccount${name}`,
+      connection_id: legacyPaddle,
+      external_subscription_id: `2${external}`,
+      status,
+      amount: 1500,
+      currency: "EUR",
+      current_period_end,
+    });
+  }
   for (const [name, product_id, site] of [
     ["editorial", product, "network.example.test/editorial"],
     ["shop", product, "network.example.test/shop"],

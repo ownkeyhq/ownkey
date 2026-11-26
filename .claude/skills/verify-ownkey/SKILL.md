@@ -57,7 +57,7 @@ has its own ports and data. The background Worker log is in the verification tem
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
   Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
-  has an active Polar subscription that will charge. The account buyer also has `VERIFY-ACCOUNT-EDD`, an EDD-bound monthly license that ends in 20 days with an active Paddle Classic subscription. A renewable
+  has an active Polar subscription that will charge. The account buyer also has `VERIFY-ACCOUNT-EDD`, an EDD-bound monthly license that ends in 20 days with an active Paddle Classic subscription. `VERIFY-ACCOUNT-EDD-PAUSED` and `VERIFY-ACCOUNT-EDD-PAST-DUE` are expired EDD licenses whose Paddle Classic subscriptions are paused and past due. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Overview has 40 payments over 90 days for six customers of the main brand. Polar purchases and
   renewals use USD, and EDD purchases and their Paddle Classic renewals use EUR. Workshop's only payment is the legacy Lemon Squeezy one with a partial refund.

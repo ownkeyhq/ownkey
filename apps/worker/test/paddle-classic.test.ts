@@ -1264,7 +1264,8 @@ it("binds a paused profile without a price, reports each Classic state over the 
             status: "paused",
             current_period_end: null,
             cancel_at_period_end: false,
-            manageable: false,
+            manageable: true,
+            manage_pages: ["update_payment", "cancel"],
           },
         },
       ],
@@ -1355,6 +1356,111 @@ it("binds a paused profile without a price, reports each Classic state over the 
   await setStatus("canceled");
   expect(await accountState()).toEqual({ renewable: false, renew_blocked_by: null });
   await refusesRenewal("EDD");
+});
+
+it("opens the Classic update-payment and cancel pages read from Paddle at click time and never logs them", async () => {
+  const world = await fixture();
+  const { seller, ids } = world;
+  expect((await api(seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const session = await api(seller.admin, "POST", `/v1/customers/${ids.customer}/sessions`);
+  const token = String(session.body.token);
+  const accountPath = `/v1/account?brand=${world.input.brand}`;
+  const managePath = `/v1/account/licenses/${ids.license}/manage`;
+  const hash = "eyJpdiI6IlU0Nk5-signed";
+  const page = (kind: string) =>
+    `https://subscription-management.paddle.com/subscription/${ids.subscription}/hash/${hash}/${kind}`;
+  const user = (overrides: Record<string, unknown> = {}) => ({
+    subscription_id: Number(ids.subscription),
+    state: "active",
+    update_url: page("update"),
+    cancel_url: page("cancel"),
+    ...overrides,
+  });
+  const vendor = vi.spyOn(globalThis, "fetch");
+  const answer = (body: unknown) => vendor.mockImplementationOnce(async () => Response.json(body));
+  const setStatus = (status: "active" | "past_due" | "paused" | "canceled") =>
+    db
+      .update(subscriptions)
+      .set({ status })
+      .where(eq(subscriptions.connectionId, world.connection));
+  const subscriptionOf = async () =>
+    (await api(token, "GET", accountPath)).body.licenses[0].subscription;
+
+  expect(await subscriptionOf()).toMatchObject({
+    status: "active",
+    manageable: true,
+    manage_pages: ["update_payment", "cancel"],
+  });
+  expect(vendor).not.toHaveBeenCalled();
+
+  const log = vi.spyOn(console, "log");
+  const errorLog = vi.spyOn(console, "error");
+  answer({ success: true, response: [user()] });
+  expect(await api(token, "POST", managePath, { page: "cancel" })).toMatchObject({
+    status: 200,
+    body: { url: page("cancel") },
+  });
+  const [url, request] = vendor.mock.calls[0] ?? [];
+  expect(url).toBe("https://vendors.paddle.com/api/2.0/subscription/users");
+  expect(Object.fromEntries(new URLSearchParams(String(request?.body)))).toEqual({
+    vendor_id: "789",
+    vendor_auth_code: world.input.api_key,
+    subscription_id: ids.subscription,
+  });
+  answer({ success: true, response: [user()] });
+  expect(await api(token, "POST", managePath)).toMatchObject({
+    status: 200,
+    body: { url: page("update") },
+  });
+
+  for (const [body, status, code] of [
+    [{ success: false, error: { code: 107, message: world.input.api_key } }, 502, "provider_error"],
+    [
+      { success: true, response: [user({ cancel_url: "https://evil.example/cancel" })] },
+      502,
+      "provider_error",
+    ],
+    [
+      { success: true, response: [user({ cancel_url: page("cancel").replace("https", "http") })] },
+      502,
+      "provider_error",
+    ],
+    [{ success: true, response: [] }, 404, "not_found"],
+  ] as const) {
+    answer(body);
+    const failed = await api(token, "POST", managePath, { page: "cancel" });
+    expect(failed).toMatchObject({ status, body: { error: { code } } });
+    expect(failed.text).not.toContain(hash);
+    expect(failed.text).not.toContain(world.input.api_key);
+  }
+  vendor.mockImplementationOnce(
+    async () => new Response(`down ${page("update")}`, { status: 500 }),
+  );
+  expect(await api(token, "POST", managePath)).toMatchObject({ status: 502 });
+  expect(JSON.stringify([log.mock.calls, errorLog.mock.calls])).not.toContain(hash);
+  expect(JSON.stringify([log.mock.calls, errorLog.mock.calls])).not.toContain(world.input.api_key);
+
+  await setStatus("past_due");
+  expect(await subscriptionOf()).toMatchObject({
+    manageable: true,
+    manage_pages: ["update_payment"],
+  });
+  const calls = vendor.mock.calls.length;
+  expect(await api(token, "POST", managePath, { page: "cancel" })).toMatchObject({
+    status: 404,
+    body: { error: { code: "not_found" } },
+  });
+  expect(await api(token, "POST", managePath, { page: "portal" })).toMatchObject({ status: 404 });
+  expect(vendor.mock.calls).toHaveLength(calls);
+  answer({ success: true, response: [user({ state: "past_due" })] });
+  expect(await api(token, "POST", managePath)).toMatchObject({ body: { url: page("update") } });
+
+  await setStatus("paused");
+  expect(await subscriptionOf()).toMatchObject({ manage_pages: ["update_payment", "cancel"] });
+  await setStatus("canceled");
+  expect(await subscriptionOf()).toMatchObject({ manageable: false, manage_pages: [] });
+  expect(await api(token, "POST", managePath)).toMatchObject({ status: 404 });
+  expect(vendor.mock.calls).toHaveLength(calls + 1);
 });
 
 it("clears a Classic billing date on pause and applies only a strictly newer status snapshot", async () => {

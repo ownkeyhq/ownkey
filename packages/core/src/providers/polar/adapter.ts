@@ -213,8 +213,11 @@ export const polarAdapter: ProviderAdapter = {
     create: async (ctx, connection, request) =>
       createPolarCheckout(await polarFor(ctx, connection), request),
   },
-  cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
-    await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
+  cancelAtPeriodEnd: {
+    statuses: ["active", "past_due"],
+    run: async (ctx, connection, externalSubscriptionId) => {
+      await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
+    },
   },
   moveNextCharge: async (ctx, connection, { externalSubscriptionId, at, licenseId }) => {
     const moved = await setNextCharge(await polarFor(ctx, connection), externalSubscriptionId, at);
@@ -232,7 +235,7 @@ export const polarAdapter: ProviderAdapter = {
     );
   },
   manage: {
-    available: (sub) => sub.status !== "ended",
+    pages: (sub) => (sub.status === "ended" ? [] : ["portal"]),
     link: async (ctx, connection, { sub, customerId, returnUrl }) => {
       const [account] = await ctx.db
         .select({ external: customerAccounts.externalCustomerId })

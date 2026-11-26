@@ -343,7 +343,7 @@ Seller transports share a registry and apply the following transport rules.
 
 ## 10. Providers
 
-Each provider has one adapter (`ProviderAdapter` in `packages/core/src/providers/adapter.ts`), looked up from the connection with `adapterFor`. It can verify the signature and parse the body into normalized events, apply a stored event, create a checkout, ensure a price, cancel a subscription at period end, move the next charge, return a link to manage the subscription, and fetch a receipt. A capability a provider lacks is absent from its adapter, and callers handle the absence instead of naming providers. The dashboard reads the connection's `capabilities` (`new_payments`, `renewals`, `price_mapping`), derived from the adapter. [docs/providers.md](docs/providers.md) is the path to add a provider.
+Each provider has one adapter (`ProviderAdapter` in `packages/core/src/providers/adapter.ts`), looked up from the connection with `adapterFor`. It can verify the signature and parse the body into normalized events, apply a stored event, create a checkout, ensure a price, stop a subscription's future charges, move the next charge, list the provider pages that manage a subscription and return a link to one, and fetch a receipt. A capability a provider lacks is absent from its adapter, and callers handle the absence instead of naming providers. The dashboard reads the connection's `capabilities` (`new_payments`, `renewals`, `price_mapping`), derived from the adapter. [docs/providers.md](docs/providers.md) is the path to add a provider.
 
 Normalized events: `payment.succeeded` (with kind `new`, `renewal` or `upgrade`, `external_payment_id`, `paid_at`), `refund.created`, `chargeback.created`, `subscription.updated` (a full snapshot with `provider_updated_at`), `subscription.migrated`, `customer.updated`. Payments and refunds are facts applied once; subscription snapshots are state applied only when newer.
 
@@ -364,7 +364,7 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 | Metadata echoed in webhooks | `metadata` | `custom_data` | `metadata` | `metadata` | `metadata` (some events) | `custom_data` (some events) | `passthrough` |
 | Inline price for a subscription | yes (`prices`, product required) | yes | yes | no, one-time only | no, one-time only | yes (`custom_price`) | yes (pay link) |
 | Move the next charge date via API | `current_billing_period_end` (unproven, check in sandbox) | `next_billed_at` | `billing_cycle_anchor` / `trial_end` | `next_billing_date` | no | no | `payments_reschedule` |
-| Cancel at period end via API | yes | yes | yes | yes | yes | yes | unproven |
+| Cancel at period end via API | yes | yes | yes | yes | yes | yes | no, `users_cancel` deletes at once and charges nothing more |
 | Link to an existing customer | `external_customer_id` | `customer_id` | `customer` | `customer_id` | `customer.id` | email only | email |
 
 ### Lemon Squeezy (until 2027-03-31)
@@ -420,6 +420,8 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * Use `connections.bindPaddleClassicOneOffOrder` on the live, open Classic connection to bind a verified standalone order with a positive decimal ID to its exact imported EDD payment and license. The live EDD source must match the product's brand and hold the license reference and the single immutable order-to-license reference for that payment. The default `order_mode: purchase` requires `kind: new`. Explicit `order_mode: manual_renewal` requires a verified standalone renewal imported with `kind: renewal`. One-off, subscription and native payment identities cannot claim the same Classic order. A license may have several distinct standalone orders with distinct payments.
 * A signed `payment_refunded` or `payment_dispute_created` for a bound standalone order settles against its imported payment using the shared ledger. The binding and alerts create no subscription or paid period for the imported payment. A `subscription_payment_refunded` alert requires subscription payment evidence.
 * Accept other correctly signed alert types with HTTP 200 without storing them. Malformed alerts for a supported type still fail validation.
+* Manage pages: an active or paused subscription offers `update_payment` and `cancel`, a past-due one offers `update_payment`. Each click reads `update_url` or `cancel_url` for the subscription from `POST /2.0/subscription/users`, so a link that changed after an update is never stale. Ownkey stores and logs neither URL and accepts only HTTPS URLs on a `paddle.com` host. A canceled subscription is `deleted` at Paddle, which lists no URLs for it, so it offers no page. Updating the card on a paused subscription makes Paddle charge it at once.
+* Cancellation: `POST /2.0/subscription/users_cancel` with the subscription id. Paddle sets the subscription to `deleted` at once, charges nothing more, and sends `subscription_cancelled` with `cancellation_effective_date`, the end of the paid period. The license keeps its own `paid_until`. When a renewal through another connection cancels the license's other subscriptions (section 5), a paused Classic subscription is included, since resuming it would charge. When `users_cancel` fails, Ownkey treats a subscription that `subscription/users` lists with `state=deleted` as canceled, and otherwise retries.
 * Today the primary alert URL points to EDD's gateway. At cutover, stop EDD from applying new renewals and drain its accepted work. Hold Classic ingestion and processing in Ownkey while taking and applying the final EDD snapshot. Keep intervening Classic deliveries available for verified replay. Resume ingestion after the import, catch-up and binding checks in the [EDD import runbook](scripts/edd/README.md). Keep existing reporting destinations separate from billing.
 
 ### EDD import for any store
@@ -502,6 +504,13 @@ and keeps it, along with the code taken from the URL.
 
 `account.get` returns the buyer's licenses for that brand, including the latest downloadable
 release, subscription provider, payments tied to that license and customer, sites, and devices.
+A subscription lists `manage_pages`, the provider pages `account.manageSubscription` opens:
+`portal` for Polar and Lemon Squeezy, `update_payment` and `cancel` for Paddle Classic, with
+`update_payment` alone while a payment is past due. The first is the default. With one page,
+Billing shows one button, "Update payment method" while past due or `Manage in <provider>`
+otherwise. With more, `Manage in <provider>` opens a menu with "Update payment method" and
+"Cancel subscription". Each opens the provider's page in a new tab, and the cancel page asks
+the buyer to confirm.
 Payment refund totals include live refunds and archived Paddle Classic adjustments. The account
 shows whether the license exempts local and staging sites and describes bundle limits per
 granted product.
@@ -553,7 +562,7 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `account.downloadLink` | `{license, product?, version?}` |
 | `account.receiptLink` | `{payment}`, a payment on one of the buyer's licenses for the bound brand |
 | `account.renew` | `{license}` |
-| `account.manageSubscription` | `{license, return_url?}`, a same-origin return URL if supplied |
+| `account.manageSubscription` | `{license, return_url?, page?}`, a same-origin return URL if supplied, and one of the subscription's `manage_pages` |
 
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
