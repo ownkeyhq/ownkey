@@ -24,12 +24,22 @@ export interface Page {
   purchaseUrl: string | null;
   waitingForPurchase: boolean;
   checkout: { reference: string | null; conversionOrigin: string | null } | null;
+  renewal: { license: string; reference: string } | null;
   accountUrl: string | null;
   supportUrl: string | null;
 }
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+export function renewalReturn(href: string | null): Page["renewal"] {
+  const search = href === null ? null : URL.parse(href)?.searchParams;
+  const license = search?.get("license") ?? "";
+  const reference = search?.get("checkout") ?? "";
+  return /^lic_[a-z0-9]{1,40}$/.test(license) && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(reference)
+    ? { license, reference }
+    : null;
 }
 
 export function readPage(): Page {
@@ -90,6 +100,7 @@ export function readPage(): Page {
           conversionOrigin: search.get("purchase_events") === "1" ? parentOrigin : null,
         }
       : null,
+    renewal: checkoutPage || (embedded && parentOrigin === null) ? null : renewalReturn(back),
     accountUrl: text(config.buyer_account_url) || null,
     supportUrl: text(config.buyer_support_url) || null,
   };

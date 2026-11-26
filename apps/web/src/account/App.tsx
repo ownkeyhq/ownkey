@@ -12,6 +12,7 @@ import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
 import { PurchaseView } from "./PurchaseView.tsx";
+import { useRenewalConfirm } from "./renewal-confirm.ts";
 import { reportSignInFailure } from "./sign-in-diagnostics.ts";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
@@ -589,8 +590,8 @@ function SignedIn({
   showBrand: boolean;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [selected, setSelected] = useState(() =>
-    new URLSearchParams(location.search).get("license"),
+  const [selected, setSelected] = useState(
+    () => new URLSearchParams(location.search).get("license") ?? page.renewal?.license ?? null,
   );
   const activationRefresh = useRef(0);
 
@@ -606,9 +607,10 @@ function SignedIn({
   useEffect(() => {
     if (!loading) return;
     let current = true;
+    const revision = activationRefresh.current;
     void api.get(access, page.brand.id).then(
       (account) => {
-        if (current) setLoad({ kind: "ok", account });
+        if (current && revision === activationRefresh.current) setLoad({ kind: "ok", account });
       },
       (error: unknown) => {
         if (!current) return;
@@ -626,6 +628,13 @@ function SignedIn({
     window.addEventListener("popstate", restoreLicense);
     return () => window.removeEventListener("popstate", restoreLicense);
   }, []);
+
+  const reloadAccount = useCallback(async () => {
+    const revision = ++activationRefresh.current;
+    const account = await api.get(access, page.brand.id);
+    if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
+  }, [access, page.brand.id]);
+  const renewal = useRenewalConfirm(page, reloadAccount);
 
   function licenseHref(id: string | null) {
     const url = new URL(location.href);
@@ -769,6 +778,7 @@ function SignedIn({
             access={access}
             page={page}
             titleAside={titleAside}
+            renewal={page.renewal?.license === license.id ? renewal : null}
             back={
               single ? null : (
                 <a

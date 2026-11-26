@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { renewalReturn } from "../src/account/context.ts";
 import {
   activationUsage,
   licenseState,
@@ -165,4 +166,25 @@ test("a paused subscription that resumes on payment offers Renew with the charge
   });
   assert.equal(plain.resumePage, null);
   assert.equal(plain.renewPrimary, false);
+});
+
+test("a renewal return names one license and one well-formed checkout reference", () => {
+  const account = "https://www.ghostkit.io/account/";
+  assert.deepEqual(
+    renewalReturn(`${account}?license=lic_abc123&checkout=chk_0123456789abcdefghjk`),
+    {
+      license: "lic_abc123",
+      reference: "chk_0123456789abcdefghjk",
+    },
+  );
+  for (const href of [
+    `${account}?license=lic_abc123`,
+    `${account}?checkout=chk_0123456789abcdefghjk`,
+    `${account}?license=lic_abc123&checkout=chk_0123456789abcdefghij`,
+    `${account}?license=../x&checkout=chk_0123456789abcdefghjk`,
+    "not a url",
+    null,
+  ]) {
+    assert.equal(renewalReturn(href), null);
+  }
 });

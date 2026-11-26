@@ -14,6 +14,7 @@ import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
+import type { RenewalPhase } from "./renewal-confirm.ts";
 
 type Action =
   | "download"
@@ -40,6 +41,7 @@ export function LicensePage({
   license,
   access,
   page,
+  renewal,
   back,
   titleAside,
   onActivationRemoved,
@@ -48,6 +50,7 @@ export function LicensePage({
   license: License;
   access: AccountAccess;
   page: Page;
+  renewal: RenewalPhase | null;
   back: ReactNode;
   titleAside: ReactNode;
   onActivationRemoved: (id: string) => void;
@@ -99,6 +102,7 @@ export function LicensePage({
   }
 
   const state = licenseState(license);
+  const canRenew = state.canRenew && renewal !== "confirming" && renewal !== "late";
   const bundle = license.bundle_downloads;
   const release = license.latest_release;
   const instructionSteps = [
@@ -202,7 +206,7 @@ export function LicensePage({
   const statePrimary =
     state.status === null
       ? null
-      : state.canRenew && state.renewPrimary
+      : canRenew && state.renewPrimary
         ? "renew"
         : paymentPrimary
           ? "manage"
@@ -302,17 +306,49 @@ export function LicensePage({
     );
   }
 
-  const stateBlock = state.status !== null && (
-    <div className="license-state">
-      <div className="license-state-text">
-        <Status tone={state.status.tone}>{state.status.label}</Status>
-        {state.notice && <p className="wrap">{state.notice}</p>}
+  const renewalStatus =
+    renewal === "paid"
+      ? {
+          tone: "ok" as const,
+          label: "Renewed",
+          text:
+            license.paid_until === null
+              ? "Renewed."
+              : `Renewed until ${formatDate(license.paid_until)}.`,
+        }
+      : renewal === "late"
+        ? {
+            tone: "info" as const,
+            label: "Processing",
+            text: "Payment received. Your license will update here within a few minutes.",
+          }
+        : renewal === "confirming"
+          ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
+          : null;
+
+  const stateBlock =
+    renewalStatus !== null ? (
+      <div className="license-state">
+        <div className="license-state-text">
+          <Status tone={renewalStatus.tone}>{renewalStatus.label}</Status>
+          <p className="wrap" role="status">
+            {renewalStatus.text}
+          </p>
+        </div>
       </div>
-      {statePrimary === "renew" && renewButton(true)}
-      {statePrimary === "manage" && manageButton(true)}
-      {statePrimary !== null && actionFeedback(statePrimary)}
-    </div>
-  );
+    ) : (
+      state.status !== null && (
+        <div className="license-state">
+          <div className="license-state-text">
+            <Status tone={state.status.tone}>{state.status.label}</Status>
+            {state.notice && <p className="wrap">{state.notice}</p>}
+          </div>
+          {statePrimary === "renew" && renewButton(true)}
+          {statePrimary === "manage" && manageButton(true)}
+          {statePrimary !== null && actionFeedback(statePrimary)}
+        </div>
+      )
+    );
 
   const menuItems = [
     ...(showDownload && license.status === "valid"
@@ -541,7 +577,7 @@ export function LicensePage({
       <section className="section-stack billing">
         <h2>Billing</h2>
         <p className="wrap">{state.billing}</p>
-        {state.billingNotice && statePrimary !== "renew" && (
+        {state.billingNotice && statePrimary !== "renew" && renewal === null && (
           <p className="billing-note small muted wrap">{state.billingNotice}</p>
         )}
         {(subscription || license.support_until) && (
@@ -560,10 +596,9 @@ export function LicensePage({
             )}
           </div>
         )}
-        {((state.canRenew && statePrimary !== "renew") ||
-          (showManage && statePrimary !== "manage")) && (
+        {((canRenew && statePrimary !== "renew") || (showManage && statePrimary !== "manage")) && (
           <div className="row">
-            {state.canRenew && statePrimary !== "renew" && renewButton(state.renewPrimary)}
+            {canRenew && statePrimary !== "renew" && renewButton(state.renewPrimary)}
             {showManage && statePrimary !== "manage" && manageButton(Boolean(paymentPrimary))}
           </div>
         )}
