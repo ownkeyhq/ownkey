@@ -318,6 +318,20 @@
       ]
     },
     {
+      "id": "buyer-account-edd-classic-renews",
+      "title": "Show an active Paddle Classic subscription on an EDD license as renewing",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccountedd",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountedd$",
+      "steps": [{ "wait": "text=/^Renews on /" }, { "hidden": "text=/Updates stop/" }],
+      "proof": "text=/^Renews on .+ for .+15\\.00\\.$/",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/billing/checkouts.ts"
+      ]
+    },
+    {
       "id": "sign-in",
       "title": "Signed-out dashboard",
       "path": "/",
