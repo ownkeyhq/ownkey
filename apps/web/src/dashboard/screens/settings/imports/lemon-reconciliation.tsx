@@ -17,6 +17,8 @@ const fieldLabels: Record<string, string> = {
   paid_until: "Paid until",
   active_instances: "Active instances",
   status: "Status",
+  comparable: "Comparable record",
+  pricing_model: "Pricing model",
   cancel_at_period_end: "Cancels at period end",
   current_period_end: "Current period ends",
   amount: "Price in minor units",
@@ -34,6 +36,7 @@ export function LemonReconciliation({ connection }: { connection: string }) {
   const [cursor, setCursor] = useState<{ completed_on: string; offset: number }>();
   const query = useOp("lemonReconciliation.list", { connection, ...cursor });
   const report = query.data;
+  const hasPrevious = Boolean(cursor && cursor.offset > 0);
   return (
     <Section title="Daily reconciliation">
       {report ? (
@@ -66,16 +69,12 @@ export function LemonReconciliation({ connection }: { connection: string }) {
               ))}
             </ul>
           )}
-          {(cursor || report.next_offset !== null) && (
+          {(hasPrevious || report.next_offset !== null) && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {cursor && (
+              {cursor && hasPrevious && (
                 <Button
                   variant="secondary"
-                  onClick={() =>
-                    setCursor(
-                      cursor.offset > 50 ? { ...cursor, offset: cursor.offset - 50 } : undefined,
-                    )
-                  }
+                  onClick={() => setCursor({ ...cursor, offset: Math.max(0, cursor.offset - 50) })}
                 >
                   Previous page
                 </Button>

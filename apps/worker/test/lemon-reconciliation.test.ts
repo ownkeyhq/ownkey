@@ -1,12 +1,12 @@
 import { createScheduledController, env } from "cloudflare:test";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { api, seedSeller } from "./helpers";
 import { licenseKey, seedLicense, seedWorld, subscription } from "./lemonsqueezy";
 
 const expiry = "2027-02-01T00:00:00.000Z";
 const changed = "2027-01-01T00:00:00.000Z";
-const today = new Date().toISOString().slice(0, 10);
+const today = "2026-11-26";
 const previous = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
 
 function tick(date: string) {
@@ -36,7 +36,11 @@ async function fixture() {
   return { world, license, path, key };
 }
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => vi.setSystemTime(new Date(`${today}T05:00:00Z`)));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it("counts consecutive clean days and records one difference for a changed expiry", async () => {
   const { world, license, path, key } = await fixture();
@@ -105,8 +109,9 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
       });
     return Response.json({ data: [] });
   });
-  await tick(previous);
+  await Promise.all([tick(previous), tick(previous)]);
   const count = requests.length;
+  expect(requests).toEqual([requests[0], next]);
   await tick(previous);
   expect(requests).toHaveLength(count);
   expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
@@ -117,7 +122,7 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
 
   limited = false;
   await tick(today);
-  expect(requests[count]).toBe(next);
+  expect(requests.slice(count, count + 2)).toEqual([requests[0], next]);
   expect((await api(world.seller.read, "GET", `${path}?offset=0`)).body).toMatchObject({
     completed_on: today,
     clean_days: 0,
@@ -140,7 +145,7 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
 });
 
 it("compares the stored subscription period end when Lemon renews_at differs", async () => {
-  const { world, path } = await fixture();
+  const { world, path, key } = await fixture();
   await env.DB.prepare(`
     INSERT INTO subscriptions (id, seller_id, connection_id, external_subscription_id,
       status, cancel_at_period_end, current_period_end, amount, currency)
@@ -161,7 +166,9 @@ it("compares the stored subscription period end when Lemon renews_at differs", a
       data:
         path === "/v1/subscriptions"
           ? [{ id: "900", type: "subscriptions", attributes: source }]
-          : [],
+          : path === "/v1/license-keys"
+            ? [key]
+            : [],
     });
   });
   await tick(previous);
@@ -185,4 +192,119 @@ it("compares the stored subscription period end when Lemon renews_at differs", a
       },
     ],
   });
+});
+
+it("reports Ownkey records missing from the provider lists", async () => {
+  const { world, path } = await fixture();
+  await env.DB.prepare(`
+    INSERT INTO subscriptions (id, seller_id, connection_id, external_subscription_id, status)
+    VALUES ('sub_lemonmissing', ?, ?, '900', 'active')
+  `)
+    .bind(world.seller.sellerId, world.connection)
+    .run();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] }));
+  await tick(today);
+  const report = await api(world.seller.read, "GET", path);
+  expect(report.body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "present",
+        ownkey: true,
+        lemon_squeezy: false,
+      },
+      {
+        resource: "subscriptions",
+        external_id: "900",
+        field: "present",
+        ownkey: true,
+        lemon_squeezy: false,
+      },
+    ],
+  });
+});
+
+it("reports the expired provider status even without a source expiry date", async () => {
+  const { world, license, path, key } = await fixture();
+  await env.DB.prepare("UPDATE licenses SET paid_until = NULL WHERE id = ?").bind(license.id).run();
+  key.attributes = { ...key.attributes, disabled: 0, status: "expired", expires_at: null };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "status",
+        ownkey: "valid",
+        lemon_squeezy: "expired",
+      },
+    ],
+  });
+});
+
+it("starts a shifted activation resource from its first page after a rate limit", async () => {
+  const { world, path, key } = await fixture();
+  const next = "https://api.lemonsqueezy.com/v1/license-key-instances?page%5Bnumber%5D=2";
+  let shifted = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v1/license-keys") return Response.json({ data: [key] });
+    if (url.pathname === "/v1/subscriptions") return Response.json({ data: [] });
+    if (url.href === next)
+      return shifted
+        ? Response.json({ data: [] })
+        : new Response(null, { status: 429, headers: { "Retry-After": "0" } });
+    return Response.json({
+      data: [
+        {
+          type: "license-key-instances",
+          id: shifted ? "456" : "345",
+          attributes: { license_key_id: shifted ? 123 : 999, identifier: "synthetic-instance" },
+        },
+      ],
+      links: { next: shifted ? null : next },
+    });
+  });
+  await tick(previous);
+  shifted = true;
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: [
+      {
+        resource: "license-key-instances",
+        external_id: "456",
+        field: "active",
+        ownkey: false,
+        lemon_squeezy: true,
+      },
+    ],
+  });
+});
+
+it("skips closed Lemon Squeezy connections even when their closing date is in the future", async () => {
+  const { world, path } = await fixture();
+  await env.DB.prepare("UPDATE connections SET state = 'closed', closes_at = ? WHERE id = ?")
+    .bind(expiry, world.connection)
+    .run();
+  const remote = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    throw new Error("A closed connection must not use the provider API");
+  });
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: null,
+    in_progress: false,
+  });
+  expect(remote).not.toHaveBeenCalled();
 });

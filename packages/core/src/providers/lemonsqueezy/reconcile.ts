@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   activations,
@@ -17,25 +17,48 @@ import { log } from "../../log";
 import { lemonSqueezyFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { fetchStore } from "./catalog";
-import { type LemonSqueezy, LemonSqueezyRateLimited } from "./client";
+import type { LemonSqueezy } from "./client";
 import { lsLicenseKey, lsSubscription, subscriptionState } from "./records";
 
 const resources = ["license-keys", "subscriptions", "license-key-instances"] as const;
 type Resource = (typeof resources)[number];
 type Run = typeof runs.$inferSelect;
 type Value = string | number | boolean | null;
-type Difference = { externalId: string; field: string; ownkey: Value; lemonSqueezy: Value };
+type Difference = {
+  id: string;
+  externalId: string;
+  field: string;
+  ownkey: Value;
+  lemonSqueezy: Value;
+};
 
 const page = z.object({
   data: z.array(
     z.object({ type: z.string(), id: z.string(), attributes: z.record(z.string(), z.unknown()) }),
   ),
   links: z.object({ next: z.string().nullish() }).optional(),
+  meta: z.object({ page: z.object({ total: z.int().nonnegative() }) }).optional(),
 });
 const instance = z.object({ license_key_id: z.int(), identifier: z.string() });
-const instanceCount = z.int().nonnegative();
+const remoteKey = lsLicenseKey.pick({ expires_at: true, activation_limit: true }).extend({
+  disabled: z.union([z.boolean(), z.literal(0), z.literal(1)]).transform(Boolean),
+  status: z.enum(["active", "inactive", "expired", "disabled"]),
+  instances_count: z.int().nonnegative(),
+});
+const cursor = z.object({
+  url: z.string(),
+  previous: z.object({ url: z.string(), ids: z.array(z.string()) }).optional(),
+  total: z.int().nonnegative().optional(),
+});
 const priceResponse = z.object({
-  data: z.object({ attributes: z.object({ unit_price: z.int().nullable() }) }),
+  data: z.object({
+    attributes: z.object({
+      unit_price: z.int().nullable(),
+      unit_price_decimal: z.string().nullish(),
+      scheme: z.string().optional(),
+      usage_aggregation: z.string().nullish(),
+    }),
+  }),
 });
 
 function first(resource: Resource, connection: ConnectionRow) {
@@ -69,7 +92,7 @@ async function comparePage(
   client: LemonSqueezy,
   run: Run,
   rows: z.output<typeof page>["data"],
-  amounts: Map<number, number | null>,
+  amounts: Map<number, number | string>,
   currency: () => Promise<string>,
 ) {
   const differences: Difference[] = [];
@@ -94,12 +117,17 @@ async function comparePage(
       );
     const byId = new Map(local.map((row) => [row.externalSubscriptionId, row]));
     for (const row of rows) {
-      const source = lsSubscription.parse({ ...row.attributes, id: row.id });
+      const parsed = lsSubscription.safeParse({ ...row.attributes, id: row.id });
       const own = byId.get(row.id);
       if (!own) {
         compare(row.id, "present", false, true);
         continue;
       }
+      if (!parsed.success) {
+        compare(row.id, "comparable", true, false);
+        continue;
+      }
+      const source = parsed.data;
       const projected = subscriptionState(source);
       compare(row.id, "status", own.status, projected.status);
       compare(row.id, "cancel_at_period_end", own.cancelAtPeriodEnd, projected.cancelAtPeriodEnd);
@@ -108,12 +136,19 @@ async function comparePage(
       if (item) {
         if (!amounts.has(item.price_id)) {
           const price = priceResponse.parse(await client.get(`/v1/prices/${item.price_id}`));
-          amounts.set(item.price_id, price.data.attributes.unit_price);
+          const value = price.data.attributes;
+          if (value.usage_aggregation || value.unit_price_decimal)
+            amounts.set(item.price_id, "Usage-based");
+          else if (value.scheme && value.scheme !== "standard")
+            amounts.set(item.price_id, value.scheme);
+          else amounts.set(item.price_id, value.unit_price ?? "Unavailable");
         }
         const unit = amounts.get(item.price_id);
-        if (unit != null) {
+        if (typeof unit === "number") {
           compare(row.id, "amount", own.amount, unit * Math.max(1, item.quantity));
           compare(row.id, "currency", own.currency, await currency());
+        } else {
+          compare(row.id, "pricing_model", "Fixed", unit ?? "Unavailable");
         }
       }
     }
@@ -149,27 +184,44 @@ async function comparePage(
       );
     const byId = new Map(local.map((row) => [row.externalId, row]));
     for (const row of rows) {
-      const source = lsLicenseKey.parse({ ...row.attributes, id: row.id });
+      const parsed = remoteKey.safeParse(row.attributes);
       const own = byId.get(row.id);
       if (!own) {
         compare(row.id, "present", false, true);
         continue;
       }
+      if (!parsed.success) {
+        compare(row.id, "comparable", true, false);
+        continue;
+      }
+      const source = parsed.data;
       const expiry = source.expires_at ?? own.periodEnd;
-      compare(row.id, "disabled", own.disabledAt !== null, source.disabled);
+      const ownStatus =
+        own.disabledAt !== null
+          ? "disabled"
+          : own.paidUntil !== null && Date.parse(own.paidUntil) <= ctx.now().getTime()
+            ? "expired"
+            : "valid";
+      const sourceStatus =
+        source.disabled || source.status === "disabled"
+          ? "disabled"
+          : source.status === "expired"
+            ? "expired"
+            : "valid";
+      compare(row.id, "status", ownStatus, sourceStatus);
       compare(row.id, "activation_limit", own.limit, source.activation_limit);
       compare(row.id, "paid_until", own.paidUntil, expiry === null ? null : isoOf(expiry));
-      compare(
-        row.id,
-        "active_instances",
-        own.instances,
-        instanceCount.parse(row.attributes.instances_count),
-      );
+      compare(row.id, "active_instances", own.instances, source.instances_count);
     }
     return differences;
   }
 
-  const items = rows.map((row) => ({ id: row.id, ...instance.parse(row.attributes) }));
+  const items = rows.flatMap((row) => {
+    const parsed = instance.safeParse(row.attributes);
+    if (parsed.success) return [{ id: row.id, ...parsed.data }];
+    compare(row.id, "comparable", true, false);
+    return [];
+  });
   const local = await ctx.db
     .select({
       externalId: licenses.externalLicenseId,
@@ -202,17 +254,106 @@ async function comparePage(
   return differences;
 }
 
+function scanPosition(run: Run) {
+  return sql`connection_id = ${run.connectionId} AND started_on = ${run.startedOn}
+    AND attempted_on = ${run.attemptedOn} AND completed_on IS NULL
+    AND resource = ${run.resource} AND next = ${run.next}`;
+}
+
+function sourceRows(run: Run) {
+  return sql`connection_id = ${run.connectionId} AND started_on = ${run.startedOn}
+    AND resource = ${run.resource}`;
+}
+
+function missingLocalRows(run: Run, connection: ConnectionRow) {
+  if (run.resource === "subscriptions")
+    return sql`SELECT external_subscription_id AS external_id FROM subscriptions
+      WHERE seller_id = ${run.sellerId} AND connection_id = ${run.connectionId}`;
+  return sql`SELECT l.external_license_id AS external_id FROM licenses l
+    JOIN products p ON p.id = l.product_id
+    WHERE l.seller_id = ${run.sellerId} AND l.source = 'lemonsqueezy'
+      AND l.external_license_id IS NOT NULL AND p.brand_id = ${connection.brandId}
+      AND (
+        (SELECT count(*) FROM connections c WHERE c.seller_id = l.seller_id
+          AND c.brand_id = p.brand_id AND c.provider = 'lemonsqueezy') = 1
+        OR EXISTS (SELECT 1 FROM payments pay WHERE pay.connection_id = ${connection.id}
+          AND pay.license_id = l.id AND pay.kind = 'new')
+        OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.connection_id = ${connection.id}
+          AND s.license_id = l.id)
+      )`;
+}
+
+async function restartResource(ctx: OpContext, connection: ConnectionRow, run: Run) {
+  const position = scanPosition(run);
+  const next = JSON.stringify({ url: first(run.resource, connection) });
+  const result = await ctx.d1.batch([
+    statement(
+      ctx.d1,
+      sql`DELETE FROM lemon_reconciliation_mismatches WHERE ${sourceRows(run)}
+      AND EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${position})`,
+    ),
+    statement(
+      ctx.d1,
+      sql`UPDATE lemon_reconciliation_runs SET next = ${next}
+      WHERE ${position}`,
+    ),
+  ]);
+  return result[1]?.meta.changes ? { ...run, next } : null;
+}
+
 async function savePage(
   ctx: OpContext,
   run: Run,
+  connection: ConnectionRow,
   day: string,
   yesterday: string,
+  sourceIds: string[],
   following: { resource: Resource; next: string } | undefined,
   differences: Difference[],
 ) {
-  const current = sql`connection_id = ${run.connectionId} AND started_on = ${run.startedOn}
-    AND completed_on IS NULL AND resource = ${run.resource} AND next = ${run.next}`;
+  const current = scanPosition(run);
   const writes = [];
+  const resourceFinished = following?.resource !== run.resource;
+  if (run.resource !== "license-key-instances") {
+    const observations = sourceIds.map((id) => ({ id: newId("lrm"), externalId: id }));
+    writes.push(
+      statement(
+        ctx.d1,
+        sql`
+      INSERT OR IGNORE INTO lemon_reconciliation_mismatches
+        (id, seller_id, connection_id, started_on, resource, external_id, field)
+      SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn},
+        ${run.resource}, json_extract(value, '$.externalId'), 'observed'
+      FROM json_each(${JSON.stringify(observations)})
+      WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
+    `,
+      ),
+    );
+    if (resourceFinished) {
+      writes.push(
+        statement(
+          ctx.d1,
+          sql`
+        INSERT OR IGNORE INTO lemon_reconciliation_mismatches
+          (id, seller_id, connection_id, started_on, resource, external_id, field, ownkey, lemon_squeezy)
+        SELECT 'lrm_' || lower(hex(randomblob(10))), ${run.sellerId}, ${run.connectionId},
+          ${run.startedOn}, ${run.resource}, local.external_id, 'present', 'true', 'false'
+        FROM (${missingLocalRows(run, connection)}) local
+        WHERE NOT EXISTS (SELECT 1 FROM lemon_reconciliation_mismatches seen WHERE ${sourceRows(run)}
+          AND seen.external_id = local.external_id AND seen.field = 'observed')
+          AND EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
+      `,
+        ),
+        statement(
+          ctx.d1,
+          sql`
+        DELETE FROM lemon_reconciliation_mismatches WHERE ${sourceRows(run)} AND field = 'observed'
+          AND EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${current})
+      `,
+        ),
+      );
+    }
+  }
   if (differences.length) {
     writes.push(
       statement(
@@ -255,7 +396,8 @@ async function savePage(
 }
 
 export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: number) {
-  const day = new Date(scheduledTime).toISOString().slice(0, 10);
+  const scheduledAt = new Date(scheduledTime).toISOString();
+  const day = scheduledAt.slice(0, 10);
   if (day >= "2027-03-31" || !(await lemonReconciliationAvailable(ctx))) return;
   const yesterday = new Date(scheduledTime - 86_400_000).toISOString().slice(0, 10);
   const rows = await ctx.db
@@ -265,8 +407,8 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
       and(
         eq(connections.provider, "lemonsqueezy"),
         ne(connections.state, "closed"),
-        sql`${connections.closesAt} IS NULL OR ${connections.closesAt} > ${day}`,
-        sql`${connections.externalStoreId} IS NOT NULL`,
+        or(isNull(connections.closesAt), gt(connections.closesAt, scheduledAt)),
+        isNotNull(connections.externalStoreId),
       ),
     )
     .orderBy(
@@ -302,7 +444,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
             attemptedOn: day,
             completedOn: null,
             resource: resources[0],
-            next: first(resources[0], connection),
+            next: JSON.stringify({ url: first(resources[0], connection) }),
             cleanDays: 0,
           };
     const claim =
@@ -320,16 +462,19 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
             .run()
         : await ctx.db.insert(runs).values(run).onConflictDoNothing().run();
     if (!claim.meta.changes) continue;
+    let deferred = false;
     try {
       const client = await lemonSqueezyFor(
         {
           ...ctx,
           fetch: async (input, init) => {
             const key = new Headers(init?.headers).get("Authorization") ?? "";
-            if (budget === 0 || exhausted.has(key))
+            if (budget === 0 || exhausted.has(key)) {
+              deferred = true;
               throw new Error("Lemon Squeezy request budget exhausted");
+            }
             budget--;
-            const response = await ctx.fetch(input, init);
+            const response = await ctx.fetch(input, { ...init, redirect: "error" });
             if (response.status === 429 || response.headers.get("X-Ratelimit-Remaining") === "0")
               exhausted.add(key);
             return response;
@@ -337,23 +482,57 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
         },
         connection,
       );
-      const amounts = new Map<number, number | null>();
+      const amounts = new Map<number, number | string>();
       let storeCurrency: string | undefined;
       const currency = async () => {
-        storeCurrency ??= (await fetchStore(client, connection.externalStoreId ?? "")).currency;
+        storeCurrency ??= z
+          .string()
+          .length(3)
+          .parse((await fetchStore(client, connection.externalStoreId ?? "")).currency);
         return storeCurrency;
       };
       const visited = new Set<string>();
-      let current = run;
+      let current = { ...run, attemptedOn: day };
+      const checkpoint = cursor.parse(JSON.parse(current.next));
+      if (checkpoint.previous) {
+        const prior = page.parse(await client.get(checkpoint.previous.url));
+        if (
+          JSON.stringify(prior.data.map(({ id }) => id)) !== JSON.stringify(checkpoint.previous.ids)
+        ) {
+          const restarted = await restartResource(ctx, connection, current);
+          if (!restarted) continue;
+          current = restarted;
+        }
+      }
       while (budget > 0) {
-        visited.add(new URL(current.next, "https://api.lemonsqueezy.com").href);
-        const result = page.parse(await client.get(current.next));
+        const position = cursor.parse(JSON.parse(current.next));
+        visited.add(new URL(position.url, "https://api.lemonsqueezy.com").href);
+        const result = page.parse(await client.get(position.url));
+        const ids = result.data.map(({ id }) => id);
+        const total = result.meta?.page.total;
+        if (position.total !== undefined && total !== undefined && position.total !== total) {
+          await restartResource(ctx, connection, current);
+          break;
+        }
         const nextResource = resources[resources.indexOf(current.resource) + 1];
-        const following = result.links?.next
-          ? { resource: current.resource, next: result.links.next }
-          : nextResource && { resource: nextResource, next: first(nextResource, connection) };
-        if (following && visited.has(new URL(following.next, "https://api.lemonsqueezy.com").href))
-          throw new Error("Repeated Lemon Squeezy pagination cursor");
+        const nextUrl = result.links?.next;
+        const following = nextUrl
+          ? {
+              resource: current.resource,
+              next: JSON.stringify({
+                url: nextUrl,
+                previous: { url: position.url, ids },
+                total,
+              }),
+            }
+          : nextResource && {
+              resource: nextResource,
+              next: JSON.stringify({ url: first(nextResource, connection) }),
+            };
+        if (nextUrl && visited.has(new URL(nextUrl, "https://api.lemonsqueezy.com").href)) {
+          await restartResource(ctx, connection, current);
+          break;
+        }
         const differences = await comparePage(
           ctx,
           connection,
@@ -363,12 +542,24 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           amounts,
           currency,
         );
-        if (!(await savePage(ctx, current, day, yesterday, following, differences)) || !following)
+        if (
+          !(await savePage(
+            ctx,
+            current,
+            connection,
+            day,
+            yesterday,
+            ids,
+            following,
+            differences,
+          )) ||
+          !following
+        )
           break;
         current = { ...current, ...following };
       }
-    } catch (error) {
-      if (!(error instanceof LemonSqueezyRateLimited) && budget > 0)
+    } catch {
+      if (!deferred && budget > 0)
         log("warn", "lemon_reconciliation_deferred", { connection_id: connection.id });
     }
   }
