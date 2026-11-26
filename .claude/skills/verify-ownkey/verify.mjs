@@ -352,9 +352,14 @@ async function shot(config) {
   const options = browserOptions();
   await prepareBrowser(config);
   await withBrowser(config, async (browser) => {
-    const { context, page, failures } = await openPage(browser, config, options);
+    const buyer = values.path.startsWith("/account/");
+    const { context, page, failures } = await openPage(browser, config, {
+      ...options,
+      session: !buyer,
+    });
     try {
-      await openPath(page, config, values.path);
+      if (buyer) await page.goto(await buyerSignInLink(config, values.path));
+      else await openPath(page, config, values.path);
       await applySteps(
         page,
         values.click.map((click) => ({ click })),
