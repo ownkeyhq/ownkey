@@ -17,7 +17,7 @@ lives in `packages/core/src/providers/<provider>/adapter.ts` and is added to the
 `adapter.ts`.
 
 Every capability is optional. A provider that cannot do something leaves the member out, and the
-type makes each caller handle its absence. Never branch on `connection.provider` at a call site.
+type makes each caller handle its absence. Never branch on `connection.provider` where a capability is called.
 A provider string with no adapter, such as the `edd` import source, gets an adapter with no
 capability.
 
@@ -27,14 +27,14 @@ capability.
 | `webhook.mediaType` | Optional required `Content-Type`, refused with 400 otherwise | `apps/worker/src/webhooks.ts` |
 | `webhook.accept` | Checks the signature and parses the body; returns the event to record, an acknowledgement, or a refusal | `apps/worker/src/webhooks.ts` |
 | `webhook.apply` | Applies one stored event in the queue consumer and marks it processed | `apps/worker/src/queues.ts` |
-| `checkout.kinds` | Which checkouts the provider opens: `new`, `renewal` | brand checkout connection, dashboard flags |
+| `checkout.kinds` | Which checkouts the provider opens: `new`, `renewal` | `createPlanCheckout`, `createRenewalCheckout`, dashboard flags |
 | `checkout.price` | Returns the amount and currency the checkout charges (SPEC section 5, `ensurePrice`) | `packages/core/src/billing/checkouts.ts` |
 | `checkout.create` | Opens a hosted checkout and returns its id, URL and expiry | `packages/core/src/billing/checkouts.ts` |
 | `cancelAtPeriodEnd` | Stops a subscription at the end of its period | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
 | `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
 | `manage.available`, `manage.link` | Whether the account shows Manage, and the provider page it opens | `account.get`, `account.manageSubscription` |
 | `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
-| `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | plan mappings, dashboard |
+| `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
 | `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
 
 The dashboard reads `capabilities` from `connections.list`: `new_payments` and `renewals` come
@@ -43,7 +43,10 @@ with what the server does.
 
 ## 1. Connection inputs and their verification
 
-A connection is one provider account for one brand, created with `connections.create`. Inputs:
+A connection is one provider account for one brand, created with `connections.create`. A brand's
+checkout connection is set with `brands.setCheckoutConnection`, which refuses only the
+`paddle_classic` and `edd` providers by name, so exclude a provider without `checkout` there too.
+Inputs:
 
 - `provider`, added to the `provider` enum in `packages/core/src/ops/connections.ts`.
 - `mode`, `live` or `sandbox`. The adapter picks the provider's sandbox host from it.
@@ -53,7 +56,8 @@ A connection is one provider account for one brand, created with `connections.cr
   signatures. Add the provider to the check that refuses the wrong kind.
 
 `connections.test` makes one read call with the stored credentials and returns the store name.
-Add a branch there for the new provider. It must use a timeout of a few seconds and return
+It is not part of the adapter yet: add a branch there for the new provider, because a provider
+it does not name falls through to the Lemon Squeezy client and fails. It must use a timeout of a few seconds and return
 `ok: false` on any provider error rather than throw. A provider that reports its default tax
 behavior stores it in `connections.tax_behavior` (see section 5 below).
 
@@ -63,8 +67,9 @@ Register one webhook endpoint per connection at
 `https://<api origin>/webhooks/<path>/<connection_id>`. The shared handler refuses, in this
 order: a malformed or unknown or closed connection (404), a wrong media type (400), a body over
 1 MB (413). `accept` then refuses a bad signature (401) and a body that is not the provider's
-event (400). A correctly signed event type Ownkey does not use is acknowledged with 200 and not
-stored.
+event (400). A signed event Ownkey does not use is either recorded and ignored by `apply`
+(Polar, Lemon Squeezy) or answered with `{ kind: "acknowledge" }` and not stored (Paddle
+Classic, whose alerts also carry one-off receipts).
 
 `accept` returns `{ kind: "record", eventId, type, body }`. The handler stores it in
 `provider_events` and enqueues it (SPEC section 10, webhook flow). `eventId` must be the same on
@@ -94,9 +99,11 @@ sends.
 - `checkout.create` passes the Ownkey checkout id in the provider's metadata field
   (`ownkey_checkout_id`), the buyer's email and Ownkey customer id when known, and a success URL
   built by the caller. Webhooks find the checkout through that metadata.
-- `checkout.price` returns the amount the checkout charges. If the provider repeats an inline
-  price on every renewal, pass the locked amount inline. Otherwise create a catalog price once and
-  cache it in `provider_prices` with kind `locked`.
+- `checkout.price` returns the amount the checkout charges, passed inline. It works only for a
+  provider that repeats an inline price on every renewal. A provider that needs a catalog price
+  for a locked amount (SPEC section 5) first needs `checkout.price` to become an asynchronous step
+  that receives the plan and interval and caches the price in `provider_prices` with kind
+  `locked`.
 - `cancelAtPeriodEnd` must leave the subscription active until its period ends.
 - `moveNextCharge` stores the snapshot the provider returns, so the account shows the new date.
 - `manage.link` returns a URL the buyer opens at click time. Read it from the provider on each

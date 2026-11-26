@@ -25,6 +25,14 @@ import { eddLicenseBinding } from "./import-bindings";
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
 type Checkout = NonNullable<ProviderAdapter["checkout"]>;
+type PriceKey = ProviderAdapter["priceKey"];
+
+function mappedId(
+  price: Pick<typeof providerPrices.$inferSelect, "externalProductId" | "externalPriceId">,
+  priceKey: PriceKey,
+) {
+  return priceKey === "price" ? price.externalPriceId : price.externalProductId;
+}
 
 export type Renewability =
   | { renewable: true; reason: null }
@@ -198,18 +206,24 @@ async function checkoutConnection(ctx: OpContext, brandId: string, kind: Checkou
       ),
     )
     .limit(1);
-  const checkout = connection ? adapterFor(connection).checkout : undefined;
-  if (connection?.state !== "active" || !checkout?.kinds.includes(kind)) {
+  const adapter = connection ? adapterFor(connection) : undefined;
+  const checkout = adapter?.checkout;
+  if (connection?.state !== "active" || !adapter || !checkout?.kinds.includes(kind)) {
     throw new Refusal(
       "no_checkout_connection",
       "The brand's checkout connection is not an active Polar connection",
       409,
     );
   }
-  return { brand, connection, checkout };
+  return { brand, connection, checkout, priceKey: adapter.priceKey };
 }
 
-async function productMapping(ctx: OpContext, connectionId: string, planId: string) {
+async function productMapping(
+  ctx: OpContext,
+  connectionId: string,
+  planId: string,
+  priceKey: PriceKey,
+) {
   const [price] = await ctx.db
     .select()
     .from(providerPrices)
@@ -221,14 +235,15 @@ async function productMapping(ctx: OpContext, connectionId: string, planId: stri
       ),
     )
     .limit(1);
-  if (!price?.externalProductId) {
+  const productId = price ? mappedId(price, priceKey) : null;
+  if (!price || !productId) {
     throw new Refusal(
       "plan_not_mapped",
       "The plan has no product on the brand's checkout connection",
       409,
     );
   }
-  return { productId: price.externalProductId, amount: price.amount, currency: price.currency };
+  return { productId, amount: price.amount, currency: price.currency };
 }
 
 async function openCheckout(ctx: OpContext, licenseId: string): Promise<CheckoutRow | null> {
@@ -289,8 +304,12 @@ export async function createRenewalCheckout(
     throw new Refusal("no_price", "The license has no renewal price", 409);
   }
   const brandId = await brandOfProduct(ctx, row.license.productId);
-  const { brand, connection, checkout } = await checkoutConnection(ctx, brandId, "renewal");
-  const mapping = await productMapping(ctx, connection.id, row.license.planId);
+  const { brand, connection, checkout, priceKey } = await checkoutConnection(
+    ctx,
+    brandId,
+    "renewal",
+  );
+  const mapping = await productMapping(ctx, connection.id, row.license.planId, priceKey);
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
@@ -358,6 +377,7 @@ async function offersForPlans(
   planIds: string[],
   connection: typeof connections.$inferSelect,
   checkout: Checkout,
+  priceKey: PriceKey,
 ): Promise<CheckoutOffer[]> {
   const { sellerId } = ctx.auth;
   const wanted = new Set(planIds);
@@ -395,23 +415,24 @@ async function offersForPlans(
     if (!row)
       throw new Refusal("not_found", "An offered plan does not belong to this product", 404);
     const { plan, mapping } = row;
-    if (!mapping?.externalProductId) {
+    const productId = mapping ? mappedId(mapping, priceKey) : null;
+    if (!mapping || !productId) {
       throw new Refusal(
         "plan_not_mapped",
         "The plan has no product on the brand's checkout connection",
         409,
       );
     }
-    if (offeredProducts.has(mapping.externalProductId)) {
+    if (offeredProducts.has(productId)) {
       throw new Refusal(
         "ambiguous_plan_mapping",
         "Each offered plan requires a distinct Polar product",
         409,
       );
     }
-    offeredProducts.add(mapping.externalProductId);
+    offeredProducts.add(productId);
     return {
-      productId: mapping.externalProductId,
+      productId,
       planId,
       ...offerPrice(plan, mapping, connection, checkout),
     };
@@ -484,7 +505,12 @@ export async function createPlanCheckout(
     .limit(1);
   if (!plan) throw new Refusal("not_found", `No plan "${planId}"`, 404);
   const brandId = await brandOfProduct(ctx, plan.productId);
-  const { brand, connection, checkout: provider } = await checkoutConnection(ctx, brandId, "new");
+  const {
+    brand,
+    connection,
+    checkout: provider,
+    priceKey,
+  } = await checkoutConnection(ctx, brandId, "new");
   const { alternatePlanIds = [], buyer } = options;
   const returnUrl =
     options.returnUrl === undefined ? undefined : checkoutReturnUrl(brand, options.returnUrl);
@@ -497,7 +523,9 @@ export async function createPlanCheckout(
     );
   }
   const singleMapping =
-    alternatePlanIds.length === 0 ? await productMapping(ctx, connection.id, planId) : null;
+    alternatePlanIds.length === 0
+      ? await productMapping(ctx, connection.id, planId, priceKey)
+      : null;
   const offers = singleMapping
     ? [
         {
@@ -512,6 +540,7 @@ export async function createPlanCheckout(
         [planId, ...alternatePlanIds],
         connection,
         provider,
+        priceKey,
       );
   const [defaultOffer] = offers;
   if (!defaultOffer) throw new Error("checkout has no default offer");
