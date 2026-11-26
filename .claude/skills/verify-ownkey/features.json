@@ -385,6 +385,39 @@
       ]
     },
     {
+      "id": "buyer-account-classic-paused-renew",
+      "title": "Renew an expired license with a paused Classic subscription through Paddle and say it charges at once",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddpaused",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddpaused$",
+      "steps": [{ "wait": ".license-state >> text=\"Expired\"" }],
+      "proof": [
+        ".license-state >> .btn-primary:has-text(\"Renew in Paddle Classic\")",
+        "text=/Renewing charges the card on file at once and resumes the paused subscription\\./"
+      ],
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/providers/paddle-classic/adapter.ts"
+      ]
+    },
+    {
+      "id": "buyer-account-edd-classic-renew-price",
+      "title": "Offer Renew at the agreed price on an EDD license whose Classic subscription ended",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddrenew",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddrenew$",
+      "steps": [{ "wait": ".license-state >> text=\"Expired\"" }],
+      "proof": ".license-state >> .btn-primary:has-text(\"Renew for €15 a month\")",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/billing/checkouts.ts",
+        "packages/core/src/providers/paddle-classic/**"
+      ]
+    },
+    {
       "id": "buyer-account-classic-past-due",
       "title": "Make updating the payment method primary on a past-due Classic subscription",
       "path": "/account/brd_verifystudio?license=lic_verifyaccounteddpastdue",

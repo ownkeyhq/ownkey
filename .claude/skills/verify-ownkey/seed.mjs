@@ -528,6 +528,45 @@ function fixtures() {
       current_period_end,
     });
   }
+  owned("licenses", "lic_verifyaccounteddrenew", {
+    customer_id: accountCustomer,
+    product_id: blocks,
+    plan_id: blocksPlan,
+    key: "VERIFY-ACCOUNT-EDD-RENEW",
+    key_normalized: "VERIFY-ACCOUNT-EDD-RENEW",
+    paid_until: day(-10),
+    activation_limit: 3,
+    source: "edd",
+    external_license_id: "993",
+  });
+  owned("external_refs", "xrf_verifyaccounteddrenew", {
+    connection_id: edd,
+    kind: "edd-license",
+    external_id: "993",
+    target_id: "lic_verifyaccounteddrenew",
+  });
+  owned("subscriptions", "sub_verifyaccounteddrenew", {
+    license_id: "lic_verifyaccounteddrenew",
+    connection_id: paddle,
+    external_subscription_id: "2993",
+    status: "canceled",
+    cancel_at_period_end: 1,
+    amount: 1500,
+    currency: "EUR",
+    current_period_end: day(-10),
+  });
+  owned("payments", "pay_verifyaccounteddrenew", {
+    customer_id: accountCustomer,
+    license_id: "lic_verifyaccounteddrenew",
+    connection_id: edd,
+    kind: "new",
+    amount: 1500,
+    currency: "EUR",
+    paid_at: day(-375),
+    imported_at: day(-30),
+    external_payment_id: "edd-order:993",
+    external_order_id: "993",
+  });
   for (const [name, product_id, site] of [
     ["editorial", product, "network.example.test/editorial"],
     ["shop", product, "network.example.test/shop"],
