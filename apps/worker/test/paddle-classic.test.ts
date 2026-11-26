@@ -2876,6 +2876,78 @@ it("fills EDD tax once for a verified Classic order and refuses conflicting evid
   expect(await read()).toEqual([{ amount: 1700, tax: 340 }]);
 });
 
+it.each(["none", "live", "archived"] as const)(
+  "corrects a gross EDD renewal only when %s refunds fit the pre-tax amount",
+  async (refundSource) => {
+    const world = await eddOnlyWorld();
+    const { connection, ids, seller } = world;
+    const path = `/v1/connections/${connection}/paddle-classic/historical-payment-tax`;
+    const input = {
+      license: ids.license,
+      payment: ids.payment,
+      order_id: ids.order,
+      amount: 2600,
+      tax_amount: 520,
+      currency: "USD",
+      paid_at: firstPayment,
+    };
+    await db
+      .update(payments)
+      .set({ kind: "renewal", amount: 3120 })
+      .where(eq(payments.id, ids.payment));
+    const read = () =>
+      db
+        .select({ amount: payments.amount, tax: payments.taxAmount })
+        .from(payments)
+        .where(eq(payments.id, ids.payment));
+    const adjustment = {
+      id: `ref_gross${sequence}`,
+      sellerId: seller.sellerId,
+      paymentId: ids.payment,
+      connectionId: connection,
+      externalRefundId: "602",
+      kind: "refund" as const,
+      amount: 2601,
+      currency: "USD",
+      refundedAt: "2024-06-03T00:00:00Z",
+    };
+    if (refundSource === "live") await db.insert(refunds).values(adjustment);
+    if (refundSource === "archived") {
+      await db
+        .insert(historicalPaddleAdjustments)
+        .values({ ...adjustment, externalOrderId: ids.order });
+    }
+    expect(await api(seller.admin, "POST", path, { ...input, amount: 2601 })).toMatchObject({
+      status: 409,
+      body: { error: { code: "conflict" } },
+    });
+    expect(await read()).toEqual([{ amount: 3120, tax: null }]);
+    if (refundSource !== "none") {
+      expect(await api(seller.admin, "POST", path, input)).toMatchObject({
+        status: 409,
+        body: { error: { code: "refunds_exceed_corrected_amount" } },
+      });
+      expect(await read()).toEqual([{ amount: 3120, tax: null }]);
+      expect(
+        await db.select().from(externalRefs).where(eq(externalRefs.connectionId, connection)),
+      ).toEqual([]);
+      return;
+    }
+    expect(await world.account()).toMatchObject({ renewal_price: { amount: 3120, currency: "USD" } });
+    const corrected = await api(seller.admin, "POST", path, input);
+    expect(corrected).toMatchObject({ status: 200, body: { payment: ids.payment } });
+    expect(await api(seller.admin, "POST", path, input)).toMatchObject({
+      status: 200,
+      body: corrected.body,
+    });
+    expect(await api(seller.admin, "POST", path, { ...input, tax_amount: 521 })).toMatchObject({
+      status: 409,
+    });
+    expect(await read()).toEqual([{ amount: 2600, tax: 520 }]);
+    expect(await world.account()).toMatchObject({ renewal_price: { amount: 2600, currency: "USD" } });
+  },
+);
+
 it("protects already imported orders and lets a signed renewal after EDD coverage grant access", async () => {
   const world = await fixture();
   const { connection, ids, seller } = world;
