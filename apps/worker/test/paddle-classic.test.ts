@@ -2876,8 +2876,8 @@ it("fills EDD tax once for a verified Classic order and refuses conflicting evid
   expect(await read()).toEqual([{ amount: 1700, tax: 340 }]);
 });
 
-it.each(["none", "live", "archived"] as const)(
-  "corrects a gross EDD renewal only when %s refunds fit the pre-tax amount",
+it.each(["none", "live", "archived", "combined"] as const)(
+  "checks a gross EDD renewal against recorded refunds (%s)",
   async (refundSource) => {
     const world = await eddOnlyWorld();
     const { connection, ids, seller } = world;
@@ -2907,12 +2907,14 @@ it.each(["none", "live", "archived"] as const)(
       connectionId: connection,
       externalRefundId: "602",
       kind: "refund" as const,
-      amount: 2601,
+      amount: refundSource === "combined" ? 1301 : 2601,
       currency: "USD",
       refundedAt: "2024-06-03T00:00:00Z",
     };
-    if (refundSource === "live") await db.insert(refunds).values(adjustment);
-    if (refundSource === "archived") {
+    if (refundSource === "live" || refundSource === "combined") {
+      await db.insert(refunds).values(adjustment);
+    }
+    if (refundSource === "archived" || refundSource === "combined") {
       await db
         .insert(historicalPaddleAdjustments)
         .values({ ...adjustment, externalOrderId: ids.order });
@@ -2933,7 +2935,9 @@ it.each(["none", "live", "archived"] as const)(
       ).toEqual([]);
       return;
     }
-    expect(await world.account()).toMatchObject({ renewal_price: { amount: 3120, currency: "USD" } });
+    expect(await world.account()).toMatchObject({
+      renewal_price: { amount: 3120, currency: "USD" },
+    });
     const corrected = await api(seller.admin, "POST", path, input);
     expect(corrected).toMatchObject({ status: 200, body: { payment: ids.payment } });
     expect(await api(seller.admin, "POST", path, input)).toMatchObject({
@@ -2944,7 +2948,9 @@ it.each(["none", "live", "archived"] as const)(
       status: 409,
     });
     expect(await read()).toEqual([{ amount: 2600, tax: 520 }]);
-    expect(await world.account()).toMatchObject({ renewal_price: { amount: 2600, currency: "USD" } });
+    expect(await world.account()).toMatchObject({
+      renewal_price: { amount: 2600, currency: "USD" },
+    });
   },
 );
 

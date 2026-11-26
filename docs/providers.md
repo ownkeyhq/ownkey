@@ -129,7 +129,10 @@ Use the Classic Transactions report and verified subscription payment to import 
 history with `connections.importPaddleClassicPayment`. The operation records Total minus Tax and
 the reported Tax in minor units. It creates no paid period. Use
 `connections.fillPaddleClassicPaymentTax` when the exact report order matches the EDD payment's
-license, pre-tax amount and currency within two days and the payment has no tax recorded.
+license and currency within two days and the payment has no tax recorded. Supply Total minus
+Tax as the amount. If the payment stores Total and Tax is positive, the operation corrects the
+stored amount to Total minus Tax. It returns `refunds_exceed_corrected_amount` if live refunds
+and archived adjustments together exceed the corrected amount.
 Archive verified refunds and chargebacks with `connections.importPaddleClassicAdjustment`.
 Supply the EDD order ID for EDD payments and the exact Classic order ID for both payment sources.
 Skip refunds that only return the order tax. The archive leaves license access unchanged.
