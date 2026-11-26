@@ -112,3 +112,54 @@
   border: 1px solid currentColor;
   background: transparent;
 }
+
+.busy-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  min-width: 0;
+}
+
+.busy-swap-in {
+  animation: busy-swap-in 200ms var(--ease-press);
+}
+
+.busy-spinner {
+  flex: none;
+  animation: busy-spin 800ms linear infinite;
+}
+
+[data-resizing] {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@keyframes busy-swap-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes busy-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-swap-in {
+    animation-name: busy-fade-in;
+  }
+
+  .busy-spinner {
+    animation: none;
+  }
+}
+
+@keyframes busy-fade-in {
+  from {
+    opacity: 0;
+  }
+}

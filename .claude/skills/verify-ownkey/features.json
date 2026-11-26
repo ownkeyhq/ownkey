@@ -433,6 +433,47 @@
       ]
     },
     {
+      "id": "buyer-account-renew-busy",
+      "title": "Show a spinner beside the busy label while Renew opens checkout",
+      "pending": true,
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddonly",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddonly$",
+      "steps": [
+        { "wait": ".license-state >> text=\"Expired\"" },
+        { "respond": "**/v1/account/licenses/*/renew", "with": [{ "hold": true }] },
+        { "click": ".license-state >> .btn-primary" }
+      ],
+      "proof": ".license-state >> .btn-primary[aria-busy=\"true\"]:has-text(\"Opening…\") >> .busy-spinner",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "apps/web/src/shared/BusySwap.tsx",
+        "apps/web/src/shared/controls.css"
+      ]
+    },
+    {
+      "id": "dashboard-save-busy",
+      "title": "Show a spinner beside the busy label while a dashboard form saves",
+      "pending": true,
+      "path": "/settings/brands",
+      "route": "/settings/brands",
+      "url": "^/settings/brands/brd_verifystudio$",
+      "steps": [
+        { "click": "role=button[name=/^Verification Studio for Independent/]" },
+        { "click": "role=combobox[name=\"Checkout connection\"s]" },
+        { "click": "role=option[name=\"None\"s]" },
+        { "respond": "**/app/ops/brands.setCheckoutConnection", "with": [{ "hold": true }] },
+        { "click": "role=button[name=\"Save\"s]" }
+      ],
+      "proof": "button[aria-busy=\"true\"]:has-text(\"Saving…\") >> .busy-spinner",
+      "code": [
+        "apps/web/src/dashboard/kit/button.tsx",
+        "apps/web/src/dashboard/screens/settings/brands.tsx",
+        "apps/web/src/shared/BusySwap.tsx",
+        "apps/web/src/shared/controls.css"
+      ]
+    },
+    {
       "id": "buyer-account-classic-past-due",
       "title": "Make updating the payment method primary on a past-due Classic subscription",
       "path": "/account/brd_verifystudio?license=lic_verifyaccounteddpastdue",
