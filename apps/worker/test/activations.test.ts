@@ -113,8 +113,16 @@ describe("Lemon instance IDs", () => {
     );
     if (!license) throw new Error("Missing test license");
 
-    const siteRead = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
+    function barrier() {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { wait, release };
+    }
+
+    const siteRead = barrier();
+    const resume = barrier();
     let paused = false;
     const database = new Proxy(env.DB, {
       get(target, property) {
@@ -127,8 +135,8 @@ describe("Lemon instance IDs", () => {
               bind: (...values: unknown[]) => ({
                 first: async () => {
                   const row = await prepared.bind(...values).first();
-                  siteRead.resolve();
-                  await resume.promise;
+                  siteRead.release();
+                  await resume.wait;
                   return row;
                 },
               }),
@@ -142,7 +150,7 @@ describe("Lemon instance IDs", () => {
 
     const repeat = activateSite(database, license, world.product.id, site, null, new Date());
     await Promise.race([
-      siteRead.promise,
+      siteRead.wait,
       repeat.then(() => {
         throw new Error("The activation did not pause after reading the site");
       }),
@@ -154,7 +162,7 @@ describe("Lemon instance IDs", () => {
       });
       reopened = (await activate(key, site)).body;
     } finally {
-      resume.resolve();
+      resume.release();
     }
     expect(await repeat).toMatchObject({
       ok: true,
