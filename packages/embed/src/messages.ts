@@ -95,6 +95,14 @@ export function prepareCheckoutReturn(href: string, saved: unknown) {
   return { reference, publicUrl, frameReturn: url.href };
 }
 
+export function arrivedWithLink(href: string, saved: unknown): boolean {
+  return (
+    takeAccountFragment(href) !== null ||
+    new URL(href).searchParams.has("checkout") ||
+    checkoutReference(saved) !== null
+  );
+}
+
 export function accountTarget(url: string, href: string): string | null {
   const target = URL.parse(url);
   const current = new URL(href);

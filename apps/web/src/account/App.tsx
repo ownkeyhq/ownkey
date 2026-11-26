@@ -173,11 +173,7 @@ export function App({ page }: { page: Page }) {
     exchange(page.initialCode);
   }, [exchange, page.initialCode]);
 
-  const openAccount =
-    page.checkout?.reference === null &&
-    page.accountUrl !== null &&
-    page.parentOrigin !== null &&
-    page.initialCode === null;
+  const openAccount = page.checkout?.reference === null && page.accountUrl !== null;
   useEffect(() => {
     if (openAccount && page.parentOrigin !== null) {
       window.parent.postMessage(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   accountTarget,
   allowedParent,
+  arrivedWithLink,
   frameSrc,
   prepareCheckoutReturn,
   readFrameMessage,
@@ -283,6 +284,22 @@ describe("checkout return without a reference", () => {
         frameWindow,
       ),
     ).toBeNull();
+  });
+
+  it("treats only a visit with no link or checkout parameter as bare", () => {
+    const reference = "chk_0123456789abcdefghjk";
+    expect(arrivedWithLink(purchasePage, undefined)).toBe(false);
+    expect(arrivedWithLink(`${purchasePage}?utm_source=mail`, null)).toBe(false);
+    expect(arrivedWithLink(`${purchasePage}#ownkey_purchase=scope`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?utm_source=mail#ownkey_purchase=scope`, null)).toBe(
+      true,
+    );
+    expect(arrivedWithLink(`${purchasePage}#ownkey_code=code`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=${reference}`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=broken`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=a&checkout=b`, undefined)).toBe(true);
+    expect(arrivedWithLink(purchasePage, reference)).toBe(true);
+    expect(arrivedWithLink(purchasePage, "broken")).toBe(false);
   });
 
   it("navigates only to another page on the storefront's own HTTPS origin", () => {
