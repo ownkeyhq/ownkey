@@ -19478,6 +19478,18 @@
                                   "manageable": {
                                     "type": "boolean",
                                     "description": "the provider offers a page to manage it"
+                                  },
+                                  "manage_pages": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "portal",
+                                        "update_payment",
+                                        "cancel"
+                                      ]
+                                    },
+                                    "description": "provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel"
                                   }
                                 },
                                 "required": [
@@ -19487,7 +19499,8 @@
                                   "currency",
                                   "cancel_at_period_end",
                                   "current_period_end",
-                                  "manageable"
+                                  "manageable",
+                                  "manage_pages"
                                 ],
                                 "additionalProperties": false
                               },
@@ -20252,6 +20265,15 @@
                     "type": "string",
                     "maxLength": 1000,
                     "format": "uri"
+                  },
+                  "page": {
+                    "description": "one of the subscription's manage_pages; the first one when absent",
+                    "type": "string",
+                    "enum": [
+                      "portal",
+                      "update_payment",
+                      "cancel"
+                    ]
                   }
                 },
                 "required": []

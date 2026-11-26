@@ -7,7 +7,7 @@ import { Menu } from "../shared/Menu.tsx";
 import { ProviderMark, providerName } from "../shared/provider-mark.tsx";
 import { Status } from "../shared/Status.tsx";
 import { Activations } from "./Activations.tsx";
-import { type AccountAccess, api, type License, type Release } from "./api.ts";
+import { type AccountAccess, api, type License, type ManagePage, type Release } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
@@ -224,30 +224,66 @@ export function LicensePage({
     );
   }
 
+  function openManage(target: ManagePage) {
+    void run("manage", async () => {
+      const { url } = await api.manage(access, license.id, page.returnUrl, target);
+      openTab(
+        url,
+        target === "cancel"
+          ? "Open the cancellation page"
+          : target === "update_payment" || state.updatePayment
+            ? "Open the payment method page"
+            : "Open the subscription page",
+        "manage",
+      );
+    });
+  }
+
   function manageButton(primary: boolean) {
     if (!subscription) return null;
+    const pages = subscription.manage_pages;
+    const [first] = pages;
+    if (first === undefined) return null;
+    const className = `btn${primary ? " btn-primary" : ""}`;
+    const manageLabel = `Manage in ${provider}`;
+    if (pages.length > 1 && !state.updatePayment) {
+      const labels = {
+        portal: manageLabel,
+        update_payment: "Update payment method",
+        cancel: "Cancel subscription",
+      };
+      return (
+        <Menu
+          role="menu"
+          label={manageLabel}
+          triggerClassName={className}
+          disabled={busy !== null}
+          trigger={
+            <>
+              <ProviderMark provider={subscription.provider} className="provider-mark" />
+              {busy === "manage" ? "Opening…" : manageLabel}
+            </>
+          }
+          items={pages.map((target) => ({
+            label: labels[target],
+            onSelect: () => openManage(target),
+          }))}
+        />
+      );
+    }
     return (
       <button
         type="button"
-        className={`btn${primary ? " btn-primary" : ""}`}
+        className={className}
         disabled={busy !== null}
-        onClick={() =>
-          void run("manage", async () => {
-            const { url } = await api.manage(access, license.id, page.returnUrl);
-            openTab(
-              url,
-              state.updatePayment ? "Open the payment method page" : "Open the subscription page",
-              "manage",
-            );
-          })
-        }
+        onClick={() => openManage(first)}
       >
         <ProviderMark provider={subscription.provider} className="provider-mark" />
         {busy === "manage"
           ? "Opening…"
-          : state.updatePayment
+          : state.updatePayment || first === "update_payment"
             ? "Update payment method"
-            : `Manage in ${provider}`}
+            : manageLabel}
         <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
     );

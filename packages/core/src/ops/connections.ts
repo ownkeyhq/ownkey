@@ -76,7 +76,7 @@ export interface LemonSqueezyCredentials {
   api_key: string;
 }
 
-async function connectionCredentials(
+export async function connectionCredentials(
   ctx: OpContext,
   row: ConnectionRow,
 ): Promise<LemonSqueezyCredentials> {

@@ -272,7 +272,8 @@ details[open] > summary > .disclosure-chevron {
   flex-wrap: wrap;
   gap: 10px;
 }
-.download-row .account-menu {
+.download-row .account-menu,
+.billing .account-menu {
   inset-inline: 0 auto;
   transform-origin: top left;
 }

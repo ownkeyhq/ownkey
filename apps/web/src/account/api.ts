@@ -4,6 +4,7 @@ import { ApiError, parseResponse } from "../shared/errors.ts";
 
 export type Account = Output<"account.get">;
 export type License = Account["licenses"][number];
+export type ManagePage = NonNullable<License["subscription"]>["manage_pages"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
 export type Release = Output<"account.releases">["releases"][number];
 export type CheckoutState = "processing" | "paid" | "unavailable";
@@ -222,8 +223,8 @@ export const api = {
       : call("POST", `/v1/account/licenses/${id(license)}/renew`, access.token, {})) as Promise<
       Output<"account.renew">
     >,
-  manage: (access: AccountAccess, license: string, returnUrl: string | null) => {
-    const input = returnUrl === null ? {} : { return_url: returnUrl };
+  manage: (access: AccountAccess, license: string, returnUrl: string | null, page: ManagePage) => {
+    const input = { page, ...(returnUrl === null ? {} : { return_url: returnUrl }) };
     return (
       access.kind === "browser"
         ? browserCall(access.parentOrigin, "account.manageSubscription", { license, ...input })

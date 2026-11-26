@@ -332,6 +332,76 @@
       ]
     },
     {
+      "id": "buyer-account-classic-manage-menu",
+      "title": "Offer Paddle Classic update-payment and cancel pages and report a failed page lookup",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccountedd",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountedd$",
+      "steps": [
+        { "click": "role=button[name=\"Manage in Paddle Classic\"s]" },
+        { "wait": "role=menuitem[name=\"Update payment method\"s]" },
+        { "wait": "role=menuitem[name=\"Cancel subscription\"s]" },
+        {
+          "respond": "**/v1/account/licenses/*/manage",
+          "with": [
+            {
+              "status": 502,
+              "body": {
+                "error": {
+                  "code": "provider_error",
+                  "message": "Paddle could not open the page. Try again."
+                }
+              }
+            }
+          ]
+        },
+        { "click": "role=menuitem[name=\"Cancel subscription\"s]" }
+      ],
+      "proof": [
+        "role=alert >> text=\"Something went wrong. Try again.\"",
+        "button[aria-label=\"Manage in Paddle Classic\"]:focus"
+      ],
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/providers/paddle-classic/adapter.ts"
+      ]
+    },
+    {
+      "id": "buyer-account-classic-paused-manage",
+      "title": "Offer the Paddle Classic pages on a paused Classic subscription",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddpaused",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddpaused$",
+      "steps": [
+        { "click": "role=button[name=\"Manage in Paddle Classic\"s]" },
+        { "wait": "role=menuitem[name=\"Cancel subscription\"s]" }
+      ],
+      "proof": "role=menuitem[name=\"Update payment method\"s]",
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/providers/paddle-classic/adapter.ts"
+      ]
+    },
+    {
+      "id": "buyer-account-classic-past-due",
+      "title": "Make updating the payment method primary on a past-due Classic subscription",
+      "path": "/account/brd_verifystudio?license=lic_verifyaccounteddpastdue",
+      "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddpastdue$",
+      "steps": [{ "wait": ".license-state >> text=\"Payment failed\"" }],
+      "proof": [
+        ".license-state >> .btn-primary:has-text(\"Update payment method\")",
+        "text=\"The last payment failed. Update the payment method to keep updates.\""
+      ],
+      "route": "/account/:brand",
+      "code": [
+        "apps/web/src/account/**",
+        "packages/core/src/ops/account.ts",
+        "packages/core/src/providers/paddle-classic/adapter.ts"
+      ]
+    },
+    {
       "id": "sign-in",
       "title": "Signed-out dashboard",
       "path": "/",

@@ -232,7 +232,7 @@ export const polarAdapter: ProviderAdapter = {
     );
   },
   manage: {
-    available: (sub) => sub.status !== "ended",
+    pages: (sub) => (sub.status === "ended" ? [] : ["portal"]),
     link: async (ctx, connection, { sub, customerId, returnUrl }) => {
       const [account] = await ctx.db
         .select({ external: customerAccounts.externalCustomerId })

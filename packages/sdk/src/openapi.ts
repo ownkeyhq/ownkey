@@ -7978,6 +7978,8 @@ export interface operations {
                                 current_period_end: string | null;
                                 /** @description the provider offers a page to manage it */
                                 manageable: boolean;
+                                /** @description provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel */
+                                manage_pages: ("portal" | "update_payment" | "cancel")[];
                             } | null;
                             latest_release: {
                                 version: string;
@@ -8287,6 +8289,11 @@ export interface operations {
                 "application/json": {
                     /** Format: uri */
                     return_url?: string;
+                    /**
+                     * @description one of the subscription's manage_pages; the first one when absent
+                     * @enum {string}
+                     */
+                    page?: "portal" | "update_payment" | "cancel";
                 };
             };
         };

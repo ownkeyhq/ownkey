@@ -113,7 +113,7 @@ export async function cancelOtherSubscriptions(
       and(
         eq(subscriptions.licenseId, licenseId),
         ne(subscriptions.id, keep),
-        inArray(subscriptions.status, ["active", "past_due"]),
+        inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
       ),
     );

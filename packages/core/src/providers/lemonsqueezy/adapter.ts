@@ -58,7 +58,8 @@ export const lemonSqueezyAdapter: ProviderAdapter = {
     await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(externalSubscriptionId);
   },
   manage: {
-    available: (sub, connection) => connection.state !== "closed" && sub.status !== "ended",
+    pages: (sub, connection) =>
+      connection.state === "closed" || sub.status === "ended" ? [] : ["portal"],
     link: async (ctx, connection, { sub }) => {
       if (connection.state === "closed") {
         throw new Refusal("not_found", "No subscription to manage", 404);

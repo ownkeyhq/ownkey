@@ -51,6 +51,9 @@ export type ManagedSubscription = Pick<
   "status" | "externalSubscriptionId" | "connectionId"
 >;
 
+export const managePages = ["portal", "update_payment", "cancel"] as const;
+export type ManagePage = (typeof managePages)[number];
+
 export type ReceiptPayment = Pick<
   typeof payments.$inferSelect,
   "kind" | "externalPaymentId" | "externalSubscriptionId"
@@ -92,12 +95,16 @@ export interface ProviderAdapter {
     move: { externalSubscriptionId: string; at: string; licenseId: string },
   ) => Promise<void>;
   manage?: {
-    available: (sub: Pick<ManagedSubscription, "status">, connection: { state: string }) => boolean;
+    pages: (
+      sub: Pick<ManagedSubscription, "status">,
+      connection: { state: string },
+    ) => readonly ManagePage[];
     link: (
       ctx: OpContext,
       connection: ConnectionRow,
       request: {
         sub: ManagedSubscription;
+        page: ManagePage;
         customerId: string;
         returnUrl: () => Promise<string | null>;
       },

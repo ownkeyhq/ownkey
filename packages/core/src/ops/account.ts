@@ -38,7 +38,7 @@ import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
-import { adapterFor, type ReceiptPayment } from "../providers/adapter";
+import { adapterFor, managePages, type ReceiptPayment } from "../providers/adapter";
 import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -127,6 +127,11 @@ const accountLicenseOut = z.object({
       cancel_at_period_end: z.boolean(),
       current_period_end: z.string().nullable(),
       manageable: z.boolean().describe("the provider offers a page to manage it"),
+      manage_pages: z
+        .array(z.enum(managePages))
+        .describe(
+          "provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel",
+        ),
     })
     .nullable(),
   latest_release: accountReleaseOut.nullable(),
@@ -190,8 +195,8 @@ async function liveSubscription(ctx: OpContext, licenseId: string) {
   return rows.sort((a, b) => rank[a.sub.status] - rank[b.sub.status])[0] ?? null;
 }
 
-function canManageSubscription(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
-  return adapterFor(live).manage?.available(live.sub, live) ?? false;
+function managePagesOf(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
+  return adapterFor(live).manage?.pages(live.sub, live) ?? [];
 }
 
 const machineActivation = eq(activations.kind, "machine");
@@ -540,7 +545,8 @@ export const accountOps = [
                 currency: live.sub.currency,
                 cancel_at_period_end: live.sub.cancelAtPeriodEnd,
                 current_period_end: live.sub.currentPeriodEnd,
-                manageable: canManageSubscription(live),
+                manageable: managePagesOf(live).length > 0,
+                manage_pages: [...managePagesOf(live)],
               }
             : null,
           latest_release:
@@ -786,13 +792,22 @@ export const accountOps = [
     name: "account.manageSubscription",
     summary: "A link to the provider's page where the customer manages the license's subscription.",
     scope: "customer",
-    input: z.object({ license: id("license"), return_url: z.url().max(1000).optional() }),
+    input: z.object({
+      license: id("license"),
+      return_url: z.url().max(1000).optional(),
+      page: z
+        .enum(managePages)
+        .optional()
+        .describe("one of the subscription's manage_pages; the first one when absent"),
+    }),
     output: z.object({ url: z.string() }),
     http: { method: "POST", path: "/v1/account/licenses/{license}/manage" },
     handler: async (ctx, input) => {
       const { license } = await ownLicense(ctx, input.license);
       const live = await liveSubscription(ctx, input.license);
-      if (!live || !canManageSubscription(live)) {
+      const pages = live ? managePagesOf(live) : [];
+      const page = input.page ?? pages[0];
+      if (!live || page === undefined || !pages.includes(page)) {
         throw new Refusal("not_found", "No subscription to manage", 404);
       }
       const [connection] = await ctx.db
@@ -820,6 +835,7 @@ export const accountOps = [
       };
       const url = await manage.link(ctx, connection, {
         sub: live.sub,
+        page,
         customerId: customerId(ctx),
         returnUrl,
       });
