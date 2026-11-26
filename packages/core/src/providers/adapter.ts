@@ -84,14 +84,11 @@ export interface ProviderAdapter {
       request: CheckoutRequest,
     ) => Promise<ProviderCheckout>;
   };
-  cancelAtPeriodEnd?: {
-    statuses: readonly ("active" | "past_due" | "paused")[];
-    run: (
-      ctx: OpContext,
-      connection: ConnectionRow,
-      externalSubscriptionId: string,
-    ) => Promise<void>;
-  };
+  cancelAtPeriodEnd?: (
+    ctx: OpContext,
+    connection: ConnectionRow,
+    externalSubscriptionId: string,
+  ) => Promise<void>;
   moveNextCharge?: (
     ctx: OpContext,
     connection: ConnectionRow,

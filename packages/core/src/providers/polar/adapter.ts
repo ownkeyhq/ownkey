@@ -213,11 +213,8 @@ export const polarAdapter: ProviderAdapter = {
     create: async (ctx, connection, request) =>
       createPolarCheckout(await polarFor(ctx, connection), request),
   },
-  cancelAtPeriodEnd: {
-    statuses: ["active", "past_due"],
-    run: async (ctx, connection, externalSubscriptionId) => {
-      await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
-    },
+  cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
+    await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
   },
   moveNextCharge: async (ctx, connection, { externalSubscriptionId, at, licenseId }) => {
     const moved = await setNextCharge(await polarFor(ctx, connection), externalSubscriptionId, at);

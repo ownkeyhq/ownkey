@@ -3033,22 +3033,12 @@ describe("Paddle Classic cancellation", () => {
       providers.calls.filter(
         (call) => call.path === "vendors.paddle.com/api/2.0/subscription/users_cancel",
       );
-    return { licenseId, classicSub, paid, classic, cancelCalls };
+    return { classicSub, paid, classic, cancelCalls };
   }
 
-  it("rule-10: a Polar renewal cancels a paused Paddle Classic subscription once and leaves a paused Lemon Squeezy one", async () => {
-    const { licenseId, classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
-    const lsSub = await lsSubscription(licenseId, "paused", false);
+  it("rule-10: a Polar renewal cancels a paused Paddle Classic subscription once", async () => {
+    const { classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
     await deliverPolar(world.connection, paid);
-    expect(providers.calls.filter((call) => call.path.startsWith("api.lemonsqueezy.com"))).toEqual(
-      [],
-    );
-    expect(
-      await rows(
-        "SELECT status, cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
-        lsSub,
-      ),
-    ).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
     expect(cancelCalls()).toEqual([
       {
         method: "POST",

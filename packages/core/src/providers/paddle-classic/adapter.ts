@@ -202,17 +202,14 @@ export const paddleClassicAdapter: ProviderAdapter = {
       }
     },
   },
-  cancelAtPeriodEnd: {
-    statuses: ["active", "past_due", "paused"],
-    run: async (ctx, connection, externalSubscriptionId) => {
-      const cancel = await vendorCall(ctx, connection, "subscription/users_cancel", {
-        subscription_id: externalSubscriptionId,
-      });
-      if (z.object({ success: z.literal(true) }).safeParse(cancel).success) return;
-      const listed = await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted");
-      if (listed?.state === "deleted") return;
-      throw new Error("Paddle Classic did not cancel the subscription");
-    },
+  cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
+    const cancel = await vendorCall(ctx, connection, "subscription/users_cancel", {
+      subscription_id: externalSubscriptionId,
+    });
+    if (z.object({ success: z.literal(true) }).safeParse(cancel).success) return;
+    const listed = await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted");
+    if (listed?.state === "deleted") return;
+    throw new Error("Paddle Classic did not cancel the subscription");
   },
   manage: {
     pages: (sub, connection) =>

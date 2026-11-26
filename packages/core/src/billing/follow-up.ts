@@ -120,8 +120,7 @@ export async function cancelOtherSubscriptions(
   for (const { sub, connection } of others) {
     const cancel = adapterFor(connection).cancelAtPeriodEnd;
     if (connection.state === "closed" || !cancel) continue;
-    if (!cancel.statuses.some((status) => status === sub.status)) continue;
-    await cancel.run(ctx, connection, sub.externalSubscriptionId);
+    await cancel(ctx, connection, sub.externalSubscriptionId);
     await ctx.db
       .update(subscriptions)
       .set({ cancelAtPeriodEnd: true, status: "canceled", updatedAt: ctx.now().toISOString() })

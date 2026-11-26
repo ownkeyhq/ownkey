@@ -54,11 +54,8 @@ export const lemonSqueezyAdapter: ProviderAdapter = {
       await enqueueEmails(ctx, insertedNoticeIds(results));
     },
   },
-  cancelAtPeriodEnd: {
-    statuses: ["active", "past_due"],
-    run: async (ctx, connection, externalSubscriptionId) => {
-      await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(externalSubscriptionId);
-    },
+  cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
+    await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(externalSubscriptionId);
   },
   manage: {
     pages: (sub, connection) =>
