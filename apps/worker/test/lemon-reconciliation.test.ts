@@ -111,7 +111,12 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
   });
   await Promise.all([tick(previous), tick(previous)]);
   const count = requests.length;
-  expect(requests).toEqual([requests[0], next]);
+  expect(requests.map((request) => new URL(request).pathname)).toEqual([
+    "/v1/license-key-instances",
+    "/v1/license-keys",
+    "/v1/license-keys",
+  ]);
+  expect(requests.at(-1)).toBe(next);
   await tick(previous);
   expect(requests).toHaveLength(count);
   expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
@@ -122,7 +127,7 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
 
   limited = false;
   await tick(today);
-  expect(requests.slice(count, count + 2)).toEqual([requests[0], next]);
+  expect(requests.slice(count, count + 2)).toEqual([requests[1], next]);
   expect((await api(world.seller.read, "GET", `${path}?offset=0`)).body).toMatchObject({
     completed_on: today,
     clean_days: 0,
@@ -142,6 +147,114 @@ it("resumes at a rate-limited page and reports an activation created in Lemon Sq
       .bind(license.id)
       .first("n"),
   ).toBe(0);
+});
+
+it("backfills IDs for a matching site and keeps reporting an unmatched site and changed limit", async () => {
+  const { world, license, path, key } = await fixture();
+  const url = "https://www.example.com/blog/";
+  const local = await api(null, "POST", `/v1/products/${world.product.id}/licenses/activate`, {
+    key: license.key,
+    site_url: url,
+  });
+  expect(local.status).toBe(200);
+  const [primary] = (
+    await env.DB.prepare(
+      "UPDATE activations SET instance_id = 'lemon-first-id' WHERE license_id = ? RETURNING *",
+    )
+      .bind(license.id)
+      .all<{ id: string }>()
+  ).results;
+  await env.DB.prepare(`INSERT INTO activations (
+    id, seller_id, license_id, product_id, instance_id, site_url, site_url_normalized, kind,
+    first_seen_at, last_seen_at, deactivated_at
+  ) SELECT 'act_legacyduplicate', seller_id, license_id, product_id, 'lemon-second-id', site_url,
+    site_url_normalized, kind, first_seen_at, last_seen_at, last_seen_at FROM activations WHERE id = ?`)
+    .bind(primary?.id)
+    .run();
+  const readActivations = () =>
+    env.DB.prepare("SELECT * FROM activations WHERE license_id = ? ORDER BY id")
+      .bind(license.id)
+      .all();
+  const before = await readActivations();
+  const instance = (id: string, identifier: string, name: string) => ({
+    id,
+    type: "license-key-instances",
+    attributes: { license_key_id: 123, identifier, name },
+  });
+  const first = instance("301", "lemon-first-id", url);
+  const second = instance("302", "lemon-second-id", "http://example.com/blog");
+  const missing = instance("303", "lemon-missing-id", "https://other.example.com");
+  let withMismatch = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const route = new URL(String(input)).pathname;
+    if (route === "/v1/license-key-instances") {
+      return Response.json({ data: withMismatch ? [first, second, missing] : [first, second] });
+    }
+    return Response.json({
+      data:
+        route === "/v1/license-keys"
+          ? [
+              {
+                ...key,
+                attributes: {
+                  ...key.attributes,
+                  instances_count: withMismatch ? 3 : 2,
+                  activation_limit: withMismatch ? 3 : 1,
+                },
+              },
+            ]
+          : [],
+    });
+  });
+
+  await tick(previous);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: previous,
+    clean_days: 1,
+    mismatches: [],
+  });
+
+  withMismatch = true;
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 0,
+    mismatches: expect.arrayContaining([
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "activation_limit",
+        ownkey: 1,
+        lemon_squeezy: 3,
+      },
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "active_instances",
+        ownkey: 2,
+        lemon_squeezy: 3,
+      },
+      {
+        resource: "license-key-instances",
+        external_id: "303",
+        field: "active",
+        ownkey: false,
+        lemon_squeezy: true,
+      },
+    ]),
+  });
+  expect((await readActivations()).results).toEqual(before.results);
+  expect(
+    (
+      await env.DB.prepare(`SELECT instance_id, activation_id FROM lemon_instance_ids
+      WHERE license_id = ? ORDER BY instance_id`)
+        .bind(license.id)
+        .all()
+    ).results,
+  ).toEqual([
+    { instance_id: "lemon-first-id", activation_id: primary?.id },
+    { instance_id: "lemon-second-id", activation_id: primary?.id },
+  ]);
 });
 
 it("compares the stored subscription period end when Lemon renews_at differs", async () => {

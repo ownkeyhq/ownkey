@@ -13,15 +13,21 @@ import {
 import { newId } from "../../ids";
 import { isoOf } from "../../licenses/dates";
 import { statement } from "../../licenses/ledger";
+import {
+  lemonInstanceIdsAvailable,
+  recordLemonInstanceIds,
+} from "../../licenses/lemon-instance-ids";
 import { log } from "../../log";
 import { lemonSqueezyFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
+import { normalizeSiteUrl } from "../../sites/patterns";
 import { fetchStore } from "./catalog";
 import type { LemonSqueezy } from "./client";
 import { lsLicenseKey, lsSubscription, subscriptionState } from "./records";
 
 const resources = ["license-keys", "subscriptions", "license-key-instances"] as const;
 type Resource = (typeof resources)[number];
+const instanceFirst = [resources[2], resources[0], resources[1]] as const;
 type Run = typeof runs.$inferSelect;
 type Value = string | number | boolean | null;
 type Difference = {
@@ -40,7 +46,11 @@ const page = z.object({
   meta: z.object({ page: z.object({ total: z.int().nonnegative() }) }).optional(),
 });
 const resource = z.object({ data: page.shape.data.element });
-const instance = z.object({ license_key_id: z.int(), identifier: z.string() });
+const instance = z.object({
+  license_key_id: z.int(),
+  identifier: z.string().min(1),
+  name: z.string().nullish(),
+});
 const remoteKey = lsLicenseKey.pick({ expires_at: true, activation_limit: true }).extend({
   disabled: z.union([z.boolean(), z.literal(0), z.literal(1)]).transform(Boolean),
   status: z.enum(["active", "inactive", "expired", "disabled"]),
@@ -48,6 +58,7 @@ const remoteKey = lsLicenseKey.pick({ expires_at: true, activation_limit: true }
 });
 const cursor = z.object({
   url: z.string(),
+  instancesFirst: z.boolean().optional(),
   previous: z.object({ url: z.string(), ids: z.array(z.string()) }).optional(),
   total: z.int().nonnegative().optional(),
 });
@@ -95,6 +106,7 @@ async function comparePage(
   rows: z.output<typeof page>["data"],
   amounts: Map<number, number | string>,
   currency: () => Promise<string>,
+  hasLemonIds: boolean,
 ) {
   const differences: Difference[] = [];
   function compare(externalId: string, field: string, ownkey: Value, lemonSqueezy: Value) {
@@ -170,7 +182,14 @@ async function comparePage(
         ORDER BY s.updated_at DESC, s.id DESC LIMIT 1
       )`,
         instances: sql<number>`(
-        SELECT count(*) FROM activations a
+        SELECT ${
+          hasLemonIds
+            ? sql`count(*) + (SELECT count(*) - count(DISTINCT i.activation_id)
+              FROM lemon_instance_ids i JOIN activations site ON site.id = i.activation_id
+              WHERE i.license_id = ${licenses.id} AND i.release_id IS NULL
+                AND site.product_id = ${licenses.productId} AND site.deactivated_at IS NULL)`
+            : sql`count(*)`
+        } FROM activations a
         WHERE a.license_id = ${licenses.id} AND a.product_id = ${licenses.productId}
           AND a.deactivated_at IS NULL
       )`,
@@ -219,39 +238,71 @@ async function comparePage(
 
   const items = rows.flatMap((row) => {
     const parsed = instance.safeParse(row.attributes);
-    if (parsed.success) return [{ id: row.id, ...parsed.data }];
-    compare(row.id, "comparable", true, false);
-    return [];
+    if (!parsed.success) {
+      compare(row.id, "comparable", true, false);
+      return [];
+    }
+    return [
+      {
+        id: row.id,
+        localId: newId("lai"),
+        license: String(parsed.data.license_key_id),
+        instance: parsed.data.identifier,
+        site: normalizeSiteUrl(parsed.data.name ?? ""),
+      },
+    ];
   });
-  const local = await ctx.db
-    .select({
-      externalId: licenses.externalLicenseId,
-      instanceId: activations.instanceId,
-    })
-    .from(licenses)
-    .innerJoin(products, eq(licenses.productId, products.id))
-    .leftJoin(
-      activations,
-      and(
-        eq(activations.licenseId, licenses.id),
-        eq(activations.productId, licenses.productId),
-        isNull(activations.deactivatedAt),
-        sql`${activations.instanceId} IN (SELECT value FROM json_each(${JSON.stringify(items.map((item) => item.identifier))}))`,
-      ),
-    )
-    .where(
-      and(
-        licenseScope(connection),
-        sql`${licenses.externalLicenseId} IN (SELECT value FROM json_each(${JSON.stringify(items.map((item) => String(item.license_key_id)))}))`,
-      ),
-    );
-  const owned = new Set(local.map((row) => row.externalId));
-  const active = new Set(local.map((row) => JSON.stringify([row.externalId, row.instanceId])));
-  for (const item of items) {
-    const keyId = String(item.license_key_id);
-    if (owned.has(keyId))
-      compare(item.id, "active", active.has(JSON.stringify([keyId, item.identifier])), true);
-  }
+  const source = sql`FROM json_each(${JSON.stringify(items)}) AS item
+    JOIN ${licenses} ON ${licenses.externalLicenseId} = json_extract(item.value, '$.license')
+    JOIN ${products} ON ${products.id} = ${licenses.productId}`;
+  const instanceId = sql`json_extract(item.value, '$.instance')`;
+  const site = sql`json_extract(item.value, '$.site')`;
+  const scopedActivation = sql`${activations.licenseId} = ${licenses.id}
+    AND ${activations.productId} = ${licenses.productId} AND ${activations.deactivatedAt} IS NULL
+    AND ${activations.kind} <> 'machine'`;
+  const scope = licenseScope(connection);
+  const select = statement(
+    ctx.d1,
+    sql`SELECT json_extract(item.value, '$.id') AS id, max(${activations.id} IS NOT NULL) AS active
+      ${source}
+      ${
+        hasLemonIds
+          ? sql`LEFT JOIN lemon_instance_ids AS external
+        ON external.license_id = ${licenses.id} AND external.instance_id = ${instanceId}`
+          : sql``
+      }
+      LEFT JOIN ${activations} ON ${scopedActivation} AND ${
+        hasLemonIds
+          ? sql`(${site} = '' OR ${activations.siteUrlNormalized} = ${site}) AND (
+          (${activations.id} = external.activation_id AND external.release_id IS NULL)
+          OR (external.license_id IS NULL AND ${activations.instanceId} = ${instanceId})
+        )`
+          : sql`${activations.instanceId} = ${instanceId}`
+      }
+      WHERE ${scope}
+      GROUP BY item.key`,
+  );
+  const local = hasLemonIds
+    ? (
+        await ctx.d1.batch<{ id: string; active: number }>([
+          recordLemonInstanceIds(
+            ctx.d1,
+            sql`SELECT json_extract(item.value, '$.localId'), ${licenses.sellerId},
+              ${licenses.id}, ${instanceId}, ${activations.id}, NULL
+            ${source}
+            JOIN ${activations} ON ${scopedActivation} AND ${activations.siteUrlNormalized} = ${site}
+            WHERE ${scope} AND ${site} <> ''
+              AND EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)})
+              AND NOT EXISTS (SELECT 1 FROM activations other WHERE other.license_id = ${licenses.id}
+                AND other.instance_id = ${instanceId}
+                AND (other.site_url_normalized <> ${site} OR other.kind = 'machine'))
+            GROUP BY item.key HAVING count(*) = 1`,
+          ),
+          select,
+        ])
+      )[1]
+    : await select.all<{ id: string; active: number }>();
+  for (const row of local?.results ?? []) compare(row.id, "active", row.active === 1, true);
   return differences;
 }
 
@@ -286,7 +337,8 @@ function missingLocalRows(run: Run, connection: ConnectionRow) {
 
 async function restartResource(ctx: OpContext, connection: ConnectionRow, run: Run) {
   const position = scanPosition(run);
-  const next = JSON.stringify({ url: first(run.resource, connection) });
+  const { instancesFirst } = cursor.parse(JSON.parse(run.next));
+  const next = JSON.stringify({ url: first(run.resource, connection), instancesFirst });
   const result = await ctx.d1.batch([
     statement(
       ctx.d1,
@@ -323,6 +375,7 @@ async function confirmUnobserved(
   connection: ConnectionRow,
   run: Run,
   sourceIds: string[],
+  hasLemonIds: boolean,
   amounts: Map<number, number | string>,
   currency: () => Promise<string>,
 ) {
@@ -370,6 +423,7 @@ async function confirmUnobserved(
             [parsed.data.data],
             amounts,
             currency,
+            hasLemonIds,
           )),
         );
       }
@@ -447,6 +501,8 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
   const scheduledAt = new Date(scheduledTime).toISOString();
   const day = scheduledAt.slice(0, 10);
   if (day >= "2027-03-31" || !(await lemonReconciliationAvailable(ctx))) return;
+  const hasLemonIds = await lemonInstanceIdsAvailable(ctx.d1);
+  const initialResource = hasLemonIds ? instanceFirst[0] : resources[0];
   const yesterday = new Date(scheduledTime - 86_400_000).toISOString().slice(0, 10);
   const rows = await ctx.db
     .select(connectionColumns)
@@ -492,8 +548,11 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
             startedOn: day,
             attemptedOn: day,
             completedOn: null,
-            resource: resources[0],
-            next: JSON.stringify({ url: first(resources[0], connection) }),
+            resource: initialResource,
+            next: JSON.stringify({
+              url: first(initialResource, connection),
+              instancesFirst: hasLemonIds,
+            }),
             cleanDays: 0,
           };
     const claim =
@@ -571,20 +630,25 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           await restartResource(ctx, connection, current);
           break;
         }
-        const nextResource = resources[resources.indexOf(current.resource) + 1];
+        const order = position.instancesFirst ? instanceFirst : resources;
+        const nextResource = order[order.indexOf(current.resource) + 1];
         const nextUrl = result.links?.next;
         const following = nextUrl
           ? {
               resource: current.resource,
               next: JSON.stringify({
                 url: nextUrl,
+                instancesFirst: position.instancesFirst,
                 previous: { url: position.url, ids },
                 total,
               }),
             }
           : nextResource && {
               resource: nextResource,
-              next: JSON.stringify({ url: first(nextResource, connection) }),
+              next: JSON.stringify({
+                url: first(nextResource, connection),
+                instancesFirst: position.instancesFirst,
+              }),
             };
         if (nextUrl && visited.has(new URL(nextUrl, "https://api.lemonsqueezy.com").href)) {
           await restartResource(ctx, connection, current);
@@ -598,12 +662,22 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
           result.data,
           amounts,
           currency,
+          hasLemonIds,
         );
         if (
           current.resource !== "license-key-instances" &&
           following?.resource !== current.resource
         )
-          await confirmUnobserved(ctx, client, connection, current, ids, amounts, currency);
+          await confirmUnobserved(
+            ctx,
+            client,
+            connection,
+            current,
+            ids,
+            hasLemonIds,
+            amounts,
+            currency,
+          );
         if (
           !(await savePage(ctx, current, day, yesterday, ids, following, differences)) ||
           !following

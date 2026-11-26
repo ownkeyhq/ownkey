@@ -541,6 +541,22 @@ export const activations = sqliteTable(
   ],
 );
 
+export const lemonInstanceIds = sqliteTable(
+  "lemon_instance_ids",
+  {
+    ...owned("lai"),
+    licenseId: text("license_id")
+      .notNull()
+      .references(() => licenses.id),
+    instanceId: text("instance_id").notNull(),
+    activationId: text("activation_id")
+      .notNull()
+      .references(() => activations.id, { onDelete: "cascade" }),
+    releaseId: text("release_id"),
+  },
+  (t) => [uniqueIndex("lemon_instance_ids_license_instance_unique").on(t.licenseId, t.instanceId)],
+);
+
 export const releases = sqliteTable(
   "releases",
   {
