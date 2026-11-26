@@ -8,6 +8,7 @@ import {
   invoice,
   order,
   post,
+  seedLicense,
   seedWorld,
   subscription,
   type World,
@@ -130,6 +131,13 @@ async function state() {
         .all()
     ).results;
   }
+  out.lemon_instance_ids = (
+    await env.DB.prepare(`SELECT external.* FROM lemon_instance_ids external
+      JOIN activations a ON a.id = external.activation_id
+      WHERE a.seller_id = ? ORDER BY external.license_id, external.instance_id`)
+      .bind(world.seller.sellerId)
+      .all()
+  ).results;
   return out;
 }
 
@@ -563,6 +571,67 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
       { kind: "production", n: 6 },
       { kind: "staging", n: 2 },
     ]);
+  });
+
+  it("imports two Lemon IDs on one normalized site and releases only the requested ID", async () => {
+    const first = (recorded.instances as Json[])[0];
+    const firstUrl = new URL(first.attributes.name);
+    const secondId = "3c0a11a5-0000-4000-8000-000000000001";
+    all["/v1/license-key-instances?page[size]=100"].data.push({
+      type: "license-key-instances",
+      id: "81001",
+      attributes: {
+        ...first.attributes,
+        identifier: secondId,
+        name: firstUrl.host + firstUrl.pathname,
+      },
+    });
+    await runUntilDone();
+    const license = (recorded.keys as Json[]).find(
+      (row) => row.id === String(first.attributes.license_key_id),
+    );
+    const key = license.attributes.key;
+    const firstId = first.attributes.identifier;
+    const base = `/v1/products/${world.product.id}/licenses`;
+    const wp = `/wp/v1/${world.product.id}`;
+    const validate = (instance_id: string, licenseKey = key) =>
+      api(null, "POST", `${base}/validate`, { key: licenseKey, instance_id });
+    const release = (instance_id: string) =>
+      api(null, "POST", `${wp}/deactivate`, { license: key, instance_id });
+    const saved = await env.DB.prepare(`SELECT a.id, a.instance_id, a.deactivated_at
+      FROM activations a JOIN licenses l ON l.id = a.license_id
+      WHERE l.seller_id = ? AND l.key = ? AND a.instance_id IN (?, ?)`)
+      .bind(world.seller.sellerId, key, firstId, secondId)
+      .all();
+    expect(saved.results).toEqual([
+      { id: expect.any(String), instance_id: firstId, deactivated_at: null },
+    ]);
+    for (const id of [firstId, secondId]) {
+      expect((await validate(id)).body.activation).toMatchObject({ instance_id: id });
+    }
+    const other = await seedLicense(world);
+    expect((await validate(secondId, other.key)).body.activation).toBeNull();
+    expect((await api(null, "POST", `${wp}/validate`, { license: key })).status).toBe(404);
+
+    expect((await release(firstId)).body).toEqual({ success: true });
+    expect((await release(firstId)).body).toEqual({ success: true });
+    expect((await validate(firstId)).body.activation).toBeNull();
+    expect((await validate(secondId)).body.activation).toMatchObject({ instance_id: secondId });
+    expect(
+      (
+        await api(null, "POST", `${base}/validate`, {
+          key,
+          site_url: first.attributes.name,
+        })
+      ).body.activation,
+    ).toMatchObject({ instance_id: secondId });
+    expect((await release(secondId)).body).toEqual({ success: true });
+    expect((await validate(secondId)).body.activation).toBeNull();
+    expect(
+      await env.DB.prepare("SELECT deactivated_at FROM activations WHERE id = ?")
+        .bind(saved.results[0]?.id)
+        .first("deactivated_at"),
+    ).toEqual(expect.any(String));
   });
 
   it("rule-18: a rerun after done creates nothing and changes nothing", async () => {

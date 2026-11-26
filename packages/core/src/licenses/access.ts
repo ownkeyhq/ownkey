@@ -13,6 +13,7 @@ export interface LicenseForProduct {
   sellerId: string;
   productId: string;
   planId: string;
+  source: string;
   paidUntil: string | null;
   disabledAt: string | null;
   activationLimit: number | null;
@@ -54,6 +55,7 @@ export async function licenseForProduct(
       sellerId: licenses.sellerId,
       productId: licenses.productId,
       planId: licenses.planId,
+      source: licenses.source,
       paidUntil: licenses.paidUntil,
       disabledAt: licenses.disabledAt,
       activationLimit: licenses.activationLimit,

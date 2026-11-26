@@ -7,6 +7,7 @@ import {
   activate as activateSite,
   deactivateMachine,
   deactivate as deactivateSite,
+  findActivation,
 } from "../../../packages/core/src/licenses/activations";
 import { explore, type World as ModelWorld } from "./explore";
 import { api, type Json } from "./helpers";
@@ -205,4 +206,102 @@ describe("model: activation slots", () => {
     expect(verify).toEqual({ ok: true, states: expect.any(Number), paths: expect.any(Number) });
     expect(verify.ok && verify.states).toBeGreaterThan(20);
   });
+});
+
+it("model: Lemon ID releases preserve an Ownkey site ID through retries", async () => {
+  const world = await seedWorld();
+  const product = {
+    id: world.product.id,
+    sellerId: world.seller.sellerId,
+    name: world.product.name,
+  };
+  const d1 = env.DB;
+  const seeded = await seedLicense(world, { limit: 1 });
+  await d1
+    .prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?")
+    .bind(seeded.id)
+    .run();
+  const license = await licenseForProduct(drizzle(d1), product, seeded.key);
+  if (!license) throw new Error("Missing test license");
+  const now = new Date("2027-01-01T00:00:00Z");
+  const siteUrl = "https://lemon-model.example.com";
+  const ids = ["lemon-first", "lemon-second"];
+  const verdict = await explore(async () => {
+    await d1.prepare("DELETE FROM activations WHERE license_id = ?").bind(license.id).run();
+    const activate = () => activateSite(d1, license, product.id, siteUrl, null, now);
+    const initial = await activate();
+    if (!initial.ok) throw new Error("Could not activate the fixture site");
+    for (const id of ids) {
+      await d1
+        .prepare(`INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
+        SELECT 'lai_' || ?, seller_id, license_id, ?, id FROM activations WHERE license_id = ?`)
+        .bind(id, id, license.id)
+        .run();
+    }
+    let expectedActive = true;
+    const expectedIds = new Set(ids);
+    let actualActive = true;
+    let actualIds = ids;
+    let storedIds = ids;
+    let returnsCorrect = true;
+    const read = async () => {
+      actualActive = (await findActivation(d1, license, product.id, { siteUrl })) !== null;
+      const rows = await Promise.all(
+        ids.map(async (instanceId) => ({
+          instanceId,
+          active: (await findActivation(d1, license, product.id, { instanceId })) !== null,
+        })),
+      );
+      const stored = await d1
+        .prepare(
+          "SELECT instance_id FROM lemon_instance_ids WHERE license_id = ? AND release_id IS NULL ORDER BY instance_id",
+        )
+        .bind(license.id)
+        .all<{ instance_id: string }>();
+      storedIds = stored.results.map(({ instance_id }) => instance_id);
+      actualIds = rows.filter(({ active }) => active).map(({ instanceId }) => instanceId);
+    };
+    const deactivate = (id: string) =>
+      deactivateSite(d1, license, product.id, { instanceId: id }, now);
+    const steps: ModelWorld["steps"] = {};
+    for (const id of ids) {
+      steps[`release ${id}`] = async () => {
+        const expected = expectedIds.delete(id);
+        returnsCorrect &&= (await deactivate(id)) === expected;
+        await read();
+      };
+    }
+    steps["release both IDs concurrently"] = async () => {
+      const expected = expectedIds.size;
+      expectedIds.clear();
+      const released = (await Promise.all(ids.map(deactivate))).filter(Boolean);
+      returnsCorrect &&= released.length === expected;
+      await read();
+    };
+    steps["deactivate by site"] = async () => {
+      expectedActive = false;
+      expectedIds.clear();
+      await deactivateSite(d1, license, product.id, { siteUrl }, now);
+      await read();
+    };
+    steps["activate by site"] = async () => {
+      expectedActive = true;
+      const result = await activate();
+      returnsCorrect &&=
+        result.ok && result.activation.instanceId === initial.activation.instanceId;
+      await read();
+    };
+    return {
+      steps,
+      checks: {
+        "releasing Lemon IDs keeps the original Ownkey site active": () =>
+          actualActive === expectedActive,
+        "a released alias cannot validate or release the site again": () =>
+          returnsCorrect &&
+          actualIds.join(",") === ids.filter((id) => expectedIds.has(id)).join(","),
+      },
+      fingerprint: () => JSON.stringify([actualActive, storedIds]),
+    };
+  }, 4);
+  expect(verdict).toEqual({ ok: true, states: 8, paths: 41 });
 });

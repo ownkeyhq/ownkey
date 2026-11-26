@@ -943,7 +943,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Activate a license key on a site, without a seller key. The same site again returns the same instance_id. Local and staging sites take no slot, up to the free-site cap. */
+        /** Activate a license key on a site, without a seller key. A repeat returns the site's current instance_id. Local and staging sites take no slot, up to the free-site cap. */
         post: operations["licenses.activate"];
         delete?: never;
         options?: never;

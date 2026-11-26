@@ -5,6 +5,7 @@ import { newId } from "../ids";
 import { normalizeSiteUrl, type SiteKind, siteKind } from "../sites/patterns";
 import { type LicenseForProduct, mayDownload, stateOf } from "./access";
 import { statement } from "./ledger";
+import { lemonInstanceIdsAvailable } from "./lemon-instance-ids";
 
 const dayMs = 24 * 60 * 60 * 1000;
 export const siteActivation = sql`${activations.kind} <> 'machine'`;
@@ -42,10 +43,19 @@ async function activeRow(
   license: LicenseForProduct,
   productId: string,
   match: SQL,
+  withLemonIds = false,
 ): Promise<ActiveRow | null> {
+  const instanceId = withLemonIds
+    ? sql`coalesce((SELECT live.instance_id FROM lemon_instance_ids live
+      WHERE live.license_id = ${license.id} AND live.activation_id = activations.id AND live.release_id IS NULL
+        AND EXISTS (SELECT 1 FROM lemon_instance_ids retired WHERE retired.license_id = ${license.id}
+          AND retired.activation_id = activations.id AND retired.instance_id = activations.instance_id
+          AND retired.release_id IS NOT NULL)
+      ORDER BY live.instance_id LIMIT 1), activations.instance_id)`
+    : sql`instance_id`;
   return statement(
     d1,
-    sql`SELECT id, instance_id, site_url, site_url_normalized, kind, last_seen_at FROM activations
+    sql`SELECT id, ${instanceId} AS instance_id, site_url, site_url_normalized, kind, last_seen_at FROM activations
       WHERE license_id = ${license.id} AND product_id = ${productId} AND deactivated_at IS NULL
         AND ${siteActivation} AND ${match}`,
   ).first<ActiveRow>();
@@ -63,6 +73,14 @@ function touchStatement(d1: D1Database, where: SQL, now: Date) {
 
 export async function touch(d1: D1Database, activationId: string, now: Date): Promise<void> {
   await touchStatement(d1, sql`id = ${activationId} AND ${siteActivation}`, now).run();
+}
+
+function instanceIdEntry(licenseId: string, instanceId: string) {
+  return sql`license_id = ${licenseId} AND instance_id = ${instanceId}`;
+}
+
+async function usesLemonInstanceIds(d1: D1Database, license: LicenseForProduct) {
+  return license.source === "lemonsqueezy" && (await lemonInstanceIdsAvailable(d1));
 }
 
 function activationDenied(license: LicenseForProduct, now: Date): ActivationDenial | null {
@@ -97,6 +115,7 @@ export async function activate(
   if (denied) return { ok: false, reason: denied };
   const match = sql`site_url_normalized = ${normalized}`;
   const existing = await activeRow(d1, license, productId, match);
+  const hasLemonIds = await usesLemonInstanceIds(d1, license);
   if (existing) {
     const kind = siteKind(existing.site_url);
     let activeKind = existing.kind;
@@ -114,32 +133,60 @@ export async function activate(
       activeKind = updated?.kind ?? activeKind;
     }
     await touch(d1, existing.id, now);
-    return {
-      ok: true,
-      created: false,
-      activation: {
-        instanceId: existing.instance_id,
-        siteUrl: existing.site_url,
-        kind: activeKind,
-      },
-    };
+    const current = hasLemonIds
+      ? await activeRow(d1, license, productId, match, true)
+      : { ...existing, kind: activeKind };
+    if (current) {
+      return {
+        ok: true,
+        created: false,
+        activation: {
+          instanceId: current.instance_id,
+          siteUrl: current.site_url,
+          kind: current.kind,
+        },
+      };
+    }
   }
 
   const at = now.toISOString();
   const kind = siteKind(siteUrl);
   const free = slotFree(license, productId, kind);
-  const reactivated = await statement(
+  const inactive = sql`SELECT id FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
+    AND ${siteActivation} AND ${match} AND deactivated_at IS NOT NULL
+    ORDER BY deactivated_at DESC, id LIMIT 1`;
+  const canReactivate = sql`${free}
+    AND NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
+      AND ${siteActivation} AND ${match} AND deactivated_at IS NULL)`;
+  const reactivatedInstanceId = hasLemonIds
+    ? sql`CASE WHEN EXISTS (SELECT 1 FROM lemon_instance_ids
+        WHERE license_id = ${license.id} AND instance_id = activations.instance_id AND release_id IS NOT NULL)
+      THEN ${crypto.randomUUID()} ELSE activations.instance_id END`
+    : sql`instance_id`;
+  const reactivate = statement(
     d1,
     sql`UPDATE activations SET deactivated_at = NULL, kind = ${kind}, site_url = ${siteUrl.trim()},
-      reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at}
-    WHERE id = (SELECT id FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
-        AND ${siteActivation} AND ${match} AND deactivated_at IS NOT NULL
-        ORDER BY deactivated_at DESC, id LIMIT 1)
-      AND ${free}
-      AND NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND product_id = ${productId}
-        AND ${siteActivation} AND ${match} AND deactivated_at IS NULL)`,
-  ).run();
-  let created = reactivated.meta.changes > 0;
+      reported_environment = ${reportedEnvironment}, last_seen_at = ${at}, updated_at = ${at},
+      instance_id = ${reactivatedInstanceId}
+    WHERE id = (${inactive}) AND ${canReactivate}`,
+  );
+  const reactivated = hasLemonIds
+    ? (
+        await d1.batch([
+          statement(
+            d1,
+            sql`UPDATE lemon_instance_ids
+            SET release_id = 'site', updated_at = ${at}
+            WHERE license_id = ${license.id} AND activation_id = (${inactive})
+              AND release_id IS NULL AND ${canReactivate}
+              AND instance_id <> (SELECT instance_id FROM activations
+                WHERE id = lemon_instance_ids.activation_id)`,
+          ),
+          reactivate,
+        ])
+      )[1]
+    : await reactivate.run();
+  let created = (reactivated?.meta.changes ?? 0) > 0;
   if (!created) {
     const inserted = await statement(
       d1,
@@ -154,12 +201,16 @@ export async function activate(
     ).run();
     created = inserted.meta.changes > 0;
   }
-  const row = await activeRow(d1, license, productId, match);
+  const row = await activeRow(d1, license, productId, match, hasLemonIds);
   if (row) {
     return {
       ok: true,
       created,
-      activation: { instanceId: row.instance_id, siteUrl: row.site_url, kind: row.kind },
+      activation: {
+        instanceId: row.instance_id,
+        siteUrl: row.site_url,
+        kind: row.kind,
+      },
     };
   }
   return { ok: false, reason: "limit" };
@@ -173,6 +224,9 @@ export async function deactivate(
   now: Date,
 ): Promise<boolean> {
   const at = now.toISOString();
+  if ("instanceId" in target && (await usesLemonInstanceIds(d1, license))) {
+    return deactivateLemonInstance(d1, license, productId, target.instanceId, at);
+  }
   const match =
     "instanceId" in target
       ? sql`instance_id = ${target.instanceId}`
@@ -186,17 +240,69 @@ export async function deactivate(
   return result.meta.changes > 0;
 }
 
-export function findActivation(
+async function deactivateLemonInstance(
+  d1: D1Database,
+  license: LicenseForProduct,
+  productId: string,
+  instanceId: string,
+  at: string,
+): Promise<boolean> {
+  const scope = sql`license_id = ${license.id} AND product_id = ${productId} AND ${siteActivation}`;
+  const key = instanceIdEntry(license.id, instanceId);
+  const releaseId = crypto.randomUUID();
+  const [released, ended] = await d1.batch([
+    statement(
+      d1,
+      sql`UPDATE lemon_instance_ids SET release_id = ${releaseId}, updated_at = ${at}
+        WHERE ${key} AND release_id IS NULL
+          AND activation_id IN (SELECT id FROM activations WHERE ${scope} AND deactivated_at IS NULL)`,
+    ),
+    statement(
+      d1,
+      sql`UPDATE activations SET deactivated_at = ${at}, updated_at = ${at}
+        WHERE ${scope} AND deactivated_at IS NULL AND (
+          (instance_id = ${instanceId} AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key}))
+          OR (
+            id = (SELECT activation_id FROM lemon_instance_ids WHERE ${key} AND release_id = ${releaseId})
+            AND EXISTS (SELECT 1 FROM lemon_instance_ids canonical WHERE canonical.license_id = ${license.id}
+              AND canonical.instance_id = activations.instance_id AND canonical.activation_id = activations.id)
+            AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE license_id = ${license.id}
+              AND activation_id = activations.id AND release_id IS NULL)
+          )
+        )`,
+    ),
+  ]);
+  return (ended?.meta.changes ?? 0) + (released?.meta.changes ?? 0) > 0;
+}
+
+export async function findActivation(
   d1: D1Database,
   license: LicenseForProduct,
   productId: string,
   target: { instanceId: string } | { siteUrl: string },
 ): Promise<ActiveRow | null> {
-  const match =
-    "instanceId" in target
-      ? sql`instance_id = ${target.instanceId}`
-      : sql`site_url_normalized = ${normalizeSiteUrl(target.siteUrl)}`;
-  return activeRow(d1, license, productId, match);
+  if ("siteUrl" in target) {
+    return activeRow(
+      d1,
+      license,
+      productId,
+      sql`site_url_normalized = ${normalizeSiteUrl(target.siteUrl)}`,
+      await usesLemonInstanceIds(d1, license),
+    );
+  }
+  const canonical = sql`instance_id = ${target.instanceId}`;
+  if (!(await usesLemonInstanceIds(d1, license))) {
+    return activeRow(d1, license, productId, canonical);
+  }
+  const key = instanceIdEntry(license.id, target.instanceId);
+  const row = await activeRow(
+    d1,
+    license,
+    productId,
+    sql`(id = (SELECT activation_id FROM lemon_instance_ids WHERE ${key} AND release_id IS NULL)
+      OR (${canonical} AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key})))`,
+  );
+  return row && { ...row, instance_id: target.instanceId };
 }
 
 type MachineTarget =

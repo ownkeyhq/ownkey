@@ -1,5 +1,8 @@
 import { env, SELF } from "cloudflare:test";
+import { activate as activateSite } from "@ownkey/core";
+import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vitest";
+import { licenseForProduct } from "../../../packages/core/src/licenses/access";
 import { api, type Json, origin } from "./helpers";
 import { activations, seedLicense, seedWorld, type World } from "./lemonsqueezy";
 
@@ -27,6 +30,149 @@ async function wp(action: string, body: Json) {
   });
   return { status: res.status, body: (await res.json()) as Json };
 }
+
+describe("Lemon instance IDs", () => {
+  const firstId = "lemon-legacy-primary";
+  const secondId = "lemon-legacy-extra";
+  const site = "https://lemon-reactivation.example.com";
+
+  async function legacySite(ids: string[]) {
+    const license = await seedLicense(world, { key: crypto.randomUUID(), limit: 1 });
+    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?")
+      .bind(license.id)
+      .run();
+    expect((await activate(license.key, site)).status).toBe(200);
+    await env.DB.prepare("UPDATE activations SET instance_id = ? WHERE license_id = ?")
+      .bind(firstId, license.id)
+      .run();
+    for (const id of ids) {
+      await env.DB.prepare(`INSERT INTO lemon_instance_ids
+        (id, seller_id, license_id, instance_id, activation_id)
+        SELECT 'lai_' || ?, seller_id, license_id, ?, id FROM activations WHERE license_id = ?`)
+        .bind(crypto.randomUUID(), id, license.id)
+        .run();
+    }
+    return license;
+  }
+
+  it("keeps the original site ID usable during a partial backfill", async () => {
+    const { key } = await legacySite([secondId]);
+    expect((await wp("deactivate", { license: key, instance_id: secondId })).body).toEqual({
+      success: true,
+    });
+    expect((await validate(key, { instance_id: secondId })).body.activation).toBeNull();
+    expect((await validate(key, { instance_id: firstId })).body.activation).toMatchObject({
+      instance_id: firstId,
+    });
+  });
+
+  it("does not revive a retired Lemon ID when its site is reactivated", async () => {
+    const { id, key } = await legacySite([firstId, secondId]);
+    for (const instance_id of [firstId, secondId]) {
+      expect((await wp("deactivate", { license: key, instance_id })).body).toEqual({
+        success: true,
+      });
+    }
+    expect((await validate(key, { site_url: site })).body.activation).toBeNull();
+
+    const reactivated = await activate(key, site);
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.body.created).toBe(true);
+    const instance_id = reactivated.body.instance_id;
+    expect([firstId, secondId]).not.toContain(instance_id);
+    for (const retired of [firstId, secondId]) {
+      expect((await wp("deactivate", { license: key, instance_id: retired })).body).toEqual({
+        success: true,
+      });
+      expect((await validate(key, { instance_id: retired })).body.activation).toBeNull();
+    }
+    expect((await validate(key, { instance_id })).body.activation).toMatchObject({ instance_id });
+    expect(await activations(id)).toHaveLength(1);
+  });
+
+  it("reuses the original Lemon ID after a site URL deactivation", async () => {
+    const { key } = await legacySite([firstId]);
+    expect((await deactivate(key, { site_url: site })).body).toEqual({ deactivated: true });
+    expect((await activate(key, site)).body).toMatchObject({ instance_id: firstId, created: true });
+    expect((await validate(key, { instance_id: firstId })).body.activation).toMatchObject({
+      instance_id: firstId,
+    });
+  });
+
+  it("returns the current site ID if the last Lemon ID is released during activation", async () => {
+    const { key } = await legacySite([firstId, secondId]);
+    expect((await deactivate(key, { instance_id: firstId })).body).toEqual({ deactivated: true });
+    const license = await licenseForProduct(
+      drizzle(env.DB),
+      {
+        id: world.product.id,
+        sellerId: world.seller.sellerId,
+        name: world.product.name,
+      },
+      key,
+    );
+    if (!license) throw new Error("Missing test license");
+
+    function barrier() {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { wait, release };
+    }
+
+    const siteRead = barrier();
+    const resume = barrier();
+    let paused = false;
+    const database = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "prepare") {
+          return (query: string) => {
+            const prepared = target.prepare(query);
+            if (paused || !query.includes("last_seen_at FROM activations")) return prepared;
+            paused = true;
+            return {
+              bind: (...values: unknown[]) => ({
+                first: async () => {
+                  const row = await prepared.bind(...values).first();
+                  siteRead.release();
+                  await resume.wait;
+                  return row;
+                },
+              }),
+            };
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const repeat = activateSite(database, license, world.product.id, site, null, new Date());
+    await Promise.race([
+      siteRead.wait,
+      repeat.then(() => {
+        throw new Error("The activation did not pause after reading the site");
+      }),
+    ]);
+    let reopened: Json;
+    try {
+      expect((await deactivate(key, { instance_id: secondId })).body).toEqual({
+        deactivated: true,
+      });
+      reopened = (await activate(key, site)).body;
+    } finally {
+      resume.release();
+    }
+    expect(await repeat).toMatchObject({
+      ok: true,
+      activation: { instanceId: reopened.instance_id },
+    });
+    expect(
+      (await validate(key, { instance_id: reopened.instance_id })).body.activation,
+    ).toMatchObject({ instance_id: reopened.instance_id });
+  });
+});
 
 describe("rule-01: the same site again returns the same instance_id and takes no slot", () => {
   it("answers a repeat with the first instance_id, however the URL is written", async () => {

@@ -8,6 +8,10 @@ import {
   type Statement,
   statement,
 } from "../../licenses/ledger";
+import {
+  lemonInstanceIdsAvailable,
+  recordLemonInstanceIds,
+} from "../../licenses/lemon-instance-ids";
 import { Refusal } from "../../ops/registry";
 import { chunks } from "../../ops/shared";
 import { normalizeSiteUrl, siteKind } from "../../sites/patterns";
@@ -418,6 +422,7 @@ export async function runLicenses(s: Session, counts: Counts, report: Report, ru
       first: "/v1/license-key-instances?page[size]=100",
       page: async (rows) => {
         const scope = scopeOf(s);
+        const hasLemonIds = await lemonInstanceIdsAvailable(s.ctx.d1);
         // The instance listing spans every store of the API key.
         const planIds = (
           await s.ctx.db
@@ -458,21 +463,47 @@ export async function runLicenses(s: Session, counts: Counts, report: Report, ru
           if (!license) continue;
           const siteUrl = (a.name ?? "").trim() || a.identifier;
           const normalized = normalizeSiteUrl(siteUrl);
-          out.push([
+          const activeSite = sql`license_id = ${license.id} AND product_id = ${license.productId}
+            AND site_url_normalized = ${normalized} AND kind <> 'machine' AND deactivated_at IS NULL`;
+          const record = [
             statement(
               s.ctx.d1,
               sql`INSERT INTO activations (id, seller_id, license_id, product_id, instance_id, site_url,
                   site_url_normalized, kind, first_seen_at, last_seen_at, deactivated_at, created_at, updated_at)
                 SELECT ${newId("act")}, ${scope.sellerId}, ${license.id}, ${license.productId}, ${a.identifier},
                   ${siteUrl}, ${normalized}, ${siteKind(siteUrl)}, ${isoOf(a.created_at)}, ${isoOf(a.updated_at)},
-                  CASE WHEN EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id}
-                    AND product_id = ${license.productId} AND site_url_normalized = ${normalized}
-                    AND deactivated_at IS NULL) THEN ${scope.now} ELSE NULL END,
-                  ${scope.now}, ${scope.now}
+                  ${
+                    hasLemonIds
+                      ? sql`NULL`
+                      : sql`CASE WHEN EXISTS (SELECT 1 FROM activations
+                    WHERE ${activeSite}) THEN ${scope.now} ELSE NULL END`
+                  }, ${scope.now}, ${scope.now}
                 WHERE NOT EXISTS (SELECT 1 FROM activations WHERE license_id = ${license.id} AND instance_id = ${a.identifier})
+                ${
+                  hasLemonIds
+                    ? sql`AND NOT EXISTS (SELECT 1 FROM activations WHERE ${activeSite})
+                  AND NOT EXISTS (SELECT 1 FROM lemon_instance_ids
+                    WHERE license_id = ${license.id} AND instance_id = ${a.identifier})`
+                    : sql``
+                }
                 ON CONFLICT DO NOTHING`,
             ),
-          ]);
+          ];
+          if (hasLemonIds) {
+            record.push(
+              recordLemonInstanceIds(
+                s.ctx.d1,
+                sql`SELECT ${newId("lai")}, seller_id, license_id, ${a.identifier}, id,
+                  CASE WHEN deactivated_at IS NOT NULL THEN 'site' END FROM activations
+                WHERE ((${activeSite}) OR (license_id = ${license.id} AND product_id = ${license.productId}
+                  AND instance_id = ${a.identifier} AND site_url_normalized = ${normalized} AND kind <> 'machine'))
+                  AND NOT EXISTS (SELECT 1 FROM activations canonical WHERE canonical.license_id = ${license.id}
+                    AND canonical.instance_id = ${a.identifier} AND canonical.site_url_normalized <> ${normalized})
+                ORDER BY deactivated_at IS NOT NULL, id LIMIT 1`,
+              ),
+            );
+          }
+          out.push(record);
           bump(counts, "activations_seen");
         }
         await runBatches(s, out);
