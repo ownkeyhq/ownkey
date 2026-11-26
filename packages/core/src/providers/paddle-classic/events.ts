@@ -311,8 +311,6 @@ function subscriptionStatus(event: SubscriptionAlert) {
           : "active";
 }
 
-// A subscription Ownkey opened through a pay link: its alerts carry the checkout id in
-// `passthrough` and renew the checkout's license.
 async function applyCheckoutAlert(
   ctx: OpContext,
   connection: ConnectionRow,

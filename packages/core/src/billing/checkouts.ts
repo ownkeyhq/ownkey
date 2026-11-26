@@ -286,8 +286,6 @@ async function productMapping(
 
 type Price = { amount: number; currency: string };
 
-// The price an EDD buyer agreed to, before tax: the subscription's recurring amount, else the
-// last renewal, else the purchase.
 async function agreedPrice(ctx: OpContext, licenseId: string): Promise<Price | null> {
   const { sellerId } = ctx.auth;
   const row = await ctx.d1
@@ -307,8 +305,6 @@ async function agreedPrice(ctx: OpContext, licenseId: string): Promise<Price | n
   return row ?? null;
 }
 
-// The connection that took the license's last payment. An imported EDD payment counts as the
-// connection that a provider reference or a bound subscription ties to the license.
 async function lastBillingConnection(ctx: OpContext, licenseId: string) {
   const row = await ctx.d1
     .prepare(
@@ -331,9 +327,6 @@ async function lastBillingConnection(ctx: OpContext, licenseId: string) {
   return row?.id ?? null;
 }
 
-// SPEC section 5: an EDD license renews through the connection that last billed it, or through
-// its brand's checkout connection when that one is legacy, closing, or takes no renewals. It
-// renews at the agreed price, and not at all while either is unknown.
 async function eddRenewalRoute(ctx: OpContext, licenseId: string) {
   const [row] = await ctx.db
     .select({ license: licenses, brandId: products.brandId })

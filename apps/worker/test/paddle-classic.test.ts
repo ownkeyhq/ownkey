@@ -2427,7 +2427,7 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
     expect(Date.parse(renewed.license?.paidUntil ?? "")).toBeGreaterThan(Date.parse(expiry));
     expect(renewed.checkouts).toEqual([{ status: "paid" }]);
     expect(renewed.subscriptions).toMatchObject([
-      { external: ids(world).bound, status: "canceled" },
+      { external: world.ids.subscription, status: "canceled" },
       { external: "555", status: "active", amount: 1700, order: "9200-1" },
     ]);
     const due = renewed.license?.paidUntil?.slice(0, 10);
@@ -2462,10 +2462,6 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
     vi.restoreAllMocks();
   }
 });
-
-function ids(world: { ids: { subscription: string } }) {
-  return { bound: world.ids.subscription };
-}
 
 it("renews a paused Classic subscription through its update-payment page and offers no pay link", async () => {
   const world = await classicRenewalWorld("paused");
