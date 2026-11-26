@@ -21,6 +21,14 @@ function decimal(value: string): bigint | null {
   return BigInt(whole + significant.padEnd(scale, "0"));
 }
 
+export function decimalAmount(amount: number, currency: string): string | null {
+  const exponent = currencyExponents.get(currency);
+  if (exponent === undefined || !Number.isSafeInteger(amount) || amount < 0) return null;
+  if (exponent === 0) return String(amount);
+  const digits = String(amount).padStart(exponent + 1, "0");
+  return `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+}
+
 export function eddAmountBeforeTax(total: string, tax: string, currency: string) {
   if (!/^[A-Za-z]{3}$/.test(currency)) return null;
   const code = currency.toUpperCase();

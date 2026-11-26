@@ -21,7 +21,7 @@ export interface CheckoutRequest {
 }
 
 export interface ProviderCheckout {
-  id: string;
+  id: string | null;
   url: string;
   expiresAt: string;
 }
@@ -99,6 +99,7 @@ export interface ProviderAdapter {
       sub: Pick<ManagedSubscription, "status">,
       connection: { state: string },
     ) => readonly ManagePage[];
+    resumePage?: ManagePage;
     link: (
       ctx: OpContext,
       connection: ConnectionRow,
@@ -119,6 +120,7 @@ export interface ProviderAdapter {
     ) => Promise<{ url: string }>;
   };
   priceKey: "product" | "price" | null;
+  sharedAcrossBrands?: true;
   subscriptionRules: { cancelHoldMs: number; pastDueEndsAtClose: boolean };
 }
 

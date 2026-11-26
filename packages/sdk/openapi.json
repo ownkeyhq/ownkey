@@ -19490,6 +19490,22 @@
                                       ]
                                     },
                                     "description": "provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel"
+                                  },
+                                  "renew_page": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "portal",
+                                          "update_payment",
+                                          "cancel"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "the provider page that renews the license by resuming its paused subscription; the provider charges at once"
                                   }
                                 },
                                 "required": [
@@ -19500,7 +19516,8 @@
                                   "cancel_at_period_end",
                                   "current_period_end",
                                   "manageable",
-                                  "manage_pages"
+                                  "manage_pages",
+                                  "renew_page"
                                 ],
                                 "additionalProperties": false
                               },

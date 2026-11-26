@@ -229,8 +229,8 @@ and keys and versions use monospace.
 | Canceled, more than 30 days | | Renewable licenses explain when to renew. Download is primary. |
 | Renewable, ends within 30 days | Ends in N days | Renew is primary. |
 | Past due | Payment failed | Update payment method is primary when available. |
-| Paused | | Billing shows the pause. Download is primary. |
-| Expired | Expired | Show the end date. Renew is primary when available. Plans with lifetime download rights retain the latest download. |
+| Paused | | Billing shows the pause. Download is primary. When paying resumes the subscription, Billing offers Renew and says the card is charged at once. |
+| Expired | Expired | Show the end date. Renew is primary when available, and says the card is charged at once when it resumes a paused subscription. Plans with lifetime download rights retain the latest download. |
 | Disabled | Disabled | Explain the known cause and provide support guidance. |
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 

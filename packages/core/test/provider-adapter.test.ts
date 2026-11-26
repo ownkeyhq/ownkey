@@ -33,7 +33,7 @@ it("derives the dashboard flags from what each adapter can do", () => {
   });
   expect(capabilitiesOf({ provider: "paddle_classic" })).toEqual({
     new_payments: false,
-    renewals: false,
-    price_mapping: null,
+    renewals: true,
+    price_mapping: "price",
   });
 });
