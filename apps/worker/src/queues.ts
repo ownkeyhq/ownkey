@@ -360,9 +360,11 @@ export async function scheduled(
         ),
       ),
       recordDailyUsage(env.DB, controller.scheduledTime),
-      reconcileLemonSqueezy(
-        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-        controller.scheduledTime,
+      Promise.resolve().then(() =>
+        reconcileLemonSqueezy(
+          backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+          controller.scheduledTime,
+        ),
       ),
     ]);
     for (const result of results) {
