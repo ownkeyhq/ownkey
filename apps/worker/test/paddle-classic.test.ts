@@ -2954,6 +2954,60 @@ it.each(["none", "live", "archived", "combined"] as const)(
   },
 );
 
+it("replays only the original EDD sale after correcting its gross amount", async () => {
+  const { brand, connection, ids, plan, product, seller } = await fixture({ importPurchase: true });
+  const path = `/v1/connections/${connection}/paddle-classic/historical-payment-tax`;
+  const input = {
+    license: ids.license,
+    payment: ids.payment,
+    order_id: ids.order,
+    amount: 1500,
+    tax_amount: 200,
+    currency: "USD",
+    paid_at: firstPayment,
+  };
+  expect(await api(seller.admin, "POST", path, input)).toMatchObject({
+    status: 200,
+    body: { payment: ids.payment },
+  });
+  const replay = (amount: number) =>
+    writeEddHistoricalSale(
+      { db, d1: env.DB, auth: { sellerId: seller.sellerId, scope: "admin", apiKeyId: "fixture" } },
+      { connectionId: ids.source, brandId: brand.id, storeSlug: "wordpress" },
+      {
+        sourceId: "20",
+        customerId: ids.customer,
+        sourceLicenseIds: ["10"],
+        kind: "new",
+        amount,
+        currency: "USD",
+        paidAt: firstPayment,
+      },
+      [
+        {
+          sourceId: "10",
+          licenseId: ids.license,
+          keyNormalized: fixtureKey,
+          productId: product.id,
+          planId: plan.id,
+        },
+      ],
+      imported,
+    );
+  expect(await replay(1700)).toEqual({ outcome: "replayed" });
+  expect(await replay(1500)).toEqual({ outcome: "skipped", code: "historical_payment_collision" });
+  expect(await api(seller.admin, "POST", path, input)).toMatchObject({
+    status: 200,
+    body: { payment: ids.payment },
+  });
+  expect(
+    await db
+      .select({ amount: payments.amount, tax: payments.taxAmount })
+      .from(payments)
+      .where(eq(payments.id, ids.payment)),
+  ).toEqual([{ amount: 1500, tax: 200 }]);
+});
+
 it("settles a purchase refund that becomes full after correcting its gross amount", async () => {
   const world = await fixture();
   const { seller, connection, ids } = world;

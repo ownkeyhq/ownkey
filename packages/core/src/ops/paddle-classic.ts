@@ -167,6 +167,8 @@ export const paddleClassicOps = [
       const { payment, license, order_id: order, amount, tax_amount: tax, currency } = input;
       const paidAt = new Date(input.paid_at).toISOString();
       const note = JSON.stringify({ paidAt, tax });
+      const gross = amount + tax;
+      const grossNote = JSON.stringify({ paidAt, tax, gross });
       if (!(await hasPaymentMoneyColumns(ctx.d1))) {
         throw new Refusal("unavailable", "Payment tax storage is unavailable", 503);
       }
@@ -178,8 +180,8 @@ export const paddleClassicOps = [
         payment,
       );
       const exact = sql`SELECT 1 FROM external_refs WHERE connection_id = ${connection}
-        AND kind = ${taxOrderRef} AND external_id = ${order} AND target_id = ${payment} AND note = ${note}`;
-      const gross = amount + tax;
+        AND kind = ${taxOrderRef} AND external_id = ${order} AND target_id = ${payment}
+        AND note IN (${note}, ${grossNote})`;
       const archived = (await hasHistoricalPaddleAdjustments(ctx.d1))
         ? sql`coalesce((SELECT sum(h.amount) FROM historical_paddle_adjustments h
             WHERE h.payment_id = p.id), 0)`
@@ -209,7 +211,8 @@ export const paddleClassicOps = [
               AND r.kind IN (${orderRefs})
               AND ((r.external_id = ${order} AND r.target_id IS NOT p.id)
                 OR (r.target_id = p.id AND r.external_id <> ${order})
-                OR (r.kind = ${taxOrderRef} AND r.external_id = ${order} AND r.note IS NOT ${note}))
+                OR (r.kind = ${taxOrderRef} AND r.external_id = ${order}
+                  AND r.note IS NOT ${note} AND r.note IS NOT ${grossNote}))
           )`;
       const [blocked, , , matched] = await ctx.d1.batch<{ id: string }>([
         statement(
@@ -222,7 +225,8 @@ export const paddleClassicOps = [
           sql`
           INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id, note, created_at, updated_at)
           SELECT CASE WHEN p.amount <> ${amount} THEN ${grossCorrectionRef} ELSE ${newId("xrf")} END,
-            ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id, ${note}, ${now}, ${now}
+            ${sellerId}, ${connection}, ${taxOrderRef}, ${order}, p.id,
+            CASE WHEN p.amount <> ${amount} THEN ${grossNote} ELSE ${note} END, ${now}, ${now}
           FROM payments p WHERE p.id = (${candidate}) AND p.tax_amount IS NULL AND NOT ${refundsExceed}
           ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
         ),
