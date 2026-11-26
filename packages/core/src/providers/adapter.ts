@@ -1,0 +1,159 @@
+import type { SQL } from "drizzle-orm";
+import type { ConnectionRow, connections, payments, subscriptions } from "../db/schema";
+import type { Statement } from "../licenses/ledger";
+import type { OpContext } from "../ops/context";
+import { lemonSqueezyAdapter } from "./lemonsqueezy/adapter";
+import { paddleClassicAdapter } from "./paddle-classic/adapter";
+import { polarAdapter } from "./polar/adapter";
+
+export type CheckoutKind = "new" | "renewal";
+
+export interface CheckoutRequest {
+  kind: CheckoutKind;
+  offers: readonly { productId: string; amount: number; currency: string }[];
+  snapshot?: boolean;
+  discountId?: string | undefined;
+  metadata?: Readonly<Record<string, string>> | undefined;
+  customer?: { id: string; email: string; name: string | null } | undefined;
+  ownkeyCheckoutId: string;
+  successUrl: string | null;
+  returnUrl?: string | undefined;
+}
+
+export interface ProviderCheckout {
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+
+export type WebhookOutcome =
+  | { kind: "record"; eventId: string; type: string; body: string }
+  | { kind: "acknowledge" }
+  | { kind: "refuse"; status: 400 | 401; code: string; message: string };
+
+export interface WebhookRequest {
+  raw: string;
+  header: (name: string) => string | undefined;
+  secret: string | null;
+  connection: ConnectionRow;
+  d1: D1Database;
+  now: Date;
+}
+
+export interface EventMarks {
+  processed: (condition?: SQL) => Statement;
+  failed: (error: string) => Statement;
+  status: () => Promise<string | undefined>;
+}
+
+export type ManagedSubscription = Pick<
+  typeof subscriptions.$inferSelect,
+  "status" | "externalSubscriptionId" | "connectionId"
+>;
+
+export type ReceiptPayment = Pick<
+  typeof payments.$inferSelect,
+  "kind" | "externalPaymentId" | "externalSubscriptionId"
+>;
+
+export interface ProviderAdapter {
+  webhook?: {
+    path: string;
+    mediaType?: { type: string; refusal: string };
+    accept: (request: WebhookRequest) => Promise<WebhookOutcome>;
+    apply: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      body: string | null,
+      marks: EventMarks,
+    ) => Promise<void>;
+  };
+  checkout?: {
+    kinds: readonly CheckoutKind[];
+    price: (
+      amount: number,
+      currency: string,
+      connection: Pick<typeof connections.$inferSelect, "id" | "taxBehavior">,
+    ) => { amount: number; currency: string };
+    create: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      request: CheckoutRequest,
+    ) => Promise<ProviderCheckout>;
+  };
+  cancelAtPeriodEnd?: (
+    ctx: OpContext,
+    connection: ConnectionRow,
+    externalSubscriptionId: string,
+  ) => Promise<void>;
+  moveNextCharge?: (
+    ctx: OpContext,
+    connection: ConnectionRow,
+    move: { externalSubscriptionId: string; at: string; licenseId: string },
+  ) => Promise<void>;
+  manage?: {
+    available: (sub: Pick<ManagedSubscription, "status">, connection: { state: string }) => boolean;
+    link: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      request: {
+        sub: ManagedSubscription;
+        customerId: string;
+        returnUrl: () => Promise<string | null>;
+      },
+    ) => Promise<string>;
+  };
+  receipt?: {
+    available: (payment: ReceiptPayment) => boolean;
+    fetch: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      payment: ReceiptPayment,
+    ) => Promise<{ url: string }>;
+  };
+  priceKey: "product" | "price" | null;
+  subscriptionRules: { cancelHoldMs: number; pastDueEndsAtClose: boolean };
+}
+
+const importOnly: ProviderAdapter = {
+  priceKey: null,
+  subscriptionRules: { cancelHoldMs: 0, pastDueEndsAtClose: false },
+};
+
+let registry: ReadonlyMap<string, ProviderAdapter> | undefined;
+
+function table() {
+  registry ??= new Map([
+    ["polar", polarAdapter],
+    ["lemonsqueezy", lemonSqueezyAdapter],
+    ["paddle_classic", paddleClassicAdapter],
+    ["edd", importOnly],
+  ]);
+  return registry;
+}
+
+export function adapterFor(connection: { provider: string }): ProviderAdapter {
+  return table().get(connection.provider) ?? importOnly;
+}
+
+export function webhookAdapters() {
+  return [...table()].flatMap(([provider, { webhook }]) =>
+    webhook ? [{ provider, webhook }] : [],
+  );
+}
+
+export interface ProviderCapabilities {
+  new_payments: boolean;
+  renewals: boolean;
+  price_mapping: "product" | "price" | null;
+}
+
+export function capabilitiesOf(connection: { provider: string }): ProviderCapabilities {
+  const adapter = adapterFor(connection);
+  const kinds = adapter.checkout?.kinds ?? [];
+  return {
+    new_payments: kinds.includes("new"),
+    renewals: kinds.includes("renewal"),
+    price_mapping: adapter.priceKey,
+  };
+}

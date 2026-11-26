@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -6,17 +6,16 @@ import {
   licenses,
   payments,
   subscriptions,
-} from "../../db/schema";
-import { enqueueEmails, queuedEmailsOfLicense } from "../../emails/service";
-import { log } from "../../log";
-import { lemonSqueezyFor, polarFor } from "../../ops/connections";
-import type { OpContext } from "../../ops/context";
-import { cancelAtPeriodEnd, setNextCharge } from "./adapter";
-import { type OrderFollowUp, subscriptionRecords } from "./events";
+} from "../db/schema";
+import { enqueueEmails, queuedEmailsOfLicense } from "../emails/service";
+import { log } from "../log";
+import type { OpContext } from "../ops/context";
+import { adapterFor } from "../providers/adapter";
+import type { OrderFollowUp } from "../providers/polar/events";
 
 const sameMomentMs = 60 * 1000;
 
-export async function afterPolarOrder(
+export async function afterOrder(
   ctx: OpContext,
   connection: ConnectionRow,
   followUp: OrderFollowUp,
@@ -50,7 +49,9 @@ export async function afterPolarOrder(
     if (sub && sub.status !== "ended") {
       keep = sub.id;
       const due = row.paidUntil;
+      const move = adapterFor(connection).moveNextCharge;
       if (
+        move &&
         sub.status === "active" &&
         !sub.cancelAtPeriodEnd &&
         due !== null &&
@@ -58,20 +59,11 @@ export async function afterPolarOrder(
         (sub.currentPeriodEnd === null ||
           Math.abs(Date.parse(sub.currentPeriodEnd) - Date.parse(due)) > sameMomentMs)
       ) {
-        const polar = await polarFor(ctx, connection);
-        const moved = await setNextCharge(polar, followUp.subscriptionId, due);
-        await ctx.d1.batch(
-          subscriptionRecords(
-            {
-              d1: ctx.d1,
-              sellerId: connection.sellerId,
-              connectionId: connection.id,
-              now: now.toISOString(),
-            },
-            moved,
-            sql`(SELECT id FROM licenses WHERE id = ${row.licenseId})`,
-          ),
-        );
+        await move(ctx, connection, {
+          externalSubscriptionId: followUp.subscriptionId,
+          at: due,
+          licenseId: row.licenseId,
+        });
         log("info", "moved the next charge to paid_until", {
           connectionId: connection.id,
           subscriptionId: followUp.subscriptionId,
@@ -126,14 +118,9 @@ export async function cancelOtherSubscriptions(
       ),
     );
   for (const { sub, connection } of others) {
-    if (connection.state === "closed") continue;
-    if (connection.provider === "polar") {
-      await cancelAtPeriodEnd(await polarFor(ctx, connection), sub.externalSubscriptionId);
-    } else if (connection.provider === "lemonsqueezy") {
-      await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(sub.externalSubscriptionId);
-    } else {
-      continue;
-    }
+    const cancel = adapterFor(connection).cancelAtPeriodEnd;
+    if (connection.state === "closed" || !cancel) continue;
+    await cancel(ctx, connection, sub.externalSubscriptionId);
     await ctx.db
       .update(subscriptions)
       .set({ cancelAtPeriodEnd: true, status: "canceled", updatedAt: ctx.now().toISOString() })

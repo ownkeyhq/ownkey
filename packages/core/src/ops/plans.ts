@@ -4,6 +4,7 @@ import { z } from "zod";
 import { planGrants, plans, products, providerPrices } from "../db/schema";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
+import { adapterFor } from "../providers/adapter";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import {
@@ -256,8 +257,8 @@ async function changeMapping(
 
   const otherPrice = alias(providerPrices, "other_price");
   const moving = planId !== row.planId;
-  const polarConflict =
-    connection.provider === "polar" &&
+  const productConflict =
+    adapterFor(connection).priceKey === "product" &&
     row.kind === "new" &&
     (moving || (productId !== null && productId !== row.externalProductId))
       ? ctx.db
@@ -287,7 +288,7 @@ async function changeMapping(
           Math.max(ctx.now().getTime(), Date.parse(row.updatedAt) + 1),
         ).toISOString(),
       })
-      .where(and(sameMapping(row), polarConflict ? notExists(polarConflict) : undefined))
+      .where(and(sameMapping(row), productConflict ? notExists(productConflict) : undefined))
       .returning({ id: providerPrices.id });
     if (updated) return { updated: true };
   } catch (error) {
@@ -314,7 +315,7 @@ async function changeMapping(
   }
   const current = await findMapping(ctx, input.mapping);
   if (current && alreadyApplied(current)) return { updated: false };
-  if (current && polarConflict && (await priceRevision(current)) === input.revision) {
+  if (current && productConflict && (await priceRevision(current)) === input.revision) {
     if (moving) {
       throw new Refusal(
         "ambiguous_plan_mapping",

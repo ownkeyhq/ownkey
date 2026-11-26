@@ -13,12 +13,14 @@ const polar = {
   brand_id: "brd_a",
   provider: "polar",
   state: "active",
+  capabilities: { new_payments: true, renewals: true, price_mapping: "product" },
 } as Connection;
 const lemon = {
   id: "con_lemon",
   brand_id: "brd_a",
   provider: "lemonsqueezy",
   state: "active",
+  capabilities: { new_payments: false, renewals: false, price_mapping: "price" },
 } as Connection;
 
 function price(connection: string, extra: Partial<Plan["provider_prices"][number]> = {}) {

@@ -3231,6 +3231,11 @@ export interface operations {
                             closes_at: string | null;
                             external_store_id: string | null;
                             has_webhook_secret: boolean;
+                            capabilities: {
+                                new_payments: boolean;
+                                renewals: boolean;
+                                price_mapping: ("product" | "price") | null;
+                            };
                             created_at: string;
                             updated_at: string;
                         }[];
@@ -3294,6 +3299,11 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        capabilities: {
+                            new_payments: boolean;
+                            renewals: boolean;
+                            price_mapping: ("product" | "price") | null;
+                        };
                         created_at: string;
                         updated_at: string;
                     };
@@ -3351,6 +3361,11 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        capabilities: {
+                            new_payments: boolean;
+                            renewals: boolean;
+                            price_mapping: ("product" | "price") | null;
+                        };
                         created_at: string;
                         updated_at: string;
                     };
@@ -3456,6 +3471,11 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        capabilities: {
+                            new_payments: boolean;
+                            renewals: boolean;
+                            price_mapping: ("product" | "price") | null;
+                        };
                         created_at: string;
                         updated_at: string;
                     };
