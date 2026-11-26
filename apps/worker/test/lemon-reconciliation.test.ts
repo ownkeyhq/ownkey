@@ -308,3 +308,49 @@ it("skips closed Lemon Squeezy connections even when their closing date is in th
   });
   expect(remote).not.toHaveBeenCalled();
 });
+
+it("keeps incomplete coverage out of the streak across all two-day retry outcomes", async () => {
+  const { world, path, key } = await fixture();
+  let calls = 0;
+  let blocked = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    calls++;
+    if (blocked) return new Response(null, { status: 429, headers: { "Retry-After": "0" } });
+    return Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    });
+  });
+  for (const firstDayLimited of [false, true]) {
+    for (const secondDayLimited of [false, true]) {
+      await env.DB.prepare("DELETE FROM lemon_reconciliation_runs WHERE connection_id = ?")
+        .bind(world.connection)
+        .run();
+
+      blocked = firstDayLimited;
+      await tick(previous);
+      const first = await api(world.seller.read, "GET", path);
+      expect(first.body).toMatchObject({
+        completed_on: firstDayLimited ? null : previous,
+        in_progress: firstDayLimited,
+        clean_days: firstDayLimited ? 0 : 1,
+      });
+      const callsBeforeRepeat = calls;
+      blocked = !blocked;
+      await tick(previous);
+      expect(calls).toBe(callsBeforeRepeat);
+
+      blocked = secondDayLimited;
+      await tick(today);
+      const second = await api(world.seller.read, "GET", path);
+      expect(second.body).toMatchObject({
+        completed_on: secondDayLimited ? first.body.completed_on : today,
+        in_progress: secondDayLimited,
+        clean_days: firstDayLimited || secondDayLimited ? 0 : 2,
+      });
+      const callsBeforeSecondRepeat = calls;
+      blocked = !blocked;
+      await tick(today);
+      expect(calls).toBe(callsBeforeSecondRepeat);
+    }
+  }
+});
