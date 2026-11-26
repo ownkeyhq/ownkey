@@ -198,10 +198,11 @@ export function CatalogLogoField({ kind, owner }: { kind: CatalogKind; owner: Ca
             <BrandLogoTile
               brand={displayed}
               size={48}
+              plate
               className={
                 theme === "Light"
-                  ? "[--logo-border:#e6e6e9] [--logo-fg:#0b0b0c] [--logo-plate:#fff]"
-                  : "[--logo-border:#26262b] [--logo-fg:#f4f4f5] [--logo-plate:#0a0a0b]"
+                  ? "[--logo-fg:#0b0b0c] [--logo-plate:#fff] [--logo-ring:rgb(0_0_0/8%)]"
+                  : "[--logo-fg:#f4f4f5] [--logo-plate:#0a0a0b] [--logo-ring:rgb(255_255_255/12%)]"
               }
               onError={() => {
                 if (!preview) setBroken(currentUrl);

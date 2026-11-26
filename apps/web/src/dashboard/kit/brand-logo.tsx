@@ -7,43 +7,50 @@ const graphemes = new Intl.Segmenter();
 export function BrandLogoTile({
   brand,
   size = 20,
+  plate = false,
   onError,
   className,
 }: {
   brand: BrandIdentity;
   size?: 20 | 48;
+  plate?: boolean;
   onError?: () => void;
   className?: string;
 }) {
-  return <Tile key={brand.logo_url} {...{ brand, size, onError, className }} />;
+  return <Tile key={brand.logo_url} {...{ brand, size, plate, onError, className }} />;
 }
 
 function Tile({
   brand,
   size,
+  plate,
   onError,
   className,
 }: {
   brand: BrandIdentity;
   size: 20 | 48;
+  plate: boolean;
   onError?: (() => void) | undefined;
   className?: string | undefined;
 }) {
   const [broken, setBroken] = useState(false);
   const initial = graphemes.segment(brand.name.trim())[Symbol.iterator]().next().value?.segment;
+  const image = broken ? null : brand.logo_url;
 
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "relative inline-grid shrink-0 place-items-center overflow-hidden bg-(--logo-plate,var(--plate)) font-medium text-(--logo-fg,var(--fg)) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--logo-border,var(--border))",
+        "relative inline-grid shrink-0 place-items-center overflow-hidden font-medium text-(--logo-fg,var(--fg))",
+        (!image || plate) &&
+          "bg-(--logo-plate,var(--plate)) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_0.5px_var(--logo-ring,var(--ring))]",
         size === 48 ? "size-12 rounded-[12px] text-lg" : "size-5 rounded-[6px] text-[10px]",
         className,
       )}
     >
-      {brand.logo_url && !broken ? (
+      {image ? (
         <img
-          src={brand.logo_url}
+          src={image}
           alt=""
           referrerPolicy="no-referrer"
           className="size-full object-contain"

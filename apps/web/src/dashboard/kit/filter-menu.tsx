@@ -45,6 +45,7 @@ export function FilterMenu({
     height: 0,
   });
   const selected = options.find((option) => option.value === value);
+  const iconSlots = options.some((option) => option.icon);
 
   useLayoutEffect(() => {
     const anchor = trigger.current;
@@ -117,7 +118,7 @@ export function FilterMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>
         <DropdownMenu.Content
-          className="ok-filter-menu z-50 overflow-y-auto rounded-(--radius-row) border border-border bg-frame p-1 shadow-(--shadow-lg)"
+          className="ok-filter-menu z-50 overflow-y-auto rounded-frame bg-frame p-1 shadow-raised-md"
           style={{ maxHeight: placement.height, outline: "var(--raised-outline, none)" }}
           side={placement.side}
           align="start"
@@ -183,7 +184,9 @@ export function FilterMenu({
                 }}
                 className="flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
               >
-                {option.icon}
+                {iconSlots ? (
+                  <span className="grid w-5 shrink-0 place-items-center">{option.icon}</span>
+                ) : null}
                 <Tooltip content={option.label} overflowOnly>
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 </Tooltip>

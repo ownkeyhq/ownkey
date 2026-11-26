@@ -14,6 +14,11 @@ without Tailwind (`apps/worker/test/web-assets.test.ts`).
   of it: no brand marks, illustrations or color of theirs.
 - Content leads. A screen shows the fewest elements that finish its task; no decoration,
   no icon tiles, no gradients. Shadows distinguish raised surfaces.
+- Logos, avatars and other images carry no border. Where an edge is needed, such as a tile
+  with no image or a logo preview on a light or dark plate, it is an inset 0.5px `--ring`
+  outline drawn over the content, never a 1px `--border`.
+- An avatar, logo or icon beside text centers on the text's first line, whatever the size of
+  that line: a list row, a drawer header or a page title.
 - The account page belongs to the brand: its logo and `brands.colors.primary` replace the
   Ownkey accent. Nothing else of the brand is themed, so every brand stays readable.
 - The dashboard and account share the tokens, Geist type, two-tone headings and pill buttons
@@ -239,5 +244,6 @@ A visible status has a 6px dot and a text label. The status, one sentence about 
 primary action share one bordered state bar under the license title. Below 640px the action
 spans the bar. Billing keeps the facts and any other action, never a second copy of the bar's
 action. Routine manual-renewal guidance belongs in Billing when no bar shows. The account
-avatar sits at the right of the brand row. License expiry copy explains renewal without promising
+avatar sits at the right of the brand row. The embed has no brand row, so there the avatar sits
+at the right of the page title. License expiry copy explains renewal without promising
 what the product does after expiry.

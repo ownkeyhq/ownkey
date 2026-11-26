@@ -267,17 +267,17 @@ function PaymentsTable({
         {
           key: "amount",
           label: "Amount",
-          className: "w-[1%] align-middle tabular-nums max-[760px]:pr-2",
+          className: "w-[1%] tabular-nums max-[760px]:pr-2",
         },
         {
           key: "provider",
           label: <span className="max-[760px]:sr-only">Provider</span>,
-          className: "w-[1%] align-middle text-muted max-[760px]:pr-2",
+          className: "w-[1%] text-muted max-[760px]:pr-2",
         },
         {
           key: "date",
           label: "Date",
-          className: "w-[1%] align-middle text-[13px] text-muted tabular-nums max-[760px]:pr-0",
+          className: "w-[1%] text-[13px] text-muted tabular-nums max-[760px]:pr-0",
         },
       ]}
       rows={payments.map((payment) => ({
@@ -287,7 +287,9 @@ function PaymentsTable({
           <span key="customer" className="flex items-start gap-2.5 max-[760px]:gap-1.5">
             {payment.customer_name || payment.customer_email ? (
               <Avatar name={payment.customer_name} email={payment.customer_email} size={22} />
-            ) : null}
+            ) : (
+              <span className="size-[22px] shrink-0" />
+            )}
             <span className="min-w-0 flex-1 [contain:inline-size]">
               <Truncate>
                 {payment.customer_name || payment.customer_email || "No customer"}

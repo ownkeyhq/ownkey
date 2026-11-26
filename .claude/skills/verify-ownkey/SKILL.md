@@ -12,7 +12,7 @@ Run commands from the checkout root with `node .claude/skills/verify-ownkey/veri
 | `doctor` | Checks the install, Worker, browser prerequisites, and saved full-owner session. Run `seed` to establish the session on a fresh checkout. |
 | `seed` | Inserts or refreshes the synthetic fixtures and checks the current dashboard's read operations through the Worker. |
 | `signin --seller full\|empty --role owner\|support` | Prints a one-time local dashboard sign-in link, usable for 15 minutes. The empty seller has an owner. |
-| `shot --path '/path?query' --out /tmp/page.png` | Saves a full-page screenshot. Repeat `--click <selector>` to interact with the page first. Also accepts `--seller full\|empty`. |
+| `shot --path '/path?query' --out /tmp/page.png` | Saves a full-page screenshot. Repeat `--click <selector>` to interact with the page first, add `--hover <selector>` to capture a hover state, and `--eval '<js expression>'` to print its JSON result, such as element boxes. Also accepts `--seller full\|empty`. |
 | `list [--affected <base>]` | Lists features, optionally scoped to changes since the base. Unmapped changed files appear on standard error. |
 | `check <id>...\|--all [--out <dir>] [--block <url glob>]` | Walks each feature, checks the URL and visible proof, and saves screenshots. Blocks matching requests when asked. |
 | `map` | Checks route coverage and verifies that each feature's code globs match files. |
