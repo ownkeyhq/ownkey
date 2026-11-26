@@ -31,26 +31,27 @@ export async function mirrorLemonActivation(
   const key = sql`license_id = ${license.id} AND instance_id = ${instanceId}`;
   const target = sql`license_id = ${license.id} AND product_id = ${license.productId}
     AND site_url_normalized = ${site.normalized} AND kind <> 'machine'`;
-  const vacant = sql`NOT EXISTS (SELECT 1 FROM activations WHERE ${target} AND deactivated_at IS NULL)`;
-  const unused = sql`NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key})
-    AND NOT EXISTS (SELECT 1 FROM activations WHERE ${key})`;
-  const kind = siteKind(site.url);
+  const activeSite = sql`SELECT id FROM activations WHERE ${target} AND deactivated_at IS NULL`;
+  const mappedSite = sql`SELECT activation_id FROM lemon_instance_ids WHERE ${key}`;
+  const writable = sql`NOT EXISTS (SELECT 1 FROM lemon_instance_ids WHERE ${key}
+      AND (release_id IS NOT NULL OR activation_id NOT IN (SELECT id FROM activations WHERE ${target})))
+    AND NOT EXISTS (SELECT 1 FROM activations WHERE ${key} AND NOT (${target}))`;
   const inactive = sql`SELECT id FROM activations
-    WHERE ${target} AND deactivated_at IS NOT NULL
-      AND EXISTS (SELECT 1 FROM lemon_instance_ids
-        WHERE activation_id = activations.id AND instance_id = activations.instance_id)
-    ORDER BY deactivated_at DESC, id LIMIT 1`;
-  const [, , , , result] = await d1.batch<{ active: number }>([
-    statement(
-      d1,
-      sql`UPDATE lemon_instance_ids SET release_id = 'site', updated_at = ${at}
-        WHERE activation_id = (${inactive}) AND release_id IS NULL AND ${unused} AND ${vacant}`,
-    ),
+    WHERE ${target} AND deactivated_at IS NOT NULL AND (
+      id = (${mappedSite}) OR instance_id = ${instanceId}
+      OR EXISTS (SELECT 1 FROM lemon_instance_ids
+        WHERE license_id = activations.license_id AND instance_id = activations.instance_id
+          AND activation_id = activations.id)
+    )
+    ORDER BY id = (${mappedSite}) DESC, instance_id = ${instanceId} DESC, deactivated_at DESC, id
+    LIMIT 1`;
+  const kind = siteKind(site.url);
+  const [, , , result] = await d1.batch<{ active: number }>([
     statement(
       d1,
       sql`UPDATE activations SET deactivated_at = NULL, site_url = ${site.url}, kind = ${kind},
         last_seen_at = ${at}, updated_at = ${at}
-        WHERE id = (${inactive}) AND ${unused} AND ${vacant}`,
+        WHERE id = (${inactive}) AND ${writable} AND NOT EXISTS (${activeSite})`,
     ),
     statement(
       d1,
@@ -58,17 +59,16 @@ export async function mirrorLemonActivation(
         site_url_normalized, kind, first_seen_at, last_seen_at, created_at, updated_at)
         SELECT ${newId("act")}, ${license.sellerId}, ${license.id}, ${license.productId}, ${instanceId},
           ${site.url}, ${site.normalized}, ${kind}, ${at}, ${at}, ${at}, ${at}
-        WHERE ${unused} AND ${vacant}`,
+        WHERE ${writable} AND NOT EXISTS (${activeSite})`,
     ),
-    recordLemonInstanceIds(
+    statement(
       d1,
-      sql`SELECT ${newId("lai")}, seller_id, license_id, ${instanceId}, id,
-          CASE WHEN deactivated_at IS NOT NULL THEN 'site' END
-        FROM activations
-        WHERE ${target} AND (deactivated_at IS NULL OR instance_id = ${instanceId})
-          AND NOT EXISTS (SELECT 1 FROM activations WHERE ${key} AND NOT (${target}))
-        ORDER BY deactivated_at IS NOT NULL
-        LIMIT 1`,
+      sql`INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
+        SELECT ${newId("lai")}, ${license.sellerId}, ${license.id}, ${instanceId}, id
+        FROM (${activeSite}) WHERE ${writable}
+        ON CONFLICT (license_id, instance_id) DO UPDATE
+        SET activation_id = excluded.activation_id, updated_at = ${at}
+        WHERE activation_id <> excluded.activation_id`,
     ),
     statement(
       d1,

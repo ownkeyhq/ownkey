@@ -197,7 +197,7 @@ it("mirrors concurrent Lemon IDs on one site and reconciles the live aliases", a
     instance_id: "mirror-first",
     site_url: site,
   };
-  const second = { ...first, instance_id: "mirror-second", site_url: "http://example.com/blog" };
+  const second = { ...first, instance_id: "mirror-second", site_url: "example.com/blog" };
   const success = { status: 200, body: { active: true } };
   expect(await Promise.all([mirror(first), mirror(second), mirror(first)])).toEqual([
     success,
@@ -261,6 +261,91 @@ it("mirrors concurrent Lemon IDs on one site and reconciles the live aliases", a
   expect(await activations(license.id)).toEqual([
     expect.objectContaining({ instance_id: activation?.instance_id, deactivated_at: null }),
   ]);
+});
+
+it("restores an unrecorded legacy ID on the inactive row after Lemon confirms it is active", async () => {
+  const { world, license } = await fixture();
+  const mirror = await mirrorClient(world);
+  const site_url = "https://example.com/legacy/";
+  const root = `/v1/products/${world.product.id}/licenses`;
+  expect((await api(null, "POST", `${root}/activate`, { key: license.key, site_url })).status).toBe(
+    200,
+  );
+  const instance_id = "legacy-mirror-id";
+  await env.DB.prepare("UPDATE activations SET instance_id = ? WHERE license_id = ?")
+    .bind(instance_id, license.id)
+    .run();
+  expect(
+    (await api(null, "POST", `${root}/deactivate`, { key: license.key, site_url })).body,
+  ).toEqual({ deactivated: true });
+  const activation = { action: "activate", key: license.key, instance_id, site_url };
+  expect(await mirror(activation)).toEqual({ status: 200, body: { active: true } });
+  expect(await activations(license.id)).toEqual([
+    expect.objectContaining({ instance_id, deactivated_at: null }),
+  ]);
+  expect(await mirror({ action: "deactivate", key: license.key, instance_id })).toEqual({
+    status: 200,
+    body: { active: false },
+  });
+  expect(await mirror(activation)).toEqual({ status: 200, body: { active: false } });
+});
+
+it("restores unreleased Lemon IDs when a locally deactivated site comes back", async () => {
+  const { world, license } = await fixture();
+  const mirror = await mirrorClient(world);
+  const site_url = "https://example.com/mirrored/";
+  const root = `/v1/products/${world.product.id}/licenses`;
+  const activate = (instance_id: string) =>
+    mirror({ action: "activate", key: license.key, instance_id, site_url });
+  const deactivateLocal = async () => {
+    expect(
+      (await api(null, "POST", `${root}/deactivate`, { key: license.key, site_url })).body,
+    ).toEqual({ deactivated: true });
+  };
+  const active = { status: 200, body: { active: true } };
+  expect(await activate("mirror-original")).toEqual(active);
+  expect(await activate("mirror-alias")).toEqual(active);
+  await deactivateLocal();
+  expect(await activate("mirror-alias")).toEqual(active);
+  await deactivateLocal();
+  expect(await activate("mirror-another")).toEqual(active);
+  for (const instance_id of ["mirror-original", "mirror-alias", "mirror-another"]) {
+    const local = await api(null, "POST", `${root}/validate`, { key: license.key, instance_id });
+    expect(local.body.activation).toMatchObject({ instance_id });
+  }
+  expect(await activations(license.id)).toHaveLength(1);
+});
+
+it("counts live Lemon IDs without counting the preserved Ownkey ID of a mirrored site", async () => {
+  const { world, license, path, key } = await fixture();
+  const mirror = await mirrorClient(world);
+  const site_url = "https://example.com/blog";
+  const root = `/v1/products/${world.product.id}/licenses`;
+  const internal = await api(null, "POST", `${root}/activate`, { key: license.key, site_url });
+  expect(internal.status).toBe(200);
+  const instance_id = "mirror-external";
+  expect(
+    (await mirror({ action: "activate", key: license.key, instance_id, site_url })).body,
+  ).toEqual({ active: true });
+  expect((await mirror({ action: "deactivate", key: license.key, instance_id })).body).toEqual({
+    active: false,
+  });
+  const native = await api(null, "POST", `${root}/validate`, {
+    key: license.key,
+    instance_id: internal.body.instance_id,
+  });
+  expect(native.body.activation).toMatchObject({
+    instance_id: internal.body.instance_id,
+  });
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({ data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [] }),
+  );
+  await tick(previous);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: previous,
+    mismatches: [],
+  });
 });
 
 it("admits only the registered proxy and scopes the mirror to its seller and Lemon license", async () => {
@@ -422,6 +507,16 @@ it("backfills IDs for a matching site and keeps reporting an unmatched site and 
     { instance_id: "lemon-first-id", activation_id: primary?.id },
     { instance_id: "lemon-second-id", activation_id: primary?.id },
   ]);
+
+  const mirror = await mirrorClient(world);
+  expect(
+    await mirror({ action: "deactivate", key: license.key, instance_id: "lemon-first-id" }),
+  ).toEqual({ status: 200, body: { active: false } });
+  const surviving = await api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
+    key: license.key,
+    instance_id: "lemon-second-id",
+  });
+  expect(surviving.body.activation).toMatchObject({ instance_id: "lemon-second-id" });
 });
 
 it("compares the stored subscription period end when Lemon renews_at differs", async () => {

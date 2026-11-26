@@ -184,8 +184,10 @@ async function comparePage(
         instances: sql<number>`(
         SELECT ${
           hasLemonIds
-            ? sql`count(*) + (SELECT count(*) - count(DISTINCT i.activation_id)
-              FROM lemon_instance_ids i JOIN activations site ON site.id = i.activation_id
+            ? sql`count(*) FILTER (WHERE NOT EXISTS (
+                SELECT 1 FROM lemon_instance_ids i WHERE i.license_id = a.license_id AND i.activation_id = a.id
+              )) + (SELECT count(*) FROM lemon_instance_ids i
+              JOIN activations site ON site.id = i.activation_id
               WHERE i.license_id = ${licenses.id} AND i.release_id IS NULL
                 AND site.product_id = ${licenses.productId} AND site.deactivated_at IS NULL)`
             : sql`count(*)`
