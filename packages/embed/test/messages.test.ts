@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountTarget,
   allowedParent,
+  arrivedWithLink,
   frameSrc,
   prepareCheckoutReturn,
   readFrameMessage,
@@ -258,5 +260,56 @@ describe("verified purchase conversion messages", () => {
     ]) {
       expect(readFrameMessage(message, ownkey, frameWindow)).toBeNull();
     }
+  });
+});
+
+describe("checkout return without a reference", () => {
+  const purchasePage = `${site}/purchase/`;
+
+  it("accepts an account redirect only from the account frame", () => {
+    const data = { type: "ownkey:open-account", url: `${site}/account/` };
+    expect(
+      readFrameMessage({ origin: ownkey, source: frameWindow, data }, ownkey, frameWindow),
+    ).toEqual({ type: "open-account", url: `${site}/account/` });
+    expect(
+      readFrameMessage({ origin: site, source: frameWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+    expect(
+      readFrameMessage({ origin: ownkey, source: otherWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+    expect(
+      readFrameMessage(
+        { origin: ownkey, source: frameWindow, data: { type: "ownkey:open-account", url: 1 } },
+        ownkey,
+        frameWindow,
+      ),
+    ).toBeNull();
+  });
+
+  it("treats only a visit with no link or checkout parameter as bare", () => {
+    const reference = "chk_0123456789abcdefghjk";
+    expect(arrivedWithLink(purchasePage, undefined)).toBe(false);
+    expect(arrivedWithLink(`${purchasePage}?utm_source=mail`, null)).toBe(false);
+    expect(arrivedWithLink(`${purchasePage}#ownkey_purchase=scope`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?utm_source=mail#ownkey_purchase=scope`, null)).toBe(
+      true,
+    );
+    expect(arrivedWithLink(`${purchasePage}#ownkey_code=code`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=${reference}`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=broken`, undefined)).toBe(true);
+    expect(arrivedWithLink(`${purchasePage}?checkout=a&checkout=b`, undefined)).toBe(true);
+    expect(arrivedWithLink(purchasePage, reference)).toBe(true);
+    expect(arrivedWithLink(purchasePage, "broken")).toBe(false);
+  });
+
+  it("navigates only to another page on the storefront's own HTTPS origin", () => {
+    expect(accountTarget(`${site}/account/`, purchasePage)).toBe(`${site}/account/`);
+    expect(accountTarget("https://evil.example/account/", purchasePage)).toBeNull();
+    expect(
+      accountTarget("http://lazyblocks.com/account/", "http://lazyblocks.com/purchase/"),
+    ).toBeNull();
+    expect(accountTarget("javascript:alert(1)", purchasePage)).toBeNull();
+    expect(accountTarget(`${site}/purchase/?from=frame`, purchasePage)).toBeNull();
+    expect(accountTarget("not a url", purchasePage)).toBeNull();
   });
 });

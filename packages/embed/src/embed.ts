@@ -1,5 +1,7 @@
 import { type BrowserRequest, browserSessionPath } from "./browser-session.ts";
 import {
+  accountTarget,
+  arrivedWithLink,
   frameSrc,
   prepareCheckoutReturn,
   readFrameMessage,
@@ -29,6 +31,10 @@ function takeCurrentFragment() {
   return taken;
 }
 
+let arrivedWithLinkOrReference = arrivedWithLink(
+  location.href,
+  history.state?.ownkeyCheckoutReference,
+);
 const taken = takeCurrentFragment();
 const checkoutReturn =
   script instanceof HTMLScriptElement && script.dataset.purchaseEvents === "1"
@@ -114,6 +120,7 @@ class OwnkeyAccount extends HTMLElement {
   #onHashChange = () => {
     const taken = takeCurrentFragment();
     if (taken === null) return;
+    arrivedWithLinkOrReference = true;
     if (taken.purchase !== null) {
       this.#purchase = taken.purchase;
       this.#post({ type: "ownkey:purchase", scope: taken.purchase });
@@ -136,6 +143,9 @@ class OwnkeyAccount extends HTMLElement {
           }),
         );
       }
+    } else if (message.type === "open-account") {
+      const target = accountTarget(message.url, location.href);
+      if (target !== null && !arrivedWithLinkOrReference) location.replace(target);
     } else if (message.type === "browser-request") {
       const [reply] = event.ports;
       if (browserSession && reply !== undefined) void this.#reply(message.request, reply);
