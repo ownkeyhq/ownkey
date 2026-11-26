@@ -14,6 +14,7 @@ type Props = {
   trigger: ReactNode;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerClassName?: string;
+  disabled?: boolean;
 } & (
   | { role: "menu"; items: Item[]; metadata?: ReactNode }
   | { role: "dialog"; children: ReactNode | ((close: () => void) => ReactNode) }
@@ -86,15 +87,22 @@ export function Menu(props: Props) {
         type="button"
         ref={button}
         className={props.triggerClassName ?? "icon-button menu-trigger"}
+        aria-disabled={props.disabled || undefined}
         aria-label={label}
         aria-haspopup={role}
         aria-expanded={open !== null}
         aria-controls={open === null ? undefined : id}
-        onClick={(event) =>
-          setOpen(open === null ? (role === "menu" && event.detail > 0 ? "panel" : "first") : null)
-        }
+        onClick={(event) => {
+          if (props.disabled) return;
+          setOpen(open === null ? (role === "menu" && event.detail > 0 ? "panel" : "first") : null);
+        }}
         onKeyDown={(event) => {
-          if (role !== "menu" || open !== null || !["ArrowDown", "ArrowUp"].includes(event.key))
+          if (
+            props.disabled ||
+            role !== "menu" ||
+            open !== null ||
+            !["ArrowDown", "ArrowUp"].includes(event.key)
+          )
             return;
           event.preventDefault();
           setOpen(event.key === "ArrowUp" ? "last" : "first");

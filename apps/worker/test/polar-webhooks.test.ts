@@ -3033,12 +3033,22 @@ describe("Paddle Classic cancellation", () => {
       providers.calls.filter(
         (call) => call.path === "vendors.paddle.com/api/2.0/subscription/users_cancel",
       );
-    return { classicSub, paid, classic, cancelCalls };
+    return { licenseId, classicSub, paid, classic, cancelCalls };
   }
 
-  it("rule-10: a Polar renewal cancels a paused Paddle Classic subscription once", async () => {
-    const { classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
+  it("rule-10: a Polar renewal cancels a paused Paddle Classic subscription once and leaves a paused Lemon Squeezy one", async () => {
+    const { licenseId, classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
+    const lsSub = await lsSubscription(licenseId, "paused", false);
     await deliverPolar(world.connection, paid);
+    expect(providers.calls.filter((call) => call.path.startsWith("api.lemonsqueezy.com"))).toEqual(
+      [],
+    );
+    expect(
+      await rows(
+        "SELECT status, cancel_at_period_end FROM subscriptions WHERE external_subscription_id = ?",
+        lsSub,
+      ),
+    ).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
     expect(cancelCalls()).toEqual([
       {
         method: "POST",
@@ -3071,6 +3081,21 @@ describe("Paddle Classic cancellation", () => {
     const first = await deliverPolar(world.connection, paid);
     expect(first?.retryMessages).toHaveLength(1);
     expect(await classic()).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
+    const [stored] = await rows(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+      world.connection,
+      paid.id,
+    );
+
+    providers.classic["/api/2.0/subscription/users_cancel"] = () =>
+      Response.json({ success: false, error: { code: 100, message: "Temporary failure" } });
+    providers.classic["/api/2.0/subscription/users"] = () =>
+      Response.json({
+        success: true,
+        response: [{ subscription_id: Number(classicSub), state: "paused" }],
+      });
+    expect((await consumeEvents([stored.id])).retryMessages).toHaveLength(1);
+    expect(await classic()).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
 
     providers.classic["/api/2.0/subscription/users_cancel"] = () =>
       Response.json({
@@ -3085,14 +3110,9 @@ describe("Paddle Classic cancellation", () => {
             ? [{ subscription_id: Number(classicSub), state: "deleted" }]
             : [],
       });
-    const [stored] = await rows(
-      "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
-      world.connection,
-      paid.id,
-    );
-    const second = await consumeEvents([stored.id]);
-    expect(second.retryMessages).toHaveLength(0);
-    expect(cancelCalls()).toHaveLength(2);
+    const third = await consumeEvents([stored.id]);
+    expect(third.retryMessages).toHaveLength(0);
+    expect(cancelCalls()).toHaveLength(3);
     expect(await classic()).toEqual([{ status: "canceled", cancel_at_period_end: 1 }]);
   });
 });

@@ -107,7 +107,12 @@ const paddlePage = z
 const subscriptionUsers = z.object({
   success: z.literal(true),
   response: z.array(
-    z.object({ subscription_id: paymentId, update_url: paddlePage, cancel_url: paddlePage }),
+    z.object({
+      subscription_id: paymentId,
+      state: z.string().optional(),
+      update_url: paddlePage,
+      cancel_url: paddlePage,
+    }),
   ),
 });
 
@@ -204,7 +209,8 @@ export const paddleClassicAdapter: ProviderAdapter = {
         subscription_id: externalSubscriptionId,
       });
       if (z.object({ success: z.literal(true) }).safeParse(cancel).success) return;
-      if (await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted")) return;
+      const listed = await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted");
+      if (listed?.state === "deleted") return;
       throw new Error("Paddle Classic did not cancel the subscription");
     },
   },

@@ -192,7 +192,7 @@ A disabled license, a lifetime license, and the subscription rules in this secti
 1. The customer presses Renew on a renewable key.
 2. Ownkey reuses the license's `open` checkout if one exists, otherwise creates one: the plan's provider product, the locked price, quantity 1, the customer's email, and metadata `ownkey_checkout_id`.
 3. The provider's webhook returns `ownkey_checkout_id`. Ownkey records the payment, adds a period by the date rule, attaches the new subscription to the same license, and marks the checkout paid.
-4. When the new subscription starts, Ownkey cancels every other subscription on that license at period end through its own adapter, if that provider is still reachable.
+4. When the new subscription starts, Ownkey cancels every other subscription on that license at period end through its own adapter, if that provider is still reachable. Paddle Classic has no period-end cancel and stops its subscription at once, which leaves the license's `paid_until` as it is (section 10).
 5. If a provider sends the id on some events only, Ownkey also stores the provider's checkout or order id and matches on it.
 
 ### Changing provider

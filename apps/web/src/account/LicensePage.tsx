@@ -257,6 +257,7 @@ export function LicensePage({
           role="menu"
           label={manageLabel}
           triggerClassName={className}
+          disabled={busy !== null}
           trigger={
             <>
               <ProviderMark provider={subscription.provider} className="provider-mark" />
