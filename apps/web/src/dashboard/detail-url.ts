@@ -1,4 +1,4 @@
-import { defaultStringifySearch } from "@tanstack/react-router";
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router";
 
 const detailSections = [
   "/customers",
@@ -23,4 +23,9 @@ export function legacyDetailHref(pathname: string, search: Record<string, unknow
   const { id, ...rest } = search;
   const valid = identifier(id);
   return (valid ? `${section}/${valid}` : section) + defaultStringifySearch(rest);
+}
+
+export function withDetailPath(path: string) {
+  const { pathname, search, hash } = new URL(path, "http://app.invalid");
+  return (legacyDetailHref(pathname, defaultParseSearch(search)) ?? pathname + search) + hash;
 }

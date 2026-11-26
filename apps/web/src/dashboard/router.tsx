@@ -18,7 +18,7 @@ import {
 import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
-import { identifier, legacyDetailHref } from "./detail-url.ts";
+import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
 import { Events } from "./screens/activity/events.tsx";
@@ -371,11 +371,6 @@ function replaceLegacyHash() {
     legacyDetailHref(target, params) ?? target + defaultStringifySearch(params),
     state,
   );
-}
-
-function withDetailPath(path: string) {
-  const { pathname, search, hash } = new URL(path, location.origin);
-  return (legacyDetailHref(pathname, defaultParseSearch(search)) ?? pathname + search) + hash;
 }
 
 function replaceLegacyId() {

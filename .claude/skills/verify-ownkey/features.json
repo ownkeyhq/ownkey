@@ -6915,6 +6915,20 @@
       "session": false
     },
     {
+      "id": "detail-nav-current",
+      "title": "Keep the section current in the sidebar while a record is open",
+      "path": "/customers/cus_verify01",
+      "route": "/customers",
+      "url": "^/customers/cus_verify01$",
+      "steps": [],
+      "proof": [
+        "role=dialog[name=\"Buyer 01\"s]",
+        "nav[aria-label=\"Main\"] a[href=\"/customers\"][aria-current=\"page\"]"
+      ],
+      "code": ["apps/web/src/dashboard/shell/**"],
+      "seller": "full"
+    },
+    {
       "id": "detail-signed-out",
       "title": "Ask a signed-out visitor at a record path to sign in",
       "path": "/licenses/lic_verify01",
