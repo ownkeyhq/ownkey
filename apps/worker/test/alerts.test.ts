@@ -438,11 +438,13 @@ describe("operational alert job", () => {
   it("queries the configured Worker and alerts only when both error thresholds are met", async () => {
     const tick = Date.now();
     const fetchMetrics = vi
-      .fn<typeof fetch>()
+      .fn<(request: Request) => Promise<Response>>()
       .mockResolvedValueOnce(analytics(80, 4))
       .mockResolvedValueOnce(analytics(101, 5))
       .mockResolvedValueOnce(analytics(100, 5));
-    vi.stubGlobal("fetch", fetchMetrics);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      fetchMetrics(new Request(input, init)),
+    );
     const send = sender();
     const testEnv = bindings(send);
     await run(testEnv, tick);
@@ -455,10 +457,11 @@ describe("operational alert job", () => {
       subject: "Ownkey staging alert",
       text: "Cloudflare reported 5 Worker runtime errors across 100 invocations in 30 minutes.",
     });
-    expect(fetchMetrics.mock.calls[0]?.[0]).toBe("https://api.cloudflare.com/client/v4/graphql");
-    const request = fetchMetrics.mock.calls[0]?.[1];
-    expect(request?.headers).toMatchObject({ Authorization: "Bearer synthetic-test-token" });
-    expect(JSON.parse(String(request?.body))).toEqual({
+    const request = fetchMetrics.mock.calls[0]?.[0];
+    expect(request?.url).toBe("https://api.cloudflare.com/client/v4/graphql");
+    expect(request?.redirect).toBe("manual");
+    expect(request?.headers.get("Authorization")).toBe("Bearer synthetic-test-token");
+    expect(await request?.json()).toEqual({
       query: expect.stringContaining("sum { requests errors }"),
       variables: {
         accountTag: cloudflare.ALERTS_CF_ACCOUNT_ID,

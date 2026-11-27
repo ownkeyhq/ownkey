@@ -1,0 +1,8 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+JsPropertyObjectMember(name=$name, value=$value) as $property where {
+  $name <: r"^(?:redirect|\x22redirect\x22|'redirect')$",
+  $value <: r"^(?:\x22error\x22|'error')$",
+  register_diagnostic(span=$property, message="Cloudflare Workers do not support redirect mode 'error'. Use 'manual' and reject redirect responses.")
+}

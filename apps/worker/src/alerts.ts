@@ -101,7 +101,7 @@ async function workerErrors(
   const end = tick - 5 * minute;
   const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       query: workerMetricsQuery,
