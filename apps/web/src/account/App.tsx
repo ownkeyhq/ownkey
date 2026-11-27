@@ -334,6 +334,7 @@ export function App({ page }: { page: Page }) {
           reference={page.checkout.reference}
           openingAccount={openAccount}
           conversionOrigin={page.checkout.conversionOrigin}
+          parentOrigin={page.parentOrigin}
           accountUrl={page.accountUrl}
           supportUrl={page.supportUrl}
         />

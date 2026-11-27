@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { api } from "../src/account/api.ts";
 import { renewalReturn } from "../src/account/context.ts";
 import {
   activationUsage,
@@ -187,4 +188,16 @@ test("a renewal return names one license and one well-formed checkout reference"
   ]) {
     assert.equal(renewalReturn(href), null);
   }
+});
+
+test("a checkout status carries a well-formed license id only once paid", async (t) => {
+  const reply = (body) => () => Promise.resolve(new Response(JSON.stringify(body)));
+  const status = async (body) => {
+    t.mock.method(globalThis, "fetch", reply(body));
+    return (await api.checkoutStatus("ghostkit", "chk_0123456789abcdefghjk", false)).license;
+  };
+  assert.equal(await status({ state: "paid", license_id: "lic_abc123" }), "lic_abc123");
+  assert.equal(await status({ state: "paid" }), null);
+  assert.equal(await status({ state: "paid", license_id: "../x" }), null);
+  assert.equal(await status({ state: "processing", license_id: "lic_abc123" }), null);
 });

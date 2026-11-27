@@ -1,4 +1,4 @@
-import type { BrowserOperation } from "@ownkey/embed";
+import { type BrowserOperation, licenseId } from "@ownkey/embed";
 import type { Output } from "@ownkeyhq/sdk";
 import { ApiError, parseResponse } from "../shared/errors.ts";
 
@@ -142,7 +142,7 @@ export const api = {
     brand: string,
     reference: string,
     conversion: boolean,
-  ): Promise<{ state: CheckoutState; purchaseCompleted: boolean }> => {
+  ): Promise<{ state: CheckoutState; purchaseCompleted: boolean; license: string | null }> => {
     const result = await call(
       "GET",
       `/app/account/${id(brand)}/checkout/status?checkout=${id(reference)}${conversion ? "&signal=purchase-completed" : ""}`,
@@ -158,6 +158,7 @@ export const api = {
             state === "paid" &&
             "purchase_completed" in result &&
             result.purchase_completed === true,
+          license: state === "paid" && "license_id" in result ? licenseId(result.license_id) : null,
         };
       }
     }
