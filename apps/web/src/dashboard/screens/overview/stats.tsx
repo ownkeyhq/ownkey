@@ -87,12 +87,13 @@ export function OverviewStats({
   hasProvider: boolean;
   color: string;
 }) {
-  const history = useOp("overview.validLicenseHistory", {
+  const range = {
     from: summary.from.slice(0, 10),
     to: summary.to.slice(0, 10),
     ...(brand && { brand }),
-  });
-  const validHistory = history.data?.daily;
+  };
+  const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
+  const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
   const [main, ...others] = summary.revenue;
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
@@ -167,6 +168,14 @@ export function OverviewStats({
       label: "Production sites",
       value: summary.production_sites.toLocaleString("en"),
       hint: scope,
+      trend: siteHistory && (
+        <LinkedSparkline
+          {...sparkline}
+          label="Daily production site counts"
+          points={siteHistory.map(({ date, count }) => ({ date, value: count }))}
+          format={count("production sites")}
+        />
+      ),
     },
   ] as const;
 

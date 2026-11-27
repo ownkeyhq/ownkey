@@ -169,6 +169,10 @@ interface DashboardOps {
     input: { from: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
+  "overview.productionSiteHistory": {
+    input: { from: string; to: string; brand?: string };
+    output: { daily: { date: string; count: number }[] };
+  };
   "products.statsForDashboard": {
     input: { brand?: string };
     output: {

@@ -33,6 +33,73 @@ export async function validLicenseCounts(
   return history.days.map((date, index) => ({ date, count: total[index] ?? 0 }));
 }
 
+export async function productionSiteCounts(
+  db: Db,
+  { sellerId, brand, from, to, now }: Omit<HistoryScope, "products">,
+): Promise<{ date: string; count: number }[]> {
+  const { start, days, first, last } = historyWindow(from, to, now);
+  const importedAtSourceStart = sql`l.source = 'edd'
+    AND (a.deactivated_at IS NULL OR a.deactivated_at > a.first_seen_at)
+    AND EXISTS (
+      SELECT 1 FROM external_refs ref
+      WHERE ref.target_id = l.id AND ref.seller_id = l.seller_id AND ref.kind = ${eddLicenseRef}
+        AND ref.created_at = a.first_seen_at
+    )`;
+  const edges = await db.all<{ edge: "open" | "close"; day: string; sites: number }>(sql`
+    WITH spans AS (
+      SELECT a.license_id AS license, a.product_id AS product, a.site_url_normalized AS site,
+        CASE WHEN ${importedAtSourceStart} THEN min(l.created_at, a.first_seen_at)
+          ELSE a.first_seen_at END AS lo,
+        coalesce(a.deactivated_at, ${never}) AS hi
+      FROM activations a
+      JOIN products p ON p.id = a.product_id AND p.seller_id = ${sellerId}
+      JOIN licenses l ON l.id = a.license_id
+      WHERE a.seller_id = ${sellerId} AND a.kind = 'production'
+        AND (a.deactivated_at IS NULL OR a.deactivated_at > ${first})
+        ${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
+    ),
+    ordered AS (
+      SELECT license, product, site, lo, hi, max(hi) OVER (PARTITION BY license, product, site
+        ORDER BY lo, hi ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
+      FROM spans WHERE lo < hi
+    ),
+    islands AS (
+      SELECT license, product, site, lo, hi,
+        sum(CASE WHEN reach IS NULL OR lo > reach THEN 1 ELSE 0 END) OVER (
+          PARTITION BY license, product, site ORDER BY lo, hi ROWS UNBOUNDED PRECEDING) AS island
+      FROM ordered
+    ),
+    sites AS (
+      SELECT min(lo) AS lo, max(hi) AS hi FROM islands GROUP BY license, product, site, island
+    )
+    SELECT 'open' AS edge, substr(lo, 1, 10) AS day, count(*) AS sites
+    FROM sites WHERE lo <= ${last} GROUP BY substr(lo, 1, 10)
+    UNION ALL
+    SELECT 'close', substr(hi, 1, 10), count(*)
+    FROM sites WHERE lo <= ${last} AND hi <= ${last} GROUP BY substr(hi, 1, 10)`);
+  const deltas = new Array<number>(days.length).fill(0);
+  for (const { edge, day, sites } of edges) {
+    const index = Math.max(0, Math.round((Date.parse(day) - start) / dayMs));
+    deltas[index] = (deltas[index] ?? 0) + (edge === "open" ? sites : -sites);
+  }
+  let count = 0;
+  return days.map((date, index) => {
+    count += deltas[index] ?? 0;
+    return { date, count };
+  });
+}
+
+function historyWindow(from: string, to: string, now: string) {
+  const start = Date.parse(from);
+  const days: string[] = [];
+  for (let day = start; day <= Date.parse(to); day += dayMs) {
+    days.push(new Date(day).toISOString().slice(0, 10));
+  }
+  const instant = (date: string) =>
+    new Date(Math.min(Date.parse(`${date}T23:59:59.999Z`), Date.parse(now))).toISOString();
+  return { start, days, first: instant(from), last: instant(to) };
+}
+
 export function historyTotal({ days, byProduct }: LicenseHistory, series: HistorySeries) {
   const total = days.map(() => 0);
   for (const counts of byProduct.values()) {
@@ -47,15 +114,7 @@ export async function licenseHistory(
   { sellerId, brand, products, from, to, now }: HistoryScope,
   { series, pastDue }: { series: readonly HistorySeries[]; pastDue?: SQL },
 ): Promise<LicenseHistory> {
-  const start = Date.parse(from);
-  const days: string[] = [];
-  for (let day = start; day <= Date.parse(to); day += dayMs) {
-    days.push(new Date(day).toISOString().slice(0, 10));
-  }
-  const instant = (date: string) =>
-    new Date(Math.min(Date.parse(`${date}T23:59:59.999Z`), Date.parse(now))).toISOString();
-  const first = instant(from);
-  const last = instant(to);
+  const { start, days, first, last } = historyWindow(from, to, now);
   const catalog = sql`${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
     ${products === undefined ? sql`` : sql`AND licenses.product_id IN (SELECT value FROM json_each(${JSON.stringify(products)}))`}`;
   const importedCoverage = addIntervalSql(
