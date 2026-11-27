@@ -428,6 +428,7 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
       .select({
         license: licenses,
         state,
+        sortedSites: sort === "sites" ? productionSites : sql<null>`NULL`,
         customer_email: sql<string>`${customers.email}`.as("customer_email"),
         customer_name: sql<string | null>`${customers.name}`.as("customer_name"),
         product_name: sql<string>`${products.name}`.as("product_name"),
@@ -448,8 +449,12 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
       .limit(input.limit),
   ]);
   return {
-    licenses: rows.map(({ license, ...details }) => ({ ...toLicense(license), ...details })),
+    licenses: rows.map(({ license, sortedSites: _sortedSites, ...details }) => ({
+      ...toLicense(license),
+      ...details,
+    })),
     counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
+    sortedSites: new Map(rows.map(({ license, sortedSites }) => [license.id, sortedSites])),
   };
 }
 
@@ -517,12 +522,16 @@ async function listDashboardLicenses(
     if (counts && kind !== "machine") counts[kind] = count;
   }
   return {
-    ...list,
-    licenses: list.licenses.map((license) => ({
-      ...license,
-      product_logo_url: logoOf.get(license.product_id) ?? null,
-      sites: sitesOf.get(license.id) ?? { production: 0, staging: 0, local: 0 },
-    })),
+    counts: list.counts,
+    licenses: list.licenses.map((license) => {
+      const sites = sitesOf.get(license.id) ?? { production: 0, staging: 0, local: 0 };
+      const sorted = list.sortedSites.get(license.id);
+      return {
+        ...license,
+        product_logo_url: logoOf.get(license.product_id) ?? null,
+        sites: sorted == null ? sites : { ...sites, production: sorted },
+      };
+    }),
     query_has_key_match: keyMatch.length > 0,
   };
 }
@@ -549,7 +558,10 @@ export const licenseOps = [
     input: licenseListInput,
     output: licenseListOut,
     http: { method: "GET", path: "/v1/licenses" },
-    handler: listLicenses,
+    handler: async (ctx, input) => {
+      const { licenses, counts } = await listLicenses(ctx, input);
+      return { licenses, counts };
+    },
   }),
   defineOp({
     name: "licenses.find",
