@@ -20,6 +20,7 @@ const linkState = z.enum(["ready", "expired", "unavailable"]);
 const checkoutStatus = z.object({
   state: z.enum(["processing", "paid", "unavailable"]),
   purchase_completed: z.literal(true).optional(),
+  license_id: z.string().optional(),
 });
 
 async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>, now: Date) {
@@ -52,7 +53,12 @@ export const purchaseRegistry = createRegistry([
       const brand = await publicBrand(ctx, input.brand);
       if (brand === null) return { state: "unavailable" };
       const [checkout] = await ctx.db
-        .select({ status: checkouts.status, expiresAt: checkouts.expiresAt, kind: checkouts.kind })
+        .select({
+          status: checkouts.status,
+          expiresAt: checkouts.expiresAt,
+          kind: checkouts.kind,
+          licenseId: checkouts.licenseId,
+        })
         .from(checkouts)
         .where(
           and(
@@ -63,9 +69,11 @@ export const purchaseRegistry = createRegistry([
         )
         .limit(1);
       if (checkout?.status === "paid") {
-        return input.signal && checkout.kind === "new"
-          ? { state: "paid", purchase_completed: true }
-          : { state: "paid" };
+        return {
+          state: "paid",
+          ...(input.signal && checkout.kind === "new" ? { purchase_completed: true } : {}),
+          ...(checkout.licenseId === null ? {} : { license_id: checkout.licenseId }),
+        };
       }
       return {
         state:
