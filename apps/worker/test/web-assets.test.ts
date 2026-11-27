@@ -232,8 +232,8 @@ it("gives every chart series token a light value and a dark value for both dark 
     return css.slice(start, css.indexOf("}", start));
   };
   const light = block(/:root\{[^}]*--series-new/);
-  const systemDark = block(/:root:not\(\[data-theme=["']?light["']?\]\)\{/);
-  const chosenDark = block(/:root\[data-theme=["']?dark["']?\]\{/);
+  const systemDark = block(/:root:not\(\[data-theme=["']?light["']?\]\)\{[^}]*--series-new/);
+  const chosenDark = block(/:root\[data-theme=["']?dark["']?\]\{[^}]*--series-new/);
   for (const [name, [lightValue, darkValue]] of Object.entries(tokens)) {
     expect(light).toContain(`--series-${name}:${lightValue}`);
     expect(systemDark).toContain(`--series-${name}:${darkValue}`);
