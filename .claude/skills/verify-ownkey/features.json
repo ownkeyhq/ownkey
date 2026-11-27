@@ -9,12 +9,14 @@
     "/products",
     "/events",
     "/match-queue",
+    "/notifications",
     "/settings",
     "/settings/brands",
     "/settings/connections",
     "/settings/imports",
     "/settings/api-keys",
     "/settings/usage",
+    "/settings/notifications",
     "/signup",
     "/signup/confirm",
     "/account/:brand",
@@ -55,6 +57,36 @@
         "apps/web/src/dashboard/screens/settings/usage.tsx",
         "packages/core/src/releases/quota.ts",
         "packages/core/src/ops/releases.ts"
+      ]
+    },
+    {
+      "id": "notifications-empty",
+      "title": "Show the notification list empty state for a user without notifications",
+      "path": "/notifications",
+      "route": "/notifications",
+      "url": "^/notifications$",
+      "proof": "text=\"No notifications yet\"",
+      "seller": "full",
+      "code": [
+        "apps/web/src/dashboard/screens/notifications/index.tsx",
+        "packages/core/src/ops/notifications.ts",
+        "packages/core/src/notifications/delivery.ts"
+      ]
+    },
+    {
+      "id": "settings-notifications",
+      "title": "Choose push events and see the user's devices",
+      "path": "/settings/notifications",
+      "route": "/settings/notifications",
+      "url": "^/settings/notifications$",
+      "proof": "role=checkbox[name=\"New sale\"]",
+      "seller": "full",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/notifications.tsx",
+        "packages/core/src/ops/notifications.ts",
+        "packages/core/src/notifications/web-push.ts",
+        "apps/web/public/sw.js",
+        "apps/web/public/manifest.webmanifest"
       ]
     },
     {

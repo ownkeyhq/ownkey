@@ -46,7 +46,58 @@ type CustomerSummary = Output<"customers.list">["customers"][number] & {
   license_key: string | null;
 };
 
+export type Notification = {
+  id: string;
+  kind: "sale" | "renewal" | "refund" | "chargeback" | "subscription_canceled" | "renewal_failed";
+  title: string;
+  body: string;
+  url: string;
+  amount: number | null;
+  currency: string | null;
+  created_at: string;
+  read_at: string | null;
+};
+export type NotificationEvents = {
+  sales: boolean;
+  renewals: boolean;
+  refunds: boolean;
+  subscriptions: boolean;
+};
+export type PushDevice = {
+  id: string;
+  endpoint: string;
+  user_agent: string | null;
+  created_at: string;
+};
+export type NotificationSettings = {
+  events: NotificationEvents;
+  devices: PushDevice[];
+  push_key: string | null;
+};
+
 interface DashboardOps {
+  "notifications.list": {
+    input: { before?: string; limit?: number };
+    output: { notifications: Notification[]; unread: number };
+  };
+  "notifications.markRead": {
+    input: { notification?: string };
+    output: { unread: number };
+  };
+  "notifications.getSettings": { input: Record<string, never>; output: NotificationSettings };
+  "notifications.updateSettings": {
+    input: Partial<NotificationEvents>;
+    output: NotificationSettings;
+  };
+  "notifications.registerDevice": {
+    input: { endpoint: string; p256dh: string; auth: string; user_agent?: string };
+    output: PushDevice;
+  };
+  "notifications.removeDevice": { input: { device: string }; output: { removed: true } };
+  "notifications.testDevice": {
+    input: { device: string };
+    output: { result: "delivered" | "removed" | "failed"; status: number };
+  };
   "matchQueue.listForDashboard": {
     input: Input<"matchQueue.list"> & { brand?: string; connection?: string; sort?: "oldest" };
     output: Output<"matchQueue.list">;

@@ -26,6 +26,12 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import {
+  noticesReady,
+  paymentNotice,
+  refundNotice,
+  subscriptionNotices,
+} from "../../notifications/notices";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
@@ -122,6 +128,7 @@ interface Scope {
   sellerId: string;
   connectionId: string;
   now: string;
+  notices?: boolean;
 }
 
 interface PlanRef {
@@ -298,6 +305,18 @@ function statusOf(sub: PolarSubscription): "active" | "past_due" | "canceled" | 
 
 function snapshotTime(sub: PolarSubscription): string {
   return isoOf(sub.modified_at ?? sub.created_at);
+}
+
+function polarSubscriptionNotices(s: Scope, sub: PolarSubscription) {
+  return subscriptionNotices(
+    s,
+    sub.id,
+    {
+      canceled: sub.cancel_at_period_end || sub.status === "canceled",
+      failed: sub.status === "past_due" || sub.status === "unpaid",
+    },
+    snapshotTime(sub),
+  );
 }
 
 function subscriptionSnapshot(
@@ -659,6 +678,7 @@ async function orderPaid(
       },
       s.now,
     ),
+    ...paymentNotice(s, order.id),
   );
   if (checkout !== null) {
     out.push(
@@ -674,7 +694,10 @@ async function orderPaid(
     );
   }
   if (order.subscription) {
-    out.push(...subscriptionRecords(s, order.subscription, license));
+    out.push(
+      ...polarSubscriptionNotices(s, order.subscription),
+      ...subscriptionRecords(s, order.subscription, license),
+    );
   } else if (order.subscription_id !== null) {
     out.push(
       statement(
@@ -718,6 +741,7 @@ async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promi
       },
       s.now,
     ),
+    ...refundNotice(s, `order:${order.id}:refunded:${order.refunded_amount}`),
     ...settle(s.d1, license, s.now),
   ];
 }
@@ -837,6 +861,7 @@ export async function applyPolarEvent(
     sellerId: connection.sellerId,
     connectionId: connection.id,
     now: ctx.now().toISOString(),
+    notices: await noticesReady(ctx.d1),
   };
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
     const parsed = schema.safeParse(event.data);
@@ -869,9 +894,10 @@ export async function applyPolarEvent(
             sub.status === "canceled",
           )
         : [];
+    const notices = polarSubscriptionNotices(s, sub);
     if (event.type !== "subscription.updated") {
       return {
-        statements: [...cancellation, ...subscriptionRecords(s, sub, license)],
+        statements: [...cancellation, ...notices, ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     }
@@ -904,13 +930,18 @@ export async function applyPolarEvent(
         },
       );
       return {
-        statements: [...planChange, ...cancellation, ...subscriptionRecords(s, sub, license)],
+        statements: [
+          ...planChange,
+          ...cancellation,
+          ...notices,
+          ...subscriptionRecords(s, sub, license),
+        ],
         followUp: null,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [...cancellation, subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...cancellation, ...notices, subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

@@ -27,6 +27,7 @@ import { Customers } from "./screens/customers/index.tsx";
 import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
+import { Notifications } from "./screens/notifications/index.tsx";
 import { paymentPeriods, paymentProviders } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
@@ -34,6 +35,7 @@ import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
 import { Imports } from "./screens/settings/imports/index.tsx";
+import { NotificationSettings } from "./screens/settings/notifications.tsx";
 import { Usage } from "./screens/settings/usage.tsx";
 import { parseBrand } from "./shell/brand.ts";
 import { Shell } from "./shell/index.tsx";
@@ -295,6 +297,11 @@ const matchQueueRoute = createRoute({
   validateSearch: matchSearch,
   component: MatchQueue,
 });
+const notificationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/notifications",
+  component: Notifications,
+});
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -328,6 +335,11 @@ const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/usage",
   component: Usage,
+});
+const notificationSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/notifications",
+  component: NotificationSettings,
 });
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/signup" });
 const signupConfirmRoute = createRoute({
@@ -393,12 +405,14 @@ export const router = createRouter({
     productsRoute.addChildren([detailRoute(productsRoute)]),
     eventsRoute.addChildren([detailRoute(eventsRoute)]),
     matchQueueRoute.addChildren([detailRoute(matchQueueRoute)]),
+    notificationsRoute,
     settingsRoute,
     brandsRoute.addChildren([detailRoute(brandsRoute)]),
     connectionsRoute.addChildren([detailRoute(connectionsRoute)]),
     importsRoute.addChildren([detailRoute(importsRoute)]),
     apiKeysRoute.addChildren([detailRoute(apiKeysRoute)]),
     usageRoute,
+    notificationSettingsRoute,
     signupRoute,
     signupConfirmRoute,
   ]),

@@ -12,6 +12,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { optionalReceiptUrl } from "../receipt-url";
 import { lemonSqueezyPaymentMoney } from "./money";
@@ -121,6 +122,7 @@ export interface Scope {
   connectionId: string;
   now: string;
   importedAt: string | null;
+  notices?: boolean;
 }
 
 export type PaymentScope = Scope & { paymentMoneyColumns: boolean; paymentReceiptColumn: boolean };
@@ -211,6 +213,7 @@ function refundOf(
       },
       s.now,
     ),
+    ...refundNotice(s, `${refundKey}:${kind}:${refunded}`),
   ];
 }
 
@@ -247,6 +250,7 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
       },
       s.now,
     ),
+    ...paymentNotice(s, order.id),
     ...refundOf(s, order.id, `order:${order.id}`, order),
     ...settle(s.d1, licenseOfOrder(s.sellerId, order.id), s.now),
   ];
@@ -308,6 +312,7 @@ export function invoiceRecords(
       },
       s.now,
     ),
+    ...paymentNotice(s, `invoice:${invoice.id}`),
     ...refundOf(s, `invoice:${invoice.id}`, `invoice:${invoice.id}`, invoice),
     ...settle(s.d1, licenseOfSubscription(s.connectionId, subscriptionId), s.now),
   ];
@@ -387,11 +392,13 @@ export function subscriptionRecords(
 
 export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
   const at = isoOf(invoice.updated_at);
+  const subscriptionId = String(invoice.subscription_id);
   return [
+    ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at),
     statement(
       s.d1,
       sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}
-        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${String(invoice.subscription_id)}
+        WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${subscriptionId}
           AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})`,
     ),
   ];

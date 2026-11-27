@@ -64,6 +64,10 @@ export const sellerUsers = sqliteTable("seller_users", {
     .notNull()
     .references(() => users.id),
   role: text("role", { enum: ["owner", "admin", "support"] }).notNull(),
+  notifySales: integer("notify_sales", { mode: "boolean" }).notNull().default(true),
+  notifyRenewals: integer("notify_renewals", { mode: "boolean" }).notNull().default(true),
+  notifyRefunds: integer("notify_refunds", { mode: "boolean" }).notNull().default(true),
+  notifySubscriptions: integer("notify_subscriptions", { mode: "boolean" }).notNull().default(true),
 });
 
 export const sellerSignupLinks = sqliteTable(
@@ -684,6 +688,55 @@ export const emails = sqliteTable(
     index("emails_seller_license_idx").on(t.sellerId, t.licenseId),
     index("emails_status_created_idx").on(t.status, t.createdAt),
     index("emails_to_created_idx").on(t.to, t.createdAt),
+  ],
+);
+
+export const notificationKinds = [
+  "sale",
+  "renewal",
+  "refund",
+  "chargeback",
+  "subscription_canceled",
+  "renewal_failed",
+] as const;
+
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    ...owned("ntf"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind", { enum: notificationKinds }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    amount: integer("amount"),
+    currency: text("currency"),
+    dedupeKey: text("dedupe_key").notNull(),
+    readAt: text("read_at"),
+    pushedAt: text("pushed_at"),
+  },
+  (t) => [
+    uniqueIndex("notifications_user_dedupe_unique").on(t.userId, t.dedupeKey),
+    index("notifications_seller_user_created_idx").on(t.sellerId, t.userId, t.createdAt, t.id),
+    index("notifications_pushed_created_idx").on(t.pushedAt, t.createdAt),
+  ],
+);
+
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    ...owned("psb"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_seller_endpoint_unique").on(t.sellerId, t.endpoint),
+    index("push_subscriptions_seller_user_idx").on(t.sellerId, t.userId),
   ],
 );
 
