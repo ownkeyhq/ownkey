@@ -299,7 +299,7 @@ function productStatCells(
           change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
         )}
       >
-        <span className="sr-only"> Change, 30 days: </span>
+        <span className="sr-only">Change, 30 days: </span>
         {signedCount.format(change).replace("-", "−")}
       </span>
     </span>,

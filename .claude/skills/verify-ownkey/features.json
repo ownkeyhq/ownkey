@@ -3443,11 +3443,11 @@
       "steps": [
         { "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" },
         {
-          "wait": "tr:has-text(\"Publisher Bundle\") >> text=/Change, 30 days: \\+4$/",
+          "wait": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
           "minWidth": 480
         },
         {
-          "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/Change, 30 days: \\+4$/",
+          "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
           "maxWidth": 479
         },
         { "hidden": "role=columnheader[name=\"Plans\"s]", "maxWidth": 759 },
