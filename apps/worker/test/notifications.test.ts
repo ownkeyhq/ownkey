@@ -26,6 +26,7 @@ let support: { userId: string; cookie: string };
 let vapid: string;
 const pushes: { endpoint: string; headers: Headers }[] = [];
 const queued: PushMessage[] = [];
+let queueDown = false;
 let seq = 0;
 
 async function member(role: "owner" | "support") {
@@ -97,7 +98,9 @@ beforeAll(async () => {
   vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockImplementation((async (
     messages: Iterable<MessageSendRequest>,
   ) => {
-    for (const m of messages) queued.push(m.body as PushMessage);
+    const bodies = [...messages].map((m) => m.body as PushMessage);
+    if (queueDown && bodies.some((body) => body.notificationId)) throw new Error("queue down");
+    queued.push(...bodies);
   }) as never);
   vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
 });
@@ -185,6 +188,20 @@ describe("seller notifications", () => {
     expect((await op(owner.cookie, "notifications.markRead")).body.unread).toBe(0);
     expect((await op(support.cookie, "notifications.list")).body.unread).toBe(2);
     await op(owner.cookie, "notifications.updateSettings", { sales: true });
+  });
+
+  it("acknowledges the provider event when the push queue refuses the message", async () => {
+    seq += 1;
+    queueDown = true;
+    const result = await deliverPolar(
+      world.connection,
+      event("order.paid", order(`ord_push_${seq}`, { email: `buyer${seq}@example.com` })),
+    ).finally(() => {
+      queueDown = false;
+    });
+    expect(result?.retryMessages).toEqual([]);
+    expect(result?.explicitAcks).toHaveLength(1);
+    expect((await notices(owner.userId)).at(-1)).toMatchObject({ kind: "sale", pushed_at: null });
   });
 
   it("notifies a cancellation and a failed renewal once each, on the transition", async () => {

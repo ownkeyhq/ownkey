@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Me } from "../api.ts";
 import { SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { READ_ONLY, RoleContext } from "../kit/index.ts";
+import { queryClient } from "../query.ts";
 import { useBrandSelection } from "./brand.ts";
 import { Palette } from "./palette.tsx";
 import { OrganizationScope, Sidebar, Wordmark } from "./sidebar.tsx";
@@ -44,6 +45,19 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   useEffect(() => {
     if (section) scroll.current?.scrollTo({ top: 0 });
   }, [section]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const refresh = (event: MessageEvent) => {
+      if (event.data?.type !== "ownkey/notification") return;
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey: [key] }) =>
+          typeof key === "string" && key.startsWith("notifications."),
+      });
+    };
+    navigator.serviceWorker.addEventListener("message", refresh);
+    return () => navigator.serviceWorker.removeEventListener("message", refresh);
+  }, []);
 
   useEffect(() => {
     const media = matchMedia(narrowViewport);

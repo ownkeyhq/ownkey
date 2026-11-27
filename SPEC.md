@@ -60,7 +60,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 |---|---|
 | `sellers` | name, plan, trial_ends_at |
 | `users` | email, name |
-| `seller_users` | seller_id, user_id, role (`owner`, `admin`, `support`) |
+| `seller_users` | seller_id, user_id, role (`owner`, `admin`, `support`), notify_sales, notify_renewals, notify_refunds, notify_subscriptions (push per event, on by default) |
 | `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
 | `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null) |
@@ -84,6 +84,8 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `release_assets` | release_id, filename, r2_key, sha256, size, plan_ids (null = every plan that grants the product), platform, arch |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
 | `emails` | customer_id, template, to, status, error, sent_at |
+| `notifications` | user_id, kind (`sale`, `renewal`, `refund`, `chargeback`, `subscription_canceled`, `renewal_failed`), subject_id (the payment, refund or subscription), amount, currency, dedupe_key (unique per user), read_at, pushed_at |
+| `push_subscriptions` | user_id, endpoint (unique per seller), p256dh, auth, user_agent |
 | `api_keys` | name, prefix, hash (SHA-256), scope (`admin`, `read`, and `proxy` from M2), last_used_at |
 | `sessions` | kind (`user`, `customer`, `embed`, `signin_code`), subject_id, hash, expires_at, used_at |
 | `webhook_endpoints` | url, secret, events |
@@ -652,6 +654,12 @@ First version: an overview of revenue, new licenses, valid licenses, production 
 A payment's order and subscription, a license's subscription and a customer's provider account link to the record in the provider's seller dashboard, opened in a new tab, wherever a verified template exists ([docs/providers.md](docs/providers.md), "Dashboard links"); elsewhere the external ID shows alone.
 
 The dashboard calls operations through `POST /app/ops/{op}` on the app origin, with the session cookie and an `Origin` equal to the app origin. Operations that take a file (`releases.addAsset`, `imports.edd.upload`) go through `POST /app/uploads/{op}` instead, with the same session and origin rules, an owner or admin session, the file as an `application/octet-stream` body and the other input as query parameters. The REST route's limits apply: a `Content-Length` is required and a file is at most 100 MB, and the EDD envelope keeps its own 10 MiB limit. Publishing a release with files creates it on `beta`, uploads every file, then moves it to the chosen channel, so update checks see it only once all its files are stored.
+
+### Seller notifications
+
+Every seller user gets a notification for a new sale (a new or upgrade payment), a renewal, a refund or chargeback, and a subscription that becomes canceled or past due. The notification is written in the same batch as the provider event's payment, refund or subscription write, keyed per user, so a replayed event adds nothing; an imported payment adds none. The dashboard lists them newest first with an unread count (`notifications.list`, `notifications.markRead`).
+
+Push is web push to the user's devices: a desktop browser, or an iPhone or iPad with the dashboard added to the Home Screen (iOS 16.4 and later). `/settings/notifications` turns push on for this device and turns each event on or off; a turned-off event stays in the list. Pushes leave from the email queue after the provider event is applied, so a push service failure never holds the event back. A push service answer of 404 or 410 removes the device; 429 and 5xx retry that device alone. Payloads are encrypted per RFC 8291 and signed with VAPID (RFC 8292) on WebCrypto; the key is the `VAPID_PRIVATE_KEY` Worker secret, which `scripts/provision.sh secrets` creates when missing. These operations belong to the signed-in user, so they live in the dashboard registry only: an API key has no user.
 
 ## 15. Outgoing webhooks
 

@@ -53,6 +53,12 @@ secrets() {
       echo "created secret $name for $env"
     fi
   done
+  if ! grep -qx VAPID_PRIVATE_KEY <<<"$have"; then
+    openssl ecparam -name prime256v1 -genkey -noout |
+      openssl pkcs8 -topk8 -nocrypt -outform DER | base64 | tr -d '\n' |
+      wrangler secret put VAPID_PRIVATE_KEY --env "$env" >/dev/null
+    echo "created secret VAPID_PRIVATE_KEY for $env"
+  fi
 }
 
 for env in "${envs[@]}"; do

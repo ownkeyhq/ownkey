@@ -2,6 +2,7 @@ import {
   CreditCardIcon,
   DashboardSquare01Icon,
   Key01Icon,
+  Notification03Icon,
   PackageIcon,
   Pulse01Icon,
   Search01Icon,
@@ -30,6 +31,7 @@ const nav = [
   { to: "/payments", label: "Payments", icon: CreditCardIcon },
   { to: "/products", label: "Products", icon: PackageIcon },
   { to: "/events", label: "Activity", icon: Pulse01Icon },
+  { to: "/notifications", label: "Notifications", icon: Notification03Icon },
   { to: "/settings", label: "Settings", icon: Settings01Icon },
 ] as const;
 
@@ -39,6 +41,7 @@ const settingsNav = [
   ["/settings/imports", "Imports"],
   ["/settings/api-keys", "API keys"],
   ["/settings/usage", "Usage"],
+  ["/settings/notifications", "Notifications"],
 ] as const;
 
 const roleLabel = { owner: "Owner", admin: "Admin", support: "Support" };
@@ -122,6 +125,21 @@ function ActivityCount() {
   );
 }
 
+function NotificationCount() {
+  const unread =
+    useOp("notifications.list", { limit: 1 }, { refetchInterval: 60_000 }).data?.unread ?? 0;
+  if (unread === 0) return null;
+  const title = count(unread, "unread notification");
+  return (
+    <Tooltip content={title}>
+      <span className="rounded-full bg-plate px-1.5 text-xs tabular-nums text-muted">
+        <span className="sr-only">{title}: </span>
+        {unread}
+      </span>
+    </Tooltip>
+  );
+}
+
 type MobileMenu = {
   field: RefObject<HTMLInputElement | null>;
   panel: HTMLElement | null;
@@ -196,6 +214,7 @@ export function Sidebar({
               />
               <span className="min-w-0 flex-1">{label}</span>
               {to === "/events" ? <ActivityCount /> : null}
+              {to === "/notifications" ? <NotificationCount /> : null}
             </Link>
             {to === "/settings" && inSettings ? (
               <div className="mt-px mb-1 grid gap-px">
