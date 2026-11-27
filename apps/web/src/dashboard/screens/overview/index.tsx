@@ -180,7 +180,7 @@ function TopProducts({
       <Sparkline
         points={charted.buckets.map((bucket) => ({
           date: bucket.date,
-          value: bucket.products[index]?.amount ?? 0,
+          value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds[index] ?? 0),
         }))}
         from={charted.from}
         to={charted.to}

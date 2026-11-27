@@ -932,6 +932,7 @@ describe("overview.chart", () => {
         upgrade: { amount: number; count: number };
         refunds: { amount: number; count: number };
         products: { amount: number; count: number }[];
+        product_refunds: number[];
         other: { amount: number; count: number };
       }[];
     }>();
@@ -987,6 +988,23 @@ describe("overview.chart", () => {
     expect(chart.buckets[3]?.products).toEqual([zero, zero, zero, pair(300, 1), pair(200, 1)]);
     expect(chart.buckets[3]?.other).toEqual(zero);
     expect(chart.buckets[4]?.other).toEqual(pair(150, 2));
+    // Top products plots each product net of its refunds, so its line sums to its amount.
+    expect(chart.buckets.map((bucket) => bucket.product_refunds[0])).toEqual([
+      0, 0, 0, 0, 0, -200, 0,
+    ]);
+    const net = (summary.top_products as { product_id: string; amount: number }[]).map(
+      ({ product_id, amount }) => [product_id, amount],
+    );
+    expect(
+      chart.products.map(({ id }, index) => [
+        id,
+        chart.buckets.reduce(
+          (sum, bucket) =>
+            sum + (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds[index] ?? 0),
+          0,
+        ),
+      ]),
+    ).toEqual(net);
   });
 
   it("matches the summary's daily revenue in every currency", async () => {

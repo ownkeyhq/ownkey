@@ -111,6 +111,7 @@ const chartOutput = z.object({
       upgrade: amountCount,
       refunds: amountCount,
       products: z.array(amountCount),
+      product_refunds: z.array(z.int()),
       other: amountCount,
     }),
   ),
@@ -735,6 +736,7 @@ async function chart(
       upgrade: empty(),
       refunds: empty(),
       products: top.map(empty),
+      product_refunds: top.map(() => 0),
       other: empty(),
     });
     day = end;
@@ -749,11 +751,15 @@ async function chart(
     add(bucket[row.kind], row.amount, row.count);
     add(bucket.other, row.amount, row.count);
   }
+  const topIndex = new Map(top.map((product, index) => [product.id, index]));
   for (const row of refundRows) {
     const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
-    if (bucket) add(bucket.refunds, row.amount, row.count);
+    if (!bucket) continue;
+    add(bucket.refunds, row.amount, row.count);
+    const index = row.productId === null ? undefined : topIndex.get(row.productId);
+    if (index !== undefined)
+      bucket.product_refunds[index] = (bucket.product_refunds[index] ?? 0) + row.amount;
   }
-  const topIndex = new Map(top.map((product, index) => [product.id, index]));
   for (const row of productRows) {
     const index = topIndex.get(row.productId);
     const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;

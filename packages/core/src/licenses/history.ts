@@ -65,24 +65,30 @@ export async function licenseHistory(
   const parts: SQL[] = [];
 
   if (wanted.has("valid") || wanted.has("expiring")) {
-    const edges: SQL[] = [];
-    if (wanted.has("valid")) {
-      edges.push(sql`SELECT 'valid' AS series, product, 'open' AS edge, substr(lo, 1, 10) AS day,
-          count(*) AS licenses
-        FROM merged GROUP BY product, substr(lo, 1, 10)
-        UNION ALL
-        SELECT 'valid', product, 'close', substr(hi, 1, 10), count(*)
-        FROM merged WHERE hi <= ${last} GROUP BY product, substr(hi, 1, 10)`);
-    }
-    if (wanted.has("expiring")) {
-      edges.push(sql`SELECT 'expiring', product, 'open', substr(lo, 1, 10), count(*)
-        FROM expiring WHERE lo < hi AND lo <= ${last} AND hi > ${first}
-        GROUP BY product, substr(lo, 1, 10)
-        UNION ALL
-        SELECT 'expiring', product, 'close', substr(hi, 1, 10), count(*)
-        FROM expiring WHERE lo < hi AND lo <= ${last} AND hi > ${first} AND hi <= ${last}
-        GROUP BY product, substr(hi, 1, 10)`);
-    }
+    const merge = (name: string, source: string) =>
+      sql.raw(`
+      ${name}_ordered AS (
+        SELECT id, product, lo, hi, max(hi) OVER (PARTITION BY id ORDER BY lo, hi
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
+        FROM ${source}
+      ),
+      ${name}_islands AS (
+        SELECT id, product, lo, hi, sum(CASE WHEN reach IS NULL OR lo > reach THEN 1 ELSE 0 END)
+          OVER (PARTITION BY id ORDER BY lo, hi ROWS UNBOUNDED PRECEDING) AS island
+        FROM ${name}_ordered
+      ),
+      ${name} AS (
+        SELECT product, min(lo) AS lo, max(hi) AS hi FROM ${name}_islands
+        GROUP BY id, product, island
+      )`);
+    const edges = (name: string) => sql`
+      SELECT ${name} AS series, product, 'open' AS edge, substr(lo, 1, 10) AS day,
+        count(*) AS licenses
+      FROM ${sql.raw(name)} GROUP BY product, substr(lo, 1, 10)
+      UNION ALL
+      SELECT ${name}, product, 'close', substr(hi, 1, 10), count(*)
+      FROM ${sql.raw(name)} WHERE hi <= ${last} GROUP BY product, substr(hi, 1, 10)`;
+    const window = sql`lo < hi AND lo <= ${last} AND hi > ${first}`;
     parts.push(sql`SELECT * FROM (
       WITH scope AS (
         SELECT licenses.id, licenses.product_id AS product, licenses.plan_id,
@@ -93,13 +99,14 @@ export async function licenseHistory(
         WHERE licenses.seller_id = ${sellerId} AND licenses.created_at <= ${last}
           AND (licenses.disabled_at IS NULL OR licenses.disabled_at > ${first}) ${catalog}
       ),
-      spans (id, lo, hi) AS (
+      spans (id, lo, ends, voided) AS (
         SELECT s.id, min(lp.starts_at, coalesce(pay.paid_at, lp.created_at)),
-          min(coalesce(lp.ends_at, ${never}), coalesce(lp.voided_at, ${never}))
+          coalesce(lp.ends_at, ${never}), coalesce(lp.voided_at, ${never})
         FROM scope s JOIN license_periods lp ON lp.license_id = s.id
         LEFT JOIN payments pay ON pay.id = lp.payment_id
         UNION ALL
-        SELECT s.id, pay.paid_at, min(coalesce(${importedCoverage}, ip.starts_at), ip.starts_at)
+        SELECT s.id, pay.paid_at, min(coalesce(${importedCoverage}, ip.starts_at), ip.starts_at),
+          ${never}
         FROM scope s JOIN plans pl ON pl.id = s.plan_id
         JOIN license_periods ip ON ip.id = 'per_' || substr(s.id, 5) AND ip.license_id = s.id
         JOIN payments pay INDEXED BY payments_license_idx ON pay.license_id = s.id
@@ -109,40 +116,25 @@ export async function licenseHistory(
           AND NOT EXISTS (SELECT 1 FROM license_periods e
             WHERE e.license_id = s.id AND e.starts_at < ip.starts_at)
         UNION ALL
-        SELECT s.id, s.born, coalesce(s.paid_until, ${never})
+        SELECT s.id, s.born, coalesce(s.paid_until, ${never}), ${never}
         FROM scope s WHERE NOT EXISTS (SELECT 1 FROM license_periods lp WHERE lp.license_id = s.id)
       ),
       clipped AS (
-        SELECT spans.id, s.product, s.gone, s.past_due, max(spans.lo, s.born) AS lo,
-          spans.hi AS paid, min(spans.hi, s.gone) AS hi
+        SELECT spans.id, s.product, s.past_due, max(spans.lo, s.born) AS lo,
+          min(spans.ends, spans.voided, s.gone) AS hi,
+          min(strftime('%Y-%m-%dT%H:%M:%fZ', spans.ends, '-30 days'), spans.voided, s.gone) AS far
         FROM spans JOIN scope s ON s.id = spans.id
       ),
-      ordered AS (
-        SELECT id, product, lo, hi, max(hi) OVER (PARTITION BY id ORDER BY lo, hi
-          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
-        FROM clipped WHERE lo < hi AND lo <= ${last} AND hi > ${first}
+      covered AS (SELECT id, product, lo, hi FROM clipped WHERE ${window}),
+      blocking AS (
+        SELECT id, product, lo, far AS hi FROM clipped WHERE lo < far AND lo <= ${last} AND far > ${first}
+        UNION ALL
+        SELECT id, product, max(lo, ${now}), hi FROM clipped WHERE past_due AND hi > ${now} AND ${window}
       ),
-      islands AS (
-        SELECT id, product, lo, hi, sum(CASE WHEN reach IS NULL OR lo > reach THEN 1 ELSE 0 END)
-          OVER (PARTITION BY id ORDER BY lo, hi ROWS UNBOUNDED PRECEDING) AS island
-        FROM ordered
-      ),
-      merged AS (
-        SELECT product, min(lo) AS lo, max(hi) AS hi FROM islands GROUP BY id, product, island
-      ),
-      known AS (
-        SELECT product, gone, past_due, lo,
-          max(paid) OVER (PARTITION BY id ORDER BY lo, paid ROWS UNBOUNDED PRECEDING) AS paid,
-          lead(lo) OVER (PARTITION BY id ORDER BY lo, paid) AS next
-        FROM clipped WHERE lo < paid AND lo <= ${last} AND paid > ${first}
-      ),
-      expiring AS (
-        SELECT product, max(lo, strftime('%Y-%m-%dT%H:%M:%fZ', paid, '-30 days')) AS lo,
-          min(coalesce(next, ${never}), paid, gone,
-            CASE WHEN past_due THEN ${now} ELSE ${never} END) AS hi
-        FROM known
-      )
-      ${sql.join(edges, sql` UNION ALL `)}
+      ${merge("valid", "covered")},
+      ${merge("blocked", "blocking")}
+      ${edges("valid")}
+      ${wanted.has("expiring") ? sql`UNION ALL ${edges("blocked")}` : sql``}
     )`);
   }
   if (wanted.has("disabled")) {
@@ -156,21 +148,18 @@ export async function licenseHistory(
   const byProduct = new Map<string, Record<HistorySeries, number[]>>();
   if (!parts.length) return { days, byProduct };
   const edges = await db.all<{
-    series: HistorySeries;
+    series: "valid" | "blocked" | "disabled";
     product: string;
     edge: "open" | "close";
     day: string;
     licenses: number;
   }>(sql.join(parts, sql` UNION ALL `));
 
-  const changes = new Map<string, Record<HistorySeries, number[]>>();
+  type Edge = "valid" | "blocked" | "disabled";
+  const changes = new Map<string, Record<Edge, number[]>>();
   const blank = () => new Array<number>(days.length + 1).fill(0);
   for (const { series: name, product, edge, day, licenses } of edges) {
-    const entry = changes.get(product) ?? {
-      valid: blank(),
-      expiring: blank(),
-      disabled: blank(),
-    };
+    const entry = changes.get(product) ?? { valid: blank(), blocked: blank(), disabled: blank() };
     changes.set(product, entry);
     const index = Math.max(0, Math.round((Date.parse(day) - start) / dayMs));
     const target = entry[name];
@@ -184,9 +173,13 @@ export async function licenseHistory(
     });
   };
   for (const [product, deltas] of changes) {
+    const valid = sweep(deltas.valid);
+    const blocked = sweep(deltas.blocked);
     byProduct.set(product, {
-      valid: sweep(deltas.valid),
-      expiring: sweep(deltas.expiring),
+      valid,
+      expiring: wanted.has("expiring")
+        ? valid.map((count, index) => count - (blocked[index] ?? 0))
+        : days.map(() => 0),
       disabled: sweep(deltas.disabled),
     });
   }

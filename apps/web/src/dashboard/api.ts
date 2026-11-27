@@ -242,6 +242,7 @@ export type OverviewChart = {
     upgrade: AmountCount;
     refunds: AmountCount;
     products: AmountCount[];
+    product_refunds: number[];
     other: AmountCount;
   }[];
 };

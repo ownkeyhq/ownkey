@@ -109,7 +109,8 @@ const fixtures: Fixture[] = [
     periods: [{ starts: "2026-11-23T15:00:00.000Z", ends: null }],
   },
   {
-    // A refunded period counts until its void, not until its end.
+    // A refunded period counts until its void, not until its end, and a refunded year never
+    // reads as expiring before its refund.
     slug: "refunded",
     product: "monthly",
     created: "2026-11-10T00:00:00.000Z",
@@ -117,7 +118,7 @@ const fixtures: Fixture[] = [
     periods: [
       {
         starts: "2026-11-10T00:00:00.000Z",
-        ends: "2026-12-10T00:00:00.000Z",
+        ends: "2027-11-10T00:00:00.000Z",
         voided: "2026-11-24T06:00:00.000Z",
       },
     ],
@@ -518,15 +519,15 @@ describe("licenses.statusHistory", () => {
     });
     expect(daily.slice(-10).map(({ date }) => date)).toEqual(days);
     expect(lastTen(daily, "valid")).toEqual([7, 7, 7, 8, 8, 10, 9, 9, 9, 9]);
-    // Expiring reads the paid-until known on each day, so a renewal paid later does not hide the
-    // day before it, and the license past due now drops out today only.
-    expect(lastTen(daily, "expiring")).toEqual([5, 5, 5, 5, 5, 8, 7, 6, 5, 4]);
+    // Expiring reads the paid-until of each day, so a renewal paid later does not hide the days
+    // before it, and the license past due now drops out today only.
+    expect(lastTen(daily, "expiring")).toEqual([4, 4, 4, 4, 5, 8, 7, 6, 5, 4]);
     expect(lastTen(daily, "disabled")).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
   });
 
   it("scopes the counts to products and a brand", async () => {
     const { daily } = await statusHistory({ products: ["prd_history_monthly"] });
-    expect(lastTen(daily, "expiring")).toEqual([4, 4, 4, 4, 3, 5, 4, 4, 4, 3]);
+    expect(lastTen(daily, "expiring")).toEqual([3, 3, 3, 3, 3, 5, 4, 4, 4, 3]);
     const other = await statusHistory({ brand: "brd_history_other" });
     expect(lastTen(other.daily, "expiring")).toEqual([1, 1, 1, 1, 1, 2, 2, 1, 1, 1]);
     const foreign = await statusHistory({ brand: "brd_history_foreign" });
