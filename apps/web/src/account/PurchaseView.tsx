@@ -108,7 +108,7 @@ export function PurchaseView({
 
   if (load.kind === "loading") {
     return (
-      <p role="status" className="muted">
+      <p role="status" className="muted" data-pending>
         Loading your purchase…
       </p>
     );
