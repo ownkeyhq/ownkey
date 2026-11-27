@@ -783,3 +783,282 @@ it.each([
   expect(tool.isError).toBe(false);
   expect(tool.data).toEqual(rest);
 });
+
+describe("overview.chart", () => {
+  const path = "/app/ops/overview.chart";
+  let chartSeller: Seller;
+  let cookie: string;
+
+  beforeAll(async () => {
+    chartSeller = await seedSeller("Chart fixture");
+    const { sellerId } = chartSeller;
+    const userId = "usr_chart_owner";
+    const productSlugs = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"] as const;
+    const paymentRows = [
+      ["p1_new", "p1", "con_chart_polar", "USD", 1000, "new", "2026-11-25T08:00:00.000Z"],
+      ["p2_new", "p2", "con_chart_polar", "USD", 800, "new", "2026-11-25T09:00:00.000Z"],
+      ["p1_renewal", "p1", "con_chart_polar", "USD", 500, "renewal", "2026-11-26T00:00:00.000Z"],
+      ["p1_upgrade", "p1", "con_chart_polar", "USD", 300, "upgrade", "2026-11-26T23:59:59.999Z"],
+      ["p3_renewal", "p3", "con_chart_polar", "USD", 600, "renewal", "2026-11-27T00:00:00.000Z"],
+      ["p4_new", "p4", "con_chart_polar", "USD", 400, "new", "2026-11-27T10:00:00.000Z"],
+      ["p5_new", "p5", "con_chart_polar", "USD", 300, "new", "2026-11-28T10:00:00.000Z"],
+      ["p6_new", "p6", "con_chart_polar", "USD", 200, "new", "2026-11-28T11:00:00.000Z"],
+      ["p7_new", "p7", "con_chart_edd", "USD", 100, "new", "2026-11-29T10:00:00.000Z"],
+      ["unlinked", null, "con_chart_polar", "USD", 50, "renewal", "2026-11-29T11:00:00.000Z"],
+      ["p1_eur", "p1", "con_chart_polar", "EUR", 900, "new", "2026-11-30T10:00:00.000Z"],
+      ["p2_previous", "p2", "con_chart_polar", "USD", 1000, "new", "2026-11-20T10:00:00.000Z"],
+      ["p2_before", "p2", "con_chart_polar", "USD", 7000, "new", "2025-12-01T23:59:59.999Z"],
+    ] as const;
+    await db.batch([
+      db.insert(users).values({ id: userId, email: "chart-owner@example.test" }),
+      db.insert(sellerUsers).values({ id: "sus_chart_owner", sellerId, userId, role: "owner" }),
+      db.insert(brands).values([
+        { id: "brd_chart_a", sellerId, slug: "chart-a", name: "Chart A" },
+        { id: "brd_chart_b", sellerId, slug: "chart-b", name: "Chart B" },
+      ]),
+      db.insert(connections).values([
+        {
+          id: "con_chart_polar",
+          sellerId,
+          brandId: "brd_chart_a",
+          provider: "polar",
+          state: "active",
+          mode: "live",
+          credentials: "",
+        },
+        {
+          id: "con_chart_edd",
+          sellerId,
+          brandId: "brd_chart_b",
+          provider: "edd",
+          state: "active",
+          mode: "live",
+          credentials: "",
+        },
+      ]),
+      db.insert(customers).values({ id: "cus_chart", sellerId, email: "chart@example.test" }),
+      ...productSlugs.flatMap((slug) => [
+        db.insert(products).values({
+          id: `prd_chart_${slug}`,
+          sellerId,
+          brandId: slug === "p7" ? "brd_chart_b" : "brd_chart_a",
+          slug: `chart-${slug}`,
+          name: `Product ${slug.toUpperCase()}`,
+          logoUrl: slug === "p1" ? "https://cdn.example.test/p1.png" : null,
+        }),
+        db.insert(plans).values({
+          id: `pln_chart_${slug}`,
+          sellerId,
+          productId: `prd_chart_${slug}`,
+          name: "Fixture",
+        }),
+        db.insert(licenses).values({
+          id: `lic_chart_${slug}`,
+          sellerId,
+          key: `chart-${slug}`,
+          keyNormalized: `CHART-${slug.toUpperCase()}`,
+          productId: `prd_chart_${slug}`,
+          planId: `pln_chart_${slug}`,
+          customerId: "cus_chart",
+          source: "manual",
+        }),
+      ]),
+    ]);
+    await db.batch([
+      ...paymentRows.map(([id, product, connectionId, currency, amount, kind, paidAt]) =>
+        db.insert(payments).values({
+          id: `pay_chart_${id}`,
+          sellerId,
+          licenseId: product ? `lic_chart_${product}` : null,
+          connectionId,
+          externalPaymentId: `chart_${id}`,
+          kind,
+          amount,
+          currency,
+          paidAt,
+        }),
+      ),
+      db.insert(refunds).values([
+        {
+          id: "ref_chart_refund",
+          sellerId,
+          paymentId: "pay_chart_p1_new",
+          connectionId: "con_chart_polar",
+          externalRefundId: "chart_refund",
+          kind: "refund",
+          amount: 200,
+          currency: "USD",
+          refundedAt: "2026-11-30T12:00:00.000Z",
+        },
+        {
+          id: "ref_chart_chargeback",
+          sellerId,
+          paymentId: "pay_chart_p2_new",
+          connectionId: "con_chart_polar",
+          externalRefundId: "chart_chargeback",
+          kind: "chargeback",
+          amount: 800,
+          currency: "USD",
+          refundedAt: "2026-12-01T01:00:00.000Z",
+        },
+      ]),
+    ]);
+    cookie = await signIn({ sellerId, userId });
+  });
+
+  async function chartOf(body: Record<string, unknown>) {
+    const response = await dashboard(path, { cookie, body });
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json<{
+      bucket: string;
+      currencies: string[];
+      currency: string | null;
+      amount: number;
+      previous_amount: number;
+      products: { id: string; name: string; logo_url: string | null; amount: number }[];
+      other: { products: number; amount: number; count: number; new_licenses: number };
+      buckets: {
+        date: string;
+        days: number;
+        new: { amount: number; count: number };
+        renewal: { amount: number; count: number };
+        upgrade: { amount: number; count: number };
+        refunds: { amount: number; count: number };
+        products: { amount: number; count: number }[];
+        other: { amount: number; count: number };
+      }[];
+    }>();
+  }
+  const pair = (amount: number, count: number) => ({ amount, count });
+  const zero = pair(0, 0);
+
+  it("splits each day by kind with amounts and counts, refunds below zero", async () => {
+    const chart = await chartOf({ period: "7d" });
+    expect(chart).toMatchObject({
+      bucket: "day",
+      currencies: ["USD", "EUR"],
+      currency: "USD",
+      amount: 3250,
+      previous_amount: 1000,
+    });
+    expect(
+      chart.buckets.map(({ date, days, new: n, renewal, upgrade, refunds }) => [
+        date,
+        days,
+        n,
+        renewal,
+        upgrade,
+        refunds,
+      ]),
+    ).toEqual([
+      ["2026-11-25", 1, pair(1800, 2), zero, zero, zero],
+      ["2026-11-26", 1, zero, pair(500, 1), pair(300, 1), zero],
+      ["2026-11-27", 1, pair(400, 1), pair(600, 1), zero, zero],
+      ["2026-11-28", 1, pair(500, 2), zero, zero, zero],
+      ["2026-11-29", 1, pair(100, 1), pair(50, 1), zero, zero],
+      ["2026-11-30", 1, zero, zero, zero, pair(-200, 1)],
+      ["2026-12-01", 1, zero, zero, zero, pair(-800, 1)],
+    ]);
+  });
+
+  it("ranks the top five products in the currency and puts the rest in Other", async () => {
+    const chart = await chartOf({ period: "7d" });
+    expect(chart.products.map(({ id, amount, logo_url }) => [id, amount, logo_url])).toEqual([
+      ["prd_chart_p1", 1800, "https://cdn.example.test/p1.png"],
+      ["prd_chart_p2", 800, null],
+      ["prd_chart_p3", 600, null],
+      ["prd_chart_p4", 400, null],
+      ["prd_chart_p5", 300, null],
+    ]);
+    expect(chart.other).toEqual({ products: 2, amount: 350, count: 3, new_licenses: 2 });
+    expect(chart.buckets[0]?.products).toEqual([pair(1000, 1), pair(800, 1), zero, zero, zero]);
+    expect(chart.buckets[3]?.products).toEqual([zero, zero, zero, zero, pair(300, 1)]);
+    expect(chart.buckets[3]?.other).toEqual(pair(200, 1));
+    expect(chart.buckets[4]?.other).toEqual(pair(150, 2));
+  });
+
+  it("matches the summary's daily revenue in every currency", async () => {
+    const summary = await get(summaryPath, chartSeller);
+    for (const { currency, daily } of summary.revenue as {
+      currency: string;
+      daily: { date: string; amount: number }[];
+    }[]) {
+      const chart = await chartOf({ period: "7d", currency });
+      const byKind = chart.buckets.map((bucket) => ({
+        date: bucket.date,
+        amount:
+          bucket.new.amount + bucket.renewal.amount + bucket.upgrade.amount + bucket.refunds.amount,
+      }));
+      const byProduct = chart.buckets.map((bucket) => ({
+        date: bucket.date,
+        amount:
+          bucket.products.reduce((sum, product) => sum + product.amount, 0) +
+          bucket.other.amount +
+          bucket.refunds.amount,
+      }));
+      expect(chart.currency).toBe(currency);
+      expect(byKind).toEqual(daily);
+      expect(byProduct).toEqual(daily);
+    }
+  });
+
+  it("charts the selected currency and falls back to the first for an unknown one", async () => {
+    const eur = await chartOf({ period: "7d", currency: "EUR" });
+    expect(eur.products.map(({ id }) => id)).toEqual(["prd_chart_p1"]);
+    expect(eur.buckets[5]?.new).toEqual(pair(900, 1));
+    expect(eur.other).toEqual({ products: 0, amount: 0, count: 0, new_licenses: 0 });
+    expect((await chartOf({ period: "7d", currency: "JPY" })).currency).toBe("USD");
+  });
+
+  it("scopes to a brand and a provider", async () => {
+    for (const filter of [{ brand: "brd_chart_b" }, { provider: "edd" }]) {
+      const chart = await chartOf({ period: "7d", ...filter });
+      expect(chart.amount).toBe(100);
+      expect(chart.products.map(({ id }) => id)).toEqual(["prd_chart_p7"]);
+      expect(chart.buckets[4]?.new).toEqual(pair(100, 1));
+    }
+  });
+
+  it("buckets 12 months into weeks starting Monday, partial at both ends", async () => {
+    const chart = await chartOf({ period: "12m" });
+    expect(chart.bucket).toBe("week");
+    expect(chart.buckets).toHaveLength(53);
+    expect(chart.buckets.reduce((sum, bucket) => sum + bucket.days, 0)).toBe(365);
+    expect(chart.buckets[0]).toMatchObject({ date: "2025-12-02", days: 6, new: zero });
+    expect(chart.buckets[1]).toMatchObject({ date: "2025-12-08", days: 7 });
+    expect(chart.buckets.at(-2)).toMatchObject({
+      date: "2026-11-23",
+      days: 7,
+      new: pair(2800, 6),
+      renewal: pair(1150, 3),
+      upgrade: pair(300, 1),
+      refunds: zero,
+    });
+    expect(chart.buckets.at(-1)).toMatchObject({
+      date: "2026-11-30",
+      days: 2,
+      refunds: pair(-1000, 2),
+    });
+  });
+
+  it("returns empty buckets for a seller with no revenue and needs a session", async () => {
+    expect((await dashboard(path, { body: { period: "7d" } })).status).toBe(401);
+    const empty = await seedSeller("Empty chart fixture");
+    await db.batch([
+      db.insert(users).values({ id: "usr_chart_empty", email: "chart-empty@example.test" }),
+      db.insert(sellerUsers).values({
+        id: "sus_chart_empty",
+        sellerId: empty.sellerId,
+        userId: "usr_chart_empty",
+        role: "owner",
+      }),
+    ]);
+    const emptyCookie = await signIn({ sellerId: empty.sellerId, userId: "usr_chart_empty" });
+    const response = await dashboard(path, { cookie: emptyCookie, body: { period: "7d" } });
+    const chart = await response.json<Awaited<ReturnType<typeof chartOf>>>();
+    expect(chart).toMatchObject({ currencies: [], currency: null, amount: 0, products: [] });
+    expect(chart.buckets.map(({ date, new: n, other }) => [date, n, other])).toEqual(
+      dates.map((date) => [date, zero, zero]),
+    );
+  });
+});

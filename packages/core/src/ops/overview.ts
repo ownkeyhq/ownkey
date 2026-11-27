@@ -16,7 +16,7 @@ import {
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
-import { id, isoTime, nowIso } from "./shared";
+import { currency as currencyCode, id, isoTime, nowIso, withProductFields } from "./shared";
 
 const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
 const brandFilter = { brand: id("brand").optional() };
@@ -79,6 +79,47 @@ const attentionOutput = z.object({
   past_due_licenses: z.int(),
 });
 
+const chartInput = summaryInput.extend({
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .optional(),
+});
+const amountCount = z.object({ amount: z.int(), count: z.int() });
+const chartOutput = z.object({
+  period: summaryInput.shape.period.unwrap(),
+  from: isoTime,
+  to: isoTime,
+  bucket: z.enum(["day", "week"]),
+  currencies: z.array(z.string()),
+  currency: z.string().nullable(),
+  amount: z.int(),
+  previous_amount: z.int(),
+  products: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      logo_url: z.string().nullable(),
+      amount: z.int(),
+      count: z.int(),
+      new_licenses: z.int(),
+    }),
+  ),
+  other: z.object({ products: z.int(), amount: z.int(), count: z.int(), new_licenses: z.int() }),
+  buckets: z.array(
+    z.object({
+      date: z.iso.date(),
+      days: z.int(),
+      new: amountCount,
+      renewal: amountCount,
+      upgrade: amountCount,
+      refunds: amountCount,
+      products: z.array(amountCount),
+      other: amountCount,
+    }),
+  ),
+});
+
 const dayMs = 86_400_000;
 
 const historyInput = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => {
@@ -97,21 +138,23 @@ const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
 const refundedDay = sql<string>`substr(${refunds.refundedAt}, 1, 10)`;
 const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
 
-async function summarize(
-  ctx: OpContext,
-  { period, brand, provider }: z.output<typeof summaryInput>,
-): Promise<z.output<typeof summaryOutput>> {
-  const {
-    db,
-    auth: { sellerId },
-  } = ctx;
-  const days = periods[period];
-  const to = nowIso(ctx);
-  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
-  const previousFrom = shiftDays(from, -days);
-  const previousTo = shiftDays(to, -days);
-  const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
+function moneyOrder(
+  a: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
+  b: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
+) {
+  return (
+    Number(b.hasActivity) - Number(a.hasActivity) ||
+    b.amount - a.amount ||
+    b.previousAmount - a.previousAmount ||
+    a.currency.localeCompare(b.currency)
+  );
+}
 
+function revenueScope(
+  sellerId: string,
+  brand: string | undefined,
+  provider: z.output<typeof summaryInput>["provider"],
+) {
   const paymentConnection = and(
     eq(connections.id, payments.connectionId),
     eq(connections.sellerId, sellerId),
@@ -138,6 +181,29 @@ async function summarize(
       lte(refunds.refundedAt, end),
       connectionFilters,
     );
+  return { paymentConnection, refundConnection, paymentWindow, refundWindow };
+}
+
+async function summarize(
+  ctx: OpContext,
+  { period, brand, provider }: z.output<typeof summaryInput>,
+): Promise<z.output<typeof summaryOutput>> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const days = periods[period];
+  const to = nowIso(ctx);
+  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
+  const previousFrom = shiftDays(from, -days);
+  const previousTo = shiftDays(to, -days);
+  const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
+
+  const { paymentConnection, refundConnection, paymentWindow, refundWindow } = revenueScope(
+    sellerId,
+    brand,
+    provider,
+  );
   const dailyPayments = (start: string, end: string) =>
     db
       .select({
@@ -285,13 +351,7 @@ async function summarize(
       ...totals,
       hasActivity: totals.amount !== 0 || [...totals.daily.values()].some((amount) => amount !== 0),
     }))
-    .sort(
-      (a, b) =>
-        Number(b.hasActivity) - Number(a.hasActivity) ||
-        b.amount - a.amount ||
-        b.previousAmount - a.previousAmount ||
-        a.currency.localeCompare(b.currency),
-    )
+    .sort(moneyOrder)
     .map(({ currency, amount, previousAmount, daily }) => ({
       currency,
       amount,
@@ -462,6 +522,256 @@ async function attention(
   };
 }
 
+type AmountCount = z.output<typeof amountCount>;
+type ChartBucket = z.output<typeof chartOutput>["buckets"][number];
+
+async function chart(
+  ctx: OpContext,
+  { period, brand, provider, currency: wanted }: z.output<typeof chartInput>,
+): Promise<z.output<typeof chartOutput>> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const days = periods[period];
+  const to = nowIso(ctx);
+  const from = shiftDays(`${to.slice(0, 10)}T00:00:00.000Z`, 1 - days);
+  const previousFrom = shiftDays(from, -days);
+  const previousTo = shiftDays(to, -days);
+
+  const { paymentConnection, refundConnection, paymentWindow, refundWindow } = revenueScope(
+    sellerId,
+    brand,
+    provider,
+  );
+
+  const [kindRows, refundRows, productRows, previousPayments, previousRefunds] = await db.batch([
+    db
+      .select({
+        date: paidDay,
+        currency: payments.currency,
+        kind: payments.kind,
+        amount: sql<number>`sum(${payments.amount})`,
+        count: count(),
+      })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .where(paymentWindow(from, to))
+      .groupBy(paidDay, payments.currency, payments.kind),
+    db
+      .select({
+        date: refundedDay,
+        currency: refunds.currency,
+        amount: sql<number>`-sum(${refunds.amount})`,
+        count: count(),
+      })
+      .from(refunds)
+      .innerJoin(connections, refundConnection)
+      .where(refundWindow(from, to))
+      .groupBy(refundedDay, refunds.currency),
+    db
+      .select({
+        date: paidDay,
+        currency: payments.currency,
+        productId: products.id,
+        name: products.name,
+        amount: sql<number>`sum(${payments.amount})`,
+        count: count(),
+        newLicenses: newLicenseCount,
+      })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .innerJoin(
+        licenses,
+        and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)),
+      )
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)),
+      )
+      .where(paymentWindow(from, to))
+      .groupBy(paidDay, payments.currency, products.id),
+    db
+      .select({ currency: payments.currency, amount: sql<number>`sum(${payments.amount})` })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .where(paymentWindow(previousFrom, previousTo))
+      .groupBy(payments.currency),
+    db
+      .select({ currency: refunds.currency, amount: sql<number>`-sum(${refunds.amount})` })
+      .from(refunds)
+      .innerJoin(connections, refundConnection)
+      .where(refundWindow(previousFrom, previousTo))
+      .groupBy(refunds.currency),
+  ]);
+
+  const money = new Map<
+    string,
+    { currency: string; amount: number; previousAmount: number; daily: Map<string, number> }
+  >();
+  const totals = (code: string) => {
+    const entry = money.get(code) ?? {
+      currency: code,
+      amount: 0,
+      previousAmount: 0,
+      daily: new Map(),
+    };
+    money.set(code, entry);
+    return entry;
+  };
+  for (const row of [...kindRows, ...refundRows]) {
+    const entry = totals(row.currency);
+    entry.amount += row.amount;
+    entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
+  }
+  for (const row of [...previousPayments, ...previousRefunds]) {
+    totals(row.currency).previousAmount += row.amount;
+  }
+  const ranked = [...money.values()]
+    .map((entry) => ({
+      ...entry,
+      hasActivity: entry.amount !== 0 || [...entry.daily.values()].some((amount) => amount !== 0),
+    }))
+    .sort(moneyOrder);
+  const chosen = ranked.find((entry) => entry.currency === wanted) ?? ranked[0];
+  const currency = chosen?.currency ?? null;
+
+  const byProduct = new Map<
+    string,
+    { id: string; name: string; amount: number; count: number; newLicenses: number }
+  >();
+  for (const row of productRows) {
+    if (row.currency !== currency) continue;
+    const product = byProduct.get(row.productId) ?? {
+      id: row.productId,
+      name: row.name,
+      amount: 0,
+      count: 0,
+      newLicenses: 0,
+    };
+    product.amount += row.amount;
+    product.count += row.count;
+    product.newLicenses += row.newLicenses;
+    byProduct.set(row.productId, product);
+  }
+  const top = [...byProduct.values()]
+    .sort(
+      (a, b) =>
+        b.amount - a.amount || b.newLicenses - a.newLicenses || a.name.localeCompare(b.name),
+    )
+    .slice(0, 5);
+  const logos = new Map<string, string | null>();
+  if (top.length) {
+    const rows = await withProductFields(({ logoUrl }) =>
+      db
+        .select({ id: products.id, logoUrl })
+        .from(products)
+        .where(
+          and(
+            eq(products.sellerId, sellerId),
+            inArray(
+              products.id,
+              top.map((product) => product.id),
+            ),
+          ),
+        ),
+    );
+    for (const row of rows) logos.set(row.id, row.logoUrl);
+  }
+
+  const startDay = Date.parse(from);
+  const weekly = period === "12m";
+  const offset = weekly ? (new Date(startDay).getUTCDay() + 6) % 7 : 0;
+  const bucketOf = (date: string) => {
+    const day = Math.round((Date.parse(date) - startDay) / dayMs);
+    return weekly ? Math.floor((day + offset) / 7) : day;
+  };
+  const empty = (): AmountCount => ({ amount: 0, count: 0 });
+  const buckets: ChartBucket[] = [];
+  for (let day = 0; day < days; ) {
+    const end = weekly ? Math.min(days, day + 7 - ((day + offset) % 7)) : day + 1;
+    buckets.push({
+      date: shiftDays(from, day).slice(0, 10),
+      days: end - day,
+      new: empty(),
+      renewal: empty(),
+      upgrade: empty(),
+      refunds: empty(),
+      products: top.map(empty),
+      other: empty(),
+    });
+    day = end;
+  }
+  const add = (target: AmountCount, amount: number, count: number) => {
+    target.amount += amount;
+    target.count += count;
+  };
+  for (const row of kindRows) {
+    const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
+    if (!bucket) continue;
+    add(bucket[row.kind], row.amount, row.count);
+    add(bucket.other, row.amount, row.count);
+  }
+  for (const row of refundRows) {
+    const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
+    if (bucket) add(bucket.refunds, row.amount, row.count);
+  }
+  const topIndex = new Map(top.map((product, index) => [product.id, index]));
+  for (const row of productRows) {
+    const index = topIndex.get(row.productId);
+    const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
+    const slot = index === undefined ? undefined : bucket?.products[index];
+    if (!bucket || !slot) continue;
+    add(slot, row.amount, row.count);
+    add(bucket.other, -row.amount, -row.count);
+  }
+
+  const kindTotal = kindRows
+    .filter((row) => row.currency === currency)
+    .reduce(
+      (sum, row) => ({
+        amount: sum.amount + row.amount,
+        count: sum.count + row.count,
+        newLicenses: sum.newLicenses + (row.kind === "new" ? row.count : 0),
+      }),
+      { amount: 0, count: 0, newLicenses: 0 },
+    );
+  const topTotal = top.reduce(
+    (sum, product) => ({
+      amount: sum.amount + product.amount,
+      count: sum.count + product.count,
+      newLicenses: sum.newLicenses + product.newLicenses,
+    }),
+    { amount: 0, count: 0, newLicenses: 0 },
+  );
+
+  return {
+    period,
+    from,
+    to,
+    bucket: weekly ? "week" : "day",
+    currencies: ranked.filter((entry) => entry.hasActivity).map((entry) => entry.currency),
+    currency,
+    amount: chosen?.amount ?? 0,
+    previous_amount: chosen?.previousAmount ?? 0,
+    products: top.map((product) => ({
+      id: product.id,
+      name: product.name,
+      logo_url: logos.get(product.id) ?? null,
+      amount: product.amount,
+      count: product.count,
+      new_licenses: product.newLicenses,
+    })),
+    other: {
+      products: byProduct.size - top.length,
+      amount: kindTotal.amount - topTotal.amount,
+      count: kindTotal.count - topTotal.count,
+      new_licenses: kindTotal.newLicenses - topTotal.newLicenses,
+    },
+    buckets,
+  };
+}
+
 export const overviewOps = [
   defineOp({
     name: "overview.summary",
@@ -504,5 +814,14 @@ export const dashboardOverviewOps = [
         )
         .orderBy(asc(usageDaily.date)),
     }),
+  }),
+  defineOp({
+    name: "overview.chart",
+    summary: "Chart the seller's revenue per day or week by payment kind and by top product.",
+    scope: "read",
+    input: chartInput,
+    output: chartOutput,
+    http: { method: "POST", path: "/app/ops/overview.chart" },
+    handler: chart,
   }),
 ];
