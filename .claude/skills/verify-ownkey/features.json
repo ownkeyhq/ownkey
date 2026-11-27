@@ -3435,6 +3435,36 @@
       "seller": "full"
     },
     {
+      "id": "products-fit-760",
+      "title": "Fit the products table beside the sidebar at 760px, chevron in view",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "proof": "role=columnheader[name=\"Revenue, 30 days\"s]",
+      "fitViewport": { "width": 760, "selector": ".ok-table" },
+      "code": [
+        ".claude/skills/verify-ownkey/features.json",
+        "apps/web/src/dashboard/kit/table.tsx",
+        "apps/web/src/dashboard/screens/products/index.tsx"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "products-fit-1045",
+      "title": "Fit the products table beside the sidebar at 1045px, chevron in view",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "proof": "role=columnheader[name=\"Revenue, 30 days\"s]",
+      "fitViewport": { "width": 1045, "selector": ".ok-table" },
+      "code": [
+        ".claude/skills/verify-ownkey/features.json",
+        "apps/web/src/dashboard/kit/table.tsx",
+        "apps/web/src/dashboard/screens/products/index.tsx"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "products-stats-sort",
       "title": "See each product's 30-day revenue line, revenue and valid licenses with their 30-day change, and sort by most valid licenses",
       "path": "/products",
