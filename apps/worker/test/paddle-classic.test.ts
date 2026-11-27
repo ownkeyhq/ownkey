@@ -2426,7 +2426,7 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
 
     const alerts = checkoutAlerts(world, link.id);
     for (const name of order) await world.deliver(alerts[name]);
-    expect(await status()).toEqual({ state: "paid" });
+    expect(await status()).toEqual({ state: "paid", license_id: world.ids.license });
     expect(JSON.parse((await world.event("802"))?.body ?? "{}").passthrough).toBe(link.id);
     const renewed = await renewalRecords(world);
     expect(renewed.payments).toEqual([
