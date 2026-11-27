@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { ProviderMark, providerName } from "../../../shared/provider-mark.tsx";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { DrawerPanel, DrawerSection } from "../../kit/drawer.tsx";
@@ -62,6 +63,23 @@ export function PaymentDrawer({
   return onClose ? <Drawer {...content} onClose={onClose} /> : <DrawerPanel {...content} nested />;
 }
 
+function ProviderOrderLink({ provider, href }: { provider: string; href: string }) {
+  const name = providerName(provider);
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${providerName(provider, "full")}, open the order`}
+      className="inline-flex max-w-full items-center gap-1.5 underline decoration-border underline-offset-4 hover:decoration-current"
+    >
+      <ProviderMark provider={provider} />
+      <span className="min-w-0 wrap-anywhere">{name}</span>
+      <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+    </a>
+  );
+}
+
 function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCustomer: boolean }) {
   const { label, tone } = paymentStatus(payment);
   return (
@@ -79,7 +97,18 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
         <Facts
           items={[
             ...(showCustomer ? [["Payment type", paymentKind[payment.kind]] as const] : []),
-            ["Provider", <ProviderIcon key="provider" provider={payment.provider} />],
+            [
+              "Provider",
+              payment.order_dashboard_url ? (
+                <ProviderOrderLink
+                  key="provider"
+                  provider={payment.provider}
+                  href={payment.order_dashboard_url}
+                />
+              ) : (
+                <ProviderIcon key="provider" provider={payment.provider} />
+              ),
+            ],
             ["Paid", <RelativeDate key="paid" value={payment.paid_at} />],
           ]}
         />
