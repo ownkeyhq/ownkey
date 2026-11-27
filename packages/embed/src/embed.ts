@@ -155,7 +155,7 @@ class OwnkeyAccount extends HTMLElement {
       if (target !== null && !arrivedWithLinkOrReference) location.replace(target);
     } else if (message.type === "navigate") {
       const next = withLicense(location.href, message.license);
-      if (next !== location.href) history.pushState(history.state, "", next);
+      if (next !== location.href) history.pushState(null, "", next);
     } else if (message.type === "browser-request") {
       const [reply] = event.ports;
       if (browserSession && reply !== undefined) void this.#reply(message.request, reply);

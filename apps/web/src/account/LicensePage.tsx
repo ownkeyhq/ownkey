@@ -1,3 +1,4 @@
+import { withLicense } from "@ownkey/embed";
 import { ArrowUpRight, Ellipsis, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { BusySwap } from "../shared/BusySwap.tsx";
@@ -102,8 +103,10 @@ export function LicensePage({
   }
 
   const state = licenseState(license);
-  const manageReturn = URL.parse(page.returnUrl ?? "");
-  manageReturn?.searchParams.delete("checkout");
+  const manageReturn =
+    page.returnUrl !== null && URL.canParse(page.returnUrl)
+      ? withLicense(page.returnUrl, license.id)
+      : null;
   const canRenew = state.canRenew && renewal !== "confirming" && renewal !== "late";
   const bundle = license.bundle_downloads;
   const release = license.latest_release;
@@ -225,12 +228,7 @@ export function LicensePage({
         onClick={() =>
           void run("renew", async () => {
             if (resume !== null) {
-              const { url } = await api.manage(
-                access,
-                license.id,
-                manageReturn?.href ?? null,
-                resume,
-              );
+              const { url } = await api.manage(access, license.id, manageReturn, resume);
               openTab(url, "Open the payment method page", "renew");
               return;
             }
@@ -249,7 +247,7 @@ export function LicensePage({
 
   function openManage(target: ManagePage) {
     void run("manage", async () => {
-      const { url } = await api.manage(access, license.id, manageReturn?.href ?? null, target);
+      const { url } = await api.manage(access, license.id, manageReturn, target);
       openTab(
         url,
         target === "cancel"

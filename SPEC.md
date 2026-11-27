@@ -518,8 +518,9 @@ storefront page address, so Back, Forward, reload and a copied link open the sam
 `embed.js` marks its frame with `nav=1`. On each navigation the frame posts
 `ownkey:navigate` with the license id or `null`, and `embed.js` pushes the page address with
 only `license` changed and any `checkout` dropped. On `popstate` it posts `ownkey:license` with
-the address's license to the frame. A frame without `nav=1`, the overlay, and `/purchase/`
-keep the frame's own history. The iframe reports its height and
+the address's license to the frame. A frame without `nav=1`, the checkout return, and a
+purchase being delivered keep the frame's own history. The return URL sent to a provider's
+subscription pages names the license the buyer is on. The iframe reports its height and
 close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Brand settings provide
 the logo and accent. The inline embed renders the iframe in an open shadow root of
 `<ownkey-account>`, so a framework that hydrates server-rendered markup finds the element empty
