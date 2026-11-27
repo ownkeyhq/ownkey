@@ -305,6 +305,225 @@ describe("licenses.list and renewal eligibility", () => {
   });
 });
 
+describe("licenses.listForDashboard search, filters and sites", () => {
+  const now = "2026-12-01T00:00:00.000Z";
+  let seeded: World;
+  let second: Awaited<ReturnType<typeof seedCatalog>>;
+  let cookie: string;
+
+  beforeAll(async () => {
+    seeded = await seedWorld();
+    second = await seedCatalog(seeded.seller, "-sites");
+    const { sellerId } = seeded.seller;
+    const user = await seedDashboardUser();
+    await env.DB.prepare("UPDATE seller_users SET seller_id = ? WHERE id = ?")
+      .bind(sellerId, user.membershipId)
+      .run();
+    cookie = await signIn({ sellerId, userId: user.userId });
+    const first = seeded.product.id;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE products SET logo_url = ? WHERE id = ?").bind(
+        "https://cdn.example.test/first.png",
+        first,
+      ),
+      ...[
+        ["cus_ada", sellerId, "ada@lovelace.example", "Ada Lovelace"],
+        ["cus_bob", sellerId, "bob@example.test", null],
+        ["cus_cy", sellerId, "cy@example.test", "Cy Young"],
+        ["cus_ada_other", other.seller.sellerId, "ada@lovelace.example", "Ada Lovelace"],
+      ].map(([id, seller, email, name]) =>
+        env.DB.prepare(
+          "INSERT INTO customers (id, seller_id, email, name) VALUES (?, ?, ?, ?)",
+        ).bind(id, seller, email, name),
+      ),
+      ...[
+        [
+          "lic_a1",
+          "cus_ada",
+          first,
+          "AAAA-1111-ZZZZ",
+          "2026-01-05",
+          "2099-01-01T00:00:00.000Z",
+          null,
+        ],
+        [
+          "lic_a2",
+          "cus_bob",
+          first,
+          "BBBB-2222-YYYY",
+          "2026-01-04",
+          "2026-01-01T00:00:00.000Z",
+          null,
+        ],
+        ["lic_b1", "cus_cy", second.product.id, "CCCC-3333-XXXX", "2026-01-04", null, null],
+        ["lic_b2", "cus_ada", second.product.id, "DDDD-4444-WWWW", "2026-01-03", null, now],
+        ["lic_a3", "cus_bob", first, "EEEE-5555-VVVV", "2026-01-02", null, null],
+      ].map(([id, customer, product, key, created, paidUntil, disabledAt]) =>
+        env.DB.prepare(
+          `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
+             paid_until, disabled_at, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?)`,
+        ).bind(
+          id,
+          sellerId,
+          key,
+          key,
+          product,
+          product === first ? seeded.personal.id : second.plan.id,
+          customer,
+          paidUntil,
+          disabledAt,
+          `${created}T00:00:00.000Z`,
+        ),
+      ),
+      env.DB.prepare(
+        `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
+         VALUES ('lic_ada_other', ?, 'AAAA-1111-OTHR', 'AAAA-1111-OTHR', ?, ?, 'cus_ada_other', 'manual')`,
+      ).bind(other.seller.sellerId, other.product.id, other.personal.id),
+      ...[
+        ["act_a1_p1", "lic_a1", first, "production", null],
+        ["act_a1_p2", "lic_a1", first, "production", null],
+        ["act_a1_p3", "lic_a1", first, "production", now],
+        ["act_a1_s", "lic_a1", first, "staging", null],
+        ["act_a1_l", "lic_a1", first, "local", null],
+        ["act_a1_m", "lic_a1", first, "machine", null],
+        ["act_a2_p", "lic_a2", first, "production", null],
+        ["act_b1_p", "lic_b1", second.product.id, "production", null],
+      ].map(([id, license, product, kind, deactivatedAt]) =>
+        env.DB.prepare(
+          `INSERT INTO activations (id, seller_id, license_id, product_id, instance_id, site_url,
+             site_url_normalized, kind, first_seen_at, last_seen_at, deactivated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          sellerId,
+          license,
+          product,
+          id,
+          `https://${id}.test`,
+          `${id}.test`,
+          kind,
+          now,
+          now,
+          deactivatedAt,
+        ),
+      ),
+    ]);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function listDashboard(body: Record<string, unknown>) {
+    const response = await dashboard("/app/ops/licenses.listForDashboard", { cookie, body });
+    const output = (await response.json()) as Json;
+    expect(response.status, JSON.stringify(output)).toBe(200);
+    return output as { licenses: Json[]; counts: Json };
+  }
+  const ids = async (body: Record<string, unknown>) =>
+    (await listDashboard(body)).licenses.map(({ id }) => id);
+
+  it.each([
+    ["part of the email", "lovelace.ex", ["lic_a1", "lic_b2"]],
+    ["part of the name in another case", "LOVELACE", ["lic_a1", "lic_b2"]],
+    ["part of the key", "1111-zz", ["lic_a1"]],
+    ["the key written with spaces", "1111 -ZZZ", ["lic_a1"]],
+    ["an email of a customer without a name", "bob@exa", ["lic_a2", "lic_a3"]],
+    ["LIKE wildcards as plain text", "%_%", []],
+  ])("searches by %s and never returns another seller's license", async (_case, q, expected) => {
+    expect(await ids({ q })).toEqual(expected);
+  });
+
+  it("filters by several products and several statuses together", async () => {
+    expect(
+      await ids({
+        products: [seeded.product.id, second.product.id],
+        statuses: ["valid", "disabled"],
+      }),
+    ).toEqual(["lic_a1", "lic_b1", "lic_b2", "lic_a3"]);
+    expect(await ids({ products: [second.product.id], statuses: ["expired", "disabled"] })).toEqual(
+      ["lic_b2"],
+    );
+    expect(await ids({ products: [other.product.id] })).toEqual([]);
+    expect(await ids({ product: seeded.product.id, status: "expired" })).toEqual(["lic_a2"]);
+  });
+
+  it("keeps the stat counts to brand and product scope while searching and filtering", async () => {
+    const { counts } = await listDashboard({});
+    expect(counts).toEqual({ valid: 3, expiring: 0, past_due: 0, disabled: 1 });
+    expect((await listDashboard({ q: "lovelace", statuses: ["disabled"] })).counts).toEqual(counts);
+  });
+
+  it("returns active site counts by kind and the product logo", async () => {
+    const { licenses } = await listDashboard({ q: "1111" });
+    expect(licenses).toMatchObject([
+      {
+        id: "lic_a1",
+        product_logo_url: "https://cdn.example.test/first.png",
+        sites: { production: 2, staging: 1, local: 1 },
+      },
+    ]);
+    const unused = (await listDashboard({ q: "4444" })).licenses[0];
+    expect(unused).toMatchObject({
+      product_logo_url: null,
+      sites: { production: 0, staging: 0, local: 0 },
+    });
+  });
+
+  it("pages the Most active sites order across ties without repeating or skipping a license", async () => {
+    const seen: string[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < 4; page++) {
+      const rows = await ids({ sort: "sites", limit: 2, ...(before && { before }) });
+      seen.push(...rows);
+      if (rows.length < 2) break;
+      before = rows.at(-1);
+    }
+    expect(seen).toEqual(["lic_a1", "lic_b1", "lic_a2", "lic_b2", "lic_a3"]);
+  });
+
+  it("accepts the largest filter it allows and refuses inputs past its bounds", async () => {
+    const products = [
+      seeded.product.id,
+      ...Array.from({ length: 49 }, (_, i) => `prd_missing_${i}`),
+    ];
+    expect(
+      await ids({
+        q: "lovelace",
+        products,
+        statuses: ["valid", "expiring", "past_due", "expired", "disabled"],
+        sort: "sites",
+        before: "lic_a2",
+      }),
+    ).toEqual([]);
+    for (const body of [
+      { q: "ad" },
+      { q: "a".repeat(321) },
+      { products: [...products, "prd_extra"] },
+      { sort: "sites", statuses: ["paid"] },
+    ]) {
+      const response = await dashboard("/app/ops/licenses.listForDashboard", { cookie, body });
+      expect(response.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("leaves the public licenses.list input and output as they were", async () => {
+    const plain = await api(seeded.seller.read, "GET", "/v1/licenses");
+    const extra = await api(
+      seeded.seller.read,
+      "GET",
+      "/v1/licenses?q=lovelace&sort=sites&statuses=disabled&products=nope",
+    );
+    expect(extra.status).toBe(200);
+    expect(extra.body).toEqual(plain.body);
+    expect(plain.body.licenses[0]).not.toHaveProperty("sites");
+    expect(plain.body.licenses[0]).not.toHaveProperty("product_logo_url");
+  });
+});
+
 describe("licenses.addPeriod", () => {
   it("adds one month from a future paid_until, clamped to the month end, in SQL", async () => {
     const license = await seedLicense(world, { paidUntil: "2099-01-31T00:00:00.000Z" });
