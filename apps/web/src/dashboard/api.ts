@@ -169,6 +169,29 @@ interface DashboardOps {
     input: { from: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
+  "products.statsForDashboard": {
+    input: { brand?: string };
+    output: {
+      from: string;
+      to: string;
+      currency: string | null;
+      products: {
+        id: string;
+        revenue: number;
+        new_licenses: number;
+        valid_licenses: number;
+        daily: { date: string; revenue: number; valid: number }[];
+      }[];
+    };
+  };
+  "licenses.statusHistory": {
+    input: { brand?: string; products?: string[] };
+    output: {
+      from: string;
+      to: string;
+      daily: { date: string; valid: number; expiring: number; disabled: number }[];
+    };
+  };
   "payments.listByCustomerWithMoney": {
     input: { customer: string };
     output: {

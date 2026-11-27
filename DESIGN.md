@@ -149,8 +149,11 @@ uses the kit and adds no parallel component.
   selected period's data in summary sparklines. Show a count when history is unavailable. A
   group of stat sparklines shares one selected day: hovering, dragging across, or arrowing over
   one sparkline shows a popover with that day's date and value above every sparkline of the
-  group. A sparkline uses `--chart`, or the selected brand's primary color when it has a 3:1
-  contrast with `--bg` in the current scheme.
+  group. The Licenses stat cards form such a group over the last 30 days; a stat without stored
+  history (Past due) shows its count only. A product row (Products, Top products) may carry a
+  static sparkline left of its number: no hover, popover or focus, the number stays in the cell,
+  and the sparkline hides below 760px. A sparkline uses `--chart`, or the selected brand's
+  primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
   thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.

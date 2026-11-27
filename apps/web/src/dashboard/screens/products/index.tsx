@@ -1,17 +1,23 @@
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import type { Output } from "../../api.ts";
+import { formatMoney } from "../../../shared/format.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { Sparkline } from "../../kit/sparkline.tsx";
 import type { TableRow } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { useChartColor } from "../overview/chart.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
+import { productSorts } from "./search.ts";
+
+type ProductStats = DashboardOutput<"products.statsForDashboard">;
 
 export function Products() {
   const { id } = useParams({ strict: false });
@@ -28,6 +34,11 @@ export function Products() {
   const hasProducts = Boolean(list.data?.products.length);
   const plans = useOp("plans.list", {}, { enabled: hasProducts });
   const readiness = useCheckoutReadiness(hasProducts);
+  const stats = useOp("products.statsForDashboard", brand === undefined ? {} : { brand }, {
+    enabled: filterReady && hasProducts,
+  });
+  const statsById = new Map(stats.data?.products.map((row) => [row.id, row]));
+  const color = useChartColor(selected?.colors?.primary);
 
   const planCounts = new Map<string, number>();
   for (const { product_id } of plans.data?.plans ?? []) {
@@ -50,7 +61,7 @@ export function Products() {
             <span className="size-5 shrink-0" />
           )}
           <span className="min-w-0">
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
               <Truncate>{product.name}</Truncate>
               <ReadinessBadge readiness={readiness(product)} />
             </span>
@@ -59,6 +70,7 @@ export function Products() {
             </span>
           </span>
         </span>,
+        ...productStatCells(stats.data, statsById.get(product.id), color),
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };
@@ -67,6 +79,15 @@ export function Products() {
   const rowsByBrand = new Map<string, TableRow[]>();
   const productRows = (list.data?.products ?? [])
     .toSorted((a, b) => {
+      const left = statsById.get(a.id);
+      const right = statsById.get(b.id);
+      const most =
+        sort === "revenue"
+          ? (right?.revenue ?? 0) - (left?.revenue ?? 0)
+          : sort === "valid"
+            ? (right?.valid_licenses ?? 0) - (left?.valid_licenses ?? 0)
+            : 0;
+      if (most) return most;
       if (sort === "newest")
         return b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
       if (sort === "oldest")
@@ -127,13 +148,18 @@ export function Products() {
           sort={
             <Select
               label="Sort"
-              options={[{ value: "name", label: "Name A–Z" }, ...dateSortOptions]}
+              options={[
+                { value: "name", label: "Name A–Z" },
+                { value: "revenue", label: "Most revenue" },
+                { value: "valid", label: "Most valid licenses" },
+                ...dateSortOptions,
+              ]}
               value={sort ?? "name"}
               onChange={(value) =>
                 void navigate({
                   search: (previous) => ({
                     ...previous,
-                    sort: value === "oldest" || value === "newest" ? value : undefined,
+                    sort: productSorts.find((option) => option === value),
                   }),
                 })
               }
@@ -176,10 +202,30 @@ export function Products() {
               <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
             </div>
           ) : null}
+          {stats.error && !stats.data ? (
+            <div className="mb-4">
+              <LoadFailure error={stats.error} retry={() => void stats.refetch()} />
+            </div>
+          ) : null}
           <Table
             chevron
             head={[
               { key: "name", label: "Name", wide: true },
+              {
+                key: "revenue",
+                label: "Revenue, 30 days",
+                className: "text-right tabular-nums",
+              },
+              {
+                key: "new",
+                label: "New",
+                className: "w-[1%] text-right tabular-nums max-[760px]:hidden",
+              },
+              {
+                key: "valid",
+                label: "Valid licenses",
+                className: "text-right tabular-nums max-[480px]:hidden",
+              },
               { key: "plans", label: "Plans", className: "w-[1%] text-right tabular-nums" },
             ]}
             {...tableRows}
@@ -215,4 +261,29 @@ export function Products() {
       ) : null}
     </Page>
   );
+}
+
+function productStatCells(
+  stats: ProductStats | undefined,
+  row: ProductStats["products"][number] | undefined,
+  color: string,
+) {
+  if (!stats || !row) return ["—", "—", "—"];
+  const trend = (value: "revenue" | "valid", text: string) => (
+    <span key={value} className="flex items-center justify-end gap-3">
+      <Sparkline
+        points={row.daily.map((day) => ({ date: day.date, value: day[value] }))}
+        from={stats.from}
+        to={stats.to}
+        color={color}
+        className="max-[760px]:hidden"
+      />
+      <span className="whitespace-nowrap">{text}</span>
+    </span>
+  );
+  return [
+    stats.currency ? trend("revenue", formatMoney(row.revenue, stats.currency)) : "—",
+    row.new_licenses.toLocaleString("en"),
+    trend("valid", row.valid_licenses.toLocaleString("en")),
+  ];
 }

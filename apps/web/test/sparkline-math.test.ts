@@ -48,3 +48,14 @@ test("places points by date and breaks the line on a missing day", () => {
   expect(shape.ys).toEqual([30, 2, 16]);
   expect(shape.path).toBe("M2.00,30.00 L2.00,30.00 L36.00,2.00 M138.00,16.00 L138.00,16.00");
 });
+
+test("joins weekly points and breaks only past a missing week", () => {
+  const weeks = [
+    { date: "2026-11-02", value: 1 },
+    { date: "2026-11-09", value: 2 },
+    { date: "2026-11-23", value: 3 },
+  ];
+  const { path } = sparklineShape(weeks, "2026-11-02T00:00:00.000Z", "2026-11-23T00:00:00.000Z", 7);
+  expect(path.match(/M/g)).toHaveLength(2);
+  expect(path.startsWith("M2.00,30.00 L2.00,30.00 L47.33,16.00 M")).toBe(true);
+});

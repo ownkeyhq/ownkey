@@ -1,9 +1,10 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { formatMoney } from "../../../shared/format.ts";
-import type { Output } from "../../api.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import { Sparkline } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
@@ -145,6 +146,8 @@ export function Overview() {
           {summary.data?.top_products.length ? (
             <TopProducts
               products={summary.data.top_products}
+              chart={chart.data}
+              color={chartColor}
               logos={
                 new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
               }
@@ -158,13 +161,35 @@ export function Overview() {
 
 function TopProducts({
   products,
+  chart,
+  color,
   logos,
 }: {
   products: Output<"overview.summary">["top_products"];
+  chart: DashboardOutput<"overview.chart"> | undefined;
+  color: string;
   logos: Map<string, string | null>;
 }) {
   const navigate = useNavigate({ from: "/overview" });
   const currency = products[0]?.currency;
+  const charted = chart && currency && chart.currency === currency ? chart : undefined;
+  const trend = (productId: string) => {
+    const index = charted?.products.findIndex(({ id }) => id === productId) ?? -1;
+    if (!charted || index === -1) return null;
+    return (
+      <Sparkline
+        points={charted.buckets.map((bucket) => ({
+          date: bucket.date,
+          value: bucket.products[index]?.amount ?? 0,
+        }))}
+        from={charted.from}
+        to={charted.to}
+        stepDays={charted.bucket === "week" ? 7 : 1}
+        color={color}
+        className="max-[760px]:hidden"
+      />
+    );
+  };
   return (
     <Section title="Top products" aside={currency ? `By revenue in ${currency}` : undefined}>
       <Table
@@ -185,7 +210,10 @@ function TopProducts({
               />
               <Truncate>{product.name}</Truncate>
             </span>,
-            product.currency ? formatMoney(product.amount, product.currency) : "0",
+            <span key="revenue" className="flex items-center justify-end gap-3">
+              {trend(product.product_id)}
+              <span>{product.currency ? formatMoney(product.amount, product.currency) : "0"}</span>
+            </span>,
             product.new_licenses.toLocaleString("en"),
           ],
         }))}
