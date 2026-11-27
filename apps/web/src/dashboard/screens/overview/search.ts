@@ -1,6 +1,6 @@
 import { paymentProviders } from "../payments/filters.ts";
 
-export type OverviewSearch = {
+type OverviewSearch = {
   provider?: (typeof paymentProviders)[number] | undefined;
   period?: "7d" | "90d" | "12m" | undefined;
   by?: "product" | undefined;

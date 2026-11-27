@@ -27,7 +27,7 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) } as const;
+  const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) };
   const summary = useOp("overview.summary", filters, { enabled: filterReady });
   const chart = useOp(
     "overview.chart",

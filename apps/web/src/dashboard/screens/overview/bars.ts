@@ -1,5 +1,5 @@
 export const barWidth = 8;
-export const segmentGap = 2;
+const segmentGap = 2;
 
 export type SegmentBox = {
   x: number;
@@ -9,7 +9,7 @@ export type SegmentBox = {
   payload: Record<string, unknown>;
 };
 
-export type SegmentShape =
+type SegmentShape =
   | { kind: "dot"; cx: number; cy: number; r: number }
   | { kind: "path"; d: string };
 

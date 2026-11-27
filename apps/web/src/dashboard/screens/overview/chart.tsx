@@ -10,7 +10,7 @@ import { cn } from "../../lib/utils.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
-export type Breakdown = "kind" | "product";
+type Breakdown = "kind" | "product";
 type Series = {
   key: string;
   name: string;
