@@ -304,7 +304,7 @@ export function App({ page }: { page: Page }) {
             accountUrl={page.accountUrl}
             signIn={(reference) =>
               session.kind === "exchanging" ? (
-                <p className="muted" aria-live="polite">
+                <p className="muted" aria-live="polite" data-pending>
                   Signing you in…
                 </p>
               ) : (

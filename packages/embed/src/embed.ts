@@ -32,7 +32,7 @@ const revealAfterMs = 8_000;
 const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
 const placeholderStyle = `
 :host { display: block; position: relative; }
-iframe { display: block; width: 100%; height: 480px; min-height: 480px; border: 0; opacity: 0; transition: opacity 200ms ease; }
+iframe { opacity: 0; transition: opacity 200ms ease; }
 iframe[data-ready] { opacity: 1; }
 .placeholder { position: absolute; inset: 0 0 auto; display: grid; gap: 12px; width: min(100% - 32px, 440px); margin: 62px auto 0; transition: opacity 200ms ease; pointer-events: none; }
 .placeholder[data-done] { opacity: 0; }
@@ -253,8 +253,7 @@ class OwnkeyAccount extends HTMLElement {
       this.#outbox.push({ type: "ownkey:code", code: pendingCode });
       pendingCode = null;
     }
-    const style = document.createElement("style");
-    style.textContent = placeholderStyle;
+    frame.style.cssText = "display:block;width:100%;height:480px;min-height:480px;border:0";
     const placeholder = document.createElement("div");
     placeholder.className = "placeholder";
     placeholder.setAttribute("role", "status");
@@ -265,7 +264,12 @@ class OwnkeyAccount extends HTMLElement {
     frame.inert = true;
     this.#frame = frame;
     this.#placeholder = placeholder;
-    this.attachShadow({ mode: "open" }).append(style, placeholder, frame);
+    const shadow = this.attachShadow({ mode: "open" });
+    // Constructed sheets are exempt from a storefront's style-src CSP; a <style> element is not.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(placeholderStyle);
+    shadow.adoptedStyleSheets = [sheet];
+    shadow.append(placeholder, frame);
     this.#layout = new ResizeObserver(this.#fill);
     this.#layout.observe(document.body);
     this.#revealTimer = window.setTimeout(() => this.#reveal(), revealAfterMs);
