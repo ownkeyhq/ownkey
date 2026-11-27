@@ -123,16 +123,39 @@ interface DashboardOps {
     };
   };
   "payments.listDashboard": {
-    input: Input<"payments.list"> & { product?: string; sort?: "newest" | "oldest" };
-    output: { payments: (Output<"payments.get"> & { products: { id: string; name: string }[] })[] };
+    input: Input<"payments.list"> & {
+      q?: string;
+      product?: string;
+      products?: string[];
+      providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+      types?: ("new" | "renewal" | "upgrade" | "refunded")[];
+      sort?: "newest" | "oldest" | "amount";
+      currency?: string;
+    };
+    output: {
+      payments: (Output<"payments.get"> & { products: PaymentProduct[] })[];
+      currencies: string[];
+    };
   };
   "providerEvents.listForDashboard": {
     input: Input<"providerEvents.list"> & { brand?: string; sort?: "newest" | "oldest" };
     output: Output<"providerEvents.list">;
   };
   "licenses.listForDashboard": {
-    input: Input<"licenses.list"> & { sort?: "newest" | "oldest" | "expires" };
-    output: Output<"licenses.list">;
+    input: Input<"licenses.list"> & {
+      q?: string;
+      products?: string[];
+      statuses?: Output<"licenses.list">["licenses"][number]["state"][];
+      sort?: "newest" | "oldest" | "expires" | "sites";
+      before_sites?: number;
+    };
+    output: Omit<Output<"licenses.list">, "licenses"> & {
+      licenses: (Output<"licenses.list">["licenses"][number] & {
+        product_logo_url: string | null;
+        sites: { production: number; staging: number; local: number };
+      })[];
+      query_has_key_match: boolean;
+    };
   };
   "connections.listPriceWarnings": {
     input: Record<string, never>;
@@ -150,7 +173,7 @@ interface DashboardOps {
     input: { customer: string };
     output: {
       payments: (Output<"payments.listByCustomer">["payments"][number] &
-        PaymentMoney & { products: { id: string; name: string }[] })[];
+        PaymentMoney & { products: PaymentProduct[] })[];
     };
   };
 }
@@ -166,6 +189,8 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
   : N extends OpName
     ? Output<N>
     : never;
+
+type PaymentProduct = { id: string; name: string; logo_url: string | null };
 
 type AmountCount = { amount: number; count: number };
 export type OverviewChart = {

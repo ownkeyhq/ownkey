@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { maxProducts } from "./filter-values.ts";
 
 export type BrandIdentity = { name: string; logo_url: string | null };
 const graphemes = new Intl.Segmenter();
@@ -73,4 +74,24 @@ export function BrandLabel({ brand }: { brand: BrandIdentity }) {
       <span className="min-w-0 wrap-anywhere">{brand.name}</span>
     </span>
   );
+}
+
+export const rowLogo = "size-3.5 rounded-[4px] text-[8px]";
+
+export function productFilterOptions(
+  catalog: readonly (BrandIdentity & { id: string })[],
+  selected: readonly string[],
+) {
+  const full = selected.length >= maxProducts;
+  return [
+    ...catalog.map((product) => ({
+      value: product.id,
+      label: product.name,
+      icon: <BrandLogoTile brand={product} />,
+      disabled: full && !selected.includes(product.id),
+    })),
+    ...selected
+      .filter((id) => !catalog.some((product) => product.id === id))
+      .map((id) => ({ value: id, label: "Unknown product" })),
+  ];
 }

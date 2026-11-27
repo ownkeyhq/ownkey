@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useRef } from "react";
 import { type DashboardInput, type DashboardOpName, op } from "../api.ts";
+import { joinList } from "../kit/filter-values.ts";
 import { queryClient, useOp } from "../query.ts";
 
 export function parseBrand(value: unknown) {
@@ -72,8 +73,8 @@ export function useChangeBrand(selected: string | undefined) {
         ...(typeof connection === "string" && matchingConnection(connection) === false
           ? { connection: undefined }
           : {}),
-        ...(typeof product === "string" && matchingProduct(product) === false
-          ? { product: undefined }
+        ...(typeof product === "string" && products
+          ? { product: joinList(product.split(",").filter(matchingProduct)) }
           : {}),
         ...(foreignDetail ? { tab: undefined } : {}),
         ...(foreignSource ? { source: undefined, job: undefined } : {}),

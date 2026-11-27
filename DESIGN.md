@@ -119,6 +119,13 @@ uses the kit and adds no parallel component.
   row action, such as Replay, sits immediately left of the relative date, does not open the
   drawer, and keeps its busy label and error inside the row. Below 360px it becomes a 30px
   icon button with the same accessible name.
+- A list toolbar puts search first, then one pill button per filter, and the sort at the right.
+  Search starts at 3 characters, 250ms after the last keystroke. A filter that takes several
+  values reads "All" when empty, the option's name for one, and its label with a count for
+  several ("Product · 2"). Its menu holds checkbox items with their logo or provider mark,
+  toggles without closing, and ends with a Clear item once something is selected. Below 760px
+  search takes its own row and the buttons wrap under it.
+- License and payment rows show the product's 14px logo before the product line.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
   In a detail header, keep the avatar separate and put the flag beside the country name.

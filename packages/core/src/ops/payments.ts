@@ -10,6 +10,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -46,10 +47,11 @@ import {
   subscriptionRecords,
 } from "../providers/polar/events";
 import type { OpContext } from "./context";
+import { containsText, customerQuery, customerSearchTerms } from "./customer-summary";
 import { findCustomer } from "./customers";
 import { paymentProductFilter, readPaymentProducts } from "./payment-products";
 import { defineOp, Refusal } from "./registry";
-import { chunks, id, isoTime, timestamps } from "./shared";
+import { chunks, currency, id, isoTime, timestamps } from "./shared";
 
 const refundOut = z.object({
   id: z.string(),
@@ -306,7 +308,9 @@ const paymentWithMoneyOut = paymentOut.extend({
   net_amount: z.int().nullable(),
 });
 const paymentMoneyOut = z.object({ payments: z.array(paymentWithMoneyOut) });
-const paymentProducts = z.array(z.object({ id: z.string(), name: z.string() }));
+const paymentProducts = z.array(
+  z.object({ id: z.string(), name: z.string(), logo_url: z.string().nullable() }),
+);
 const sellerPaymentOut = paymentWithMoneyOut.extend({
   customer_email: z.string().nullable(),
   customer_name: z.string().nullable(),
@@ -455,7 +459,7 @@ async function sellerPayments(
   ctx: OpContext,
   limit: number,
   filters: (SQL | undefined)[],
-  order = desc,
+  ordering: SQL[] = [desc(payments.paidAt), desc(payments.id)],
 ) {
   const {
     db,
@@ -479,7 +483,7 @@ async function sellerPayments(
       and(eq(customers.id, payments.customerId), eq(customers.sellerId, sellerId)),
     )
     .where(and(eq(payments.sellerId, sellerId), ...filters))
-    .orderBy(order(payments.paidAt), order(payments.id))
+    .orderBy(...ordering)
     .limit(limit);
   const [byPayment, dashboardUrl] = await Promise.all([
     readRefunds(ctx, rows).then(groupRefunds),
@@ -566,6 +570,109 @@ async function listCustomerPayments(
   };
 }
 
+const paymentProviderName = sellerPaymentListInput.shape.provider.unwrap();
+const paymentType = z.enum(["new", "renewal", "upgrade", "refunded"]);
+const dashboardPaymentListInput = sellerPaymentListInput
+  .extend({
+    q: customerQuery.optional(),
+    product: id("product").optional(),
+    products: z.array(id("product")).max(50).optional(),
+    providers: z.array(paymentProviderName).max(paymentProviderName.options.length).optional(),
+    types: z.array(paymentType).max(paymentType.options.length).optional(),
+    sort: z.enum(["newest", "oldest", "amount"]).default("newest"),
+    currency: currency.optional(),
+  })
+  .refine(({ sort, currency }) => (sort === "amount") === (currency !== undefined), {
+    path: ["currency"],
+    message: "Specify a currency when sorting by amount.",
+  });
+
+function paymentSearch(q: string) {
+  const { email, name } = customerSearchTerms(q);
+  return or(
+    email,
+    name,
+    containsText(payments.externalOrderId, q),
+    containsText(externalRefs.externalId, q),
+  );
+}
+
+async function listDashboardPayments(
+  ctx: OpContext,
+  input: z.output<typeof dashboardPaymentListInput>,
+) {
+  const sellerId = ctx.auth.sellerId;
+  const byAmount = input.sort === "amount";
+  const oldestFirst = input.sort === "oldest";
+  const providers = [...(input.provider ? [input.provider] : []), ...(input.providers ?? [])];
+  const productIds = [...(input.product ? [input.product] : []), ...(input.products ?? [])];
+  const types = input.types ?? [];
+  const kinds = types.filter((type) => type !== "refunded");
+  const refunded = types.includes("refunded")
+    ? or(
+        sql`EXISTS (SELECT 1 FROM ${refunds}
+          WHERE ${refunds.sellerId} = ${sellerId} AND ${refunds.paymentId} = ${payments.id})`,
+        (await hasHistoricalPaddleAdjustments(ctx.d1))
+          ? sql`EXISTS (SELECT 1 FROM ${historicalPaddleAdjustments}
+            WHERE ${historicalPaddleAdjustments.sellerId} = ${sellerId}
+              AND ${historicalPaddleAdjustments.paymentId} = ${payments.id})`
+          : undefined,
+      )
+    : undefined;
+  const search = input.q === undefined ? undefined : paymentSearch(input.q);
+  const brand = input.brand === undefined ? undefined : eq(connections.brandId, input.brand);
+  const [rows, currencies] = await Promise.all([
+    sellerPayments(
+      ctx,
+      input.limit,
+      [
+        ...sellerPaymentFilters(
+          ctx,
+          { ...input, provider: undefined, before: byAmount ? undefined : input.before },
+          oldestFirst,
+        ),
+        providers.length ? inArray(paymentProvider, providers) : undefined,
+        productIds.length ? paymentProductFilter(productIds) : undefined,
+        types.length
+          ? or(kinds.length ? inArray(payments.kind, kinds) : undefined, refunded)
+          : undefined,
+        search,
+        input.currency === undefined ? undefined : eq(payments.currency, input.currency),
+        byAmount && input.before !== undefined
+          ? lt(
+              sql`(${payments.amount}, ${payments.id})`,
+              sql`(SELECT p.amount, p.id FROM payments p WHERE p.seller_id = ${sellerId} AND p.id = ${input.before})`,
+            )
+          : undefined,
+      ],
+      byAmount
+        ? [desc(payments.amount), desc(payments.id)]
+        : oldestFirst
+          ? [asc(payments.paidAt), asc(payments.id)]
+          : [desc(payments.paidAt), desc(payments.id)],
+    ),
+    input.before === undefined
+      ? ctx.db
+          .selectDistinct({ currency: payments.currency })
+          .from(payments)
+          .innerJoin(
+            connections,
+            and(eq(connections.id, payments.connectionId), eq(connections.sellerId, sellerId)),
+          )
+          .where(and(eq(payments.sellerId, sellerId), brand))
+          .orderBy(asc(payments.currency))
+      : [],
+  ]);
+  const byPayment = await readPaymentProducts(
+    ctx,
+    rows.map(({ id }) => id),
+  );
+  return {
+    payments: rows.map((payment) => ({ ...payment, products: byPayment.get(payment.id) ?? [] })),
+    currencies: currencies.map(({ currency }) => currency),
+  };
+}
+
 const matchListInput = z.object({ resolved: z.boolean().default(false) });
 const dashboardMatchListInput = matchListInput.extend({
   brand: id("brand").optional(),
@@ -610,42 +717,22 @@ export const dashboardPaymentOps = [
   }),
   defineOp({
     name: "payments.listDashboard",
-    summary: "List the seller's payments with their products, money amounts, and refunds.",
+    summary:
+      "List the seller's payments by search, providers, products and types, with their products, money amounts, and refunds.",
     scope: "read",
-    input: sellerPaymentListInput.extend({
-      product: id("product").optional(),
-      sort: z.enum(["newest", "oldest"]).default("newest"),
-    }),
+    input: dashboardPaymentListInput,
     output: z.object({
       payments: z.array(
         sellerPaymentOut.extend({
           products: paymentProducts,
         }),
       ),
+      currencies: z
+        .array(currency)
+        .describe("Currencies of the brand's payments; empty after the first page"),
     }),
     http: { method: "POST", path: "/app/ops/payments.listDashboard" },
-    handler: async (ctx, input) => {
-      const oldestFirst = input.sort === "oldest";
-      const rows = await sellerPayments(
-        ctx,
-        input.limit,
-        [
-          ...sellerPaymentFilters(ctx, input, oldestFirst),
-          input.product === undefined ? undefined : paymentProductFilter(input.product),
-        ],
-        oldestFirst ? asc : desc,
-      );
-      const byPayment = await readPaymentProducts(
-        ctx,
-        rows.map(({ id }) => id),
-      );
-      return {
-        payments: rows.map((payment) => ({
-          ...payment,
-          products: byPayment.get(payment.id) ?? [],
-        })),
-      };
-    },
+    handler: listDashboardPayments,
   }),
   defineOp({
     name: "payments.listByCustomerWithMoney",
