@@ -11,6 +11,7 @@ import { Status } from "../shared/Status.tsx";
 import { Activations } from "./Activations.tsx";
 import { type AccountAccess, api, type License, type ManagePage, type Release } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
+import { celebratePayment } from "./CheckoutView.tsx";
 import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
@@ -334,6 +335,10 @@ export function LicensePage({
           : renewal === "confirming"
             ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
             : null;
+  const renewed = renewal === "paid" && renewalStatus !== null;
+  useEffect(() => {
+    if (renewed) celebratePayment(page.parentOrigin);
+  }, [renewed, page.parentOrigin]);
 
   const stateBlock =
     renewalStatus !== null ? (

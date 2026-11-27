@@ -156,12 +156,20 @@ export function CheckoutView({
   const [round, setRound] = useState(0);
   const [retryDue, setRetryDue] = useState(false);
   const windowStart = useRef(performance.now());
+  const inFlight = useRef(false);
+  const focusTitle = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (reference === null || round < 0) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = setTimeout(
+      () => setPhase((p) => (p === "processing" || p === "checking" ? "late" : p)),
+      LATE_AFTER - (performance.now() - windowStart.current),
+    );
     const check = async () => {
+      inFlight.current = true;
       try {
         const result = await api.checkoutStatus(brand, reference, conversionOrigin !== null);
         if (!active) return;
@@ -182,6 +190,7 @@ export function CheckoutView({
       } catch {
         if (active) setPhase("failed");
       } finally {
+        inFlight.current = false;
         if (active) setBusy(false);
       }
     };
@@ -189,6 +198,7 @@ export function CheckoutView({
     return () => {
       active = false;
       clearTimeout(timer);
+      clearTimeout(late);
     };
   }, [brand, reference, conversionOrigin, round]);
 
@@ -209,6 +219,8 @@ export function CheckoutView({
   useLayoutEffect(() => {
     const paid = shown === "paid";
     const still = prefersReducedMotion();
+    if (focusTitle.current && document.activeElement === document.body) heading.current?.focus();
+    focusTitle.current = false;
     if (!firstShown.current || paid) enter(text.current, paid && !still ? 220 : 0);
     firstShown.current = false;
     if (actions.current?.childElementCount) enter(actions.current, paid && !still ? 320 : 0);
@@ -218,7 +230,8 @@ export function CheckoutView({
   }, [shown, parentOrigin]);
 
   const checkAgain = () => {
-    if (busy) return;
+    if (busy || inFlight.current) return;
+    focusTitle.current = true;
     setBusy(true);
     windowStart.current = performance.now();
     setRound((n) => n + 1);
@@ -234,7 +247,9 @@ export function CheckoutView({
     <section className="checkout-status">
       <StatusMark phase={phase} />
       <div ref={text} className="checkout-text" aria-live="polite" aria-atomic="true">
-        <h1>{title}</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
         <p className="checkout-line">{line}</p>
       </div>
       <div ref={actions} className="checkout-actions">
