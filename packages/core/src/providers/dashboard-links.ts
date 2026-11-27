@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { brands, connectionColumns, connections } from "../db/schema";
+import { connectionColumns, connections } from "../db/schema";
 import { fillStoreSlug, hasConnectionStoreSlug } from "../ops/connections";
 import type { OpContext } from "../ops/context";
 import { chunks } from "../ops/shared";
@@ -29,17 +29,15 @@ export async function dashboardUrls(
           .select({
             connection: connectionColumns,
             storeSlug: hasSlug ? connections.externalStoreSlug : sql<null>`null`,
-            brandDomain: brands.domain,
           })
           .from(connections)
-          .innerJoin(brands, eq(brands.id, connections.brandId))
           .where(and(eq(connections.sellerId, ctx.auth.sellerId), inArray(connections.id, page))),
       ),
     )
   ).flat();
   const targets = new Map(
     await Promise.all(
-      rows.map(async ({ connection, storeSlug, brandDomain }) => {
+      rows.map(async ({ connection, storeSlug }) => {
         const links = adapterFor(connection).dashboardLinks;
         const now = ctx.now().getTime();
         const fill =
@@ -51,7 +49,6 @@ export async function dashboardUrls(
         const target: DashboardTarget = {
           mode: connection.mode,
           storeSlug: fill ? await fillStoreSlug(ctx, connection) : storeSlug,
-          brandDomain,
         };
         return [connection.id, { links, target }] as const;
       }),

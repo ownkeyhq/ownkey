@@ -286,6 +286,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/edd-dashboard-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the hostname used for links to a WordPress store's imported EDD orders. */
+        put: operations["connections.setEddDashboardHost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/credentials": {
         parameters: {
             query?: never;
@@ -3340,6 +3357,50 @@ export interface operations {
                         };
                         created_at: string;
                         updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.setEddDashboardHost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    host: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        host: string;
                     };
                 };
             };
@@ -7218,6 +7279,7 @@ export interface operations {
                             customer_id: string | null;
                             license_id: string | null;
                             connection_id: string;
+                            provider: string;
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;
@@ -7248,7 +7310,6 @@ export interface operations {
                             tax_amount: number | null;
                             fee_amount: number | null;
                             net_amount: number | null;
-                            provider: string;
                             customer_email: string | null;
                             customer_name: string | null;
                         }[];
@@ -7293,6 +7354,7 @@ export interface operations {
                         customer_id: string | null;
                         license_id: string | null;
                         connection_id: string;
+                        provider: string;
                         external_payment_id: string;
                         external_subscription_id: string | null;
                         external_order_id: string | null;
@@ -7323,9 +7385,10 @@ export interface operations {
                         tax_amount: number | null;
                         fee_amount: number | null;
                         net_amount: number | null;
-                        provider: string;
                         customer_email: string | null;
                         customer_name: string | null;
+                        import_provider: "edd" | null;
+                        dashboard_order_id: string | null;
                     };
                 };
             };
@@ -7368,6 +7431,7 @@ export interface operations {
                             customer_id: string | null;
                             license_id: string | null;
                             connection_id: string;
+                            provider: string;
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;

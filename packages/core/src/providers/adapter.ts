@@ -63,7 +63,6 @@ export type ReceiptPayment = Pick<
 export interface DashboardTarget {
   mode: "live" | "sandbox";
   storeSlug: string | null;
-  brandDomain: string | null;
 }
 
 export type DashboardLink = (target: DashboardTarget, id: string) => string | null;

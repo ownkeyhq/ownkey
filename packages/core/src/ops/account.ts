@@ -25,6 +25,7 @@ import {
   connections,
   customers,
   type emails,
+  externalRefs,
   historicalPaddleAdjustments,
   licenses,
   payments,
@@ -40,6 +41,7 @@ import { siteActivation, siteColumns } from "../licenses/activations";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
 import { adapterFor, managePages, type ReceiptPayment } from "../providers/adapter";
+import { importedPaddleOrder, paymentProvider } from "../providers/payment-provider";
 import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -244,8 +246,9 @@ function customerPayments(
       kind: payments.kind,
       amount: payments.amount,
       currency: payments.currency,
-      provider: connections.provider,
+      provider: paymentProvider,
       receiptData: {
+        provider: connections.provider,
         url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
         state: connections.state,
         externalPaymentId: payments.externalPaymentId,
@@ -265,6 +268,7 @@ function customerPayments(
       connections,
       and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
     )
+    .leftJoin(externalRefs, importedPaddleOrder)
     .where(
       and(
         eq(payments.sellerId, ctx.auth.sellerId),
@@ -529,7 +533,6 @@ export const accountOps = [
               const receipt = receiptOf({
                 ...receiptData,
                 kind: payment.kind,
-                provider: payment.provider,
               });
               return {
                 ...payment,

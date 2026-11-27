@@ -138,6 +138,10 @@ interface DashboardOps {
     input: Record<string, never>;
     output: { connection_ids: string[] };
   };
+  "overview.chart": {
+    input: Input<"overview.summary"> & { currency?: string };
+    output: OverviewChart;
+  };
   "overview.validLicenseHistory": {
     input: { from: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
@@ -162,6 +166,37 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
   : N extends OpName
     ? Output<N>
     : never;
+
+type AmountCount = { amount: number; count: number };
+export type OverviewChart = {
+  period: Output<"overview.summary">["period"];
+  from: string;
+  to: string;
+  bucket: "day" | "week";
+  currencies: string[];
+  currency: string | null;
+  amount: number;
+  previous_amount: number;
+  products: {
+    id: string;
+    name: string;
+    logo_url: string | null;
+    amount: number;
+    count: number;
+    new_licenses: number;
+  }[];
+  other: { products: number; amount: number; count: number; new_licenses: number };
+  buckets: {
+    date: string;
+    days: number;
+    new: AmountCount;
+    renewal: AmountCount;
+    upgrade: AmountCount;
+    refunds: AmountCount;
+    products: AmountCount[];
+    other: AmountCount;
+  }[];
+};
 
 interface PaymentMoney {
   tax_amount: number | null;

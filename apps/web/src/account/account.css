@@ -11,11 +11,8 @@
   max-width: 472px;
   padding-top: 72px;
 }
-.inline-account {
-  padding-top: 16px;
-}
-.inline-account.narrow {
-  padding-top: 40px;
+.account.inline-account {
+  padding-top: var(--section-gap);
 }
 
 .account-header {
@@ -491,14 +488,34 @@ details[open] > summary > .disclosure-chevron {
 
 .account-skeleton {
   display: grid;
-  gap: 14px;
-  width: min(100%, 420px);
+  gap: 12px;
+  width: min(100%, 440px);
   margin: 22px auto 0;
 }
+.inline-account .account-skeleton {
+  margin-top: 6px;
+}
 .account-skeleton > span[aria-hidden="true"] {
-  height: 44px;
-  border-radius: var(--radius-pill);
-  background: var(--well);
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  animation: skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.account-skeleton > span:nth-child(4) {
+  width: 85%;
+}
+.account-skeleton > span:nth-child(5) {
+  width: 65%;
+}
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-skeleton > span[aria-hidden="true"] {
+    animation: none;
+  }
 }
 .checkout-status {
   display: grid;
@@ -507,6 +524,10 @@ details[open] > summary > .disclosure-chevron {
   min-height: 392px;
   padding-top: 56px;
   text-align: center;
+}
+.inline-account .checkout-status {
+  min-height: 376px;
+  padding-top: 40px;
 }
 .checkout-text {
   display: grid;
@@ -587,8 +608,8 @@ details[open] > summary > .disclosure-chevron {
   fill: var(--muted);
 }
 .account-skeleton > span:nth-child(2) {
-  width: 56%;
-  height: 26px;
+  width: 45%;
+  height: 20px;
   margin-bottom: 8px;
 }
 @media (hover: hover) and (pointer: fine) and (width > 640px) and (not (any-pointer: coarse)) {

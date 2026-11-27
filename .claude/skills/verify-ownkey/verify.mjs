@@ -191,9 +191,14 @@ async function applySteps(page, steps, file) {
         const response = step.with[Math.min(index++, step.with.length - 1)];
         if (response.after) await page.locator(response.after).waitFor({ state: "visible" });
         if (response.passthrough) return route.continue();
-        if (!response.hold) return route.fulfill({ status: response.status, json: response.body });
+        const body = response.file
+          ? JSON.parse(readFileSync(new URL(response.file, import.meta.url), "utf8"))
+          : response.body;
+        if (!response.hold) return route.fulfill({ status: response.status, json: body });
       });
     } else if (step.click) await page.locator(step.click).click();
+    else if (step.hover) await page.locator(step.hover).hover();
+    else if (step.tap) await page.locator(step.tap).tap();
     else if (step.outline) await checkOutline(page, step.outline);
     else if (step.separate) {
       const { left, right } = step.separate;
@@ -263,6 +268,7 @@ async function checkFeature(browser, config, options, feature, file) {
     opened = await openPage(browser, config, {
       ...options,
       forcedColors: feature.forcedColors,
+      hasTouch: feature.touch,
       width: feature.fitViewport?.width ?? options.width,
       session: !buyer && feature.session !== false,
       seller: feature.seller ?? options.seller,

@@ -39,7 +39,7 @@ it("derives the dashboard flags from what each adapter can do", () => {
 });
 
 it("builds provider dashboard links only from verified templates", () => {
-  const live = { mode: "live", storeSlug: "acme", brandDomain: "shop.example.com" } as const;
+  const live = { mode: "live", storeSlug: "acme" } as const;
   const sandbox = { ...live, mode: "sandbox" } as const;
   const links = (provider: string) => adapterFor({ provider }).dashboardLinks;
 
@@ -66,10 +66,10 @@ it("builds provider dashboard links only from verified templates", () => {
   expect(classic?.customer).toBeUndefined();
 
   const edd = links("edd");
-  expect(edd?.order?.(live, "42&x=1")).toBe(
+  expect(edd?.order?.({ ...live, storeSlug: "shop.example.com" }, "42&x=1")).toBe(
     "https://shop.example.com/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id=42%26x%3D1",
   );
-  expect(edd?.order?.({ ...live, brandDomain: null }, "42")).toBeNull();
+  expect(edd?.order?.({ ...live, storeSlug: null }, "42")).toBeNull();
   expect([edd?.subscription, edd?.customer]).toEqual([undefined, undefined]);
 
   expect(links("lemonsqueezy")).toBeUndefined();
