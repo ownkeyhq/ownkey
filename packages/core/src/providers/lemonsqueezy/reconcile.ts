@@ -588,7 +588,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
             sent.push(Date.now());
             const response = await ctx.fetch(input, {
               ...init,
-              redirect: "error",
+              redirect: "manual",
               signal: AbortSignal.timeout(Math.max(1, Math.min(30_000, deadline - Date.now()))),
             });
             if (response.status === 429 || response.headers.get("X-Ratelimit-Remaining") === "0")
