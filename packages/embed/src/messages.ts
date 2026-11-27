@@ -169,8 +169,8 @@ export function clampHeight(height: number): number {
   return Math.min(maxHeight, Math.max(0, Math.ceil(height)));
 }
 
-export function frameMinHeight(viewportHeight: number, top: number): number {
-  return Math.max(480, Math.round(viewportHeight - top));
+export function frameMinHeight(top: number): string {
+  return `max(480px, calc(100svh - ${Math.max(0, Math.round(top))}px))`;
 }
 
 export function readFrameMessage(

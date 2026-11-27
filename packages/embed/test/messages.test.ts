@@ -70,9 +70,8 @@ describe("rule-15: embed.js accepts messages only from its own iframe", () => {
   });
 
   it("fills the frame to the bottom of the viewport and keeps the 480px baseline", () => {
-    expect(frameMinHeight(900, 160)).toBe(740);
-    expect(frameMinHeight(900, 600)).toBe(480);
-    expect(frameMinHeight(900, 1400)).toBe(480);
+    expect(frameMinHeight(160.4)).toBe("max(480px, calc(100svh - 160px))");
+    expect(frameMinHeight(-20)).toBe("max(480px, calc(100svh - 0px))");
   });
 
   it("accepts a celebration only from the account frame on the Ownkey origin", () => {

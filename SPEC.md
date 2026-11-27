@@ -524,9 +524,10 @@ the address's license to the frame. A frame without `nav=1`, the checkout return
 purchase being delivered keep the frame's own history. The return URL sent to a provider's
 subscription pages names the license the buyer is on. The iframe reports its height and
 close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Until the frame posts
-`ownkey:ready`, once its first settled view is on screen with no loading state, `<ownkey-account>`
-shows a skeleton in its place and keeps the frame transparent, then fades the frame in; after 8
-seconds without the signal it shows the frame anyway. The frame's minimum height reaches from its
+`ownkey:ready`, which it sends whenever its view finishes loading, `<ownkey-account>` shows a
+skeleton in its place and keeps the frame transparent and inert, then fades the frame in. A signal
+sent before `embed.js` hands the frame a sign-in code, a session token or a purchase does not
+count. After 8 seconds without the signal it shows the frame anyway. The frame's minimum height reaches from its
 top to the bottom of the viewport, and at least 480px. When a checkout return or
 a renewal confirmation shows a paid payment, a frame with a registered parent posts
 `ownkey:celebrate` and `embed.js` draws side bursts of confetti on a fixed full-viewport canvas

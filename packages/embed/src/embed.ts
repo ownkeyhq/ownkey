@@ -29,16 +29,18 @@ const sessionPath =
     : browserSessionPath;
 const sessionChannel = "ownkey:buyer-session";
 const revealAfterMs = 8_000;
+const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
 const placeholderStyle = `
 :host { display: block; position: relative; }
 iframe { display: block; width: 100%; height: 480px; min-height: 480px; border: 0; opacity: 0; transition: opacity 200ms ease; }
 iframe[data-ready] { opacity: 1; }
 .placeholder { position: absolute; inset: 0 0 auto; display: grid; gap: 12px; width: min(100% - 32px, 440px); margin: 62px auto 0; transition: opacity 200ms ease; pointer-events: none; }
 .placeholder[data-done] { opacity: 0; }
+.label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .placeholder > span { height: 12px; border-radius: 6px; background: currentColor; opacity: 0.07; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-.placeholder > span:first-child { width: 45%; height: 20px; margin-bottom: 8px; }
-.placeholder > span:nth-child(3) { width: 85%; }
-.placeholder > span:nth-child(4) { width: 65%; }
+.placeholder > span:first-of-type { width: 45%; height: 20px; margin-bottom: 8px; }
+.placeholder > span:nth-of-type(3) { width: 85%; }
+.placeholder > span:nth-of-type(4) { width: 65%; }
 @keyframes pulse { 50% { opacity: 0.035; } }
 @media (prefers-reduced-motion: reduce) {
   iframe, .placeholder { transition: none; }
@@ -123,6 +125,8 @@ class OwnkeyAccount extends HTMLElement {
   #frame: HTMLIFrameElement | null = null;
   #placeholder: HTMLElement | null = null;
   #revealTimer = 0;
+  #readyBeforeLoad = false;
+  #layout: ResizeObserver | null = null;
   #loaded = false;
   #outbox: unknown[] = [];
   #purchase: string | null = null;
@@ -154,7 +158,7 @@ class OwnkeyAccount extends HTMLElement {
   #fill = () => {
     if (this.#frame === null) return;
     const top = this.getBoundingClientRect().top + window.scrollY;
-    this.#frame.style.minHeight = `${frameMinHeight(window.innerHeight, top)}px`;
+    this.#frame.style.minHeight = frameMinHeight(top);
   };
 
   #reveal() {
@@ -162,6 +166,7 @@ class OwnkeyAccount extends HTMLElement {
     const placeholder = this.#placeholder;
     if (this.#frame === null || placeholder === null) return;
     this.#placeholder = null;
+    this.#frame.inert = false;
     this.#frame.dataset.ready = "";
     placeholder.dataset.done = "";
     window.setTimeout(() => placeholder.remove(), 250);
@@ -176,8 +181,10 @@ class OwnkeyAccount extends HTMLElement {
     const message = readFrameMessage(event, ownkeyOrigin, this.#frame?.contentWindow);
     if (message === null || this.#frame === null) return;
     if (message.type === "resize") this.#frame.style.height = `${message.height}px`;
-    else if (message.type === "ready") this.#reveal();
-    else if (message.type === "close") {
+    else if (message.type === "ready") {
+      if (this.#loaded) this.#reveal();
+      else this.#readyBeforeLoad = true;
+    } else if (message.type === "close") {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
     } else if (message.type === "purchase-completed") {
       if (message.reference === checkoutReturn?.reference) {
@@ -212,7 +219,6 @@ class OwnkeyAccount extends HTMLElement {
     window.addEventListener("message", this.#onMessage);
     window.addEventListener("hashchange", this.#onHashChange);
     window.addEventListener("popstate", this.#onPopState);
-    window.addEventListener("resize", this.#fill);
     if (browserSession) {
       this.#sessionChannel = new BroadcastChannel(sessionChannel);
       this.#sessionChannel.onmessage = () => this.#sessionChanged(true);
@@ -237,8 +243,11 @@ class OwnkeyAccount extends HTMLElement {
     frame.allow = "clipboard-write";
     frame.addEventListener("load", () => {
       this.#loaded = true;
-      this.#fill();
+      const handOff = this.#outbox.some((message) =>
+        handOffTypes.has((message as { type?: string }).type ?? ""),
+      );
       for (const message of this.#outbox.splice(0)) this.#post(message);
+      if (this.#readyBeforeLoad && !handOff) this.#reveal();
     });
     if (pendingCode !== null) {
       this.#outbox.push({ type: "ownkey:code", code: pendingCode });
@@ -249,12 +258,16 @@ class OwnkeyAccount extends HTMLElement {
     const placeholder = document.createElement("div");
     placeholder.className = "placeholder";
     placeholder.setAttribute("role", "status");
-    placeholder.setAttribute("aria-label", "Loading your account");
-    placeholder.append(...Array.from({ length: 4 }, () => document.createElement("span")));
+    const label = document.createElement("p");
+    label.className = "label";
+    label.textContent = "Loading your account…";
+    placeholder.append(label, ...Array.from({ length: 4 }, () => document.createElement("span")));
+    frame.inert = true;
     this.#frame = frame;
     this.#placeholder = placeholder;
     this.attachShadow({ mode: "open" }).append(style, placeholder, frame);
-    this.#fill();
+    this.#layout = new ResizeObserver(this.#fill);
+    this.#layout.observe(document.body);
     this.#revealTimer = window.setTimeout(() => this.#reveal(), revealAfterMs);
   }
 
@@ -262,7 +275,8 @@ class OwnkeyAccount extends HTMLElement {
     window.removeEventListener("message", this.#onMessage);
     window.removeEventListener("hashchange", this.#onHashChange);
     window.removeEventListener("popstate", this.#onPopState);
-    window.removeEventListener("resize", this.#fill);
+    this.#layout?.disconnect();
+    this.#layout = null;
     window.removeEventListener("pageshow", this.#onPageShow);
     document.removeEventListener("visibilitychange", this.#onVisibilityChange);
     this.#sessionChannel?.close();
