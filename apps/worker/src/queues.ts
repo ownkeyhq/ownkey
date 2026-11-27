@@ -32,6 +32,9 @@ type EventMessage = { eventId: string };
 const pendingAfterMs = 10 * 60 * 1000;
 const bodyKeptMs = 90 * 24 * 60 * 60 * 1000;
 const dailyCron = "0 3 * * *";
+// Below the email queue's max_retries, so a push that keeps failing never reaches the email
+// dead-letter queue and its operator alert.
+const pushAttempts = 5;
 
 function isEventMessage(body: unknown): body is EventMessage {
   return (
@@ -187,8 +190,9 @@ async function consumeEmails(
         );
         message.ack();
       } catch (error) {
-        log("warn", "push delivery failed", { error });
-        message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
+        log("warn", "push delivery failed", { error, attempts: message.attempts });
+        if (message.attempts >= pushAttempts) message.ack();
+        else message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
       }
       continue;
     }
@@ -257,7 +261,7 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
       : consume === consumeDeadEmails
         ? "email_dlq"
         : null;
-  if (deadLetter && batch.messages.some((message) => !isPushMessage(message.body))) {
+  if (deadLetter && batch.messages.length > 0) {
     ctx.waitUntil(observeOperationalSignal(env, deadLetter));
   }
   await consume(batch, env, ctx);

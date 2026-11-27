@@ -60,14 +60,17 @@ async function stopPushOnThisDevice() {
   const registration = await navigator.serviceWorker.getRegistration();
   const subscription = await registration?.pushManager.getSubscription();
   if (!subscription) return;
+  await subscription.unsubscribe();
   const { devices } = await op("notifications.getSettings", {});
   const device = devices.find((item) => item.endpoint === subscription.endpoint);
   if (device) await op("notifications.removeDevice", { device: device.id });
-  await subscription.unsubscribe();
 }
 
 export async function signOut(clearCache: () => void) {
-  await stopPushOnThisDevice().catch(() => undefined);
+  await Promise.race([
+    stopPushOnThisDevice().catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
   await session.end().catch(() => undefined);
   try {
     localStorage.removeItem(returnKey);

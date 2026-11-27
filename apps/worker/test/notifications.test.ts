@@ -1,7 +1,20 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
-import { newId, type PushMessage } from "@ownkey/core";
+import {
+  applyD1Migrations,
+  createExecutionContext,
+  createMessageBatch,
+  env,
+  getQueueResult,
+} from "cloudflare:test";
+import { newId, type OpContext, type PushMessage } from "@ownkey/core";
+import { connectionColumns, connections } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { noticesReady } from "../../../packages/core/src/notifications/notices";
+import {
+  applyWebhook,
+  parseWebhook,
+} from "../../../packages/core/src/providers/lemonsqueezy/events";
 import worker from "../src/index";
 import { dashboard, signIn } from "./dashboard-keys";
 import { api, type Json } from "./helpers";
@@ -372,8 +385,49 @@ describe("notifications from Lemon Squeezy", () => {
 });
 
 describe("schema before migration 0030", () => {
-  it("leaves the notice statements out of the webhook batch", async () => {
-    expect(await noticesReady(env.TEST_MIGRATION_DB)).toBe(false);
-    expect(await noticesReady(env.DB)).toBe(true);
+  it("records a Lemon Squeezy payment without the notifications table", async () => {
+    const d1 = env.TEST_MIGRATION_DB;
+    await applyD1Migrations(
+      d1,
+      env.TEST_MIGRATIONS.filter((migration) => !migration.name.startsWith("0030")),
+    );
+    expect(await noticesReady(d1)).toBe(false);
+    await d1.batch([
+      d1.prepare("INSERT INTO sellers (id, name) VALUES ('sel_old', 'Old schema')"),
+      d1.prepare("INSERT INTO users (id, email) VALUES ('usr_old', 'old@example.test')"),
+      d1.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES ('sus_old', 'sel_old', 'usr_old', 'owner')",
+      ),
+      d1.prepare(
+        "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_old', 'sel_old', 'old', 'Old')",
+      ),
+      d1.prepare(
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials, external_store_id) VALUES ('con_old', 'sel_old', 'brd_old', 'lemonsqueezy', 'live', 'sealed', '22222')",
+      ),
+    ]);
+    const db = drizzle(d1);
+    const [connection] = await db
+      .select(connectionColumns)
+      .from(connections)
+      .where(eq(connections.id, "con_old"));
+    const event = parseWebhook(webhookBody("order_created", "orders", "950", lemonOrder("950")));
+    if (!connection || !event) throw new Error("fixture");
+    const ctx = {
+      d1,
+      db,
+      now: () => new Date(),
+      auth: { sellerId: "sel_old", scope: "admin", apiKeyId: "background" },
+    } as unknown as OpContext;
+    const statements = await applyWebhook(
+      ctx,
+      connection,
+      () => Promise.reject(new Error("no client")),
+      event,
+    );
+    await d1.batch(statements);
+    const payment = await d1
+      .prepare("SELECT kind FROM payments WHERE connection_id = 'con_old'")
+      .first<{ kind: string }>();
+    expect(payment?.kind).toBe("new");
   });
 });
