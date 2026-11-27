@@ -32,38 +32,6 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-function Line({ path, color }: { path: string; color: string }) {
-  return (
-    <path
-      d={path}
-      fill="none"
-      stroke={`var(--sparkline-stroke, ${color})`}
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      vectorEffect="non-scaling-stroke"
-    />
-  );
-}
-
-const svgClass = "block h-8 w-full forced-colors:[--sparkline-stroke:CanvasText]";
-const viewBox = `0 0 ${sparklineWidth} ${sparklineHeight}`;
-
-export function Sparkline({ label, points, from, to, color }: Shape) {
-  if (points.length < 2) return null;
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      className={svgClass}
-      viewBox={viewBox}
-      preserveAspectRatio="none"
-    >
-      <Line path={sparklineShape(points, from, to).path} color={color} />
-    </svg>
-  );
-}
-
 type Group = { date: string | null; select: (date: string | null) => void; hold: () => void };
 const GroupContext = createContext<Group | null>(null);
 
@@ -117,6 +85,7 @@ export function LinkedSparkline({
   const reading = point ? `${dayLabel.format(new Date(point.date))}: ${format(point.value)}` : "";
 
   function pick(event: PointerEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
     const index = nearestIndex(xs, ((event.clientX - rect.left) / rect.width) * sparklineWidth);
@@ -124,6 +93,7 @@ export function LinkedSparkline({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = stepIndex(event.key, active, points.length - 1);
     if (next === undefined) return;
     event.preventDefault();
@@ -142,10 +112,10 @@ export function LinkedSparkline({
       onPointerDown={pick}
       onPointerMove={pick}
       onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") group.select(null);
+        if (event.pointerType !== "touch") group.select(null);
       }}
       onPointerUp={(event) => {
-        if (event.pointerType !== "mouse") group.hold();
+        if (event.pointerType === "touch") group.hold();
       }}
       onPointerCancel={() => group.select(null)}
       onFocus={() => setFocused(true)}
@@ -155,8 +125,21 @@ export function LinkedSparkline({
       }}
       onKeyDown={onKeyDown}
     >
-      <svg aria-hidden="true" className={svgClass} viewBox={viewBox} preserveAspectRatio="none">
-        <Line path={path} color={color} />
+      <svg
+        aria-hidden="true"
+        className="block h-8 w-full forced-colors:[--sparkline-stroke:CanvasText]"
+        viewBox={`0 0 ${sparklineWidth} ${sparklineHeight}`}
+        preserveAspectRatio="none"
+      >
+        <path
+          d={path}
+          fill="none"
+          stroke={`var(--sparkline-stroke, ${color})`}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
       </svg>
       {point ? (
         <>
@@ -194,17 +177,17 @@ function Popover({
   children: ReactNode;
 }) {
   const own = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; above: boolean } | null>(null);
 
   useLayoutEffect(() => {
     const target = anchor.current?.getBoundingClientRect();
     const size = own.current?.getBoundingClientRect();
     if (!target || !size) return;
-    const above = target.top - 8 - size.height;
+    const above = target.top - size.height >= 8;
     const left = popoverLeft(target.left + x * target.width, size.width, window.innerWidth);
-    const top = above >= 8 ? above : target.bottom + 8;
+    const top = above ? target.top - size.height : target.bottom;
     setPlace((current) =>
-      current?.left === left && current.top === top ? current : { left, top },
+      current?.left === left && current.top === top ? current : { left, top, above },
     );
   });
 
@@ -212,11 +195,15 @@ function Popover({
     <div
       ref={own}
       aria-hidden="true"
-      className="pointer-events-none fixed z-[60] grid gap-0.5 rounded-input bg-frame px-2.5 py-1.5 text-[13px] whitespace-nowrap shadow-raised-md"
-      style={place ?? { left: 0, top: 0, visibility: "hidden" }}
+      className={place?.above === false ? "fixed z-[60] pt-2" : "fixed z-[60] pb-2"}
+      style={
+        place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }
+      }
     >
-      <span className="text-[12px] text-muted">{date}</span>
-      <span className="text-fg tabular-nums">{children}</span>
+      <div className="grid gap-0.5 rounded-input bg-frame px-2.5 py-1.5 text-[13px] whitespace-nowrap shadow-raised-md">
+        <span className="text-[12px] text-muted">{date}</span>
+        <span className="text-fg tabular-nums">{children}</span>
+      </div>
     </div>,
     document.body,
   );

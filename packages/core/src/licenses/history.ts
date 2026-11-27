@@ -1,10 +1,9 @@
-import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { licensePeriods, licenses, payments, plans, products, refunds } from "../db/schema";
+import { sql } from "drizzle-orm";
 import type { Db } from "../ops/context";
-import { addInterval, type Interval } from "./dates";
+import { addIntervalSql } from "./dates";
 
 const dayMs = 86_400_000;
+const never = "9999-12-31T23:59:59.999Z";
 
 interface HistoryScope {
   sellerId: string;
@@ -14,162 +13,81 @@ interface HistoryScope {
   now: string;
 }
 
-type Span = { start: number; end: number };
-
-const time = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
-
 export async function validLicenseCounts(
   db: Db,
   { sellerId, brand, from, to, now }: HistoryScope,
 ): Promise<{ date: string; count: number }[]> {
-  const nowMs = Date.parse(now);
+  const start = Date.parse(from);
   const days: string[] = [];
-  for (let day = Date.parse(from); day <= Date.parse(to); day += dayMs) {
+  for (let day = start; day <= Date.parse(to); day += dayMs) {
     days.push(new Date(day).toISOString().slice(0, 10));
   }
-  const instants = days.map((date) => Math.min(Date.parse(`${date}T23:59:59.999Z`), nowMs));
-  const first = new Date(instants[0] ?? nowMs).toISOString();
-  const last = new Date(instants.at(-1) ?? nowMs).toISOString();
-
-  const scoped = and(
-    eq(licenses.sellerId, sellerId),
-    lte(licenses.createdAt, last),
-    or(isNull(licenses.disabledAt), gt(licenses.disabledAt, first)),
-    brand === undefined ? undefined : eq(products.brandId, brand),
+  const instant = (date: string) =>
+    new Date(Math.min(Date.parse(`${date}T23:59:59.999Z`), Date.parse(now))).toISOString();
+  const first = instant(from);
+  const last = instant(to);
+  const brandOnly = brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`;
+  const importedCoverage = addIntervalSql(
+    sql.raw("pay.paid_at"),
+    sql.raw("pl.interval"),
+    sql.raw("pl.interval_count"),
   );
-  const productOfLicense = and(
-    eq(products.id, licenses.productId),
-    eq(products.sellerId, sellerId),
-  );
-  const imported = alias(licensePeriods, "imported");
-  const coveredFrom = sql<string>`min(${licensePeriods.startsAt}, coalesce(${payments.paidAt}, ${licensePeriods.createdAt}))`;
-  const refunded = sql`coalesce((SELECT sum(${refunds.amount}) FROM ${refunds} WHERE ${refunds.paymentId} = ${payments.id}), 0)`;
 
-  const [scope, periods, importedPayments] = await db.batch([
-    db
-      .select({
-        id: licenses.id,
-        createdAt: licenses.createdAt,
-        disabledAt: licenses.disabledAt,
-        paidUntil: licenses.paidUntil,
-        hasPeriod: sql<number>`EXISTS (SELECT 1 FROM ${licensePeriods} WHERE ${licensePeriods.licenseId} = ${licenses.id})`,
-      })
-      .from(licenses)
-      .innerJoin(products, productOfLicense)
-      .where(scoped),
-    db
-      .select({
-        licenseId: licensePeriods.licenseId,
-        start: coveredFrom,
-        endsAt: licensePeriods.endsAt,
-        voidedAt: licensePeriods.voidedAt,
-      })
-      .from(licensePeriods)
-      .innerJoin(licenses, eq(licenses.id, licensePeriods.licenseId))
-      .innerJoin(products, productOfLicense)
-      .leftJoin(payments, eq(payments.id, licensePeriods.paymentId))
-      .where(
-        and(
-          scoped,
-          lte(coveredFrom, last),
-          or(isNull(licensePeriods.endsAt), gt(licensePeriods.endsAt, first)),
-          or(isNull(licensePeriods.voidedAt), gt(licensePeriods.voidedAt, first)),
-        ),
-      ),
-    db
-      .select({
-        licenseId: payments.licenseId,
-        paidAt: payments.paidAt,
-        interval: plans.interval,
-        intervalCount: plans.intervalCount,
-        importedFrom: imported.startsAt,
-      })
-      .from(payments)
-      .innerJoin(licenses, eq(licenses.id, payments.licenseId))
-      .innerJoin(products, productOfLicense)
-      .innerJoin(plans, eq(plans.id, licenses.planId))
-      .innerJoin(
-        imported,
-        and(
-          eq(imported.id, sql`'per_' || substr(${licenses.id}, 5)`),
-          eq(imported.licenseId, licenses.id),
-        ),
-      )
-      .where(
-        and(
-          scoped,
-          eq(payments.sellerId, sellerId),
-          sql`${payments.importedAt} IS NOT NULL`,
-          sql`${payments.kind} IN ('new', 'renewal')`,
-          sql`${payments.paidAt} < ${imported.startsAt}`,
-          lte(payments.paidAt, last),
-          gt(imported.startsAt, first),
-          sql`${refunded} < ${payments.amount}`,
-          sql`NOT EXISTS (SELECT 1 FROM license_periods e WHERE e.license_id = ${licenses.id} AND e.starts_at < ${imported.startsAt})`,
-        ),
-      ),
-  ]);
-
-  const spans = new Map<string, Span[]>();
-  const add = (licenseId: string | null, start: number, end: number) => {
-    if (licenseId === null || end <= start) return;
-    const list = spans.get(licenseId) ?? [];
-    list.push({ start, end });
-    spans.set(licenseId, list);
-  };
-  for (const period of periods) {
-    add(
-      period.licenseId,
-      Date.parse(period.start),
-      Math.min(time(period.endsAt), time(period.voidedAt)),
-    );
-  }
-  for (const payment of importedPayments) {
-    const cutoff = Date.parse(payment.importedFrom);
-    const covered =
-      payment.interval === null
-        ? cutoff
-        : Date.parse(
-            addInterval(payment.paidAt, payment.interval as Interval, payment.intervalCount),
-          );
-    add(payment.licenseId, Date.parse(payment.paidAt), Math.min(covered, cutoff));
-  }
+  const edges = await db.all<{ edge: "open" | "close"; day: string; licenses: number }>(sql`
+    WITH scope AS (
+      SELECT l.id, l.plan_id, l.paid_until, l.created_at AS born,
+        coalesce(l.disabled_at, ${never}) AS gone
+      FROM licenses l JOIN products p ON p.id = l.product_id AND p.seller_id = ${sellerId}
+      WHERE l.seller_id = ${sellerId} AND l.created_at <= ${last}
+        AND (l.disabled_at IS NULL OR l.disabled_at > ${first}) ${brandOnly}
+    ),
+    spans (id, born, gone, lo, hi) AS (
+      SELECT s.id, s.born, s.gone, min(lp.starts_at, coalesce(pay.paid_at, lp.created_at)),
+        min(coalesce(lp.ends_at, ${never}), coalesce(lp.voided_at, ${never}))
+      FROM scope s JOIN license_periods lp ON lp.license_id = s.id
+      LEFT JOIN payments pay ON pay.id = lp.payment_id
+      UNION ALL
+      SELECT s.id, s.born, s.gone, pay.paid_at,
+        min(coalesce(${importedCoverage}, ip.starts_at), ip.starts_at)
+      FROM scope s JOIN plans pl ON pl.id = s.plan_id
+      JOIN license_periods ip ON ip.id = 'per_' || substr(s.id, 5) AND ip.license_id = s.id
+      JOIN payments pay ON pay.license_id = s.id AND pay.seller_id = ${sellerId}
+      WHERE pay.imported_at IS NOT NULL AND pay.kind IN ('new', 'renewal')
+        AND pay.paid_at < ip.starts_at
+        AND NOT (EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = pay.id)
+          AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = pay.id) >= pay.amount)
+        AND NOT EXISTS (SELECT 1 FROM license_periods e
+          WHERE e.license_id = s.id AND e.starts_at < ip.starts_at)
+      UNION ALL
+      SELECT s.id, s.born, s.gone, s.born, coalesce(s.paid_until, ${never})
+      FROM scope s WHERE NOT EXISTS (SELECT 1 FROM license_periods lp WHERE lp.license_id = s.id)
+    ),
+    clipped AS (
+      SELECT id, max(lo, born) AS lo, min(hi, gone) AS hi FROM spans
+    ),
+    ordered AS (
+      SELECT id, lo, hi, max(hi) OVER (PARTITION BY id ORDER BY lo, hi
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
+      FROM clipped WHERE lo < hi AND lo <= ${last} AND hi > ${first}
+    ),
+    islands AS (
+      SELECT id, lo, hi, sum(CASE WHEN reach IS NULL OR lo > reach THEN 1 ELSE 0 END)
+        OVER (PARTITION BY id ORDER BY lo, hi ROWS UNBOUNDED PRECEDING) AS island
+      FROM ordered
+    ),
+    merged AS (SELECT min(lo) AS lo, max(hi) AS hi FROM islands GROUP BY id, island)
+    SELECT 'open' AS edge, substr(lo, 1, 10) AS day, count(*) AS licenses
+    FROM merged GROUP BY substr(lo, 1, 10)
+    UNION ALL
+    SELECT 'close', substr(hi, 1, 10), count(*)
+    FROM merged WHERE hi <= ${last} GROUP BY substr(hi, 1, 10)
+  `);
 
   const changes = new Array<number>(days.length + 1).fill(0);
-  const firstAtOrAfter = (at: number) => {
-    let low = 0;
-    let high = instants.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((instants[middle] ?? 0) < at) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  };
-  for (const license of scope) {
-    const born = Date.parse(license.createdAt);
-    const gone = time(license.disabledAt);
-    const own = license.hasPeriod
-      ? (spans.get(license.id) ?? [])
-      : [{ start: born, end: time(license.paidUntil) }];
-    const merged: Span[] = [];
-    for (const span of own.sort((a, b) => a.start - b.start)) {
-      const start = Math.max(span.start, born);
-      const end = Math.min(span.end, gone);
-      if (end <= start) continue;
-      const previous = merged.at(-1);
-      if (previous && start <= previous.end) previous.end = Math.max(previous.end, end);
-      else merged.push({ start, end });
-    }
-    for (const { start, end } of merged) {
-      const opens = firstAtOrAfter(start);
-      const closes = firstAtOrAfter(end);
-      if (opens >= closes) continue;
-      changes[opens] = (changes[opens] ?? 0) + 1;
-      changes[closes] = (changes[closes] ?? 0) - 1;
-    }
+  for (const { edge, day, licenses } of edges) {
+    const index = Math.max(0, Math.round((Date.parse(day) - start) / dayMs));
+    changes[index] = (changes[index] ?? 0) + (edge === "open" ? licenses : -licenses);
   }
-
   let running = 0;
   return days.map((date, index) => {
     running += changes[index] ?? 0;

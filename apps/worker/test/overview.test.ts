@@ -321,7 +321,7 @@ describe("overview.validLicenseHistory", () => {
   const path = "/app/ops/overview.validLicenseHistory";
   const body = { from: "2026-11-25", to: "2026-11-29" };
 
-  it("returns one row per day of the window for the support user's seller", async () => {
+  it("returns one row per day of the window for a support user", async () => {
     const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
     const response = await dashboard(path, { cookie, body });
     expect(response.status).toBe(200);

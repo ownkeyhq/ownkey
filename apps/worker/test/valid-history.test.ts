@@ -35,7 +35,13 @@ type Period = {
   payment?: string;
   created?: string;
 };
-type Payment = { id: string; kind: "new" | "renewal"; paidAt: string; imported?: boolean };
+type Payment = {
+  id: string;
+  kind: "new" | "renewal";
+  paidAt: string;
+  imported?: boolean;
+  amount?: number;
+};
 type Fixture = {
   slug: string;
   product: "monthly" | "lifetime" | "other" | "foreign";
@@ -140,8 +146,8 @@ const fixtures: Fixture[] = [
     ],
   },
   {
-    // Imported payments before the imported period cover their plan interval; a fully refunded
-    // one covers nothing, and coverage stops at the imported period.
+    // Imported payments before the imported period cover their plan interval, a free one too; a
+    // fully refunded one covers nothing, and coverage stops at the imported period.
     slug: "lemon",
     product: "monthly",
     created: "2026-10-10T00:00:00.000Z",
@@ -149,7 +155,13 @@ const fixtures: Fixture[] = [
     payments: [
       { id: "lemon_new", kind: "new", paidAt: "2026-10-10T00:00:00.000Z", imported: true },
       { id: "lemon_refunded", kind: "renewal", paidAt: "2026-11-21T12:00:00.000Z", imported: true },
-      { id: "lemon_renewal", kind: "renewal", paidAt: "2026-11-22T00:00:00.000Z", imported: true },
+      {
+        id: "lemon_renewal",
+        kind: "renewal",
+        paidAt: "2026-11-22T00:00:00.000Z",
+        imported: true,
+        amount: 0,
+      },
       { id: "lemon_latest", kind: "renewal", paidAt: "2026-11-25T00:00:00.000Z", imported: true },
     ],
     periods: [
@@ -382,7 +394,7 @@ beforeAll(async () => {
         connectionId: "con_history",
         externalPaymentId: `history_${payment.id}`,
         kind: payment.kind,
-        amount: 1000,
+        amount: payment.amount ?? 1000,
         currency: "USD",
         paidAt: payment.paidAt,
         importedAt: payment.imported ? "2026-11-26T00:00:00.000Z" : null,
