@@ -452,7 +452,7 @@ it("shows only the remaining amount of a live full refund after an archived part
   expect(session.status).toBe(200);
   const account = () => api(session.body.token, "GET", `/v1/account?brand=${brand.id}`);
   expect((await account()).body.licenses[0].payments).toEqual([
-    expect.objectContaining({ id: ids.payment, provider: "edd", refunded_amount: 400 }),
+    expect.objectContaining({ id: ids.payment, provider: "paddle_classic", refunded_amount: 400 }),
   ]);
   expect((await api(seller.admin, "POST", path, { ...input, kind: "chargeback" })).status).toBe(
     409,

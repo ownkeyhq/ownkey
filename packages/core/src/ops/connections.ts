@@ -19,6 +19,7 @@ import { defineOp, Refusal } from "./registry";
 import {
   findBrand,
   findPaymentConnection,
+  hostname,
   id,
   isForeignKeyViolation,
   isoTime,
@@ -381,6 +382,29 @@ export const connectionOps = [
         duplicate,
       );
       return toConnection(await findPaymentConnection(ctx, row.id));
+    },
+  }),
+  defineOp({
+    name: "connections.setEddDashboardHost",
+    summary: "Set the hostname used for links to a WordPress store's imported EDD orders.",
+    scope: "admin",
+    input: z.object({ connection: id("connection"), host: hostname }),
+    output: z.object({ host: hostname }),
+    http: { method: "PUT", path: "/v1/connections/{connection}/edd-dashboard-host" },
+    handler: async (ctx, { connection, host }) => {
+      const [updated] = await ctx.db
+        .update(connections)
+        .set({ externalStoreSlug: host, updatedAt: nowIso(ctx) })
+        .where(
+          and(
+            eq(connections.id, connection),
+            eq(connections.sellerId, ctx.auth.sellerId),
+            eq(connections.provider, "edd"),
+          ),
+        )
+        .returning({ host: connections.externalStoreSlug });
+      if (!updated) throw new Refusal("not_found", `No EDD connection "${connection}"`, 404);
+      return { host };
     },
   }),
   defineOp({

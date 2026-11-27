@@ -168,7 +168,6 @@ export function CustomerDrawer({
             ) : !records.pending ? (
               <Payments
                 payments={records.transactions}
-                connections={records.connectionNames}
                 onPick={
                   onPickPayment ?? ((id) => void navigate({ to: "/payments/$id", params: { id } }))
                 }
