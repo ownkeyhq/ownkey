@@ -8,7 +8,7 @@ import { log } from "../../log";
 import { connectionCredentials, paddleClassicReceiptFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
-import type { CheckoutRequest, ProviderAdapter, ReceiptPayment } from "../adapter";
+import type { CheckoutRequest, DashboardLink, ProviderAdapter, ReceiptPayment } from "../adapter";
 import { decimalAmount } from "../edd/values";
 import { PermanentError } from "../plan-changes";
 import { optionalReceiptUrl } from "../receipt-url";
@@ -247,6 +247,11 @@ function renewalReceipt(payment: ReceiptPayment) {
     : null;
 }
 
+function dashboardLink(section: string): DashboardLink {
+  return ({ mode }, id) =>
+    `https://${mode === "sandbox" ? "sandbox-vendors.paddle.com" : "vendors.paddle.com"}/${section}/${encodeURIComponent(id)}`;
+}
+
 export const paddleClassicAdapter: ProviderAdapter = {
   webhook: {
     path: "paddle-classic",
@@ -367,6 +372,10 @@ export const paddleClassicAdapter: ProviderAdapter = {
       if (link === null) throw unavailable();
       return link;
     },
+  },
+  dashboardLinks: {
+    order: dashboardLink("orders/detail"),
+    subscription: dashboardLink("subscriptions/customers/manage"),
   },
   priceKey: "price",
   sharedAcrossBrands: true,

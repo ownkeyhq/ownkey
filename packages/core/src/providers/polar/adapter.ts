@@ -7,7 +7,7 @@ import { enqueueEmails } from "../../emails/service";
 import { log } from "../../log";
 import { polarFor } from "../../ops/connections";
 import { Refusal } from "../../ops/registry";
-import type { CheckoutRequest, ProviderAdapter } from "../adapter";
+import type { CheckoutRequest, DashboardLink, ProviderAdapter } from "../adapter";
 import { PermanentError } from "../plan-changes";
 import { receiptUrl } from "../receipt-url";
 import type { Polar } from "./client";
@@ -155,6 +155,13 @@ async function orderReceipt(polar: Polar, orderId: string) {
 
 const noSubscription = () => new Refusal("not_found", "No subscription to manage", 404);
 
+function dashboardLink(section: string): DashboardLink {
+  return ({ mode, storeSlug }, id) =>
+    storeSlug === null
+      ? null
+      : `https://${mode === "sandbox" ? "sandbox.polar.sh" : "polar.sh"}/dashboard/${encodeURIComponent(storeSlug)}/${section}/${encodeURIComponent(id)}`;
+}
+
 export const polarAdapter: ProviderAdapter = {
   webhook: {
     path: "polar",
@@ -265,6 +272,11 @@ export const polarAdapter: ProviderAdapter = {
       }
       return link;
     },
+  },
+  dashboardLinks: {
+    order: dashboardLink("sales"),
+    subscription: dashboardLink("sales/subscriptions"),
+    customer: dashboardLink("customers"),
   },
   priceKey: "product",
   subscriptionRules: { cancelHoldMs: 0, pastDueEndsAtClose: false },
