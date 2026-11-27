@@ -228,7 +228,7 @@ export function Products() {
               {
                 key: "valid",
                 label: "Valid licenses",
-                className: "w-[120px] text-right tabular-nums max-[480px]:hidden",
+                className: "w-[120px] text-right tabular-nums max-[760px]:w-auto max-[480px]:hidden",
               },
               {
                 key: "plans",
@@ -286,7 +286,7 @@ function productStatCells(
       to={stats.to}
       color={color}
       flat
-      className="mt-px h-5 w-full min-w-24 max-[760px]:min-w-10"
+      className="mt-px h-5 w-full min-w-24 max-[760px]:min-w-8"
     />,
     stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
     row.new_licenses.toLocaleString("en"),
