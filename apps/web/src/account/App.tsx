@@ -6,7 +6,7 @@ import { BusySwap } from "../shared/BusySwap.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
-import { CheckoutView } from "./CheckoutView.tsx";
+import { CheckoutView, celebratePayment } from "./CheckoutView.tsx";
 import { type Brand, onParentMessage, type Page, pageLicenseEvent } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
@@ -642,6 +642,9 @@ function SignedIn({
     if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
   }, [access, page.brand.id, fail]);
   const renewal = useRenewalConfirm(page, load.kind === "ok", reloadAccount);
+  useEffect(() => {
+    if (renewal === "paid") celebratePayment(page.parentOrigin);
+  }, [renewal, page.parentOrigin]);
 
   function licenseHref(id: string | null) {
     const url = new URL(location.href);
