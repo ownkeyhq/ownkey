@@ -153,12 +153,12 @@ uses the kit and adds no parallel component.
   group. The Licenses stat cards form such a group over the last 30 days; a stat without stored
   history (Past due) shows its count only. A product row (Products, Top products) may carry a
   static sparkline: no hover, popover or focus. In Top products it sits left of its number in
-  the cell and hides below 760px. The Products table is one line per product (name and
-  readiness, no slug) and draws one revenue sparkline per row in its own fixed-width column, narrower
+  the cell and hides below 760px. The Products table is one line per product from 1045px (name and
+  readiness, no slug; narrower, the readiness badge wraps under the name instead of truncating it) and draws one revenue sparkline per row in its own fixed-width column, narrower
   below 1100px, so the line never moves with the width of a number. A product with no revenue
   draws a flat `--border` line there. Revenue, New, Valid licenses and Plans are right-aligned
-  columns of fixed width, Revenue and Valid licenses sized to content below 1100px; Valid licenses carries its 30-day change beside the count (+55 green,
-  −2 red, 0 muted). New and Plans hide below 760px, Valid licenses below 480px. A product row's revenue sparkline draws the trailing
+  columns of fixed width, Valid licenses sized to content below 1100px, and from 760px the Revenue header wraps after its comma when the table is too narrow for it; Valid licenses carries its 30-day change beside the count (+55 green,
+  −2 red, 0 muted). New and Plans hide below 1045px, so the table never scrolls sideways beside the sidebar, and Valid licenses hides below 480px. A product row's revenue sparkline draws the trailing
   7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
   primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its

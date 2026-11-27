@@ -217,13 +217,15 @@ export function Products() {
               },
               {
                 key: "revenue",
-                label: "Revenue, 30 days",
-                className: "w-[120px] text-right tabular-nums max-[1100px]:w-auto",
+                label: (
+                  <span className="min-[760px]:whitespace-normal">{"Revenue, 30\u00a0days"}</span>
+                ),
+                className: "w-[120px] text-right tabular-nums",
               },
               {
                 key: "new",
                 label: "New",
-                className: "w-16 text-right tabular-nums max-[760px]:hidden",
+                className: "w-16 text-right tabular-nums max-[1045px]:hidden",
               },
               {
                 key: "valid",
@@ -234,7 +236,7 @@ export function Products() {
               {
                 key: "plans",
                 label: "Plans",
-                className: "w-14 text-right tabular-nums max-[760px]:hidden",
+                className: "w-14 text-right tabular-nums max-[1045px]:hidden",
               },
             ]}
             {...tableRows}

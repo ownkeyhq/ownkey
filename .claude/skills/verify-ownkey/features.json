@@ -3393,7 +3393,7 @@
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
-      "minWidth": 760,
+      "minWidth": 1045,
       "steps": [
         {
           "wait": "role=columnheader[name=\"Plans\"s]"
@@ -3450,7 +3450,7 @@
           "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
           "maxWidth": 479
         },
-        { "hidden": "role=columnheader[name=\"Plans\"s]", "maxWidth": 759 },
+        { "hidden": "role=columnheader[name=\"Plans\"s]", "maxWidth": 1044 },
         { "click": "role=button[name=\"Sort: Name A–Z\"s]" },
         { "click": "role=menuitemradio[name=\"Most valid licenses\"s]" },
         { "reload": true }
