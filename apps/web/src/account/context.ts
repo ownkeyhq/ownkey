@@ -1,5 +1,6 @@
 import {
   allowedParent,
+  licenseId,
   type ParentMessage,
   readParentMessage,
   takeAccountFragment,
@@ -25,6 +26,7 @@ export interface Page {
   waitingForPurchase: boolean;
   checkout: { reference: string | null; conversionOrigin: string | null } | null;
   renewal: { license: string; reference: string } | null;
+  navigation: boolean;
   accountUrl: string | null;
   supportUrl: string | null;
 }
@@ -35,9 +37,9 @@ function text(value: unknown): string {
 
 export function renewalReturn(href: string | null): Page["renewal"] {
   const search = href === null ? null : URL.parse(href)?.searchParams;
-  const license = search?.get("license") ?? "";
+  const license = licenseId(search?.get("license"));
   const reference = search?.get("checkout") ?? "";
-  return /^lic_[a-z0-9]{1,40}$/.test(license) && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(reference)
+  return license !== null && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(reference)
     ? { license, reference }
     : null;
 }
@@ -76,9 +78,19 @@ export function readPage(): Page {
   const [reference] = checkoutReferences;
   const returnUrl = back !== null && back !== "" && back.length <= 1000 ? back : null;
   const renewal = checkoutPage || (embedded && parentOrigin === null) ? null : renewalReturn(back);
-  if (renewal !== null && search.get("license") === null) {
+  const navigation =
+    embedded &&
+    parentOrigin !== null &&
+    search.get("nav") === "1" &&
+    !checkoutPage &&
+    !purchaseAllowed;
+  const pageLicense = navigation
+    ? licenseId(URL.parse(back ?? "")?.searchParams.get("license"))
+    : null;
+  const initialLicense = pageLicense ?? renewal?.license ?? null;
+  if (initialLicense !== null && search.get("license") === null) {
     const own = new URL(location.href);
-    own.searchParams.set("license", renewal.license);
+    own.searchParams.set("license", initialLicense);
     history.replaceState(history.state, "", own.href);
   }
   return {
@@ -107,10 +119,13 @@ export function readPage(): Page {
         }
       : null,
     renewal,
+    navigation,
     accountUrl: text(config.buyer_account_url) || null,
     supportUrl: text(config.buyer_support_url) || null,
   };
 }
+
+export const pageLicenseEvent = "ownkey:page-license";
 
 const inbox: ParentMessage[] = [];
 let deliver: ((message: ParentMessage) => void) | null = null;
@@ -120,6 +135,15 @@ export function listenToParent(page: Page): void {
   window.addEventListener("message", (event) => {
     const message = readParentMessage(event, page.parentOrigin, window.parent);
     if (message === null || (message.type === "purchase" && page.purchaseUrl === null)) return;
+    if (message.type === "license") {
+      if (!page.navigation) return;
+      const own = new URL(location.href);
+      if (message.license === null) own.searchParams.delete("license");
+      else own.searchParams.set("license", message.license);
+      history.replaceState(history.state, "", own.href);
+      window.dispatchEvent(new Event(pageLicenseEvent));
+      return;
+    }
     if (deliver === null) inbox.push(message);
     else deliver(message);
   });

@@ -7,7 +7,7 @@ import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
 import { CheckoutView } from "./CheckoutView.tsx";
-import { type Brand, onParentMessage, type Page } from "./context.ts";
+import { type Brand, onParentMessage, type Page, pageLicenseEvent } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
@@ -197,7 +197,7 @@ export function App({ page }: { page: Page }) {
             if (intent.current === null) restore(message.hideAccount);
             else restorePending.current = message.hideAccount || restorePending.current === true;
           }
-        } else {
+        } else if (message.type === "session") {
           generation.current++;
           intent.current = null;
           restorePending.current = null;
@@ -625,7 +625,11 @@ function SignedIn({
   useEffect(() => {
     const restoreLicense = () => setSelected(new URLSearchParams(location.search).get("license"));
     window.addEventListener("popstate", restoreLicense);
-    return () => window.removeEventListener("popstate", restoreLicense);
+    window.addEventListener(pageLicenseEvent, restoreLicense);
+    return () => {
+      window.removeEventListener("popstate", restoreLicense);
+      window.removeEventListener(pageLicenseEvent, restoreLicense);
+    };
   }, []);
 
   const reloadAccount = useCallback(async () => {
@@ -650,7 +654,10 @@ function SignedIn({
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
     event.preventDefault();
-    history.pushState(history.state, "", licenseHref(id));
+    if (page.navigation && page.parentOrigin !== null) {
+      history.replaceState(history.state, "", licenseHref(id));
+      window.parent.postMessage({ type: "ownkey:navigate", license: id }, page.parentOrigin);
+    } else history.pushState(history.state, "", licenseHref(id));
     setSelected(id);
     window.scrollTo(0, 0);
   }
