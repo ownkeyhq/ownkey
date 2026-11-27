@@ -3436,7 +3436,7 @@
     },
     {
       "id": "products-fit-760",
-      "title": "Fit the products table beside the sidebar at 760px, chevron in view",
+      "title": "Fit the products table beside the sidebar at 760px",
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
@@ -3451,7 +3451,7 @@
     },
     {
       "id": "products-fit-1045",
-      "title": "Fit the products table beside the sidebar at 1045px, chevron in view",
+      "title": "Fit the products table beside the sidebar at 1045px",
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
