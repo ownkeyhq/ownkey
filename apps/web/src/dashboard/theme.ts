@@ -7,6 +7,7 @@ const storageKey = "ownkey-theme";
 const darkQuery = "(prefers-color-scheme: dark)";
 const listeners = new Set<() => void>();
 let mode: ThemeMode = "system";
+let media: MediaQueryList | undefined;
 
 export function readTheme(read: () => string | null): ThemeMode {
   try {
@@ -32,7 +33,8 @@ export function themeMode() {
 }
 
 function systemScheme(): Scheme {
-  return matchMedia(darkQuery).matches ? "dark" : "light";
+  media ??= matchMedia(darkQuery);
+  return media.matches ? "dark" : "light";
 }
 
 function apply(next: ThemeMode) {
@@ -68,7 +70,8 @@ export function flipTheme() {
 export function startTheme() {
   mode = stored();
   apply(mode);
-  matchMedia(darkQuery).addEventListener("change", emit);
+  media ??= matchMedia(darkQuery);
+  media.addEventListener("change", emit);
   window.addEventListener("storage", onStorage);
 }
 
