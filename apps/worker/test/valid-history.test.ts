@@ -1,0 +1,481 @@
+import { env } from "cloudflare:test";
+import {
+  brands,
+  connections,
+  customers,
+  licensePeriods,
+  licenses,
+  payments,
+  plans,
+  products,
+  refunds,
+  sellerUsers,
+  users,
+} from "@ownkey/core/db/schema";
+import type { BatchItem } from "drizzle-orm/batch";
+import { drizzle } from "drizzle-orm/d1";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { dashboard, signIn } from "./dashboard-keys";
+import { api, type Seller, seedSeller } from "./helpers";
+
+const now = "2026-11-29T12:00:00.000Z";
+const window = { from: "2026-11-20", to: "2026-11-29" };
+const days = Array.from({ length: 10 }, (_, index) => `2026-11-${20 + index}`);
+const userId = "usr_history_owner";
+const db = drizzle(env.DB);
+let seller: Seller;
+let foreign: Seller;
+let cookie: string;
+
+type Period = {
+  id?: string;
+  starts: string;
+  ends: string | null;
+  voided?: string;
+  payment?: string;
+  created?: string;
+};
+type Payment = {
+  id: string;
+  kind: "new" | "renewal";
+  paidAt: string;
+  imported?: boolean;
+  amount?: number;
+};
+type Fixture = {
+  slug: string;
+  product: "monthly" | "lifetime" | "other" | "foreign";
+  created: string;
+  paidUntil: string | null;
+  disabled?: string;
+  periods: Period[];
+  payments?: Payment[];
+};
+
+// Each fixture names the break its counts catch.
+const fixtures: Fixture[] = [
+  {
+    // A renewal chain must count on every day it covers.
+    slug: "renewed",
+    product: "monthly",
+    created: "2026-09-05T10:00:00.000Z",
+    paidUntil: "2026-12-05T10:00:00.000Z",
+    payments: [
+      { id: "renewed_1", kind: "new", paidAt: "2026-09-05T10:00:00.000Z" },
+      { id: "renewed_2", kind: "renewal", paidAt: "2026-10-05T10:00:00.000Z" },
+      { id: "renewed_3", kind: "renewal", paidAt: "2026-11-05T10:00:00.000Z" },
+    ],
+    periods: [
+      {
+        starts: "2026-09-05T10:00:00.000Z",
+        ends: "2026-10-05T10:00:00.000Z",
+        payment: "renewed_1",
+      },
+      {
+        starts: "2026-10-05T10:00:00.000Z",
+        ends: "2026-11-05T10:00:00.000Z",
+        payment: "renewed_2",
+      },
+      {
+        starts: "2026-11-05T10:00:00.000Z",
+        ends: "2026-12-05T10:00:00.000Z",
+        payment: "renewed_3",
+      },
+    ],
+  },
+  {
+    // A lapse between periods must not count; valid means valid at the end of the day.
+    slug: "lapsed",
+    product: "monthly",
+    created: "2026-10-01T00:00:00.000Z",
+    paidUntil: "2026-12-25T08:00:00.000Z",
+    payments: [{ id: "lapsed_back", kind: "renewal", paidAt: "2026-11-25T08:00:00.000Z" }],
+    periods: [
+      { starts: "2026-10-01T00:00:00.000Z", ends: "2026-11-22T10:00:00.000Z" },
+      {
+        starts: "2026-11-25T08:00:00.000Z",
+        ends: "2026-12-25T08:00:00.000Z",
+        payment: "lapsed_back",
+      },
+    ],
+  },
+  {
+    // An open period (lifetime) never ends; the license counts only from its creation.
+    slug: "lifetime",
+    product: "lifetime",
+    created: "2026-11-23T15:00:00.000Z",
+    paidUntil: null,
+    periods: [{ starts: "2026-11-23T15:00:00.000Z", ends: null }],
+  },
+  {
+    // A refunded period counts until its void, not until its end.
+    slug: "refunded",
+    product: "monthly",
+    created: "2026-11-10T00:00:00.000Z",
+    paidUntil: "2026-11-10T00:00:00.000Z",
+    periods: [
+      {
+        starts: "2026-11-10T00:00:00.000Z",
+        ends: "2026-12-10T00:00:00.000Z",
+        voided: "2026-11-24T06:00:00.000Z",
+      },
+    ],
+  },
+  {
+    // A disabled license counts until it was disabled.
+    slug: "disabled",
+    product: "monthly",
+    created: "2026-11-01T00:00:00.000Z",
+    paidUntil: "2026-12-01T00:00:00.000Z",
+    disabled: "2026-11-26T09:00:00.000Z",
+    periods: [{ starts: "2026-11-01T00:00:00.000Z", ends: "2026-12-01T00:00:00.000Z" }],
+  },
+  {
+    // An EDD import's period counts from its source start, not from the day it was imported.
+    slug: "edd",
+    product: "other",
+    created: "2025-06-01T00:00:00.000Z",
+    paidUntil: "2026-11-27T00:00:00.000Z",
+    periods: [
+      {
+        id: "imported",
+        starts: "2025-06-01T00:00:00.000Z",
+        ends: "2026-11-27T00:00:00.000Z",
+        created: "2026-11-28T00:00:00.000Z",
+      },
+    ],
+  },
+  {
+    // Imported payments before the imported period cover their plan interval, a free one too; a
+    // fully refunded one covers nothing, and coverage stops at the imported period.
+    slug: "lemon",
+    product: "monthly",
+    created: "2026-10-10T00:00:00.000Z",
+    paidUntil: "2026-12-25T00:00:00.000Z",
+    payments: [
+      { id: "lemon_new", kind: "new", paidAt: "2026-10-10T00:00:00.000Z", imported: true },
+      { id: "lemon_refunded", kind: "renewal", paidAt: "2026-11-21T12:00:00.000Z", imported: true },
+      {
+        id: "lemon_renewal",
+        kind: "renewal",
+        paidAt: "2026-11-22T00:00:00.000Z",
+        imported: true,
+        amount: 0,
+      },
+      { id: "lemon_latest", kind: "renewal", paidAt: "2026-11-25T00:00:00.000Z", imported: true },
+    ],
+    periods: [
+      {
+        id: "imported",
+        starts: "2026-11-25T00:00:00.000Z",
+        ends: "2026-12-25T00:00:00.000Z",
+        payment: "lemon_latest",
+        created: "2026-11-26T00:00:00.000Z",
+      },
+    ],
+  },
+  {
+    // An imported payment covers nothing when an earlier period exists.
+    slug: "lemon_after",
+    product: "monthly",
+    created: "2026-11-01T00:00:00.000Z",
+    paidUntil: "2026-12-25T00:00:00.000Z",
+    payments: [
+      { id: "after_old", kind: "renewal", paidAt: "2026-11-20T00:00:00.000Z", imported: true },
+      { id: "after_latest", kind: "renewal", paidAt: "2026-11-25T00:00:00.000Z", imported: true },
+    ],
+    periods: [
+      { starts: "2026-11-01T00:00:00.000Z", ends: "2026-11-05T00:00:00.000Z" },
+      {
+        id: "imported",
+        starts: "2026-11-25T00:00:00.000Z",
+        ends: "2026-12-25T00:00:00.000Z",
+        payment: "after_latest",
+      },
+    ],
+  },
+  {
+    // An imported payment on a plan without an interval covers until the imported period.
+    slug: "lemon_lifetime",
+    product: "lifetime",
+    created: "2026-11-24T00:00:00.000Z",
+    paidUntil: null,
+    payments: [
+      { id: "life_new", kind: "new", paidAt: "2026-11-24T00:00:00.000Z", imported: true },
+      { id: "life_latest", kind: "renewal", paidAt: "2026-11-28T00:00:00.000Z", imported: true },
+    ],
+    periods: [
+      { id: "imported", starts: "2026-11-28T00:00:00.000Z", ends: null, payment: "life_latest" },
+    ],
+  },
+  {
+    // Another brand counts for the seller, and not for a brand filter.
+    slug: "other_brand",
+    product: "other",
+    created: "2026-10-01T00:00:00.000Z",
+    paidUntil: "2026-12-25T00:00:00.000Z",
+    periods: [{ starts: "2026-10-01T00:00:00.000Z", ends: "2026-12-25T00:00:00.000Z" }],
+  },
+  {
+    // A license without periods is covered until its paid_until, as the summary counts it.
+    slug: "no_period",
+    product: "monthly",
+    created: "2026-11-27T00:00:00.000Z",
+    paidUntil: null,
+    periods: [],
+  },
+  {
+    // A prepaid renewal counts from its payment, so a void before its start leaves no gap.
+    slug: "prepaid",
+    product: "monthly",
+    created: "2026-11-01T00:00:00.000Z",
+    paidUntil: "2027-01-01T00:00:00.000Z",
+    payments: [
+      { id: "prepaid_first", kind: "new", paidAt: "2026-11-01T00:00:00.000Z" },
+      { id: "prepaid_next", kind: "renewal", paidAt: "2026-11-20T00:00:00.000Z" },
+    ],
+    periods: [
+      {
+        starts: "2026-11-01T00:00:00.000Z",
+        ends: "2026-12-01T00:00:00.000Z",
+        payment: "prepaid_first",
+        voided: "2026-11-21T00:00:00.000Z",
+      },
+      {
+        starts: "2026-12-01T00:00:00.000Z",
+        ends: "2027-01-01T00:00:00.000Z",
+        payment: "prepaid_next",
+      },
+    ],
+  },
+];
+
+async function insertEach<T>(rows: T[], insert: (row: T) => BatchItem<"sqlite">) {
+  const [first, ...rest] = rows.map(insert);
+  if (first) await db.batch([first, ...rest]);
+}
+
+beforeAll(async () => {
+  seller = await seedSeller("History fixture");
+  foreign = await seedSeller("History foreign fixture");
+  const { sellerId } = seller;
+  const owner = (slug: string) => (slug === "foreign" ? foreign.sellerId : sellerId);
+  await db.batch([
+    db.insert(users).values({ id: userId, email: "history-owner@example.test" }),
+    db.insert(sellerUsers).values({ id: "sus_history_owner", sellerId, userId, role: "owner" }),
+    db.insert(brands).values([
+      { id: "brd_history_main", sellerId, slug: "history-main", name: "Main" },
+      { id: "brd_history_other", sellerId, slug: "history-other", name: "Other" },
+      {
+        id: "brd_history_foreign",
+        sellerId: foreign.sellerId,
+        slug: "history-foreign",
+        name: "Foreign",
+      },
+    ]),
+    db.insert(connections).values([
+      {
+        id: "con_history",
+        sellerId,
+        brandId: "brd_history_main",
+        provider: "lemonsqueezy",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      },
+      {
+        id: "con_history_foreign",
+        sellerId: foreign.sellerId,
+        brandId: "brd_history_foreign",
+        provider: "polar",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      },
+    ]),
+    db.insert(customers).values([
+      { id: "cus_history", sellerId, email: "history@example.test" },
+      {
+        id: "cus_history_foreign",
+        sellerId: foreign.sellerId,
+        email: "history-foreign@example.test",
+      },
+    ]),
+    db.insert(products).values([
+      {
+        id: "prd_history_monthly",
+        sellerId,
+        brandId: "brd_history_main",
+        slug: "h-monthly",
+        name: "Monthly",
+      },
+      {
+        id: "prd_history_lifetime",
+        sellerId,
+        brandId: "brd_history_main",
+        slug: "h-lifetime",
+        name: "Lifetime",
+      },
+      {
+        id: "prd_history_other",
+        sellerId,
+        brandId: "brd_history_other",
+        slug: "h-other",
+        name: "Other",
+      },
+      {
+        id: "prd_history_foreign",
+        sellerId: foreign.sellerId,
+        brandId: "brd_history_foreign",
+        slug: "h-foreign",
+        name: "Foreign",
+      },
+    ]),
+    db.insert(plans).values([
+      {
+        id: "pln_history_monthly",
+        sellerId,
+        productId: "prd_history_monthly",
+        name: "Monthly",
+        interval: "month",
+      },
+      { id: "pln_history_lifetime", sellerId, productId: "prd_history_lifetime", name: "Lifetime" },
+      {
+        id: "pln_history_other",
+        sellerId,
+        productId: "prd_history_other",
+        name: "Other",
+        interval: "month",
+      },
+      {
+        id: "pln_history_foreign",
+        sellerId: foreign.sellerId,
+        productId: "prd_history_foreign",
+        name: "Foreign",
+        interval: "month",
+      },
+    ]),
+  ]);
+
+  const rows: Fixture[] = [
+    ...fixtures,
+    {
+      // Another seller's license never counts.
+      slug: "foreign",
+      product: "foreign",
+      created: "2026-10-01T00:00:00.000Z",
+      paidUntil: null,
+      periods: [{ starts: "2026-10-01T00:00:00.000Z", ends: null }],
+    },
+  ];
+  await insertEach(rows, (fixture) =>
+    db.insert(licenses).values({
+      id: `lic_history_${fixture.slug}`,
+      sellerId: owner(fixture.slug),
+      key: `HISTORY-${fixture.slug}`,
+      keyNormalized: `HISTORY-${fixture.slug.toUpperCase()}`,
+      productId: `prd_history_${fixture.product}`,
+      planId: `pln_history_${fixture.product}`,
+      customerId: fixture.slug === "foreign" ? "cus_history_foreign" : "cus_history",
+      source: "manual",
+      paidUntil: fixture.paidUntil,
+      disabledAt: fixture.disabled ?? null,
+      createdAt: fixture.created,
+    }),
+  );
+  await insertEach(
+    rows.flatMap((fixture) => (fixture.payments ?? []).map((payment) => ({ fixture, payment }))),
+    ({ fixture, payment }) =>
+      db.insert(payments).values({
+        id: `pay_history_${payment.id}`,
+        sellerId,
+        licenseId: `lic_history_${fixture.slug}`,
+        customerId: "cus_history",
+        connectionId: "con_history",
+        externalPaymentId: `history_${payment.id}`,
+        kind: payment.kind,
+        amount: payment.amount ?? 1000,
+        currency: "USD",
+        paidAt: payment.paidAt,
+        importedAt: payment.imported ? "2026-11-26T00:00:00.000Z" : null,
+      }),
+  );
+  await insertEach(
+    rows.flatMap((fixture) => fixture.periods.map((period, index) => ({ fixture, period, index }))),
+    ({ fixture, period, index }) =>
+      db.insert(licensePeriods).values({
+        id:
+          period.id === "imported"
+            ? `per_history_${fixture.slug}`
+            : `per_history_${fixture.slug}_${index}`,
+        sellerId: owner(fixture.slug),
+        licenseId: `lic_history_${fixture.slug}`,
+        paymentId: period.payment ? `pay_history_${period.payment}` : null,
+        startsAt: period.starts,
+        endsAt: period.ends,
+        voidedAt: period.voided ?? null,
+        createdAt: period.created ?? period.starts,
+      }),
+  );
+  await db.insert(refunds).values({
+    id: "ref_history_lemon",
+    sellerId,
+    paymentId: "pay_history_lemon_refunded",
+    connectionId: "con_history",
+    externalRefundId: "history_lemon_refunded",
+    kind: "refund",
+    amount: 1000,
+    currency: "USD",
+    refundedAt: "2026-11-23T00:00:00.000Z",
+  });
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  cookie = await signIn({ sellerId, userId });
+});
+
+afterAll(() => vi.useRealTimers());
+
+async function history(body: object) {
+  const response = await dashboard("/app/ops/overview.validLicenseHistory", { cookie, body });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { daily: { date: string; count: number }[] }).daily;
+}
+
+describe("overview.validLicenseHistory", () => {
+  it("counts each day's valid licenses from periods, disables and imported payments", async () => {
+    expect(await history(window)).toEqual(
+      [7, 7, 7, 8, 8, 10, 9, 9, 9, 9].map((count, index) => ({ date: days[index], count })),
+    );
+  });
+
+  it("scopes the counts to a brand", async () => {
+    expect(await history({ ...window, brand: "brd_history_main" })).toEqual(
+      [5, 5, 5, 6, 6, 8, 7, 8, 8, 8].map((count, index) => ({ date: days[index], count })),
+    );
+  });
+
+  it("counts nothing for another seller's brand", async () => {
+    const daily = await history({ ...window, brand: "brd_history_foreign" });
+    expect(daily.map(({ count }) => count)).toEqual(days.map(() => 0));
+  });
+
+  it("ends on the Valid licenses count of overview.summary", async () => {
+    for (const [query, brand] of [
+      ["", undefined],
+      ["&brand=brd_history_main", "brd_history_main"],
+    ] as const) {
+      const summary = await api(seller.read, "GET", `/v1/overview?period=7d${query}`);
+      expect(summary.status).toBe(200);
+      const daily = await history({ ...window, ...(brand ? { brand } : {}) });
+      expect(daily.at(-1)?.count).toBe(summary.body.valid_licenses.count);
+    }
+  });
+
+  it("returns one row per day of a 365-day period", async () => {
+    const daily = await history({ from: "2025-11-30", to: "2026-11-29" });
+    expect(daily).toHaveLength(365);
+    expect(daily[0]).toEqual({ date: "2025-11-30", count: 1 });
+    expect(daily.at(-1)).toEqual({ date: "2026-11-29", count: 9 });
+  });
+});

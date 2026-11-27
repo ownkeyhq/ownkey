@@ -322,17 +322,12 @@ describe("overview.validLicenseHistory", () => {
   const path = "/app/ops/overview.validLicenseHistory";
   const body = { from: "2026-11-25", to: "2026-11-29" };
 
-  it("returns only the support user's seller snapshots within the window and preserves gaps", async () => {
+  it("returns one row per day of the window for a support user", async () => {
     const cookie = await signIn({ sellerId: seller.sellerId, userId: supportId });
     const response = await dashboard(path, { cookie, body });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      daily: [
-        { date: "2026-11-25", count: 4 },
-        { date: "2026-11-26", count: 0 },
-        { date: "2026-11-29", count: 12 },
-      ],
-    });
+    const { daily } = (await response.json()) as { daily: { date: string }[] };
+    expect(daily.map(({ date }) => date)).toEqual(dates.slice(0, 5));
   });
 
   it("requires a dashboard session and a date range no wider than an overview period", async () => {
@@ -341,9 +336,9 @@ describe("overview.validLicenseHistory", () => {
     expect((await dashboard(path, { cookie, body: { ...body, from: "2025-11-29" } })).status).toBe(
       400,
     );
-    const empty = await dashboard(path, { cookie, body: { from: "2026-11-01", to: "2026-11-23" } });
-    expect(empty.status).toBe(200);
-    expect(await empty.json()).toEqual({ daily: [] });
+    const days = await dashboard(path, { cookie, body: { from: "2026-11-01", to: "2026-11-23" } });
+    expect(days.status).toBe(200);
+    expect(((await days.json()) as { daily: unknown[] }).daily).toHaveLength(23);
   });
 });
 
