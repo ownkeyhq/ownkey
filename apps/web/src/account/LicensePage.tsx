@@ -11,7 +11,6 @@ import { Status } from "../shared/Status.tsx";
 import { Activations } from "./Activations.tsx";
 import { type AccountAccess, api, type License, type ManagePage, type Release } from "./api.ts";
 import { BundleDownloads } from "./BundleDownloads.tsx";
-import { celebratePayment } from "./CheckoutView.tsx";
 import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
@@ -47,6 +46,7 @@ export function LicensePage({
   back,
   titleAside,
   onActivationRemoved,
+  onRenewed,
   onError,
 }: {
   license: License;
@@ -56,6 +56,7 @@ export function LicensePage({
   back: ReactNode;
   titleAside: ReactNode;
   onActivationRemoved: (id: string) => void;
+  onRenewed: () => void;
   onError: (error: unknown) => string;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
@@ -337,8 +338,8 @@ export function LicensePage({
             : null;
   const renewed = renewal === "paid" && renewalStatus !== null;
   useEffect(() => {
-    if (renewed) celebratePayment(page.parentOrigin);
-  }, [renewed, page.parentOrigin]);
+    if (renewed) onRenewed();
+  }, [renewed, onRenewed]);
 
   const stateBlock =
     renewalStatus !== null ? (

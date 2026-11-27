@@ -156,7 +156,7 @@ export function CheckoutView({
   const [round, setRound] = useState(0);
   const [retryDue, setRetryDue] = useState(false);
   const windowStart = useRef(performance.now());
-  const inFlight = useRef(false);
+  const inFlightSince = useRef<number | null>(null);
   const focusTitle = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -169,7 +169,7 @@ export function CheckoutView({
       LATE_AFTER - (performance.now() - windowStart.current),
     );
     const check = async () => {
-      inFlight.current = true;
+      inFlightSince.current = performance.now();
       try {
         const result = await api.checkoutStatus(brand, reference, conversionOrigin !== null);
         if (!active) return;
@@ -190,7 +190,7 @@ export function CheckoutView({
       } catch {
         if (active) setPhase("failed");
       } finally {
-        inFlight.current = false;
+        inFlightSince.current = null;
         if (active) setBusy(false);
       }
     };
@@ -230,7 +230,8 @@ export function CheckoutView({
   }, [shown, parentOrigin]);
 
   const checkAgain = () => {
-    if (busy || inFlight.current) return;
+    const since = inFlightSince.current;
+    if (busy || (since !== null && performance.now() - since < POLL_EVERY)) return;
     focusTitle.current = true;
     setBusy(true);
     windowStart.current = performance.now();
