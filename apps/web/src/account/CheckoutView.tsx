@@ -219,8 +219,10 @@ export function CheckoutView({
   useLayoutEffect(() => {
     const paid = shown === "paid";
     const still = prefersReducedMotion();
-    if (focusTitle.current && document.activeElement === document.body) heading.current?.focus();
-    focusTitle.current = false;
+    if (focusTitle.current && document.activeElement === document.body) {
+      heading.current?.focus();
+      focusTitle.current = false;
+    }
     if (!firstShown.current || paid) enter(text.current, paid && !still ? 220 : 0);
     firstShown.current = false;
     if (actions.current?.childElementCount) enter(actions.current, paid && !still ? 320 : 0);
