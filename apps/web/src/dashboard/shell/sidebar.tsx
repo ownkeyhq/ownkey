@@ -47,7 +47,7 @@ const settingsNav = [
   ["/settings/notifications", "Notifications"],
 ] as const;
 
-export function ThemeButton() {
+export function ThemeButton({ className = "" }: { className?: string }) {
   const { mode, system, scheme } = useTheme();
   const label = scheme === "dark" ? "Switch to light" : "Switch to dark";
   return (
@@ -55,7 +55,7 @@ export function ThemeButton() {
       <button
         type="button"
         aria-label={label}
-        className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-input text-muted hover:bg-hover hover:text-fg"
+        className={`grid size-9 shrink-0 cursor-pointer place-items-center rounded-input text-muted hover:bg-hover hover:text-fg ${className}`}
         onClick={() => setTheme(nextTheme(mode, system))}
       >
         <HugeiconsIcon
@@ -192,7 +192,7 @@ export function Sidebar({
     <>
       <div className="flex items-center justify-between gap-2 px-2">
         <Wordmark onClick={onNavigate} />
-        {mobile ? <CloseButton onClick={mobile.onClose} /> : <ThemeButton />}
+        {mobile ? <CloseButton onClick={mobile.onClose} /> : <ThemeButton className="-my-1.5" />}
       </div>
       {mobile ? (
         <SellerSearch
