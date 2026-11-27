@@ -582,6 +582,14 @@ describe("licenses.statusHistory import disables", () => {
     { name: "last non-voided period", source: "edd", endsAt: periodEnd, expected: 2 },
     { name: "creation without a period end", source: "edd", endsAt: null, expected: 0 },
     {
+      name: "refund of an EDD lifetime license",
+      source: "edd",
+      endsAt: null,
+      refund: true,
+      lifetime: true,
+      expected: 4,
+    },
+    {
       name: "disable date when the period ends later",
       source: "edd",
       endsAt: manualAt,
@@ -594,8 +602,9 @@ describe("licenses.statusHistory import disables", () => {
       manual: true,
       expected: 8,
     },
-  ])("dates a disable by $name", async ({ source, endsAt, refund, manual, expected }) => {
+  ])("dates a disable by $name", async ({ source, endsAt, refund, manual, lifetime, expected }) => {
     const { sellerId } = seller;
+    const baseline = lifetime ? await statusHistory({ products: [productId] }) : undefined;
     const licenseId = "lic_history_import_disable";
     const paymentId = "pay_history_import_disable";
     onTestFinished(async () => {
@@ -703,5 +712,14 @@ describe("licenses.statusHistory import disables", () => {
     expect(lastTen(daily, "disabled")).toEqual(days.map((_, index) => Number(index >= expected)));
     expect(daily.at(-1)?.disabled).toBe(1);
     expect((await listCounts({ product: productId })).disabled).toBe(1);
+    if (baseline) {
+      expect(daily).toEqual(
+        baseline.daily.map((day) => ({
+          ...day,
+          valid: day.valid + Number(day.date >= "2026-11-20" && day.date < "2026-11-24"),
+          disabled: day.disabled + Number(day.date >= "2026-11-24"),
+        })),
+      );
+    }
   });
 });
