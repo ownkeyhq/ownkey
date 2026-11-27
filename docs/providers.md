@@ -18,8 +18,8 @@ lives in `packages/core/src/providers/<provider>/adapter.ts` and is added to the
 
 Every capability is optional. A provider that cannot do something leaves the member out, and the
 type makes each caller handle its absence. Never branch on `connection.provider` where a capability is called.
-A provider string with no adapter, such as the `edd` import source, gets an adapter with no
-capability.
+A provider string with no adapter gets an adapter with no capability. The `edd` import source
+has only `dashboardLinks.order`.
 
 | Member | What it does | Called by |
 |---|---|---|
@@ -35,6 +35,7 @@ capability.
 | `manage.pages`, `manage.link` | The provider pages the account offers for a subscription (`portal`, `update_payment`, `cancel`; none hides Manage), and the URL of one | `account.get`, `account.manageSubscription` |
 | `manage.resumePage` | The page whose payment resumes a paused subscription; the account's Renew opens it instead of a checkout | `account.get` (`subscription.renew_page`) |
 | `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
+| `dashboardLinks` | `order`, `subscription` and `customer`: the provider's seller dashboard address of one record, or null | `dashboardUrls` in `packages/core/src/providers/dashboard-links.ts` |
 | `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
 | `sharedAcrossBrands` | One provider account serves every brand of the seller, so any brand's plan maps to it | `plans.mapProviderPrice` and the other mapping operations |
 | `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
@@ -42,6 +43,31 @@ capability.
 The dashboard reads `capabilities` from `connections.list`: `new_payments` and `renewals` come
 from `checkout.kinds`, `price_mapping` from `priceKey`. They are derived, so they cannot disagree
 with what the server does.
+
+### Dashboard links
+
+`payments.get`, `payments.list`, the customer payment lists, `customers.get` and `licenses.get`
+return `order_dashboard_url`, `subscription_dashboard_url` or `dashboard_url`. The dashboard shows
+each as "Open in <provider>" beside the external ID. `dashboardUrls` builds them through
+`adapterFor(connection).dashboardLinks` with the connection's mode, its stored organization slug
+(`connections.external_store_slug`) and the brand's domain. Every ID is URL-encoded.
+
+| Provider | Order | Subscription | Customer |
+|---|---|---|---|
+| Polar (`polar.sh`, sandbox `sandbox.polar.sh`) | `/dashboard/{slug}/sales/{order_id}` | `/dashboard/{slug}/sales/subscriptions/{subscription_id}` | `/dashboard/{slug}/customers/{customer_id}` |
+| Paddle Classic (`vendors.paddle.com`, sandbox `sandbox-vendors.paddle.com`) | `/orders/detail/{order_id}` | `/subscriptions/customers/manage/{subscription_id}` | none |
+| EDD (imported payments) | `https://{brand domain}/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id={order_id}`, only when the brand has a domain | none | none |
+| Lemon Squeezy | none | none | none |
+
+Polar's slug is read from `GET /v1/organizations/{id}` when the connection is created. A Polar
+connection made before the column existed gets it on the first read that needs it, one attempt
+per Worker isolate. Without a slug there is no Polar link and the read still succeeds.
+
+To add links for a provider, open one record of each kind in its seller dashboard, confirm the
+address holds only the record's ID and values the connection already stores, and add the
+`dashboardLinks` members with a unit test that asserts one literal URL per template, sandbox
+included. Leave a member out when the provider has no stable address for that record. Never
+guess a template.
 
 ## 1. Connection inputs and their verification
 
