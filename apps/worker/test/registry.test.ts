@@ -22,6 +22,30 @@ describe("operation registry", () => {
     expect(res.body.servers).toEqual([{ url: "https://api-staging.ownkey.dev" }]);
   });
 
+  it.each([
+    ["/v1/licenses", ["q", "product", "sort", "before_sites"], ["products", "statuses"]],
+    ["/v1/payments", ["q", "product", "sort", "currency"], ["products", "providers", "types"]],
+  ])("documents optional filters and sorts for GET %s", async (path, scalars, arrays) => {
+    const { body } = await api(null, "GET", "/openapi.json");
+    const parameters = body.paths[path].get.parameters;
+    for (const name of scalars) {
+      expect(parameters).toContainEqual(
+        expect.objectContaining({ name, in: "query", required: false }),
+      );
+    }
+    for (const name of arrays) {
+      expect(parameters).toContainEqual(
+        expect.objectContaining({
+          name,
+          in: "query",
+          required: false,
+          style: "form",
+          explode: true,
+        }),
+      );
+    }
+  });
+
   it("lists the seller operations available through MCP for an admin key", async () => {
     const res = await mcp(seller.admin, "tools/list");
     expect(res.status).toBe(200);

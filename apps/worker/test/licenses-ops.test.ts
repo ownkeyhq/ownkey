@@ -539,17 +539,36 @@ describe("licenses.listForDashboard search, filters and sites", () => {
     }
   });
 
-  it("leaves the public licenses.list input and output as they were", async () => {
-    const plain = await api(seeded.seller.read, "GET", "/v1/licenses");
-    const extra = await api(
-      seeded.seller.read,
-      "GET",
-      "/v1/licenses?q=lovelace&sort=sites&statuses=disabled&products=nope",
-    );
-    expect(extra.status).toBe(200);
-    expect(extra.body).toEqual(plain.body);
-    expect(plain.body.licenses[0]).not.toHaveProperty("sites");
-    expect(plain.body.licenses[0]).not.toHaveProperty("product_logo_url");
+  async function publicList(query: string) {
+    const result = await api(seeded.seller.read, "GET", `/v1/licenses${query}`);
+    expect(result.status).toBe(200);
+    return result.body.licenses as Json[];
+  }
+
+  it("searches and filters the public license list without adding dashboard fields", async () => {
+    const matches = await publicList("?q=lovelace");
+    expect(matches.map(({ id }) => id)).toEqual(["lic_a1", "lic_b2"]);
+    expect(matches[0]).not.toHaveProperty("sites");
+    expect(matches[0]).not.toHaveProperty("product_logo_url");
+    expect(
+      (
+        await publicList(
+          `?products=${seeded.product.id}&products=${second.product.id}&statuses=expired&statuses=disabled`,
+        )
+      ).map(({ id }) => id),
+    ).toEqual(["lic_a2", "lic_b2"]);
+    expect((await publicList(`?product=${seeded.product.id}`)).map(({ id }) => id)).toEqual([
+      "lic_a1",
+      "lic_a2",
+      "lic_a3",
+    ]);
+  });
+
+  it("pages the public sites sort across equal counts", async () => {
+    const first = await publicList("?sort=sites&limit=2");
+    expect(first.map(({ id }) => id)).toEqual(["lic_a1", "lic_b1"]);
+    const secondPage = await publicList(`?sort=sites&before=${first[1]?.id}`);
+    expect(secondPage.map(({ id }) => id)).toEqual(["lic_a2", "lic_b2", "lic_a3"]);
   });
 });
 
