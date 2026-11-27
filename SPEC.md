@@ -523,7 +523,11 @@ only `license` changed and any `checkout` dropped. On `popstate` it posts `ownke
 the address's license to the frame. A frame without `nav=1`, the checkout return, and a
 purchase being delivered keep the frame's own history. The return URL sent to a provider's
 subscription pages names the license the buyer is on. The iframe reports its height and
-close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). When a checkout return or
+close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Until the frame posts
+`ownkey:ready`, once its first settled view is on screen with no loading state, `<ownkey-account>`
+shows a skeleton in its place and keeps the frame transparent, then fades the frame in; after 8
+seconds without the signal it shows the frame anyway. The frame's minimum height reaches from its
+top to the bottom of the viewport, and at least 480px. When a checkout return or
 a renewal confirmation shows a paid payment, a frame with a registered parent posts
 `ownkey:celebrate` and `embed.js` draws side bursts of confetti on a fixed full-viewport canvas
 over the storefront page, removed when the effect ends. The hosted account draws over its own

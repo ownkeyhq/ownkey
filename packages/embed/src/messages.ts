@@ -22,6 +22,7 @@ export type FrameMessage =
   | { type: "purchase-ready" }
   | { type: "purchase-completed"; reference: string }
   | { type: "celebrate" }
+  | { type: "ready" }
   | { type: "open-account"; url: string }
   | { type: "navigate"; license: string | null }
   | { type: "browser-request"; request: BrowserRequest };
@@ -168,6 +169,10 @@ export function clampHeight(height: number): number {
   return Math.min(maxHeight, Math.max(0, Math.ceil(height)));
 }
 
+export function frameMinHeight(viewportHeight: number, top: number): number {
+  return Math.max(480, Math.round(viewportHeight - top));
+}
+
 export function readFrameMessage(
   event: MessageLike,
   ownkeyOrigin: string,
@@ -189,6 +194,7 @@ export function readFrameMessage(
     return reference === null ? null : { type: "purchase-completed", reference };
   }
   if (data.type === "ownkey:celebrate") return { type: "celebrate" };
+  if (data.type === "ownkey:ready") return { type: "ready" };
   if (data.type === "ownkey:open-account" && typeof data.url === "string") {
     return { type: "open-account", url: data.url };
   }

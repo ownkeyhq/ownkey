@@ -198,8 +198,11 @@ and keys and versions use monospace.
 
 - Keep one column up to 760px wide, with 16px side gutters and 40px top padding. Leave 56px
   between sections, or 40px below 640px. Sign-in content is 440px wide with 72px top padding.
-  The hosted view shows the brand mark. The embed reserves its 480px baseline while the account
-  shows a static loading skeleton, then grows with content as needed.
+  The hosted view shows the brand mark. The embed fills from its top to the bottom of the viewport, at least
+  480px, and grows with content. Until the account is ready the embed shows a skeleton in its place,
+  then fades the account in. Account skeletons are thin lines in a light tint of the text color
+  that pulse slowly, and stay still under reduced motion. Storefronts give the embed the full page
+  width between their navigation and footer, with no title of their own.
 - Key and download cards are raised with 28px padding, or 20px below 640px. Keep lists in
   plain bordered cards with 6px vertical and 22px horizontal padding. Rows use 14px vertical
   padding and extend 16px past the content edge. Inset dividers align with text and disappear

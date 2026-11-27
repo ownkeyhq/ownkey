@@ -160,6 +160,21 @@ export function onParentMessage(handler: (message: ParentMessage) => void): () =
   };
 }
 
+export function reportReady(parentOrigin: string): void {
+  let timer = 0;
+  const observer = new MutationObserver(() => {
+    window.clearTimeout(timer);
+    const root = document.getElementById("root");
+    if (root?.firstElementChild == null || document.querySelector("[data-pending]") !== null)
+      return;
+    timer = window.setTimeout(() => {
+      observer.disconnect();
+      window.parent.postMessage({ type: "ownkey:ready" }, parentOrigin);
+    }, 120);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+
 export function reportHeight(parentOrigin: string): void {
   let last = -1;
   new ResizeObserver(() => {

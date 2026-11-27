@@ -491,14 +491,34 @@ details[open] > summary > .disclosure-chevron {
 
 .account-skeleton {
   display: grid;
-  gap: 14px;
-  width: min(100%, 420px);
+  gap: 12px;
+  width: min(100%, 440px);
   margin: 22px auto 0;
 }
+.inline-account:not(.narrow) .account-skeleton {
+  margin-top: 46px;
+}
 .account-skeleton > span[aria-hidden="true"] {
-  height: 44px;
-  border-radius: var(--radius-pill);
-  background: var(--well);
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  animation: skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.account-skeleton > span:nth-child(4) {
+  width: 85%;
+}
+.account-skeleton > span:nth-child(5) {
+  width: 65%;
+}
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-skeleton > span[aria-hidden="true"] {
+    animation: none;
+  }
 }
 .checkout-status {
   display: grid;
@@ -587,8 +607,8 @@ details[open] > summary > .disclosure-chevron {
   fill: var(--muted);
 }
 .account-skeleton > span:nth-child(2) {
-  width: 56%;
-  height: 26px;
+  width: 45%;
+  height: 20px;
   margin-bottom: 8px;
 }
 @media (hover: hover) and (pointer: fine) and (width > 640px) and (not (any-pointer: coarse)) {
