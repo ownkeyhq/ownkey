@@ -228,6 +228,11 @@ and keys and versions use monospace.
 - Open installation steps and versions in sibling cards beneath the key and download card.
   Keep one panel open. Escape closes it and returns focus to the trigger. Use inline
   feedback and disclosure in the iframe, with no fixed overlays or modal dialogs.
+- The payment success moment is one centered status with no card: a 48px accent ring mark, a
+  26px title, one muted line, then at most one primary action. While confirming, an arc spins
+  on the ring. On payment it closes into the ring (about 380ms), the check draws, and side
+  bursts of confetti fire once over the whole page, drawn by `embed.js` when embedded. With
+  reduced motion the arc stands still, the success mark fades in and no confetti falls.
 - Reduce motion by removing button scale and menu motion. Copy transitions use opacity
   alone, and the hold keeps an immediate visual cue while its timer runs.
 
