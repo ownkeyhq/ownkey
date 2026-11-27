@@ -128,15 +128,15 @@ const historyOutput = z.object({
   daily: z.array(z.object({ date: z.iso.date(), count: z.int() })),
 });
 
-function shiftDays(time: string, days: number): string {
+export function shiftDays(time: string, days: number): string {
   return new Date(Date.parse(time) + days * dayMs).toISOString();
 }
 
-const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
-const refundedDay = sql<string>`substr(${refunds.refundedAt}, 1, 10)`;
-const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
+export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
+export const refundedDay = sql<string>`substr(${refunds.refundedAt}, 1, 10)`;
+export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
 
-function moneyOrder(
+export function moneyOrder(
   a: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
   b: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
 ) {
@@ -148,7 +148,7 @@ function moneyOrder(
   );
 }
 
-function revenueScope(
+export function revenueScope(
   sellerId: string,
   brand: string | undefined,
   provider: z.output<typeof summaryInput>["provider"],
