@@ -548,11 +548,34 @@
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",
         ".ok-stats >> dt:text-is(\"Production sites\")",
-        ".ok-stats >> role=img[name=\"Daily revenue in USD\"s]",
-        ".ok-stats >> role=img[name=\"Daily new license counts\"s]",
-        ".ok-stats >> role=img[name=\"Recorded daily valid license counts across all brands and providers\"s]"
+        ".ok-stats >> role=group[name=/^Daily revenue in USD\\./]",
+        ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
+        ".ok-stats >> role=group[name=/^Daily valid license counts\\./]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "licenses-stat-sparklines",
+      "title": "Read one day on every Licenses stat sparkline",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses$",
+      "steps": [
+        { "wait": ".ok-stats >> dt:text-is(\"Past due\")" },
+        { "hidden": ".ok-stats >> div:has(dt:text-is(\"Past due\")) >> svg" },
+        { "click": ".ok-stats >> role=group[name=/^Daily valid license counts/]" },
+        { "key": "ArrowLeft" }
+      ],
+      "proof": [
+        ".ok-stats >> role=group[name=/^Daily expiring license counts/]",
+        ".ok-stats >> role=group[name=/^Daily disabled license counts/]",
+        "role=status >> text=/valid$/"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/index.tsx",
+        "packages/core/src/ops/licenses.ts",
+        "packages/core/src/licenses/history.ts"
+      ]
     },
     {
       "id": "overview-chart-product",
@@ -3372,8 +3395,8 @@
         }
       ],
       "proof": [
-        "tr:has-text(\"Publisher Bundle\") >> text=\"1\"",
-        "tr:has-text(\"Studio Themes\") >> text=\"0\""
+        "tr:has-text(\"Publisher Bundle\") >> td >> nth=-2 >> text=\"1\"",
+        "tr:has-text(\"Studio Themes\") >> td >> nth=-2 >> text=\"0\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3402,6 +3425,31 @@
         "packages/core/src/ops/connections.ts"
       ],
       "seller": "full"
+    },
+    {
+      "id": "products-stats-sort",
+      "title": "See each product's 30-day revenue and valid licenses, and sort by most valid licenses",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products\\?sort=valid$",
+      "steps": [
+        { "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" },
+        { "click": "role=button[name=\"Sort: Name A–Z\"s]" },
+        { "click": "role=menuitemradio[name=\"Most valid licenses\"s]" },
+        { "reload": true }
+      ],
+      "proof": [
+        "role=button[name=\"Sort: Most valid licenses\"s]",
+        "tr:has-text(\"Publisher Bundle\") >> svg[aria-hidden=\"true\"] >> nth=0",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/index.tsx",
+        "apps/web/src/dashboard/screens/products/search.ts",
+        "apps/web/src/dashboard/kit/sparkline.tsx",
+        "packages/core/src/ops/products.ts",
+        "packages/core/src/licenses/history.ts"
+      ]
     },
     {
       "id": "product-drawer-checkout-readiness",

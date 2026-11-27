@@ -22,15 +22,18 @@ import {
 import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters.tsx";
 import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { useChartColor } from "../overview/chart.tsx";
 import { LicenseDrawer } from "./license-drawer.tsx";
 import { LicenseStatus, licenseStates, parseLicenseState } from "./status.tsx";
 
 type List = DashboardOutput<"licenses.listForDashboard">;
 type StatsKey = keyof List["counts"];
+type HistoryKey = Exclude<StatsKey, "past_due">;
 
 const pageSize = 50;
 const statusOptions = Object.entries(licenseStates).map(([value, { label }]) => ({
@@ -41,7 +44,7 @@ const statusOptions = Object.entries(licenseStates).map(([value, { label }]) => 
 export function Licenses() {
   const { id } = useParams({ strict: false });
   const { q, product, status, sort } = useSearch({ from: "/licenses" });
-  const { filter: brand, filterReady } = useBrandSelection();
+  const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/licenses" });
   const router = useRouter();
   const writeQuery = useCallback(
@@ -84,14 +87,38 @@ export function Licenses() {
     list.data ? !list.data.pages[0]?.query_has_key_match : undefined,
     writeQuery,
   );
+  const history = useOp(
+    "licenses.statusHistory",
+    { ...(brand && { brand }), ...(productIds.length && { products: productIds }) },
+    { enabled: filterReady },
+  );
+  const color = useChartColor(selected?.colors?.primary);
+  const daily = history.data?.daily.some((day) => day.valid || day.expiring || day.disabled)
+    ? history.data
+    : undefined;
   const catalog = products.data?.products ?? [];
   const rows = list.data?.pages.flatMap(({ licenses }) => licenses.slice(0, pageSize));
   const counts = list.data?.pages[0]?.counts;
+
+  function trend(value: HistoryKey) {
+    if (!daily) return undefined;
+    return (
+      <LinkedSparkline
+        label={`Daily ${value} license counts`}
+        points={daily.daily.map((day) => ({ date: day.date, value: day[value] }))}
+        from={daily.from}
+        to={daily.to}
+        color={color}
+        format={(amount) => `${amount.toLocaleString("en")} ${value}`}
+      />
+    );
+  }
 
   function stat(value: StatsKey, label: string = licenseStates[value].label) {
     const amount = counts?.[value].toLocaleString("en");
     return {
       label,
+      trend: value === "past_due" ? undefined : trend(value),
       value: (
         <Link
           from="/licenses"
@@ -109,14 +136,16 @@ export function Licenses() {
   return (
     <Page title="Licenses">
       {counts ? (
-        <Stats
-          items={[
-            stat("valid"),
-            stat("expiring", "Expiring in 30 days"),
-            stat("past_due"),
-            stat("disabled"),
-          ]}
-        />
+        <SparklineGroup>
+          <Stats
+            items={[
+              stat("valid"),
+              stat("expiring", "Expiring in 30 days"),
+              stat("past_due"),
+              stat("disabled"),
+            ]}
+          />
+        </SparklineGroup>
       ) : null}
       <ListFilters
         className={search.hint ? `mb-2 ${wrapSearch}` : wrapSearch}

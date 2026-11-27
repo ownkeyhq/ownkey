@@ -10,6 +10,7 @@ import {
   products,
   refunds,
   sellerUsers,
+  subscriptions,
   users,
 } from "@ownkey/core/db/schema";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -108,7 +109,8 @@ const fixtures: Fixture[] = [
     periods: [{ starts: "2026-11-23T15:00:00.000Z", ends: null }],
   },
   {
-    // A refunded period counts until its void, not until its end.
+    // A refunded period counts until its void, not until its end, and a refunded year never
+    // reads as expiring before its refund.
     slug: "refunded",
     product: "monthly",
     created: "2026-11-10T00:00:00.000Z",
@@ -116,7 +118,7 @@ const fixtures: Fixture[] = [
     periods: [
       {
         starts: "2026-11-10T00:00:00.000Z",
-        ends: "2026-12-10T00:00:00.000Z",
+        ends: "2027-11-10T00:00:00.000Z",
         voided: "2026-11-24T06:00:00.000Z",
       },
     ],
@@ -429,6 +431,16 @@ beforeAll(async () => {
     refundedAt: "2026-11-23T00:00:00.000Z",
   });
 
+  // A license past due now is not expiring today, as the Licenses page counts it.
+  await db.insert(subscriptions).values({
+    id: "sub_history_renewed",
+    sellerId,
+    licenseId: "lic_history_renewed",
+    connectionId: "con_history",
+    externalSubscriptionId: "history_renewed",
+    status: "past_due",
+  });
+
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   cookie = await signIn({ sellerId, userId });
@@ -477,5 +489,64 @@ describe("overview.validLicenseHistory", () => {
     expect(daily).toHaveLength(365);
     expect(daily[0]).toEqual({ date: "2025-11-30", count: 1 });
     expect(daily.at(-1)).toEqual({ date: "2026-11-29", count: 9 });
+  });
+});
+
+type StatusDay = { date: string; valid: number; expiring: number; disabled: number };
+
+async function statusHistory(body: object) {
+  const response = await dashboard("/app/ops/licenses.statusHistory", { cookie, body });
+  expect(response.status).toBe(200);
+  return (await response.json()) as { from: string; to: string; daily: StatusDay[] };
+}
+
+async function listCounts(body: object) {
+  const response = await dashboard("/app/ops/licenses.listForDashboard", { cookie, body });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { counts: Record<string, number> }).counts;
+}
+
+const lastTen = (daily: StatusDay[], series: "valid" | "expiring" | "disabled") =>
+  daily.slice(-10).map((day) => day[series]);
+
+describe("licenses.statusHistory", () => {
+  it("counts each of the last 30 days' valid, expiring and disabled licenses", async () => {
+    const { from, to, daily } = await statusHistory({});
+    expect({ from, to, length: daily.length }).toEqual({
+      from: "2026-10-31",
+      to: "2026-11-29",
+      length: 30,
+    });
+    expect(daily.slice(-10).map(({ date }) => date)).toEqual(days);
+    expect(lastTen(daily, "valid")).toEqual([7, 7, 7, 8, 8, 10, 9, 9, 9, 9]);
+    // Expiring reads the paid-until of each day, so a renewal paid later does not hide the days
+    // before it, and the license past due now drops out today only.
+    expect(lastTen(daily, "expiring")).toEqual([4, 4, 4, 4, 5, 8, 7, 6, 5, 4]);
+    expect(lastTen(daily, "disabled")).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
+  });
+
+  it("scopes the counts to products and a brand", async () => {
+    const { daily } = await statusHistory({ products: ["prd_history_monthly"] });
+    expect(lastTen(daily, "expiring")).toEqual([3, 3, 3, 3, 3, 5, 4, 4, 4, 3]);
+    const other = await statusHistory({ brand: "brd_history_other" });
+    expect(lastTen(other.daily, "expiring")).toEqual([1, 1, 1, 1, 1, 2, 2, 1, 1, 1]);
+    const foreign = await statusHistory({ brand: "brd_history_foreign" });
+    expect(foreign.daily.every((day) => day.valid + day.expiring + day.disabled === 0)).toBe(true);
+  });
+
+  it("ends on the Licenses page counts", async () => {
+    for (const [history, list] of [
+      [{}, {}],
+      [{ products: ["prd_history_monthly"] }, { product: "prd_history_monthly" }],
+      [{ brand: "brd_history_main" }, { brand: "brd_history_main" }],
+    ] as const) {
+      const today = (await statusHistory(history)).daily.at(-1);
+      const counts = await listCounts(list);
+      expect(today).toMatchObject({
+        valid: counts.valid,
+        expiring: counts.expiring,
+        disabled: counts.disabled,
+      });
+    }
   });
 });

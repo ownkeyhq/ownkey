@@ -1,13 +1,24 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { changeProductLogo } from "../brands/logo";
-import { products } from "../db/schema";
+import { connections, licenses, payments, products, refunds } from "../db/schema";
 import { newId } from "../ids";
+import { licenseHistory } from "../licenses/history";
+import type { OpContext } from "./context";
+import {
+  moneyOrder,
+  newLicenseCount,
+  paidDay,
+  refundedDay,
+  revenueScope,
+  shiftDays,
+} from "./overview";
 import { defineOp, Refusal } from "./registry";
 import {
   definedOnly,
   findBrand,
   findProduct,
+  id,
   missingProductColumn,
   nowIso,
   productColumns,
@@ -218,5 +229,206 @@ export const productOps = [
           null,
         ),
       ),
+  }),
+];
+
+const statsInput = z.object({ brand: id("brand").optional() });
+const statsOutput = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  currency: z.string().nullable(),
+  products: z.array(
+    z.object({
+      id: z.string(),
+      revenue: z.int(),
+      new_licenses: z.int(),
+      valid_licenses: z.int(),
+      daily: z.array(z.object({ date: z.iso.date(), revenue: z.int(), valid: z.int() })),
+    }),
+  ),
+});
+
+async function productStats(
+  ctx: OpContext,
+  { brand }: z.output<typeof statsInput>,
+): Promise<z.output<typeof statsOutput>> {
+  const {
+    db,
+    auth: { sellerId },
+  } = ctx;
+  const now = nowIso(ctx);
+  const from = shiftDays(`${now.slice(0, 10)}T00:00:00.000Z`, -29);
+  const previousFrom = shiftDays(from, -30);
+  const previousTo = shiftDays(now, -30);
+  const { paymentConnection, refundConnection, paymentWindow, refundWindow } = revenueScope(
+    sellerId,
+    brand,
+    undefined,
+  );
+  const licenseOfPayment = and(
+    eq(licenses.id, payments.licenseId),
+    eq(licenses.sellerId, sellerId),
+  );
+  const productOfLicense = and(
+    eq(products.id, licenses.productId),
+    eq(products.sellerId, sellerId),
+  );
+  const currencyPayments = (start: string, end: string) =>
+    db
+      .select({
+        date: paidDay,
+        currency: payments.currency,
+        amount: sql<number>`sum(${payments.amount})`,
+      })
+      .from(payments)
+      .innerJoin(connections, paymentConnection)
+      .where(paymentWindow(start, end))
+      .groupBy(paidDay, payments.currency);
+  const currencyRefunds = (start: string, end: string) =>
+    db
+      .select({
+        date: refundedDay,
+        currency: refunds.currency,
+        amount: sql<number>`-sum(${refunds.amount})`,
+      })
+      .from(refunds)
+      .innerJoin(connections, refundConnection)
+      .where(refundWindow(start, end))
+      .groupBy(refundedDay, refunds.currency);
+
+  const [catalog, current, currentRefunds, previous, previousRefunds, sales, returns] =
+    await db.batch([
+      db
+        .select({ id: products.id })
+        .from(products)
+        .where(
+          and(
+            eq(products.sellerId, sellerId),
+            brand === undefined ? undefined : eq(products.brandId, brand),
+          ),
+        )
+        .orderBy(asc(products.id)),
+      currencyPayments(from, now),
+      currencyRefunds(from, now),
+      currencyPayments(previousFrom, previousTo),
+      currencyRefunds(previousFrom, previousTo),
+      db
+        .select({
+          productId: products.id,
+          date: paidDay,
+          currency: payments.currency,
+          amount: sql<number>`sum(${payments.amount})`,
+          newLicenses: newLicenseCount,
+        })
+        .from(payments)
+        .innerJoin(connections, paymentConnection)
+        .innerJoin(licenses, licenseOfPayment)
+        .innerJoin(products, productOfLicense)
+        .where(paymentWindow(from, now))
+        .groupBy(products.id, paidDay, payments.currency),
+      db
+        .select({
+          productId: products.id,
+          date: refundedDay,
+          currency: refunds.currency,
+          amount: sql<number>`-sum(${refunds.amount})`,
+        })
+        .from(refunds)
+        .innerJoin(connections, refundConnection)
+        .innerJoin(
+          payments,
+          and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)),
+        )
+        .innerJoin(licenses, licenseOfPayment)
+        .innerJoin(products, productOfLicense)
+        .where(refundWindow(from, now))
+        .groupBy(products.id, refundedDay, refunds.currency),
+    ]);
+
+  const money = new Map<
+    string,
+    { currency: string; amount: number; previousAmount: number; daily: Map<string, number> }
+  >();
+  const entry = (currency: string) => {
+    const found = money.get(currency) ?? {
+      currency,
+      amount: 0,
+      previousAmount: 0,
+      daily: new Map<string, number>(),
+    };
+    money.set(currency, found);
+    return found;
+  };
+  for (const row of [...current, ...currentRefunds]) {
+    const found = entry(row.currency);
+    found.amount += row.amount;
+    found.daily.set(row.date, (found.daily.get(row.date) ?? 0) + row.amount);
+  }
+  for (const row of [...previous, ...previousRefunds]) {
+    entry(row.currency).previousAmount += row.amount;
+  }
+  const currency =
+    [...money.values()]
+      .map((found) => ({
+        ...found,
+        hasActivity: found.amount !== 0 || [...found.daily.values()].some((amount) => amount !== 0),
+      }))
+      .sort(moneyOrder)[0]?.currency ?? null;
+
+  const history = await licenseHistory(
+    db,
+    { sellerId, brand, from: from.slice(0, 10), to: now.slice(0, 10), now },
+    { series: ["valid"] },
+  );
+  const index = new Map(history.days.map((date, position) => [date, position]));
+  const rows = new Map(
+    catalog.map(({ id: productId }) => [
+      productId,
+      { revenue: history.days.map(() => 0), newLicenses: 0 },
+    ]),
+  );
+  for (const row of sales) {
+    const product = rows.get(row.productId);
+    if (product) product.newLicenses += row.newLicenses;
+  }
+  for (const row of [...sales, ...returns]) {
+    const product = rows.get(row.productId);
+    const position = index.get(row.date);
+    if (!product) continue;
+    if (row.currency !== currency || position === undefined) continue;
+    product.revenue[position] = (product.revenue[position] ?? 0) + row.amount;
+  }
+
+  return {
+    from: history.days[0] ?? from.slice(0, 10),
+    to: now.slice(0, 10),
+    currency,
+    products: [...rows].map(([productId, { revenue, newLicenses }]) => {
+      const valid = history.byProduct.get(productId)?.valid ?? history.days.map(() => 0);
+      return {
+        id: productId,
+        revenue: revenue.reduce((sum, amount) => sum + amount, 0),
+        new_licenses: newLicenses,
+        valid_licenses: valid.at(-1) ?? 0,
+        daily: history.days.map((date, position) => ({
+          date,
+          revenue: revenue[position] ?? 0,
+          valid: valid[position] ?? 0,
+        })),
+      };
+    }),
+  };
+}
+
+export const dashboardProductOps = [
+  defineOp({
+    name: "products.statsForDashboard",
+    summary:
+      "Sum each product's revenue, new licenses and valid licenses over the last 30 days, per day.",
+    scope: "read",
+    input: statsInput,
+    output: statsOutput,
+    http: { method: "POST", path: "/app/ops/products.statsForDashboard" },
+    handler: productStats,
   }),
 ];

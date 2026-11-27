@@ -4,7 +4,7 @@ const dayMs = 86_400_000;
 export const sparklineWidth = 140;
 export const sparklineHeight = 32;
 
-export function sparklineShape(points: readonly Point[], from: string, to: string) {
+export function sparklineShape(points: readonly Point[], from: string, to: string, stepDays = 1) {
   const start = Date.parse(from.slice(0, 10));
   const span = Math.max(dayMs, Date.parse(to.slice(0, 10)) - start);
   const values = points.map(({ value }) => value);
@@ -17,7 +17,7 @@ export function sparklineShape(points: readonly Point[], from: string, to: strin
   for (const [index, { date }] of points.entries()) {
     const day = Date.parse(date);
     const coordinate = `${xs[index]?.toFixed(2)},${ys[index]?.toFixed(2)}`;
-    if (day - previous > dayMs) commands.push(`M${coordinate}`);
+    if (day - previous > stepDays * dayMs) commands.push(`M${coordinate}`);
     commands.push(`L${coordinate}`);
     previous = day;
   }

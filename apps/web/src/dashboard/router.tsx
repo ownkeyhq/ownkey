@@ -33,6 +33,7 @@ import { currencySearch, overviewSearch } from "./screens/overview/search.ts";
 import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
+import { productSearch } from "./screens/products/search.ts";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
@@ -152,17 +153,6 @@ function paymentSearch(search: Search): PaymentSearch {
     sort,
     currency: sort === "amount" ? currency : undefined,
   };
-}
-
-type ProductSearch = {
-  tab?: "overview" | "plans" | "releases" | undefined;
-  sort?: "newest" | "oldest" | undefined;
-};
-
-function productSearch(search: Search): ProductSearch {
-  const tab = oneOf(search.tab, ["overview", "plans", "releases"]);
-  const sort = oneOf(search.sort, ["newest", "oldest"]);
-  return { ...(tab && { tab }), sort };
 }
 
 type EventSearch = {

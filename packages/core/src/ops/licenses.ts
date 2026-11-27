@@ -15,6 +15,7 @@ import { newId } from "../ids";
 import { normalizeKey } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
+import { historyTotal, licenseHistory } from "../licenses/history";
 import { settle, statement } from "../licenses/ledger";
 import { dashboardUrls } from "../providers/dashboard-links";
 import type { OpContext } from "./context";
@@ -134,9 +135,8 @@ const licenseListOut = z.object({
 
 type LicenseRow = typeof licenses.$inferSelect;
 
-export function licenseStateAt(now: string) {
-  const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
-  const retrying = sql`EXISTS (
+export function pastDueAt(now: string) {
+  return sql`EXISTS (
     SELECT 1 FROM ${subscriptions}
     JOIN ${connections} ON ${connections.id} = ${subscriptions.connectionId}
     WHERE ${subscriptions.licenseId} = ${licenses.id}
@@ -151,9 +151,13 @@ export function licenseStateAt(now: string) {
         AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
       )
   )`;
+}
+
+export function licenseStateAt(now: string) {
+  const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
   return sql<z.output<typeof licenseState>>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
-    WHEN ${retrying} THEN 'past_due'
+    WHEN ${pastDueAt(now)} THEN 'past_due'
     WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
     WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
     ELSE 'valid'
@@ -531,7 +535,56 @@ async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof lice
   };
 }
 
+const statusHistoryInput = z.object({
+  brand: id("brand").optional(),
+  products: z.array(id("product")).min(1).max(50).optional(),
+});
+const statusHistoryOutput = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  daily: z.array(
+    z.object({ date: z.iso.date(), valid: z.int(), expiring: z.int(), disabled: z.int() }),
+  ),
+});
+
+async function statusHistory(
+  ctx: OpContext,
+  { brand, products }: z.output<typeof statusHistoryInput>,
+): Promise<z.output<typeof statusHistoryOutput>> {
+  const now = nowIso(ctx);
+  const to = now.slice(0, 10);
+  const from = new Date(Date.parse(to) - 29 * 86_400_000).toISOString().slice(0, 10);
+  const history = await licenseHistory(
+    ctx.db,
+    { sellerId: ctx.auth.sellerId, brand, products, from, to, now },
+    { series: ["valid", "expiring", "disabled"], pastDue: pastDueAt(now) },
+  );
+  const [valid, expiring, disabled] = (["valid", "expiring", "disabled"] as const).map((series) =>
+    historyTotal(history, series),
+  );
+  return {
+    from,
+    to,
+    daily: history.days.map((date, index) => ({
+      date,
+      valid: valid?.[index] ?? 0,
+      expiring: expiring?.[index] ?? 0,
+      disabled: disabled?.[index] ?? 0,
+    })),
+  };
+}
+
 export const dashboardLicenseOps = [
+  defineOp({
+    name: "licenses.statusHistory",
+    summary:
+      "Count the seller's valid, expiring and disabled licenses on each of the last 30 days.",
+    scope: "read",
+    input: statusHistoryInput,
+    output: statusHistoryOutput,
+    http: { method: "POST", path: "/app/ops/licenses.statusHistory" },
+    handler: statusHistory,
+  }),
   defineOp({
     name: "licenses.listForDashboard",
     summary:

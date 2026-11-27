@@ -78,6 +78,38 @@ export function SparklineGroup({ children }: { children: ReactNode }) {
   return <GroupContext.Provider value={group}>{children}</GroupContext.Provider>;
 }
 
+export function Sparkline({
+  points,
+  from,
+  to,
+  color,
+  stepDays,
+  className,
+}: Omit<Shape, "label"> & { stepDays?: number; className?: string }) {
+  if (points.length < 2 || points.every(({ value }) => value === 0)) return null;
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn(
+        "block h-6 w-24 shrink-0 forced-colors:[--sparkline-stroke:CanvasText]",
+        className,
+      )}
+      viewBox={`0 0 ${sparklineWidth} ${sparklineHeight}`}
+      preserveAspectRatio="none"
+    >
+      <path
+        d={sparklineShape(points, from, to, stepDays).path}
+        fill="none"
+        stroke={`var(--sparkline-stroke, ${color})`}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 export function LinkedSparkline({
   format,
   ...shape

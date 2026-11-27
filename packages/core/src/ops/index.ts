@@ -15,7 +15,7 @@ import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
 import { dashboardPaymentOps, paymentOps } from "./payments";
 import { planOps } from "./plans";
-import { productOps } from "./products";
+import { dashboardProductOps, productOps } from "./products";
 import { dashboardEventOps, providerEventOps } from "./provider-events";
 import { publicLicenseOps } from "./public-licenses";
 import { createRegistry } from "./registry";
@@ -53,6 +53,7 @@ export const dashboardRegistry = createRegistry([
   ...dashboardEventOps,
   ...dashboardLicenseOps,
   ...dashboardOverviewOps,
+  ...dashboardProductOps,
   ...dashboardPaymentOps,
   ...notificationOps,
 ]);
