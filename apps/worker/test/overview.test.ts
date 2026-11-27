@@ -1056,6 +1056,82 @@ describe("overview.chart", () => {
     });
   });
 
+  it("opens on the summary's first currency when another nets to zero each day", async () => {
+    const other = await seedSeller("Netted chart fixture");
+    const { sellerId } = other;
+    await db.batch([
+      db.insert(users).values({ id: "usr_chart_netted", email: "chart-netted@example.test" }),
+      db.insert(sellerUsers).values({
+        id: "sus_chart_netted",
+        sellerId,
+        userId: "usr_chart_netted",
+        role: "owner",
+      }),
+      db.insert(brands).values({ id: "brd_chart_netted", sellerId, slug: "netted", name: "N" }),
+      db.insert(connections).values({
+        id: "con_chart_netted",
+        sellerId,
+        brandId: "brd_chart_netted",
+        provider: "polar",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      }),
+      db.insert(payments).values([
+        {
+          id: "pay_netted_old",
+          sellerId,
+          connectionId: "con_chart_netted",
+          externalPaymentId: "netted_old",
+          kind: "new",
+          amount: 300,
+          currency: "USD",
+          paidAt: "2026-10-01T00:00:00.000Z",
+        },
+        {
+          id: "pay_netted_gbp",
+          sellerId,
+          connectionId: "con_chart_netted",
+          externalPaymentId: "netted_gbp",
+          kind: "new",
+          amount: 500,
+          currency: "GBP",
+          paidAt: "2026-11-28T10:00:00.000Z",
+        },
+      ]),
+      db.insert(refunds).values([
+        {
+          id: "ref_netted_usd",
+          sellerId,
+          paymentId: "pay_netted_old",
+          connectionId: "con_chart_netted",
+          externalRefundId: "netted_usd",
+          kind: "refund",
+          amount: 100,
+          currency: "USD",
+          refundedAt: "2026-11-27T10:00:00.000Z",
+        },
+        {
+          id: "ref_netted_gbp",
+          sellerId,
+          paymentId: "pay_netted_gbp",
+          connectionId: "con_chart_netted",
+          externalRefundId: "netted_gbp",
+          kind: "refund",
+          amount: 500,
+          currency: "GBP",
+          refundedAt: "2026-11-28T18:00:00.000Z",
+        },
+      ]),
+    ]);
+    const summary = await get(summaryPath, other);
+    const nettedCookie = await signIn({ sellerId, userId: "usr_chart_netted" });
+    const response = await dashboard(path, { cookie: nettedCookie, body: { period: "7d" } });
+    const chart = await response.json<Awaited<ReturnType<typeof chartOf>>>();
+    expect(summary.revenue[0].currency).toBe("USD");
+    expect(chart).toMatchObject({ currency: "USD", currencies: ["USD", "GBP"], amount: -100 });
+  });
+
   it("returns empty buckets for a seller with no revenue and needs a session", async () => {
     expect((await dashboard(path, { body: { period: "7d" } })).status).toBe(401);
     const empty = await seedSeller("Empty chart fixture");

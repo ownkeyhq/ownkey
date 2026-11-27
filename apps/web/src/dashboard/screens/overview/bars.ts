@@ -38,7 +38,7 @@ export function segmentShape(
   const outer = !order.slice(index + 1).some(sameSign);
   let top = Math.min(y, y + height);
   let size = Math.abs(height);
-  const cut = inner ? Math.min(gap, Math.max(0, size - 1)) : 0;
+  const cut = !inner ? 0 : outer ? gap : Math.min(gap, Math.max(0, size - 1));
   size -= cut;
   if (sign < 0) top += cut;
   if (outer && size < width) {

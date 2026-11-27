@@ -15,7 +15,7 @@ test("shortens an inner segment by the gap and rounds both ends of each segment"
   });
 });
 
-test("narrows the gap instead of dropping a thin inner segment", () => {
+test("keeps the gap below a thin top segment and narrows it for a thin middle one", () => {
   const payload = { new: 30, renewal: 1, refund: 0 };
   expect(
     segmentShape({ x: 0, y: 70, width: 8, height: 2, payload }, "renewal", [
@@ -25,7 +25,7 @@ test("narrows the gap instead of dropping a thin inner segment", () => {
     ]),
   ).toEqual({
     kind: "path",
-    d: "M0,67A4,4 0 0 1 4,63H4A4,4 0 0 1 8,67V67A4,4 0 0 1 4,71H4A4,4 0 0 1 0,67Z",
+    d: "M0,66A4,4 0 0 1 4,62H4A4,4 0 0 1 8,66V66A4,4 0 0 1 4,70H4A4,4 0 0 1 0,66Z",
   });
   const middle = { new: 30, renewal: 1, upgrade: 10 };
   expect(

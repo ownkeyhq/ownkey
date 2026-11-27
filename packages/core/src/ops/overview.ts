@@ -602,14 +602,21 @@ async function chart(
 
   const money = new Map<
     string,
-    { currency: string; amount: number; previousAmount: number; hasActivity: boolean }
+    {
+      currency: string;
+      amount: number;
+      previousAmount: number;
+      daily: Map<string, number>;
+      charted: boolean;
+    }
   >();
   const totals = (code: string) => {
     const entry = money.get(code) ?? {
       currency: code,
       amount: 0,
       previousAmount: 0,
-      hasActivity: false,
+      daily: new Map(),
+      charted: false,
     };
     money.set(code, entry);
     return entry;
@@ -617,12 +624,18 @@ async function chart(
   for (const row of [...kindRows, ...refundRows]) {
     const entry = totals(row.currency);
     entry.amount += row.amount;
-    entry.hasActivity ||= row.amount !== 0;
+    entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
+    entry.charted ||= row.amount !== 0;
   }
   for (const row of [...previousPayments, ...previousRefunds]) {
     totals(row.currency).previousAmount += row.amount;
   }
-  const ranked = [...money.values()].sort(moneyOrder);
+  const ranked = [...money.values()]
+    .map((entry) => ({
+      ...entry,
+      hasActivity: entry.amount !== 0 || [...entry.daily.values()].some((amount) => amount !== 0),
+    }))
+    .sort(moneyOrder);
   const chosen = ranked.find((entry) => entry.currency === wanted) ?? ranked[0];
   const currency = chosen?.currency ?? null;
 
@@ -740,7 +753,7 @@ async function chart(
     from,
     to,
     bucket: weekly ? "week" : "day",
-    currencies: ranked.filter((entry) => entry.hasActivity).map((entry) => entry.currency),
+    currencies: ranked.filter((entry) => entry.charted).map((entry) => entry.currency),
     currency,
     amount: chosen?.amount ?? 0,
     previous_amount: chosen?.previousAmount ?? 0,
