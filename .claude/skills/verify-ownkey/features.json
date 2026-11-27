@@ -2318,13 +2318,13 @@
     },
     {
       "id": "licenses-search-sites",
-      "title": "Search licenses by key and sort them by active sites",
+      "title": "Search licenses by email and sort them by active sites",
       "path": "/licenses",
       "route": "/licenses",
-      "url": "^/licenses\\?(?=.*\\bq=demo-01\\b)(?=.*\\bsort=sites\\b).+$",
+      "url": "^/licenses\\?(?=.*\\bq=buyer%40example\\b)(?=.*\\bsort=sites\\b).+$",
       "steps": [
         { "wait": "tr:has-text(\"overview4@example.test\") >> nth=0" },
-        { "fill": "role=searchbox[name=\"Search licenses\"s]", "value": "demo-01" },
+        { "fill": "role=searchbox[name=\"Search licenses\"s]", "value": "buyer@example" },
         { "hidden": "tr:has-text(\"overview4@example.test\") >> nth=0" },
         { "click": "role=button[name=\"Sort: Newest first\"s]" },
         { "click": "role=menuitemradio[name=\"Most active sites\"s]" },

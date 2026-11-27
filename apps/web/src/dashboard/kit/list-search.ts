@@ -3,28 +3,24 @@ import { useCallback, useEffect, useState } from "react";
 export const minQuery = 3;
 export const maxQuery = 320;
 
-export function useSettledSearch(query: string) {
-  const [settled, setSettled] = useState(query);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(query), 250);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
-  return settled;
-}
-
 function searchable(q: string) {
   return q.length >= minQuery && q.length <= maxQuery ? q : undefined;
 }
 
 export function useListSearch(q: string | undefined) {
   const source = q ?? "";
-  const [input, setInput] = useState<{ source: string; value: string; next?: string }>({
-    source,
-    value: source,
-  });
+  const [input, setInput] = useState<{
+    source: string;
+    value: string;
+    settled: string;
+    next?: string;
+  }>({ source, value: source, settled: source.trim() });
   if (input.source !== source) {
-    setInput(input.next === source ? { source, value: input.value } : { source, value: source });
+    setInput(
+      input.next === source
+        ? { source, value: input.value, settled: input.settled }
+        : { source, value: source, settled: source.trim() },
+    );
   }
   const query = input.value.trim();
   const settle = useCallback(
@@ -32,8 +28,17 @@ export function useListSearch(q: string | undefined) {
     [],
   );
 
+  useEffect(() => {
+    if (query === input.settled) return;
+    const timer = window.setTimeout(
+      () => setInput((previous) => ({ ...previous, settled: previous.value.trim() })),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [query, input.settled]);
+
   return {
-    active: searchable(useSettledSearch(query)),
+    active: searchable(input.settled),
     value: input.value,
     change: (value: string) => setInput((previous) => ({ ...previous, value })),
     settle,

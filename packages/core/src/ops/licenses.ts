@@ -464,9 +464,14 @@ async function listDashboardLicenses(
       ? ctx.db
           .select({ id: licenses.id })
           .from(licenses)
+          .innerJoin(
+            products,
+            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+          )
           .where(
             and(
               eq(licenses.sellerId, ctx.auth.sellerId),
+              input.brand === undefined ? undefined : eq(products.brandId, input.brand),
               containsText(licenses.keyNormalized, key),
             ),
           )

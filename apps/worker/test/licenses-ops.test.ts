@@ -509,6 +509,11 @@ describe("licenses.listForDashboard search, filters and sites", () => {
     expect((await listDashboard({ q })).query_has_key_match).toBe(matched);
   });
 
+  it("looks for a key match only in the selected brand", async () => {
+    const body = { q: "1111", brand: second.brand.id };
+    expect((await listDashboard(body)).query_has_key_match).toBe(false);
+  });
+
   it("accepts the largest filter it allows and refuses inputs past its bounds", async () => {
     const products = [
       seeded.product.id,
