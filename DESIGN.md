@@ -152,8 +152,13 @@ uses the kit and adds no parallel component.
   one sparkline shows a popover with that day's date and value above every sparkline of the
   group. The Licenses stat cards form such a group over the last 30 days; a stat without stored
   history (Past due) shows its count only. A product row (Products, Top products) may carry a
-  static sparkline left of its number: no hover, popover or focus, the number stays in the cell,
-  and the sparkline hides below 760px. A product row's revenue sparkline draws the trailing
+  static sparkline: no hover, popover or focus. In Top products it sits left of its number in
+  the cell and hides below 760px. The Products table shows one line per product (name and
+  readiness, no slug) where the Name column holds both; where it does not, the readiness badge wraps under the name instead of truncating it. It draws one revenue sparkline per row in its own fixed-width column, narrower
+  below 1150px, so the line never moves with the width of a number. A product with no revenue
+  draws a flat `--border` line there. Revenue, New, Valid licenses and Plans are right-aligned
+  columns of fixed width, Valid licenses sized to content below 1100px, and the Revenue header wraps after its comma when the table is too narrow for it; Valid licenses carries its 30-day change beside the count (+55 green,
+  −2 red, 0 muted). New and Plans hide below 1045px, so the table fits beside the sidebar, and Valid licenses hides below 480px. Below 760px the Name column may take 176px, so a short name and its badge fit; from 760px to 1045px it is capped at the room the other columns leave with amounts up to five digits, so a long name truncates instead of pushing the table sideways. A product row's revenue sparkline draws the trailing
   7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
   primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its

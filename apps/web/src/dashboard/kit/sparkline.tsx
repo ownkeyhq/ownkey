@@ -85,8 +85,10 @@ export function Sparkline({
   color,
   stepDays,
   className,
-}: Omit<Shape, "label"> & { stepDays?: number; className?: string }) {
-  if (points.length < 2 || points.every(({ value }) => value === 0)) return null;
+  flat = false,
+}: Omit<Shape, "label"> & { stepDays?: number; className?: string; flat?: boolean }) {
+  const empty = points.length < 2 || points.every(({ value }) => value === 0);
+  if (empty && !flat) return null;
   return (
     <svg
       aria-hidden="true"
@@ -98,9 +100,13 @@ export function Sparkline({
       preserveAspectRatio="none"
     >
       <path
-        d={sparklineShape(points, from, to, stepDays).path}
+        d={
+          empty
+            ? `M2,${sparklineHeight - 2} L${sparklineWidth - 2},${sparklineHeight - 2}`
+            : sparklineShape(points, from, to, stepDays).path
+        }
         fill="none"
-        stroke={`var(--sparkline-stroke, ${color})`}
+        stroke={`var(--sparkline-stroke, ${empty ? "var(--border)" : color})`}
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
