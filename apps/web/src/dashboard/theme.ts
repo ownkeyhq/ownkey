@@ -6,8 +6,7 @@ export type Scheme = "light" | "dark";
 const storageKey = "ownkey-theme";
 const darkQuery = "(prefers-color-scheme: dark)";
 const listeners = new Set<() => void>();
-let mode: ThemeMode | undefined;
-let media: MediaQueryList | undefined;
+let mode: ThemeMode = "system";
 
 export function readTheme(read: () => string | null): ThemeMode {
   try {
@@ -28,8 +27,7 @@ function stored() {
   return readTheme(() => localStorage.getItem(storageKey));
 }
 
-function currentMode() {
-  mode ??= stored();
+export function themeMode() {
   return mode;
 }
 
@@ -53,7 +51,7 @@ function onStorage(event: StorageEvent) {
   emit();
 }
 
-export function setTheme(next: ThemeMode) {
+function setTheme(next: ThemeMode) {
   mode = next;
   try {
     if (next === "system") localStorage.removeItem(storageKey);
@@ -63,23 +61,26 @@ export function setTheme(next: ThemeMode) {
   emit();
 }
 
+export function flipTheme() {
+  setTheme(nextTheme(mode, systemScheme()));
+}
+
+export function startTheme() {
+  mode = stored();
+  apply(mode);
+  matchMedia(darkQuery).addEventListener("change", emit);
+  window.addEventListener("storage", onStorage);
+}
+
 export function subscribeToTheme(listener: () => void) {
-  if (listeners.size === 0) {
-    media = matchMedia(darkQuery);
-    media.addEventListener("change", emit);
-    window.addEventListener("storage", onStorage);
-  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size > 0) return;
-    media?.removeEventListener("change", emit);
-    window.removeEventListener("storage", onStorage);
   };
 }
 
-export function useTheme() {
-  const current = useSyncExternalStore(subscribeToTheme, currentMode);
+export function useScheme(): Scheme {
+  const current = useSyncExternalStore(subscribeToTheme, themeMode);
   const system = useSyncExternalStore(subscribeToTheme, systemScheme);
-  return { mode: current, system, scheme: current === "system" ? system : current };
+  return current === "system" ? system : current;
 }

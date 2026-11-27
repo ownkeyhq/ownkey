@@ -23,7 +23,7 @@ import { count, Truncate } from "../kit/index.ts";
 import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
-import { nextTheme, setTheme, useTheme } from "../theme.ts";
+import { flipTheme, useScheme } from "../theme.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
 
@@ -48,7 +48,7 @@ const settingsNav = [
 ] as const;
 
 export function ThemeButton({ className = "" }: { className?: string }) {
-  const { mode, system, scheme } = useTheme();
+  const scheme = useScheme();
   const label = scheme === "dark" ? "Switch to light" : "Switch to dark";
   return (
     <Tooltip content={label}>
@@ -56,7 +56,7 @@ export function ThemeButton({ className = "" }: { className?: string }) {
         type="button"
         aria-label={label}
         className={`grid size-9 shrink-0 cursor-pointer place-items-center rounded-input text-muted hover:bg-hover hover:text-fg ${className}`}
-        onClick={() => setTheme(nextTheme(mode, system))}
+        onClick={flipTheme}
       >
         <HugeiconsIcon
           icon={scheme === "dark" ? Sun03Icon : Moon02Icon}

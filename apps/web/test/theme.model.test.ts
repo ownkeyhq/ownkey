@@ -44,8 +44,14 @@ Object.assign(globalThis, {
 });
 
 const theme = await import("../src/dashboard/theme.ts");
-theme.subscribeToTheme(() => {});
-const mode = () => theme.readTheme(() => dataset.theme ?? null);
+
+store.set("ownkey-theme", "dark");
+theme.startTheme();
+
+it("starts from the stored choice even when another tab wrote it after the boot script ran", () => {
+  expect(dataset.theme).toBe("dark");
+  expect(theme.themeMode()).toBe("dark");
+});
 
 const system = (): Scheme => (systemDark ? "dark" : "light");
 const visible = (): Scheme =>
@@ -60,7 +66,7 @@ function reset(dark: boolean, throws: boolean) {
 }
 
 function run(event: Event) {
-  if (event.kind === "click") theme.setTheme(theme.nextTheme(mode(), system()));
+  if (event.kind === "click") theme.flipTheme();
   else if (event.kind === "system") {
     systemDark = !systemDark;
     for (const listener of mediaListeners) listener();
@@ -111,6 +117,9 @@ it("keeps the theme properties over every sequence of five events", () => {
               system(),
             );
           }
+          expect(theme.themeMode(), "the button's mode agrees with the page").toBe(
+            dataset.theme ?? "system",
+          );
           if (!throws) {
             const stored = theme.readTheme(() => store.get("ownkey-theme") ?? null);
             expect(dataset.theme ?? "system", JSON.stringify(where)).toBe(stored);
