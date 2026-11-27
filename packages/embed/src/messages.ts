@@ -14,11 +14,13 @@ export type FrameMessage =
   | { type: "purchase-ready" }
   | { type: "purchase-completed"; reference: string }
   | { type: "open-account"; url: string }
+  | { type: "navigate"; license: string | null }
   | { type: "browser-request"; request: BrowserRequest };
 export type ParentMessage =
   | { type: "code"; code: string }
   | { type: "session"; token: string }
   | { type: "purchase"; scope: string }
+  | { type: "license"; license: string | null }
   | { type: "browser-session-changed"; hideAccount: boolean };
 
 const codeParam = "ownkey_code";
@@ -28,6 +30,24 @@ const maxHeight = 20_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+export function licenseId(value: unknown): string | null {
+  return typeof value === "string" && /^lic_[a-z0-9]{1,40}$/.test(value) ? value : null;
+}
+
+export function withLicense(href: string, license: string | null): string {
+  const url = new URL(href);
+  const parts = url.search
+    .slice(1)
+    .split("&")
+    .filter((part) => {
+      const keys = new URLSearchParams(`&${part}`);
+      return part !== "" && !keys.has("checkout") && !keys.has("license");
+    });
+  if (license !== null) parts.push(`license=${license}`);
+  url.search = parts.join("&");
+  return url.href;
 }
 
 function takeFragment(
@@ -122,6 +142,7 @@ export function frameSrc(
   purchase = false,
   browserSession = false,
   purchaseEvents = false,
+  navigation = false,
 ): string {
   const url = new URL(`/account/${encodeURIComponent(brand)}`, ownkeyOrigin);
   url.searchParams.set("embed", "1");
@@ -130,6 +151,7 @@ export function frameSrc(
   if (purchase) url.searchParams.set("purchase", "1");
   if (browserSession) url.searchParams.set("browser_session", "1");
   if (purchaseEvents) url.searchParams.set("purchase_events", "1");
+  if (navigation) url.searchParams.set("nav", "1");
   return url.href;
 }
 
@@ -159,6 +181,9 @@ export function readFrameMessage(
   }
   if (data.type === "ownkey:open-account" && typeof data.url === "string") {
     return { type: "open-account", url: data.url };
+  }
+  if (data.type === "ownkey:navigate" && (data.license === null || licenseId(data.license))) {
+    return { type: "navigate", license: licenseId(data.license) };
   }
   if (data.type === "ownkey:browser-request") {
     const request = readBrowserRequest(data);
@@ -197,6 +222,9 @@ export function readParentMessage(
     data.scope.length <= maxPurchaseScope
   ) {
     return { type: "purchase", scope: data.scope };
+  }
+  if (data.type === "ownkey:license" && (data.license === null || licenseId(data.license))) {
+    return { type: "license", license: licenseId(data.license) };
   }
   return null;
 }
