@@ -103,10 +103,12 @@ export function LicensePage({
   }
 
   const state = licenseState(license);
-  const manageReturn =
+  const licenseReturn =
     page.returnUrl !== null && URL.canParse(page.returnUrl)
       ? withLicense(page.returnUrl, license.id)
       : null;
+  const manageReturn =
+    licenseReturn !== null && licenseReturn.length <= 1000 ? licenseReturn : null;
   const canRenew = state.canRenew && renewal !== "confirming" && renewal !== "late";
   const bundle = license.bundle_downloads;
   const release = license.latest_release;

@@ -83,7 +83,7 @@ export function readPage(): Page {
     parentOrigin !== null &&
     search.get("nav") === "1" &&
     !checkoutPage &&
-    search.get("purchase") !== "1";
+    !(purchaseAllowed && search.get("purchase") === "1");
   const pageLicense = navigation
     ? licenseId(URL.parse(back ?? "")?.searchParams.get("license"))
     : null;
