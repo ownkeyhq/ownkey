@@ -22,14 +22,11 @@ beforeAll(async () => {
   brandId = brand.id;
   const { sellerId } = seller;
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_nodomain', ?, 'no-domain', 'No domain')",
-    ).bind(sellerId),
     ...[
       ["con_polar", brand.id, "polar", "live", "acme shop"],
       ["con_classic", brand.id, "paddle_classic", "sandbox", null],
-      ["con_edd", brand.id, "edd", "live", null],
-      ["con_edd_bare", "brd_nodomain", "edd", "live", null],
+      ["con_edd", brand.id, "edd", "live", "edd.example.test"],
+      ["con_edd_bare", brand.id, "edd", "live", null],
       ["con_lemon", brand.id, "lemonsqueezy", "live", null],
     ].map(([id, brand, provider, mode, slug]) =>
       env.DB.prepare(
@@ -55,6 +52,7 @@ beforeAll(async () => {
       ["pay_classic", "con_classic", "123-456", "789"],
       ["pay_edd", "con_edd", "42", null],
       ["pay_edd_bare", "con_edd_bare", "43", null],
+      ["pay_edd_classic", "con_edd", "44", null],
       ["pay_lemon", "con_lemon", "9", "10"],
       ["pay_no_order", "con_classic", null, null],
     ].map(([id, connection, order, subscription]) =>
@@ -64,6 +62,10 @@ beforeAll(async () => {
          VALUES (?, ?, 'cus_links', ?, ?, ?, ?, 'new', 4900, 'USD', '2026-01-10T00:00:00.000Z')`,
       ).bind(id, sellerId, connection, id, order, subscription),
     ),
+    env.DB.prepare(
+      `INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id)
+       VALUES ('xrf_links', ?, 'con_classic', 'paddle-classic-initial-payment', '321-654', 'pay_edd_classic')`,
+    ).bind(sellerId),
     env.DB.prepare(
       `INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id, source)
        VALUES ('lic_links', ?, 'LZB-LINKS', 'LZBLINKS', ?, ?, 'cus_links', 'manual')`,
@@ -104,7 +106,7 @@ describe("provider dashboard links", () => {
       "https://sandbox-vendors.paddle.com/subscriptions/customers/manage/789",
     ]);
     expect(links(await payment("pay_edd"))).toEqual([
-      "https://lazyblocks.com/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id=42",
+      "https://edd.example.test/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id=42",
       null,
     ]);
     expect(links(await payment("pay_edd_bare"))).toEqual([null, null]);
@@ -146,6 +148,43 @@ describe("provider dashboard links", () => {
       sub_classic: "https://sandbox-vendors.paddle.com/subscriptions/customers/manage/789",
       sub_lemon: null,
     });
+  });
+
+  it("uses the Paddle order and provider for an EDD payment linked to that order", async () => {
+    const orderUrl = "https://sandbox-vendors.paddle.com/orders/detail/321-654";
+    expect(await payment("pay_edd_classic")).toMatchObject({
+      provider: "paddle_classic",
+      import_provider: "edd",
+      external_order_id: "44",
+      dashboard_order_id: "321-654",
+      order_dashboard_url: orderUrl,
+    });
+    const listed = await api(seller.read, "GET", "/v1/payments?provider=paddle_classic");
+    expect(listed.status).toBe(200);
+    expect(listed.body.payments.map((p: Json) => p.id)).toContain("pay_edd_classic");
+    const edd = await api(seller.read, "GET", "/v1/payments?provider=edd");
+    expect(edd.status).toBe(200);
+    expect(edd.body.payments.map((p: Json) => p.id).sort()).toEqual(["pay_edd", "pay_edd_bare"]);
+    const customer = await api(seller.read, "GET", "/v1/customers/cus_links/payments");
+    expect(customer.status).toBe(200);
+    expect(customer.body.payments.find((p: Json) => p.id === "pay_edd_classic")).toMatchObject({
+      provider: "paddle_classic",
+      order_dashboard_url: orderUrl,
+    });
+  });
+
+  it("stores an EDD order host through the admin operation", async () => {
+    const path = "/v1/connections/con_edd_bare/edd-dashboard-host";
+    expect(
+      (await api(seller.admin, "PUT", path, { host: "https://invalid.example/path" })).status,
+    ).toBe(400);
+    expect((await api(seller.admin, "PUT", path, { host: "edd.example.test" })).status).toBe(200);
+    expect((await payment("pay_edd_bare")).order_dashboard_url).toBe(
+      "https://edd.example.test/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id=43",
+    );
+    await env.DB.prepare(
+      "UPDATE connections SET external_store_slug = NULL WHERE id = 'con_edd_bare'",
+    ).run();
   });
 
   async function lazyPayment(storeId: string, paymentId: string) {
