@@ -3393,6 +3393,7 @@
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
+      "minWidth": 760,
       "steps": [
         {
           "wait": "role=columnheader[name=\"Plans\"s]"
@@ -3420,7 +3421,7 @@
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
-      "steps": [{ "wait": "role=columnheader[name=\"Plans\"s]" }],
+      "steps": [{ "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" }],
       "proof": [
         "tr:has-text(\"Publisher Bundle\") >> .status-warn:text-is(\"1 plan can't sell\")",
         "tr:has-text(\"Studio Themes\") >> .status-warn:text-is(\"No checkout\")"
@@ -3435,20 +3436,31 @@
     },
     {
       "id": "products-stats-sort",
-      "title": "See each product's 30-day revenue and valid licenses, and sort by most valid licenses",
+      "title": "See each product's 30-day revenue line, revenue and valid licenses with their 30-day change, and sort by most valid licenses",
       "path": "/products",
       "route": "/products",
       "url": "^/products\\?sort=valid$",
       "steps": [
         { "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" },
+        {
+          "wait": "tr:has-text(\"Publisher Bundle\") >> text=\"Change, 30 days: +4\"",
+          "minWidth": 480
+        },
+        {
+          "hidden": "tr:has-text(\"Publisher Bundle\") >> text=\"Change, 30 days: +4\"",
+          "maxWidth": 479
+        },
+        { "hidden": "role=columnheader[name=\"Plans\"s]", "maxWidth": 759 },
         { "click": "role=button[name=\"Sort: Name A–Z\"s]" },
         { "click": "role=menuitemradio[name=\"Most valid licenses\"s]" },
         { "reload": true }
       ],
       "proof": [
         "role=button[name=\"Sort: Most valid licenses\"s]",
+        "role=columnheader[name=\"Revenue trend, 30 days\"s]",
         "tr:has-text(\"Publisher Bundle\") >> svg[aria-hidden=\"true\"] >> nth=0",
-        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\""
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\"",
+        "tr:has-text(\"Studio Themes\") >> path[stroke=\"var(--border)\"]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/index.tsx",
@@ -3488,7 +3500,7 @@
       "url": "^/products/prd_verifybundle$",
       "steps": [
         {
-          "click": "role=button[name=/Publisher Bundle.*publisher-bundle/]"
+          "click": "role=button[name=/^Publisher Bundle/]"
         },
         {
           "reload": true

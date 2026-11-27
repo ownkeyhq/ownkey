@@ -7,8 +7,9 @@ import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { Sparkline } from "../../kit/sparkline.tsx";
-import { type Point, trailingAverage } from "../../kit/sparkline-math.ts";
+import { trailingAverage } from "../../kit/sparkline-math.ts";
 import type { TableRow } from "../../kit/table.tsx";
+import { cn } from "../../lib/utils.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
@@ -19,6 +20,8 @@ import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
 import { productSorts } from "./search.ts";
 
 type ProductStats = DashboardOutput<"products.statsForDashboard">;
+
+const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
   const { id } = useParams({ strict: false });
@@ -61,14 +64,9 @@ export function Products() {
           ) : (
             <span className="size-5 shrink-0" />
           )}
-          <span className="min-w-0">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-              <Truncate>{product.name}</Truncate>
-              <ReadinessBadge readiness={readiness(product)} />
-            </span>
-            <span className="text-[13px] font-normal text-muted">
-              <Truncate>{product.slug}</Truncate>
-            </span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <Truncate>{product.name}</Truncate>
+            <ReadinessBadge readiness={readiness(product)} />
           </span>
         </span>,
         ...productStatCells(stats.data, statsById.get(product.id), color),
@@ -213,21 +211,30 @@ export function Products() {
             head={[
               { key: "name", label: "Name", wide: true },
               {
+                key: "trend",
+                label: <span className="sr-only">Revenue trend, 30 days</span>,
+                className: "w-[168px] pl-6 max-[760px]:w-[88px] max-[760px]:px-3",
+              },
+              {
                 key: "revenue",
                 label: "Revenue, 30 days",
-                className: "text-right tabular-nums",
+                className: "w-[120px] text-right tabular-nums max-[760px]:w-auto",
               },
               {
                 key: "new",
                 label: "New",
-                className: "w-[1%] text-right tabular-nums max-[760px]:hidden",
+                className: "w-16 text-right tabular-nums max-[760px]:hidden",
               },
               {
                 key: "valid",
                 label: "Valid licenses",
-                className: "text-right tabular-nums max-[480px]:hidden",
+                className: "w-[120px] text-right tabular-nums max-[480px]:hidden",
               },
-              { key: "plans", label: "Plans", className: "w-[1%] text-right tabular-nums" },
+              {
+                key: "plans",
+                label: "Plans",
+                className: "w-14 text-right tabular-nums max-[760px]:hidden",
+              },
             ]}
             {...tableRows}
           />
@@ -269,30 +276,31 @@ function productStatCells(
   row: ProductStats["products"][number] | undefined,
   color: string,
 ) {
-  if (!stats || !row) return ["—", "—", "—"];
-  const trend = (value: "revenue" | "valid", text: string, points: Point[]) => (
-    <span key={value} className="flex items-center justify-end gap-3">
-      <Sparkline
-        points={points}
-        from={stats.from}
-        to={stats.to}
-        color={color}
-        className="max-[760px]:hidden"
-      />
-      <span className="whitespace-nowrap">{text}</span>
-    </span>
-  );
-  const daily = (value: "revenue" | "valid") =>
-    row.daily.map((day) => ({ date: day.date, value: day[value] }));
+  if (!stats || !row) return [null, "—", "—", "—"];
+  const change = row.valid_licenses - (row.daily[0]?.valid ?? row.valid_licenses);
   return [
-    stats.currency
-      ? trend(
-          "revenue",
-          formatMoney(row.revenue, stats.currency),
-          trailingAverage(daily("revenue")),
-        )
-      : "—",
+    <Sparkline
+      key="trend"
+      points={trailingAverage(row.daily.map(({ date, revenue }) => ({ date, value: revenue })))}
+      from={stats.from}
+      to={stats.to}
+      color={color}
+      flat
+      className="mt-px h-5 w-full"
+    />,
+    stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
     row.new_licenses.toLocaleString("en"),
-    trend("valid", row.valid_licenses.toLocaleString("en"), daily("valid")),
+    <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">
+      {row.valid_licenses.toLocaleString("en")}
+      <span
+        className={cn(
+          "min-w-[2.75em] text-right text-[12px]",
+          change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
+        )}
+      >
+        <span className="sr-only">Change, 30 days: </span>
+        {signedCount.format(change).replace("-", "−")}
+      </span>
+    </span>,
   ];
 }
