@@ -12,7 +12,12 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
-import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
+import {
+  noticesReady,
+  paymentNotice,
+  refundNotice,
+  subscriptionNotices,
+} from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry } from "../customer-country";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
@@ -295,7 +300,7 @@ async function applyAdjustment(
         ${time}, ${now}, ${now} WHERE ${chargeback || amount > 0} AND ${adjustmentAllowed}
       ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
     ),
-    refundNotice({ d1, connectionId, now }, event.alert_id),
+    ...refundNotice({ d1, connectionId, now, notices: await noticesReady(d1) }, event.alert_id),
     ...settle(d1, sql`CASE WHEN ${adjustmentAllowed} THEN ${payment.licenseId} END`, now),
   ];
   return { statements, adjustmentAllowed };
@@ -418,7 +423,7 @@ async function applyCheckoutAlert(
       },
       now,
     ),
-    paymentNotice({ d1, connectionId, now }, event.order_id),
+    ...paymentNotice({ d1, connectionId, now, notices: await noticesReady(d1) }, event.order_id),
     statement(
       d1,
       sql`UPDATE checkouts SET status = 'paid', updated_at = ${now}
@@ -503,21 +508,21 @@ export async function applyPaddleClassicAlert(
     `,
     );
   if (event.alert_name !== "subscription_payment_succeeded") {
+    const notices = subscriptionNotices(
+      { d1, connectionId, now, notices: await noticesReady(d1) },
+      event.subscription_id,
+      { canceled, failed: status === "past_due" },
+      time,
+    );
     if (event.alert_name !== "subscription_updated") {
       const cancellation = canceled
         ? await cancellationNotice(ctx, connectionId, event.subscription_id, time)
         : [];
-      const notices = subscriptionNotices(
-        { d1, connectionId, now },
-        event.subscription_id,
-        { status, cancelAtPeriodEnd: canceled },
-        time,
-      );
       return { statements: [...cancellation, ...notices, snapshot()] };
     }
     const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
-      return { statements: [snapshot()] };
+      return { statements: [...notices, snapshot()] };
     }
     const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
     const acceptAtSameTime = sql`NOT EXISTS (
@@ -548,7 +553,7 @@ export async function applyPaddleClassicAlert(
         return row?.plan ?? null;
       },
     );
-    return { statements: [...planChange, snapshot()] };
+    return { statements: [...planChange, ...notices, snapshot()] };
   }
   const receipt =
     event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))
@@ -694,7 +699,10 @@ export async function applyPaddleClassicAlert(
       },
       now,
     ),
-    paymentNotice({ d1, connectionId, now }, event.subscription_payment_id),
+    ...paymentNotice(
+      { d1, connectionId, now, notices: await noticesReady(d1) },
+      event.subscription_payment_id,
+    ),
     ...applied,
   ];
   return { statements, renewalPersisted };

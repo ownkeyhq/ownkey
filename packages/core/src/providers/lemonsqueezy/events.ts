@@ -15,7 +15,7 @@ import {
   hasPaymentReceiptColumn,
   type Statement,
 } from "../../licenses/ledger";
-import { subscriptionNotices } from "../../notifications/notices";
+import { noticesReady, subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError, planChangeRecords } from "../plan-changes";
@@ -33,7 +33,6 @@ import {
   pastDueRecords,
   type Scope,
   subscriptionRecords,
-  subscriptionState,
 } from "./records";
 
 export interface LsWebhook {
@@ -192,6 +191,7 @@ export async function applyWebhook(
     connectionId: connection.id,
     now: ctx.now().toISOString(),
     importedAt: null,
+    notices: await noticesReady(ctx.d1),
   };
   const name = event.meta.event_name;
   if (name === "customer_updated" && event.data.type === "customers") {
@@ -247,7 +247,15 @@ export async function applyWebhook(
     return [
       ...planChange,
       ...cancellation,
-      ...subscriptionNotices(s, sub.id, subscriptionState(sub), isoOf(sub.updated_at)),
+      ...subscriptionNotices(
+        s,
+        sub.id,
+        {
+          canceled: sub.cancelled || sub.status === "cancelled",
+          failed: sub.status === "past_due" || sub.status === "unpaid",
+        },
+        isoOf(sub.updated_at),
+      ),
       ...subscriptionRecords(s, sub, null),
     ];
   }

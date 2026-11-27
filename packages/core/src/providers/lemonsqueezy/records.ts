@@ -122,6 +122,7 @@ export interface Scope {
   connectionId: string;
   now: string;
   importedAt: string | null;
+  notices?: boolean;
 }
 
 export type PaymentScope = Scope & { paymentMoneyColumns: boolean; paymentReceiptColumn: boolean };
@@ -212,7 +213,7 @@ function refundOf(
       },
       s.now,
     ),
-    ...(s.importedAt === null ? [refundNotice(s, `${refundKey}:${kind}:${refunded}`)] : []),
+    ...refundNotice(s, `${refundKey}:${kind}:${refunded}`),
   ];
 }
 
@@ -249,7 +250,7 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
       },
       s.now,
     ),
-    ...(s.importedAt === null ? [paymentNotice(s, order.id)] : []),
+    ...paymentNotice(s, order.id),
     ...refundOf(s, order.id, `order:${order.id}`, order),
     ...settle(s.d1, licenseOfOrder(s.sellerId, order.id), s.now),
   ];
@@ -311,7 +312,7 @@ export function invoiceRecords(
       },
       s.now,
     ),
-    ...(s.importedAt === null ? [paymentNotice(s, `invoice:${invoice.id}`)] : []),
+    ...paymentNotice(s, `invoice:${invoice.id}`),
     ...refundOf(s, `invoice:${invoice.id}`, `invoice:${invoice.id}`, invoice),
     ...settle(s.d1, licenseOfSubscription(s.connectionId, subscriptionId), s.now),
   ];
@@ -393,7 +394,7 @@ export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
   const at = isoOf(invoice.updated_at);
   const subscriptionId = String(invoice.subscription_id);
   return [
-    ...subscriptionNotices(s, subscriptionId, { status: "past_due", cancelAtPeriodEnd: false }, at),
+    ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at),
     statement(
       s.d1,
       sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}

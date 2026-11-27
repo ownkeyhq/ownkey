@@ -5,22 +5,38 @@ export interface NoticeScope {
   d1: D1Database;
   connectionId: string;
   now: string;
+  notices?: boolean | undefined;
+}
+
+const migrated = new WeakSet<D1Database>();
+
+// The Worker can run before migration 0030 has reached its database.
+export async function noticesReady(d1: D1Database): Promise<boolean> {
+  if (migrated.has(d1)) return true;
+  const found = await d1
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
+    .first();
+  if (found !== null) migrated.add(d1);
+  return found !== null;
 }
 
 const columns = sql`(id, seller_id, user_id, kind, subject_id, amount, currency, dedupe_key, created_at, updated_at)`;
 const newNotificationId = sql`'ntf_' || lower(hex(randomblob(10)))`;
 
-function fanOut(s: NoticeScope, select: SQL): Statement {
-  return statement(
-    s.d1,
-    sql`INSERT INTO notifications ${columns}
-      ${select}
-      ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-  );
+function fanOut(s: NoticeScope, select: SQL): Statement[] {
+  if (s.notices !== true) return [];
+  return [
+    statement(
+      s.d1,
+      sql`INSERT INTO notifications ${columns}
+        ${select}
+        ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
+    ),
+  ];
 }
 
 // A payment row counts only when this batch created it: a replayed event or an import adds nothing.
-export function paymentNotice(s: NoticeScope, externalPaymentId: string): Statement {
+export function paymentNotice(s: NoticeScope, externalPaymentId: string): Statement[] {
   return fanOut(
     s,
     sql`SELECT ${newNotificationId}, p.seller_id, su.user_id,
@@ -32,7 +48,7 @@ export function paymentNotice(s: NoticeScope, externalPaymentId: string): Statem
   );
 }
 
-export function refundNotice(s: NoticeScope, externalRefundId: string): Statement {
+export function refundNotice(s: NoticeScope, externalRefundId: string): Statement[] {
   return fanOut(
     s,
     sql`SELECT ${newNotificationId}, r.seller_id, su.user_id,
@@ -45,10 +61,12 @@ export function refundNotice(s: NoticeScope, externalRefundId: string): Statemen
 }
 
 // Goes before the write that applies the snapshot, so it sees the state the snapshot changes.
+// `canceled` and `failed` come from the provider's own status: a paused subscription is stored as
+// past due, and an immediate cancel is stored as ended.
 export function subscriptionNotices(
   s: NoticeScope,
   externalSubscriptionId: string,
-  next: { status: string; cancelAtPeriodEnd: boolean },
+  next: { canceled: boolean; failed: boolean },
   snapshotAt: string,
 ): Statement[] {
   const notice = (kind: "subscription_canceled" | "renewal_failed", before: SQL) =>
@@ -63,16 +81,16 @@ export function subscriptionNotices(
           AND ${before}`,
     );
   const out: Statement[] = [];
-  if (next.cancelAtPeriodEnd || next.status === "canceled") {
+  if (next.canceled) {
     out.push(
-      notice(
+      ...notice(
         "subscription_canceled",
         sql`sub.cancel_at_period_end = 0 AND sub.status NOT IN ('canceled', 'ended')`,
       ),
     );
   }
-  if (next.status === "past_due") {
-    out.push(notice("renewal_failed", sql`sub.status = 'active'`));
+  if (next.failed) {
+    out.push(...notice("renewal_failed", sql`sub.status = 'active'`));
   }
   return out;
 }

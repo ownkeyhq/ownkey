@@ -234,6 +234,17 @@ export const notificationOps = [
     http: path("notifications.registerDevice"),
     handler: async (ctx, input) => {
       const user = userOf(ctx);
+      await crypto.subtle
+        .importKey(
+          "raw",
+          fromBase64Url(input.p256dh) ?? new Uint8Array(),
+          { name: "ECDH", namedCurve: "P-256" },
+          false,
+          [],
+        )
+        .catch(() => {
+          throw new Refusal("invalid_input", "p256dh: a P-256 public key", 400);
+        });
       const now = nowIso(ctx);
       const [row] = await ctx.db
         .insert(pushSubscriptions)

@@ -257,7 +257,7 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
       : consume === consumeDeadEmails
         ? "email_dlq"
         : null;
-  if (deadLetter && batch.messages.length > 0) {
+  if (deadLetter && batch.messages.some((message) => !isPushMessage(message.body))) {
     ctx.waitUntil(observeOperationalSignal(env, deadLetter));
   }
   await consume(batch, env, ctx);

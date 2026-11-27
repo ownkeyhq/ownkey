@@ -3,7 +3,7 @@ import { notifications, pushSubscriptions, sellerUsers } from "../db/schema";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { Db, OpContext } from "../ops/context";
-import { type PushTarget, sendPush, type VapidKeys, vapidKeys } from "./web-push";
+import { type PushResult, type PushTarget, sendPush, type VapidKeys, vapidKeys } from "./web-push";
 
 export type NotificationKind = (typeof notifications.$inferSelect)["kind"];
 
@@ -151,8 +151,14 @@ export async function pushTo(
   keys: VapidKeys,
   device: PushTarget & { id: string },
   message: object,
-) {
-  const sent = await sendPush(ctx.fetch, device, message, keys, ctx.appOrigin, ctx.now());
+): Promise<{ result: PushResult; status: number }> {
+  let sent: { result: PushResult; status: number };
+  try {
+    sent = await sendPush(ctx.fetch, device, message, keys, ctx.appOrigin, ctx.now());
+  } catch (error) {
+    log("warn", "push could not be encrypted for a device", { error });
+    return { result: "rejected", status: 0 };
+  }
   if (sent.result === "gone") {
     await ctx.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, device.id));
   }
@@ -162,35 +168,19 @@ export async function pushTo(
   return sent;
 }
 
-// The claim makes a duplicate queue message a no-op. Retries go to one device at a time, so a
-// device that already got the push does not get it again.
-export async function deliverPush(
+async function pushPlan(
   ctx: PushContext,
-  queue: Queue<PushMessage>,
-  message: PushMessage,
-): Promise<void> {
-  const now = ctx.now().toISOString();
-  const [row] =
-    message.deviceId === undefined
-      ? await ctx.db
-          .update(notifications)
-          .set({ pushedAt: now, updatedAt: now })
-          .where(and(eq(notifications.id, message.notificationId), isNull(notifications.pushedAt)))
-          .returning()
-      : await ctx.db
-          .select()
-          .from(notifications)
-          .where(eq(notifications.id, message.notificationId))
-          .limit(1);
-  if (!row) return;
+  row: typeof notifications.$inferSelect,
+  deviceId?: string,
+) {
   const keys = await pushKeys(ctx);
-  if (keys === null) return;
+  if (keys === null) return null;
   const [member] = await ctx.db
     .select()
     .from(sellerUsers)
     .where(and(eq(sellerUsers.sellerId, row.sellerId), eq(sellerUsers.userId, row.userId)))
     .limit(1);
-  if (!member?.[eventSetting[row.kind]]) return;
+  if (!member?.[eventSetting[row.kind]]) return null;
   const devices = await ctx.db
     .select()
     .from(pushSubscriptions)
@@ -198,24 +188,64 @@ export async function deliverPush(
       and(
         eq(pushSubscriptions.sellerId, row.sellerId),
         eq(pushSubscriptions.userId, row.userId),
-        message.deviceId === undefined ? undefined : eq(pushSubscriptions.id, message.deviceId),
+        deviceId === undefined ? undefined : eq(pushSubscriptions.id, deviceId),
       ),
     );
-  if (devices.length === 0) return;
+  if (devices.length === 0) return null;
   const [view] = await notificationViews(
     ctx.d1,
     { sellerId: row.sellerId, userId: row.userId, ids: [row.id] },
     1,
   );
-  if (!view) return;
+  return view ? { keys, devices, payload: pushPayload(view) } : null;
+}
+
+// The claim makes a duplicate queue message a no-op. A failure before the first send gives the
+// claim back, so the queue's retry sends it; after that, retries go to one device at a time, so a
+// device that already got the push does not get it again.
+export async function deliverPush(
+  ctx: PushContext,
+  queue: Queue<PushMessage>,
+  message: PushMessage,
+): Promise<void> {
+  const now = ctx.now().toISOString();
+  const fanOut = message.deviceId === undefined;
+  const [row] = fanOut
+    ? await ctx.db
+        .update(notifications)
+        .set({ pushedAt: now, updatedAt: now })
+        .where(and(eq(notifications.id, message.notificationId), isNull(notifications.pushedAt)))
+        .returning()
+    : await ctx.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.id, message.notificationId))
+        .limit(1);
+  if (!row) return;
+  let plan: Awaited<ReturnType<typeof pushPlan>>;
+  try {
+    plan = await pushPlan(ctx, row, message.deviceId);
+  } catch (error) {
+    if (fanOut) {
+      await ctx.db
+        .update(notifications)
+        .set({ pushedAt: null })
+        .where(and(eq(notifications.id, row.id), eq(notifications.pushedAt, now)));
+    }
+    throw error;
+  }
+  if (plan === null) return;
   const retry: PushMessage[] = [];
-  for (const device of devices) {
-    const sent = await pushTo(ctx, keys, device, pushPayload(view));
+  for (const device of plan.devices) {
+    const sent = await pushTo(ctx, plan.keys, device, plan.payload);
     if (sent.result === "retry") retry.push({ notificationId: row.id, deviceId: device.id });
   }
-  if (message.deviceId !== undefined && retry.length > 0) throw new RetryPush("push service busy");
-  if (retry.length > 0) {
+  if (retry.length === 0) return;
+  if (!fanOut) throw new RetryPush("push service busy");
+  try {
     await queue.sendBatch(retry.map((body) => ({ body, delaySeconds: 60 })));
+  } catch (error) {
+    log("warn", "push retries could not be queued", { error, devices: retry.length });
   }
 }
 

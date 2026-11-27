@@ -257,7 +257,11 @@ function EventToggle({
   async function change(next: boolean) {
     setPending(next);
     const result = await save.run(() => op("notifications.updateSettings", { [event]: next }));
-    if (result.ok) queryClient.setQueryData(settingsKey, result.value);
+    if (result.ok) {
+      queryClient.setQueryData<Settings>(settingsKey, (current) =>
+        current ? { ...current, events: { ...current.events, [event]: next } } : result.value,
+      );
+    }
     setPending(null);
   }
 
@@ -306,6 +310,7 @@ function useDeviceTest(device: PushDevice) {
       }),
     );
     if (sent.ok) setResult(sent.value);
+    if (sent.ok && sent.value.result === "removed") await refreshSettings();
   }
 
   const button =

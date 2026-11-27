@@ -1,9 +1,19 @@
 import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
 import { newId, type PushMessage } from "@ownkey/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { noticesReady } from "../../../packages/core/src/notifications/notices";
 import worker from "../src/index";
 import { dashboard, signIn } from "./dashboard-keys";
 import { api, type Json } from "./helpers";
+import {
+  drain,
+  fakeLemonSqueezyApi,
+  order as lemonOrder,
+  subscription as lemonSubscription,
+  post as postLemon,
+  seedWorld,
+  webhookBody,
+} from "./lemonsqueezy";
 import {
   consumeEvents,
   deliverPolar,
@@ -29,7 +39,7 @@ const queued: PushMessage[] = [];
 let queueDown = false;
 let seq = 0;
 
-async function member(role: "owner" | "support") {
+async function member(role: "owner" | "support", sellerId?: string) {
   const userId = newId("usr");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
@@ -38,9 +48,9 @@ async function member(role: "owner" | "support") {
     ),
     env.DB.prepare(
       "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, ?)",
-    ).bind(newId("sus"), world.seller.sellerId, userId, role),
+    ).bind(newId("sus"), sellerId ?? world.seller.sellerId, userId, role),
   ]);
-  return { userId, cookie: await signIn({ sellerId: world.seller.sellerId, userId }) };
+  return { userId, cookie: await signIn({ sellerId: sellerId ?? world.seller.sellerId, userId }) };
 }
 
 async function op(cookie: string, name: string, body: Json = {}) {
@@ -242,6 +252,27 @@ describe("seller notifications", () => {
     });
   });
 
+  it("notifies a Polar subscription canceled at once, not only at period end", async () => {
+    seq += 1;
+    const subId = `sub_push_${seq}`;
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(`ord_push_${seq}`, { subscription: subscription(subId, {}), customerId: subId }),
+      ),
+    );
+    await deliverPolar(
+      world.connection,
+      event(
+        "subscription.canceled",
+        subscription(subId, { status: "canceled", modifiedAt: "2026-11-21T10:00:00Z" }),
+      ),
+    );
+    const kinds = (await notices(support.userId)).map((n) => n.kind);
+    expect(kinds.at(-1)).toBe("subscription_canceled");
+  });
+
   it("accepts only browser push services as device endpoints", async () => {
     const refused = await op(support.cookie, "notifications.registerDevice", {
       endpoint: "https://attacker.example/collect",
@@ -255,6 +286,12 @@ describe("seller notifications", () => {
       auth,
     });
     expect(badKey.status).toBe(400);
+    const offCurve = await op(support.cookie, "notifications.registerDevice", {
+      endpoint: device("phone"),
+      p256dh: `BA${"A".repeat(85)}`,
+      auth,
+    });
+    expect(offCurve.body.error.message).toBe("p256dh: a P-256 public key");
     const keyCall = await api(world.seller.admin, "POST", "/app/ops/notifications.list");
     expect(keyCall.status).toBe(404);
   });
@@ -269,5 +306,74 @@ describe("seller notifications", () => {
     expect(await sw.text()).toContain('addEventListener("push"');
     const onApi = await dashboard("/sw.js", { method: "GET", host: env.API_ORIGIN });
     expect(onApi.status).toBe(404);
+  });
+});
+
+describe("notifications from Lemon Squeezy", () => {
+  it("notifies a sale, its refund and a failed renewal, but not a pause", async () => {
+    const lemon = await seedWorld();
+    fakeLemonSqueezyApi(lemon);
+    const userId = newId("usr");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+        userId,
+        `${userId}@example.test`,
+      ),
+      env.DB.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+      ).bind(newId("sus"), lemon.seller.sellerId, userId),
+    ]);
+    const deliver = async (name: string, type: string, id: string, attributes: Json) => {
+      expect(
+        (await postLemon(lemon.connection, webhookBody(name, type, id, attributes))).status,
+      ).toBe(200);
+      await drain(lemon.connection);
+    };
+    await deliver("order_created", "orders", "900", lemonOrder("900"));
+    await deliver("order_refunded", "orders", "900", lemonOrder("900", { refunded: 5170 }));
+    await deliver(
+      "subscription_created",
+      "subscriptions",
+      "901",
+      lemonSubscription("901", { order: 900 }),
+    );
+    await deliver(
+      "subscription_paused",
+      "subscriptions",
+      "901",
+      lemonSubscription("901", {
+        order: 900,
+        status: "paused",
+        updatedAt: "2026-02-01T10:00:00.000Z",
+      }),
+    );
+    await deliver(
+      "subscription_resumed",
+      "subscriptions",
+      "901",
+      lemonSubscription("901", { order: 900, updatedAt: "2026-02-02T10:00:00.000Z" }),
+    );
+    await deliver(
+      "subscription_updated",
+      "subscriptions",
+      "901",
+      lemonSubscription("901", {
+        order: 900,
+        status: "past_due",
+        updatedAt: "2026-02-03T10:00:00.000Z",
+      }),
+    );
+    expect((await notices(userId)).map((n) => n.kind)).toEqual([
+      "sale",
+      "refund",
+      "renewal_failed",
+    ]);
+  });
+});
+
+describe("schema before migration 0030", () => {
+  it("leaves the notice statements out of the webhook batch", async () => {
+    expect(await noticesReady(env.TEST_MIGRATION_DB)).toBe(false);
+    expect(await noticesReady(env.DB)).toBe(true);
   });
 });
