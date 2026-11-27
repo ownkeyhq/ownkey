@@ -6,10 +6,9 @@ import { addInterval, type Interval } from "./dates";
 
 const dayMs = 86_400_000;
 
-export interface HistoryScope {
+interface HistoryScope {
   sellerId: string;
   brand?: string | undefined;
-  // UTC days, YYYY-MM-DD, inclusive.
   from: string;
   to: string;
   now: string;
@@ -19,11 +18,6 @@ type Span = { start: number; end: number };
 
 const time = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
 
-// A license is valid at instant t when it exists, is not disabled, and some coverage span holds
-// t. A period counts from when it was paid or entered (so a prepaid renewal counts at once, as
-// paid_until does) until its end or its void. A license whose earliest period is its imported one
-// is also covered, before that period, by each imported new or renewal payment not fully refunded
-// for the plan's interval. A license with no period at all is covered until its paid_until.
 export async function validLicenseCounts(
   db: Db,
   { sellerId, brand, from, to, now }: HistoryScope,

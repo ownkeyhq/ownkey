@@ -4,7 +4,6 @@ const dayMs = 86_400_000;
 export const sparklineWidth = 140;
 export const sparklineHeight = 32;
 
-// Points are placed by date, so a missing day breaks the line instead of stretching it.
 export function sparklineShape(points: readonly Point[], from: string, to: string) {
   const start = Date.parse(from.slice(0, 10));
   const span = Math.max(dayMs, Date.parse(to.slice(0, 10)) - start);
@@ -33,7 +32,6 @@ export function nearestIndex(xs: readonly number[], x: number): number | null {
   return best;
 }
 
-// undefined: the key does nothing here; null: the selection clears.
 export function stepIndex(key: string, current: number | null, last: number) {
   switch (key) {
     case "ArrowLeft":
@@ -51,7 +49,6 @@ export function stepIndex(key: string, current: number | null, last: number) {
   }
 }
 
-// The left edge of a popover centered on the anchor, kept inside the viewport.
 export function popoverLeft(anchor: number, width: number, viewport: number, margin = 8) {
   return Math.max(margin, Math.min(anchor - width / 2, viewport - margin - width));
 }
