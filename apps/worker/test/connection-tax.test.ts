@@ -151,6 +151,17 @@ describe("connection tax behavior", () => {
     },
   );
 
+  it("stores a renamed Polar Organization slug when the connection is tested", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => organization("exclusive"));
+    const created = await create();
+    expect(await storeSlug(created.body.id)).toBe("fixture-org");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      organization("exclusive", "renamed-org"),
+    );
+    expect((await testConnection(created.body.id)).body).toMatchObject({ ok: true });
+    expect(await storeSlug(created.body.id)).toBe("renamed-org");
+  });
+
   it("creates a Polar connection before the store slug migration", async () => {
     await env.DB.prepare("ALTER TABLE connections DROP COLUMN external_store_slug").run();
     try {

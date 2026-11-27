@@ -274,6 +274,7 @@ export const polarAdapter: ProviderAdapter = {
     },
   },
   dashboardLinks: {
+    needsStoreSlug: true,
     order: dashboardLink("sales"),
     subscription: dashboardLink("sales/subscriptions"),
     customer: dashboardLink("customers"),

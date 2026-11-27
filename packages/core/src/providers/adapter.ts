@@ -129,6 +129,7 @@ export interface ProviderAdapter {
     ) => Promise<{ url: string }>;
   };
   dashboardLinks?: {
+    needsStoreSlug?: true;
     order?: DashboardLink;
     subscription?: DashboardLink;
     customer?: DashboardLink;

@@ -12,7 +12,8 @@ export type DashboardUrl = (
   id: string | null,
 ) => string | null;
 
-const slugAttempts = new Set<string>();
+const slugRetryMs = 10 * 60 * 1000;
+const slugAttempts = new Map<string, number>();
 
 export async function dashboardUrls(
   ctx: OpContext,
@@ -40,8 +41,13 @@ export async function dashboardUrls(
     await Promise.all(
       rows.map(async ({ connection, storeSlug, brandDomain }) => {
         const links = adapterFor(connection).dashboardLinks;
-        const fill = storeSlug === null && hasSlug && links && !slugAttempts.has(connection.id);
-        if (fill) slugAttempts.add(connection.id);
+        const now = ctx.now().getTime();
+        const fill =
+          storeSlug === null &&
+          hasSlug &&
+          links?.needsStoreSlug === true &&
+          now - (slugAttempts.get(connection.id) ?? -Infinity) >= slugRetryMs;
+        if (fill) slugAttempts.set(connection.id, now);
         const target: DashboardTarget = {
           mode: connection.mode,
           storeSlug: fill ? await fillStoreSlug(ctx, connection) : storeSlug,

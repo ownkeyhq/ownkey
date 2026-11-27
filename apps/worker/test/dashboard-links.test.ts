@@ -157,6 +157,9 @@ describe("provider dashboard links", () => {
       store_id: storeId,
     });
     expect(created.status, created.text).toBe(200);
+    await env.DB.prepare("UPDATE connections SET external_store_slug = NULL WHERE id = ?")
+      .bind(created.body.id)
+      .run();
     await env.DB.prepare(
       `INSERT INTO payments (id, seller_id, connection_id, external_payment_id, external_order_id, kind, amount, currency, paid_at)
        VALUES (?, ?, ?, ?, 'ord_lazy', 'new', 4900, 'USD', '2026-01-10T00:00:00.000Z')`,
@@ -195,6 +198,19 @@ describe("provider dashboard links", () => {
     expect(links(await payment("pay_lazy_refused"))).toEqual([null, null]);
     expect(provider.mock.calls).toHaveLength(1);
     expect(await storeSlug(connectionId)).toBeNull();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+      provider.mockImplementation(async () =>
+        Response.json({ id: failingOrganizationId, name: "Fixture", slug: "back-org" }),
+      );
+      expect(links(await payment("pay_lazy_refused"))[0]).toBe(
+        "https://sandbox.polar.sh/dashboard/back-org/sales/ord_lazy",
+      );
+      expect(provider.mock.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads payments without Polar links before the store slug migration", async () => {

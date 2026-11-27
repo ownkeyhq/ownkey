@@ -512,6 +512,18 @@ export const connectionOps = [
             ),
           );
       }
+      if (checked.slug !== null && (await hasConnectionStoreSlug(ctx))) {
+        await ctx.db
+          .update(connections)
+          .set({ externalStoreSlug: checked.slug })
+          .where(
+            and(
+              eq(connections.sellerId, row.sellerId),
+              eq(connections.id, row.id),
+              sql`${connections.externalStoreSlug} IS NOT ${checked.slug}`,
+            ),
+          );
+      }
       return { ok: true, store: checked.store, error: null };
     },
   }),

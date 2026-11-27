@@ -59,9 +59,11 @@ each as "Open in <provider>" beside the external ID. `dashboardUrls` builds them
 | EDD (imported payments) | `https://{brand domain}/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id={order_id}`, only when the brand has a domain | none | none |
 | Lemon Squeezy | none | none | none |
 
-Polar's slug is read from `GET /v1/organizations/{id}` when the connection is created. A Polar
-connection made before the column existed gets it on the first read that needs it, one attempt
-per Worker isolate. Without a slug there is no Polar link and the read still succeeds.
+Polar's slug is read from `GET /v1/organizations/{id}` when the connection is created and each
+time it is tested, so a renamed organization is picked up by a test. A Polar connection made
+before the column existed gets it on the first read that needs it (`dashboardLinks.needsStoreSlug`),
+retried at most every 10 minutes per Worker isolate. Without a slug there is no Polar link and the
+read still succeeds. In the payment drawer the Provider value links to the order.
 
 To add links for a provider, open one record of each kind in its seller dashboard, confirm the
 address holds only the record's ID and values the connection already stores, and add the
