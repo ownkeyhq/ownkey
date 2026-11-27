@@ -525,6 +525,9 @@ details[open] > summary > .disclosure-chevron {
   padding-top: 56px;
   text-align: center;
 }
+.inline-account .checkout-status {
+  padding-top: 40px;
+}
 .checkout-text {
   display: grid;
   justify-items: center;
