@@ -1,5 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../ops/context";
+import { eddLicenseRef } from "../providers/edd/connection";
+import { eddOrderLicenseRef } from "../providers/edd/write-history";
 import { addIntervalSql } from "./dates";
 import { fullyRefunded } from "./ledger";
 
@@ -138,11 +140,37 @@ export async function licenseHistory(
     )`);
   }
   if (wanted.has("disabled")) {
+    const importDisable = sql`licenses.enabled_at IS NULL AND licenses.disabled_reason = 'manual' AND (
+      (licenses.source = 'edd' AND EXISTS (
+        SELECT 1 FROM external_refs ref
+        WHERE ref.seller_id = licenses.seller_id AND ref.target_id = licenses.id
+          AND ref.kind = ${eddLicenseRef} AND ref.created_at = licenses.disabled_at
+      )) OR (licenses.source = 'lemonsqueezy' AND EXISTS (
+        SELECT 1 FROM license_periods imported
+        WHERE imported.id = 'per_' || substr(licenses.id, 5) AND imported.license_id = licenses.id
+          AND licenses.disabled_at IN (imported.created_at, imported.updated_at)
+      ))
+    )`;
+    const latestRefund = sql`(SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id IN (
+      SELECT pay.id FROM payments pay WHERE pay.license_id = licenses.id
+      UNION ALL
+      SELECT pay.id FROM external_refs ref JOIN payments pay ON pay.connection_id = ref.connection_id
+        AND pay.external_payment_id = 'edd-order:' || substr(ref.external_id, 1, instr(ref.external_id, ':') - 1)
+        AND pay.seller_id = ref.seller_id AND pay.license_id IS NULL
+      WHERE licenses.source = 'edd' AND ref.target_id = licenses.id
+        AND ref.seller_id = licenses.seller_id AND ref.kind = ${eddOrderLicenseRef}
+    ))`;
     parts.push(sql`SELECT 'disabled' AS series, licenses.product_id AS product, 'open' AS edge,
-        substr(licenses.disabled_at, 1, 10) AS day, count(*) AS licenses
+        substr(CASE WHEN ${importDisable} THEN min(licenses.disabled_at, coalesce(
+          ${latestRefund},
+          (SELECT lp.ends_at FROM license_periods lp
+            WHERE lp.license_id = licenses.id AND lp.voided_at IS NULL
+            ORDER BY lp.starts_at DESC, lp.id DESC LIMIT 1),
+          licenses.created_at
+        )) ELSE licenses.disabled_at END, 1, 10) AS day, count(*) AS licenses
       FROM licenses JOIN products p ON p.id = licenses.product_id AND p.seller_id = ${sellerId}
       WHERE licenses.seller_id = ${sellerId} AND licenses.disabled_at <= ${last} ${catalog}
-      GROUP BY licenses.product_id, substr(licenses.disabled_at, 1, 10)`);
+      GROUP BY licenses.product_id, day`);
   }
 
   const byProduct = new Map<string, Record<HistorySeries, number[]>>();

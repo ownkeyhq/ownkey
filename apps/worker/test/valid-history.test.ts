@@ -3,6 +3,7 @@ import {
   brands,
   connections,
   customers,
+  externalRefs,
   licensePeriods,
   licenses,
   payments,
@@ -13,9 +14,10 @@ import {
   subscriptions,
   users,
 } from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { dashboard, signIn } from "./dashboard-keys";
 import { api, type Seller, seedSeller } from "./helpers";
 
@@ -286,6 +288,15 @@ beforeAll(async () => {
         credentials: "",
       },
       {
+        id: "con_history_edd",
+        sellerId,
+        brandId: "brd_history_other",
+        provider: "edd",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      },
+      {
         id: "con_history_foreign",
         sellerId: foreign.sellerId,
         brandId: "brd_history_foreign",
@@ -548,5 +559,149 @@ describe("licenses.statusHistory", () => {
         disabled: counts.disabled,
       });
     }
+  });
+});
+
+describe("licenses.statusHistory import disables", () => {
+  const createdAt = "2026-11-20T08:00:00.000Z";
+  const importedAt = "2026-11-27T08:00:00.000Z";
+  const periodEnd = "2026-11-22T08:00:00.000Z";
+  const refundAt = "2026-11-24T08:00:00.000Z";
+  const manualAt = "2026-11-28T08:00:00.000Z";
+  const productId = "prd_history_other";
+
+  it.each([
+    { name: "latest refund", source: "lemonsqueezy", endsAt: periodEnd, refund: true, expected: 4 },
+    {
+      name: "latest refund on a shared EDD order",
+      source: "edd",
+      endsAt: periodEnd,
+      refund: true,
+      expected: 4,
+    },
+    { name: "last non-voided period", source: "edd", endsAt: periodEnd, expected: 2 },
+    { name: "creation without a period end", source: "edd", endsAt: null, expected: 0 },
+    {
+      name: "disable date when the period ends later",
+      source: "edd",
+      endsAt: manualAt,
+      expected: 7,
+    },
+    {
+      name: "manual disable of a Lemon import",
+      source: "lemonsqueezy",
+      endsAt: periodEnd,
+      manual: true,
+      expected: 8,
+    },
+  ])("dates a disable by $name", async ({ source, endsAt, refund, manual, expected }) => {
+    const { sellerId } = seller;
+    const licenseId = "lic_history_import_disable";
+    const paymentId = "pay_history_import_disable";
+    onTestFinished(async () => {
+      await db.batch([
+        db.delete(refunds).where(eq(refunds.paymentId, paymentId)),
+        db.delete(payments).where(eq(payments.id, paymentId)),
+        db.delete(licensePeriods).where(eq(licensePeriods.licenseId, licenseId)),
+        db.delete(externalRefs).where(eq(externalRefs.targetId, licenseId)),
+        db.delete(licenses).where(eq(licenses.id, licenseId)),
+      ]);
+    });
+
+    await db.batch([
+      db.insert(licenses).values({
+        id: licenseId,
+        sellerId,
+        key: "HISTORY-IMPORT-DISABLE",
+        keyNormalized: "HISTORY-IMPORT-DISABLE",
+        productId,
+        planId: "pln_history_other",
+        customerId: "cus_history",
+        externalLicenseId: "42",
+        source,
+        createdAt,
+        disabledReason: "manual",
+        disabledAt: manual ? manualAt : importedAt,
+        paidUntil: endsAt,
+        updatedAt: manual ? manualAt : importedAt,
+      }),
+      db.insert(licensePeriods).values([
+        {
+          id: "per_history_import_disable",
+          sellerId,
+          licenseId,
+          startsAt: createdAt,
+          endsAt,
+          createdAt: source === "lemonsqueezy" ? refundAt : importedAt,
+          updatedAt: importedAt,
+        },
+        {
+          id: "per_history_import_disable_voided",
+          sellerId,
+          licenseId,
+          startsAt: periodEnd,
+          endsAt: manualAt,
+          voidedAt: refundAt,
+        },
+      ]),
+    ]);
+    if (source === "edd") {
+      await db.insert(externalRefs).values({
+        id: "xrf_history_import_disable",
+        sellerId,
+        connectionId: "con_history_edd",
+        kind: "edd-license",
+        externalId: "42",
+        targetId: licenseId,
+        createdAt: importedAt,
+      });
+    }
+    if (refund) {
+      const sharedOrder = source === "edd";
+      if (sharedOrder) {
+        await db.insert(externalRefs).values({
+          id: "xrf_history_import_disable_order",
+          sellerId,
+          connectionId: "con_history_edd",
+          kind: "edd-order-license",
+          externalId: "123:42",
+          targetId: licenseId,
+        });
+      }
+      await db.batch([
+        db.insert(payments).values({
+          id: paymentId,
+          sellerId,
+          licenseId: sharedOrder ? null : licenseId,
+          customerId: "cus_history",
+          connectionId: sharedOrder ? "con_history_edd" : "con_history",
+          externalPaymentId: sharedOrder ? "edd-order:123" : "history_import_disable",
+          externalOrderId: sharedOrder ? "123" : null,
+          kind: "new",
+          amount: 1000,
+          currency: "USD",
+          paidAt: createdAt,
+          importedAt,
+        }),
+        db.insert(refunds).values(
+          [periodEnd, refundAt].map((refundedAt, index) => ({
+            id: `ref_history_import_disable_${index}`,
+            sellerId,
+            paymentId,
+            connectionId: "con_history",
+            externalRefundId: `history_import_disable_${index}`,
+            kind: "refund" as const,
+            amount: 100,
+            currency: "USD",
+            refundedAt,
+          })),
+        ),
+      ]);
+    }
+
+    const { daily } = await statusHistory({ products: [productId] });
+    expect(lastTen(daily, "disabled")).toEqual(days.map((_, index) => Number(index >= expected)));
+    expect(daily.at(-1)?.disabled).toBe(1);
+    expect((await listCounts({ product: productId })).disabled).toBe(1);
   });
 });
