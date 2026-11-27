@@ -166,7 +166,7 @@ interface DashboardOps {
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {
-    input: { from: string; to: string };
+    input: { from: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
   };
   "payments.listByCustomerWithMoney": {

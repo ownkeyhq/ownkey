@@ -105,7 +105,7 @@ export function Overview() {
             <>
               <OverviewStats
                 summary={summary.data}
-                hasBrand={brand !== undefined}
+                brand={brand}
                 hasProvider={provider !== undefined}
                 color={chartColor}
               />
