@@ -67,7 +67,7 @@ export function LicenseBlock({
           aside={license.periods.length.toLocaleString("en")}
           collapsible
         >
-          <PeriodsTable periods={license.periods} payments={payments} connections={connections} />
+          <PeriodsTable periods={license.periods} payments={payments} />
         </DetailSection>
         <DetailSection
           title="Subscriptions"

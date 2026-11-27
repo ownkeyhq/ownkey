@@ -555,41 +555,176 @@
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
-      "id": "overview-chart-licenses",
-      "title": "Switch the brand-colored overview chart to new licenses",
-      "path": "/overview?brand=brd_verifystudio",
+      "id": "overview-chart-product",
+      "title": "Break the overview chart down by product and keep it after reload",
+      "path": "/overview",
       "route": "/overview",
-      "url": "^/overview\\?(?=.*\\bbrand=brd_verifystudio\\b)(?=.*\\bchart=licenses\\b)[^#]+$",
+      "url": "^/overview\\?by=product$",
       "steps": [
         {
-          "click": "role=navigation[name=\"Chart\"s] >> role=button[name=\"New licenses\"s]"
+          "click": "role=radiogroup[name=\"Breakdown\"s] >> role=radio[name=\"Product\"s]"
         },
         {
-          "hidden": ".ok-stats >> role=img[name=\"Recorded daily valid license counts across all brands and providers\"s]"
+          "wait": "role=radio[name=\"Product\"s][checked]"
+        },
+        {
+          "reload": true
+        },
+        {
+          "wait": "section:has(figure) table >> role=columnheader[name=\"New licenses\"s]",
+          "minWidth": 480
+        },
+        {
+          "hidden": "section:has(figure) table >> role=columnheader[name=\"New licenses\"s]",
+          "maxWidth": 479
         }
       ],
       "proof": [
-        "nav[aria-label=\"Chart\"] >> button[aria-current=\"true\"]:text-is(\"New licenses\")",
-        "figure:has(figcaption:text-matches(\"^New licenses, last 30 days\")) >> .recharts-area-curve[stroke=\"#2563eb\"]"
+        "role=radio[name=\"Product\"s][checked]",
+        "figure:has(figcaption:text-matches(\"^Revenue in USD by product, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
+      "id": "overview-chart-products-other",
+      "title": "Show five products, Other and logos in the product breakdown",
+      "path": "/overview?by=product",
+      "route": "/overview",
+      "url": "^/overview\\?by=product$",
+      "steps": [
+        {
+          "respond": "**/app/ops/overview.chart",
+          "with": [
+            {
+              "status": 200,
+              "file": "./fixtures/overview-chart-products.json"
+            }
+          ]
+        },
+        {
+          "hover": "table >> role=row[name=/^Studio Themes/]"
+        }
+      ],
+      "proof": [
+        "table >> role=row[name=/^Other \\(2 products\\)/]",
+        "table >> role=row[name=/^Publisher Bundle With An Unusually Long/] >> span[aria-hidden=\"true\"]:text-is(\"P\")",
+        "table >> role=row[name=/^Backup/]",
+        "table >> tr.opacity-45 >> text=\"Forms Pro\""
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-load-failure",
+      "title": "Keep the overview stats when the chart fails to load",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [
+        {
+          "respond": "**/app/ops/overview.chart",
+          "with": [
+            {
+              "status": 500,
+              "body": { "error": { "code": "internal", "message": "Synthetic failure" } }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        ".ok-stats >> dt:text-is(\"Revenue\")",
+        "role=alert",
+        "role=button[name=\"Try again\"s]"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-hover",
+      "title": "Show amount and count per series in the day popover",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [
+        {
+          "hover": ".recharts-bar-rectangle path >> nth=0"
+        }
+      ],
+      "proof": [
+        "figure >> role=status >> text=/^\\d+ payments?$/",
+        "figure >> role=status >> text=/^\\$[\\d,]+\\.\\d\\d$/"
+      ],
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-touch",
+      "title": "Tap a bar for its popover and tap outside to hide it",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "touch": true,
+      "maxWidth": 759,
+      "steps": [
+        {
+          "tap": ".recharts-bar-rectangle path >> nth=0"
+        },
+        {
+          "wait": "figure >> role=status"
+        },
+        {
+          "tap": "role=heading[level=1]"
+        },
+        {
+          "hidden": "figure >> role=status"
+        }
+      ],
+      "proof": "figure:has(figcaption:text-matches(\"^Revenue in USD by kind\")) >> .recharts-bar-rectangle path >> nth=0",
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-chart-weekly",
+      "title": "Read a week of the twelve-month chart with the keyboard",
+      "path": "/overview?period=12m",
+      "route": "/overview",
+      "url": "^/overview\\?period=12m$",
+      "steps": [
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        }
+      ],
+      "proof": "figure >> role=status >> text=/^Week of \\d+ \\w+$/",
+      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
       "id": "overview-chart-refund-keyboard",
-      "title": "Read a negative daily revenue amount with the keyboard",
+      "title": "Read a day's refund with the keyboard",
       "path": "/overview?period=7d",
       "route": "/overview",
       "url": "^/overview\\?period=7d$",
       "steps": [
-        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
-        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
-        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
-        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" },
-        { "press": "role=application[name=\"Revenue\"s]", "value": "ArrowRight" }
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        },
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        },
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        },
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        },
+        {
+          "press": "role=application[name=\"Revenue in USD\"s]",
+          "value": "ArrowRight"
+        }
       ],
       "proof": [
-        "figure >> role=status >> time:text-matches(\"UTC$\")",
-        "figure >> role=status >> text=/^-\\$49\\.00 USD$/"
+        "figure >> role=status >> text=\"Refunds\"",
+        "figure >> role=status >> text=/^−\\$49\\.00$/"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -600,14 +735,22 @@
       "route": "/overview",
       "url": "^/overview\\?currency=EUR$",
       "steps": [
-        { "click": "role=button[name=\"Currency: USD\"s]" },
-        { "click": "role=menuitemradio[name=\"EUR\"s]" },
-        { "wait": "role=button[name=\"Currency: EUR\"s]" },
-        { "reload": true }
+        {
+          "click": "role=button[name=\"Currency: USD\"s]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"EUR\"s]"
+        },
+        {
+          "wait": "role=button[name=\"Currency: EUR\"s]"
+        },
+        {
+          "reload": true
+        }
       ],
       "proof": [
         "role=button[name=\"Currency: EUR\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in EUR, last 30 days\")) >> .recharts-area-curve"
+        "figure:has(figcaption:text-matches(\"^Revenue in EUR by kind, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -628,14 +771,22 @@
       "route": "/overview",
       "url": "^/overview\\?period=12m$",
       "steps": [
-        { "click": "role=button[name=/^Period: /]" },
-        { "click": "role=menuitemradio[name=\"Last 12 months\"s]" },
-        { "wait": "role=button[name=\"Period: Last 12 months\"s]" },
-        { "reload": true }
+        {
+          "click": "role=button[name=/^Period: /]"
+        },
+        {
+          "click": "role=menuitemradio[name=\"Last 12 months\"s]"
+        },
+        {
+          "wait": "role=button[name=\"Period: Last 12 months\"s]"
+        },
+        {
+          "reload": true
+        }
       ],
       "proof": [
         "role=button[name=\"Period: Last 12 months\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in USD, last 12 months\")) >> [data-slot=\"chart\"]"
+        "figure:has(figcaption:text-matches(\"^Revenue in USD by kind, last 12 months\")) >> [data-slot=\"chart\"]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },

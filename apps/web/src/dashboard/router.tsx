@@ -29,6 +29,7 @@ import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { Notifications } from "./screens/notifications/index.tsx";
+import { currencySearch, overviewSearch } from "./screens/overview/search.ts";
 import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
@@ -119,25 +120,6 @@ type PaymentSearch = {
   sort?: (typeof dateSortOptions)[number]["value"] | "amount" | undefined;
   currency?: string | undefined;
 };
-
-type OverviewSearch = {
-  provider?: (typeof paymentProviders)[number] | undefined;
-  period?: Exclude<PaymentSearch["period"], "30d">;
-  chart?: "licenses" | undefined;
-  currency?: string | undefined;
-};
-
-function overviewSearch(search: Search): OverviewSearch {
-  const provider = oneOf(search.provider, paymentProviders);
-  const period = oneOf(search.period, ["7d", "90d", "12m"]);
-  const chart = oneOf(search.chart, ["licenses"]);
-  const currency = currencySearch(search.currency);
-  return { provider, period, chart, currency };
-}
-
-function currencySearch(value: unknown) {
-  return typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : undefined;
-}
 
 function dateSearch(value: unknown) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;

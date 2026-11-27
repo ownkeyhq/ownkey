@@ -22,6 +22,7 @@ import {
   connectionColumns,
   connections,
   customers,
+  externalRefs,
   historicalPaddleAdjustments,
   licenses,
   matchQueue,
@@ -34,6 +35,11 @@ import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import { type DashboardUrl, dashboardUrls } from "../providers/dashboard-links";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
+import {
+  importedPaddleOrder,
+  paymentProvider,
+  paymentProviderColumns,
+} from "../providers/payment-provider";
 import {
   parsePolarWebhook,
   polarSubscription,
@@ -64,6 +70,7 @@ const paymentOut = z.object({
   customer_id: z.string().nullable(),
   license_id: z.string().nullable(),
   connection_id: z.string(),
+  provider: z.string(),
   external_payment_id: z.string(),
   external_subscription_id: z.string().nullable(),
   external_order_id: z.string().nullable(),
@@ -305,12 +312,15 @@ const paymentProducts = z.array(
   z.object({ id: z.string(), name: z.string(), logo_url: z.string().nullable() }),
 );
 const sellerPaymentOut = paymentWithMoneyOut.extend({
-  provider: z.string(),
   customer_email: z.string().nullable(),
   customer_name: z.string().nullable(),
 });
 type PaymentRow = Pick<typeof payments.$inferSelect, keyof typeof paymentColumns> &
-  Partial<Pick<typeof payments.$inferSelect, "taxAmount" | "feeAmount" | "netAmount">>;
+  Partial<Pick<typeof payments.$inferSelect, "taxAmount" | "feeAmount" | "netAmount">> & {
+    provider: string;
+    paddleConnectionId: string | null;
+    paddleOrderId: string | null;
+  };
 const {
   taxAmount: _refundTax,
   feeAmount: _refundFee,
@@ -417,10 +427,15 @@ function toPayment(
     customer_id: p.customerId,
     license_id: p.licenseId,
     connection_id: p.connectionId,
+    provider: p.provider,
     external_payment_id: p.externalPaymentId,
     external_subscription_id: p.externalSubscriptionId,
     external_order_id: p.externalOrderId,
-    order_dashboard_url: dashboardUrl("order", p.connectionId, p.externalOrderId),
+    order_dashboard_url: dashboardUrl(
+      "order",
+      p.paddleConnectionId ?? p.connectionId,
+      p.paddleOrderId ?? p.externalOrderId,
+    ),
     subscription_dashboard_url: dashboardUrl(
       "subscription",
       p.connectionId,
@@ -453,7 +468,7 @@ async function sellerPayments(
   const rows = await db
     .select({
       ...paymentMoneyColumns,
-      provider: connections.provider,
+      ...paymentProviderColumns,
       customer_email: customers.email,
       customer_name: customers.name,
     })
@@ -462,6 +477,7 @@ async function sellerPayments(
       connections,
       and(eq(connections.id, payments.connectionId), eq(connections.sellerId, sellerId)),
     )
+    .leftJoin(externalRefs, importedPaddleOrder)
     .leftJoin(
       customers,
       and(eq(customers.id, payments.customerId), eq(customers.sellerId, sellerId)),
@@ -473,12 +489,15 @@ async function sellerPayments(
     readRefunds(ctx, rows).then(groupRefunds),
     dashboardUrls(
       ctx,
-      rows.map((row) => row.connectionId),
+      rows.flatMap((row) =>
+        row.paddleConnectionId ? [row.connectionId, row.paddleConnectionId] : [row.connectionId],
+      ),
     ),
   ]);
-  return rows.map(({ provider, customer_email, customer_name, ...p }) => ({
+  return rows.map(({ customer_email, customer_name, ...p }) => ({
     ...toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl),
-    provider,
+    import_provider: p.paddleOrderId === null ? null : ("edd" as const),
+    dashboard_order_id: p.paddleOrderId ?? p.externalOrderId,
     customer_email,
     customer_name,
   }));
@@ -506,7 +525,7 @@ function sellerPaymentFilters(
   const compare = oldestFirst ? gt : lt;
   return [
     input.brand === undefined ? undefined : eq(connections.brandId, input.brand),
-    input.provider === undefined ? undefined : eq(connections.provider, input.provider),
+    input.provider === undefined ? undefined : eq(paymentProvider, input.provider),
     input.from === undefined ? undefined : gte(payments.paidAt, paidAtBoundary(input.from)),
     input.to === undefined ? undefined : lt(payments.paidAt, paidAtBoundary(input.to)),
     input.before === undefined
@@ -526,16 +545,24 @@ async function listCustomerPayments(
   const customer = await findCustomer(ctx, customerId);
   const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customer.id));
   const rows = await (includeMoney
-    ? ctx.db.select(paymentMoneyColumns).from(payments)
-    : ctx.db.select(paymentColumns).from(payments)
+    ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns })
+    : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns })
   )
+    .from(payments)
+    .innerJoin(
+      connections,
+      and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
+    )
+    .leftJoin(externalRefs, importedPaddleOrder)
     .where(mine)
     .orderBy(desc(payments.paidAt), desc(payments.id));
   const [byPayment, dashboardUrl] = await Promise.all([
     readRefunds(ctx, rows).then(groupRefunds),
     dashboardUrls(
       ctx,
-      rows.map((row) => row.connectionId),
+      rows.flatMap((row) =>
+        row.paddleConnectionId ? [row.connectionId, row.paddleConnectionId] : [row.connectionId],
+      ),
     ),
   ]);
   return {
@@ -744,7 +771,10 @@ export const paymentOps = [
     summary: "Get one payment with its money amounts and refunds.",
     scope: "read",
     input: z.object({ payment: id("payment") }),
-    output: sellerPaymentOut,
+    output: sellerPaymentOut.extend({
+      import_provider: z.literal("edd").nullable(),
+      dashboard_order_id: z.string().nullable(),
+    }),
     http: { method: "GET", path: "/v1/payments/{payment}" },
     handler: async (ctx, input) => {
       const [payment] = await sellerPayments(ctx, 1, [eq(payments.id, input.payment)]);

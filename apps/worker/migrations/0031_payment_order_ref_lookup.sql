@@ -1,0 +1,1 @@
+CREATE INDEX `external_refs_target_seller_kind_idx` ON `external_refs` (`target_id`,`seller_id`,`kind`);

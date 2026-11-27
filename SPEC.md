@@ -523,7 +523,12 @@ only `license` changed and any `checkout` dropped. On `popstate` it posts `ownke
 the address's license to the frame. A frame without `nav=1`, the checkout return, and a
 purchase being delivered keep the frame's own history. The return URL sent to a provider's
 subscription pages names the license the buyer is on. The iframe reports its height and
-close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). When a checkout return or
+close requests through `postMessage` (`ownkey:resize`, `ownkey:close`). Until the frame posts
+`ownkey:ready`, which it sends whenever its view finishes loading, `<ownkey-account>` shows a
+skeleton in its place and keeps the frame transparent and inert, then fades the frame in. A signal
+sent before `embed.js` hands the frame a sign-in code, a session token or a purchase does not
+count. After 8 seconds without the signal it shows the frame anyway. The frame's minimum height reaches from its
+top to the bottom of the viewport, and at least 480px. When a checkout return or
 a renewal confirmation shows a paid payment, a frame with a registered parent posts
 `ownkey:celebrate` and `embed.js` draws side bursts of confetti on a fixed full-viewport canvas
 over the storefront page, removed when the effect ends. The hosted account draws over its own
@@ -653,9 +658,12 @@ valid purchase email link through All purchases.
 
 ## 14. Seller dashboard
 
-First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API.
+First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API. Per-day breakdowns that dashboard charts draw, namely `overview.chart`, `overview.validLicenseHistory` and the product and license stats the dashboard plots, are dashboard operations because their shape follows the chart design, while list search, filters and sorts stay in the public API.
 
 A payment's order and subscription, a license's subscription and a customer's provider account link to the record in the provider's seller dashboard, opened in a new tab, wherever a verified template exists ([docs/providers.md](docs/providers.md), "Dashboard links"); elsewhere the external ID shows alone.
+An EDD payment with a Paddle Classic order reference shows Paddle Classic as its provider
+and links to that order. Payment details identify EDD as the import source. Other EDD
+payments link to the store host configured on their EDD connection when it is available.
 
 The dashboard calls operations through `POST /app/ops/{op}` on the app origin, with the session cookie and an `Origin` equal to the app origin. Operations that take a file (`releases.addAsset`, `imports.edd.upload`) go through `POST /app/uploads/{op}` instead, with the same session and origin rules, an owner or admin session, the file as an `application/octet-stream` body and the other input as query parameters. The REST route's limits apply: a `Content-Length` is required and a file is at most 100 MB, and the EDD envelope keeps its own 10 MiB limit. Publishing a release with files creates it on `beta`, uploads every file, then moves it to the chosen channel, so update checks see it only once all its files are stored.
 
