@@ -46,8 +46,9 @@ export async function productionSiteCounts(
         AND ref.created_at = a.first_seen_at
     )`;
   const edges = await db.all<{ edge: "open" | "close"; day: string; sites: number }>(sql`
-    WITH sites AS (
-      SELECT CASE WHEN ${importedAtSourceStart} THEN min(l.created_at, a.first_seen_at)
+    WITH spans AS (
+      SELECT a.license_id AS license, a.product_id AS product, a.site_url_normalized AS site,
+        CASE WHEN ${importedAtSourceStart} THEN min(l.created_at, a.first_seen_at)
           ELSE a.first_seen_at END AS lo,
         coalesce(a.deactivated_at, ${never}) AS hi
       FROM activations a
@@ -56,12 +57,26 @@ export async function productionSiteCounts(
       WHERE a.seller_id = ${sellerId} AND a.kind = 'production'
         AND (a.deactivated_at IS NULL OR a.deactivated_at > ${first})
         ${brand === undefined ? sql`` : sql`AND p.brand_id = ${brand}`}
+    ),
+    ordered AS (
+      SELECT license, product, site, lo, hi, max(hi) OVER (PARTITION BY license, product, site
+        ORDER BY lo, hi ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reach
+      FROM spans WHERE lo < hi
+    ),
+    islands AS (
+      SELECT license, product, site, lo, hi,
+        sum(CASE WHEN reach IS NULL OR lo > reach THEN 1 ELSE 0 END) OVER (
+          PARTITION BY license, product, site ORDER BY lo, hi ROWS UNBOUNDED PRECEDING) AS island
+      FROM ordered
+    ),
+    sites AS (
+      SELECT min(lo) AS lo, max(hi) AS hi FROM islands GROUP BY license, product, site, island
     )
     SELECT 'open' AS edge, substr(lo, 1, 10) AS day, count(*) AS sites
-    FROM sites WHERE lo < hi AND lo <= ${last} GROUP BY substr(lo, 1, 10)
+    FROM sites WHERE lo <= ${last} GROUP BY substr(lo, 1, 10)
     UNION ALL
     SELECT 'close', substr(hi, 1, 10), count(*)
-    FROM sites WHERE lo < hi AND lo <= ${last} AND hi <= ${last} GROUP BY substr(hi, 1, 10)`);
+    FROM sites WHERE lo <= ${last} AND hi <= ${last} GROUP BY substr(hi, 1, 10)`);
   const deltas = new Array<number>(days.length).fill(0);
   for (const { edge, day, sites } of edges) {
     const index = Math.max(0, Math.round((Date.parse(day) - start) / dayMs));

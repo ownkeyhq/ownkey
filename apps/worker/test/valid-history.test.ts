@@ -752,6 +752,16 @@ describe("overview.productionSiteHistory", () => {
     ],
     // A Lemon Squeezy import keeps its source date; this one is in the other brand.
     ["lemon", "lic_history_other_brand", "other", "production", "2026-11-19T00:00:00.000Z", null],
+    // An old Lemon Squeezy import stored a second row for the same site, closed at the import;
+    // one site counts once.
+    [
+      "lemon_duplicate",
+      "lic_history_other_brand",
+      "other",
+      "production",
+      "2026-11-21T00:00:00.000Z",
+      "2026-11-24T00:00:00.000Z",
+    ],
     ["staging", "lic_history_renewed", "monthly", "staging", "2026-11-19T00:00:00.000Z", null],
     // An EDD import has no source date, so it counts from its license's creation.
     ["edd", eddLicense, "monthly", "production", importedAt, null],
@@ -761,6 +771,8 @@ describe("overview.productionSiteHistory", () => {
     // A site observed after the import keeps its observation date.
     ["edd_observed", eddLicense, "monthly", "production", "2026-11-27T10:00:00.000Z", null],
   ] as const;
+
+  const site = (slug: string) => `${slug.replace("_duplicate", "")}.example.test`;
 
   beforeAll(async () => {
     const { sellerId } = seller;
@@ -807,8 +819,8 @@ describe("overview.productionSiteHistory", () => {
           licenseId,
           productId: `prd_history_${product}`,
           instanceId: slug,
-          siteUrl: `https://${slug}.example.test`,
-          siteUrlNormalized: `${slug}.example.test`,
+          siteUrl: `https://${site(slug)}`,
+          siteUrlNormalized: site(slug),
           kind,
           firstSeenAt,
           lastSeenAt: firstSeenAt,
