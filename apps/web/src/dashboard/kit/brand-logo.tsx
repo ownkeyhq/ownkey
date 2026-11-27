@@ -76,16 +76,19 @@ export function BrandLabel({ brand }: { brand: BrandIdentity }) {
 }
 
 export const rowLogo = "size-3.5 rounded-[4px] text-[8px]";
+const maxProductFilter = 50;
 
 export function productFilterOptions(
   catalog: readonly (BrandIdentity & { id: string })[],
   selected: readonly string[],
 ) {
+  const full = selected.length >= maxProductFilter;
   return [
     ...catalog.map((product) => ({
       value: product.id,
       label: product.name,
       icon: <BrandLogoTile brand={product} />,
+      disabled: full && !selected.includes(product.id),
     })),
     ...selected
       .filter((id) => !catalog.some((product) => product.id === id))

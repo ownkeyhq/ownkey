@@ -2317,6 +2317,63 @@
       ]
     },
     {
+      "id": "licenses-search-sites",
+      "title": "Search licenses by key and sort them by active sites",
+      "path": "/licenses",
+      "route": "/licenses",
+      "url": "^/licenses\\?(?=.*\\bq=demo-01\\b)(?=.*\\bsort=sites\\b).+$",
+      "steps": [
+        { "wait": "tr:has-text(\"overview4@example.test\") >> nth=0" },
+        { "fill": "role=searchbox[name=\"Search licenses\"s]", "value": "demo-01" },
+        { "hidden": "tr:has-text(\"overview4@example.test\") >> nth=0" },
+        { "click": "role=button[name=\"Sort: Newest first\"s]" },
+        { "click": "role=menuitemradio[name=\"Most active sites\"s]" },
+        { "reload": true }
+      ],
+      "proof": [
+        "role=searchbox[name=\"Search licenses\"s]",
+        "role=button[name=\"Sort: Most active sites\"s]",
+        "tbody tr >> nth=0 >> :text-is(\"50\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/**",
+        "apps/web/src/dashboard/kit/list-search.ts",
+        "packages/core/src/ops/licenses.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "payments-search-type-amount",
+      "title": "Search payments by order id, filter two types and sort by largest amount",
+      "path": "/payments",
+      "route": "/payments",
+      "url": "^/payments\\?(?=.*\\btype=new%2Crefunded\\b)(?=.*\\bsort=amount\\b)(?=.*\\bcurrency=EUR\\b)(?=.*\\bq=(%22)?993\\b).+$",
+      "steps": [
+        { "click": "role=button[name=\"Type: All\"s]" },
+        { "click": "role=menuitemcheckbox[name=\"New purchase\"s]" },
+        { "click": "role=menuitemcheckbox[name=\"Refunded\"s]" },
+        { "key": "Escape" },
+        { "click": "role=button[name=\"Sort: Newest first\"s]" },
+        { "click": "role=menuitemradio[name=\"Largest amount (EUR)\"s]" },
+        { "wait": "tr:has-text(\"overview1@example.test\") >> nth=0" },
+        { "fill": "role=searchbox[name=\"Search payments\"s]", "value": "993" },
+        { "hidden": "tr:has-text(\"overview1@example.test\") >> nth=0" },
+        { "reload": true }
+      ],
+      "proof": [
+        "role=button[name=\"Type: New purchase, Refunded\"s]",
+        "role=button[name=\"Sort: Largest amount (EUR)\"s]",
+        "tr:has-text(\"Buyer 52\") >> :text(\"€15.00\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/**",
+        "apps/web/src/dashboard/kit/filter-menu.tsx",
+        "apps/web/src/dashboard/kit/filter-values.ts",
+        "packages/core/src/ops/payments.ts"
+      ],
+      "seller": "full"
+    },
+    {
       "id": "licenses-filters-reload",
       "title": "Keep status and product filters after reload",
       "path": "/licenses",
@@ -2327,13 +2384,19 @@
           "click": "role=button[name=/^Status: /]"
         },
         {
-          "click": "role=menuitemradio[name=\"Expired\"s]"
+          "click": "role=menuitemcheckbox[name=\"Expired\"s]"
+        },
+        {
+          "key": "Escape"
         },
         {
           "click": "role=button[name=/^Product: /]"
         },
         {
-          "click": "role=menuitemradio[name=\"Publisher Bundle\"s]"
+          "click": "role=menuitemcheckbox[name=\"Publisher Bundle\"s]"
+        },
+        {
+          "key": "Escape"
         },
         {
           "wait": "tr:has-text(\"Buyer 06\") >> :text-is(\"Expired\"):visible"
@@ -2778,7 +2841,10 @@
           "click": "role=button[name=\"Product: All\"s]"
         },
         {
-          "click": "role=menuitemradio[name=\"Publisher Bundle\"s]"
+          "click": "role=menuitemcheckbox[name=\"Publisher Bundle\"s]"
+        },
+        {
+          "key": "Escape"
         },
         {
           "click": "role=button[name=\"Sort: Newest first\"s]"
@@ -2836,10 +2902,10 @@
           "click": "role=button[name=/^Provider: /]"
         },
         {
-          "wait": "role=menuitemradio[name=\"Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
+          "wait": "role=menuitemcheckbox[name=\"Easy Digital Downloads\"s] >> svg[viewBox=\"0 0 45 40\"][aria-hidden=\"true\"]"
         },
         {
-          "click": "role=menuitemradio[name=\"Easy Digital Downloads\"s]"
+          "click": "role=menuitemcheckbox[name=\"Easy Digital Downloads\"s]"
         },
         {
           "hidden": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
