@@ -39,7 +39,7 @@ const ledgerPayment = (alias: string) => {
   )`;
 };
 
-function fullyRefunded(paymentId: SQL): SQL {
+export function fullyRefunded(paymentId: SQL): SQL {
   return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT p.amount FROM payments p WHERE p.id = ${paymentId}))`;
 }
 
