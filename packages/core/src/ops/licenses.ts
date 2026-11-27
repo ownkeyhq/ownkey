@@ -155,10 +155,9 @@ export function pastDueAt(now: string) {
 
 export function licenseStateAt(now: string) {
   const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
-  const retrying = pastDueAt(now);
   return sql<z.output<typeof licenseState>>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
-    WHEN ${retrying} THEN 'past_due'
+    WHEN ${pastDueAt(now)} THEN 'past_due'
     WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
     WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
     ELSE 'valid'
