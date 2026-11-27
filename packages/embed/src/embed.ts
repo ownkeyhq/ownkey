@@ -125,7 +125,7 @@ class OwnkeyAccount extends HTMLElement {
   #frame: HTMLIFrameElement | null = null;
   #placeholder: HTMLElement | null = null;
   #revealTimer = 0;
-  #readyBeforeLoad = false;
+  #handoffs = 0;
   #layout: ResizeObserver | null = null;
   #loaded = false;
   #outbox: unknown[] = [];
@@ -182,8 +182,7 @@ class OwnkeyAccount extends HTMLElement {
     if (message === null || this.#frame === null) return;
     if (message.type === "resize") this.#frame.style.height = `${message.height}px`;
     else if (message.type === "ready") {
-      if (this.#loaded) this.#reveal();
-      else this.#readyBeforeLoad = true;
+      if (message.handoffs >= this.#handoffs) this.#reveal();
     } else if (message.type === "close") {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
     } else if (message.type === "purchase-completed") {
@@ -225,6 +224,8 @@ class OwnkeyAccount extends HTMLElement {
       window.addEventListener("pageshow", this.#onPageShow);
       document.addEventListener("visibilitychange", this.#onVisibilityChange);
     }
+    this.#layout = new ResizeObserver(this.#fill);
+    this.#layout.observe(document.body);
     if (this.#frame !== null || ownkeyOrigin === "" || brand === "") return;
     const frame = document.createElement("iframe");
     this.#purchase = pendingPurchase;
@@ -243,14 +244,10 @@ class OwnkeyAccount extends HTMLElement {
     frame.allow = "clipboard-write";
     frame.addEventListener("load", () => {
       this.#loaded = true;
-      const handOff = this.#outbox.some((message) =>
-        handOffTypes.has((message as { type?: string }).type ?? ""),
-      );
-      for (const message of this.#outbox.splice(0)) this.#post(message);
-      if (this.#readyBeforeLoad && !handOff) this.#reveal();
+      for (const message of this.#outbox.splice(0)) this.#deliver(message);
     });
     if (pendingCode !== null) {
-      this.#outbox.push({ type: "ownkey:code", code: pendingCode });
+      this.#post({ type: "ownkey:code", code: pendingCode });
       pendingCode = null;
     }
     frame.style.cssText = "display:block;width:100%;height:480px;min-height:480px;border:0";
@@ -270,8 +267,6 @@ class OwnkeyAccount extends HTMLElement {
     sheet.replaceSync(placeholderStyle);
     shadow.adoptedStyleSheets = [sheet];
     shadow.append(placeholder, frame);
-    this.#layout = new ResizeObserver(this.#fill);
-    this.#layout.observe(document.body);
     this.#revealTimer = window.setTimeout(() => this.#reveal(), revealAfterMs);
   }
 
@@ -305,10 +300,14 @@ class OwnkeyAccount extends HTMLElement {
     }
   }
 
-  #post(message: unknown) {
-    const target = this.#frame?.contentWindow;
-    if (!this.#loaded || target == null) this.#outbox.push(message);
-    else target.postMessage(message, ownkeyOrigin);
+  #post(message: { type: string; [field: string]: unknown }) {
+    if (handOffTypes.has(message.type)) this.#handoffs += 1;
+    if (!this.#loaded || this.#frame?.contentWindow == null) this.#outbox.push(message);
+    else this.#deliver(message);
+  }
+
+  #deliver(message: unknown) {
+    this.#frame?.contentWindow?.postMessage(message, ownkeyOrigin);
   }
 }
 

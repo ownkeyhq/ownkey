@@ -160,10 +160,13 @@ export function onParentMessage(handler: (message: ParentMessage) => void): () =
   };
 }
 
+const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
+
 export function reportReady(parentOrigin: string): void {
   let timer = 0;
   let posted = false;
-  new MutationObserver(() => {
+  let handoffs = 0;
+  const check = () => {
     window.clearTimeout(timer);
     const root = document.getElementById("root");
     if (root?.firstElementChild == null || document.querySelector("[data-pending]") !== null) {
@@ -173,9 +176,17 @@ export function reportReady(parentOrigin: string): void {
     if (posted) return;
     timer = window.setTimeout(() => {
       posted = true;
-      window.parent.postMessage({ type: "ownkey:ready" }, parentOrigin);
+      window.parent.postMessage({ type: "ownkey:ready", handoffs }, parentOrigin);
     }, 120);
-  }).observe(document.body, { childList: true, subtree: true });
+  };
+  window.addEventListener("message", (event) => {
+    if (event.origin !== parentOrigin || event.source !== window.parent) return;
+    if (!handOffTypes.has((event.data as { type?: unknown } | null)?.type as string)) return;
+    handoffs += 1;
+    posted = false;
+    check();
+  });
+  new MutationObserver(check).observe(document.body, { childList: true, subtree: true });
 }
 
 export function reportHeight(parentOrigin: string): void {

@@ -22,7 +22,7 @@ export type FrameMessage =
   | { type: "purchase-ready" }
   | { type: "purchase-completed"; reference: string }
   | { type: "celebrate" }
-  | { type: "ready" }
+  | { type: "ready"; handoffs: number }
   | { type: "open-account"; url: string }
   | { type: "navigate"; license: string | null }
   | { type: "browser-request"; request: BrowserRequest };
@@ -194,7 +194,13 @@ export function readFrameMessage(
     return reference === null ? null : { type: "purchase-completed", reference };
   }
   if (data.type === "ownkey:celebrate") return { type: "celebrate" };
-  if (data.type === "ownkey:ready") return { type: "ready" };
+  if (data.type === "ownkey:ready") {
+    const handoffs = data.handoffs;
+    return {
+      type: "ready",
+      handoffs: typeof handoffs === "number" && Number.isSafeInteger(handoffs) ? handoffs : 0,
+    };
+  }
   if (data.type === "ownkey:open-account" && typeof data.url === "string") {
     return { type: "open-account", url: data.url };
   }

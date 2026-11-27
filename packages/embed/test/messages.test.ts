@@ -60,10 +60,17 @@ describe("rule-15: embed.js accepts messages only from its own iframe", () => {
   });
 
   it("accepts the ready signal only from the account frame on the Ownkey origin", () => {
-    const data = { type: "ownkey:ready" };
+    const data = { type: "ownkey:ready", handoffs: 2 };
     expect(
       readFrameMessage({ origin: ownkey, source: frameWindow, data }, ownkey, frameWindow),
-    ).toEqual({ type: "ready" });
+    ).toEqual({ type: "ready", handoffs: 2 });
+    expect(
+      readFrameMessage(
+        { origin: ownkey, source: frameWindow, data: { type: "ownkey:ready", handoffs: "2" } },
+        ownkey,
+        frameWindow,
+      ),
+    ).toEqual({ type: "ready", handoffs: 0 });
     expect(
       readFrameMessage({ origin: site, source: frameWindow, data }, ownkey, frameWindow),
     ).toBeNull();
