@@ -13,7 +13,7 @@ import {
   refunds,
   usageDaily,
 } from "../db/schema";
-import { validLicenseCounts } from "../licenses/history";
+import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
@@ -848,6 +848,23 @@ export const dashboardOverviewOps = [
     http: { method: "POST", path: "/app/ops/overview.validLicenseHistory" },
     handler: async (ctx, { from, to, brand }) => ({
       daily: await validLicenseCounts(ctx.db, {
+        sellerId: ctx.auth.sellerId,
+        brand,
+        from,
+        to,
+        now: nowIso(ctx),
+      }),
+    }),
+  }),
+  defineOp({
+    name: "overview.productionSiteHistory",
+    summary: "List the seller's daily active production site counts, from activations.",
+    scope: "read",
+    input: historyInput,
+    output: historyOutput,
+    http: { method: "POST", path: "/app/ops/overview.productionSiteHistory" },
+    handler: async (ctx, { from, to, brand }) => ({
+      daily: await productionSiteCounts(ctx.db, {
         sellerId: ctx.auth.sellerId,
         brand,
         from,

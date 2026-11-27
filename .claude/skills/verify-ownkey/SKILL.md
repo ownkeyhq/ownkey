@@ -54,7 +54,7 @@ has its own ports and data. The background Worker log is in the verification tem
   metadata in D1 for listing. The buyer regression fixture also has a synthetic ZIP in local R2.
   The fixtures use synthetic provider credentials.
 - The 59 customers include a 254-character email, a 120-character name, and customers with no
-  licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites,
+  licenses and 12 licenses. `buyer@example.test` has the key `VERIFY-DEMO-01` with 50 active sites and 8 sites that were active for 12 days within the last 30 days,
   a second license expiring in 10 days, USD and EUR payments with tax, fees and refunds, and sent
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
