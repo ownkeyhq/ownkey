@@ -7,6 +7,7 @@ import { ChartContainer, ChartTooltip } from "../../components/ui/chart.tsx";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
+import { subscribeToTheme } from "../../theme.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -35,16 +36,9 @@ const tipDate = new Intl.DateTimeFormat("en-GB", {
 const axisTick = { fill: "var(--muted)", fontSize: 12 };
 const yWidth = 46;
 const plotHeight = "h-[240px] max-[760px]:h-[200px]";
-const darkScheme = "(prefers-color-scheme: dark)";
 const narrowScreen = "(width < 760px)";
 const productColors = [1, 2, 3, 4, 5].map((slot) => `var(--series-${slot})`);
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
-
-function subscribeToScheme(callback: () => void) {
-  const media = matchMedia(darkScheme);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
 
 function background() {
   return getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
@@ -60,7 +54,7 @@ function luminance(hex: string) {
 }
 
 export function useChartColor(primary: string | undefined) {
-  const bg = useSyncExternalStore(subscribeToScheme, background);
+  const bg = useSyncExternalStore(subscribeToTheme, background);
   if (!primary || !/^#[\da-f]{6}$/i.test(primary)) return "var(--chart)";
   const color = luminance(primary);
   const surface = luminance(bg);

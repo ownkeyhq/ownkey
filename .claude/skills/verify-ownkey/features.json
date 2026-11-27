@@ -7114,6 +7114,23 @@
       "maxWidth": 759
     },
     {
+      "id": "theme-switch",
+      "title": "Switch the dashboard away from the system color scheme",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [
+        { "click": "role=button[name=/^Switch to (dark|light)$/]" },
+        { "wait": "html[data-theme]" }
+      ],
+      "proof": "html[data-theme=\"dark\"] button[aria-label=\"Switch to light\"]:visible, html[data-theme=\"light\"] button[aria-label=\"Switch to dark\"]:visible",
+      "code": [
+        "apps/web/src/dashboard/theme.ts",
+        "apps/web/public/theme.js",
+        "apps/web/src/dashboard/shell/**"
+      ]
+    },
+    {
       "id": "seller-event-menu-keyboard",
       "title": "Open the selected event status and advance focus with Tab",
       "path": "/events?status=failed",

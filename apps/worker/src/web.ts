@@ -183,6 +183,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
   app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
   for (const [path, type] of [
     ["/sw.js", "text/javascript; charset=utf-8"],
+    ["/theme.js", "text/javascript; charset=utf-8"],
     ["/manifest.webmanifest", "application/manifest+json"],
     ["/icons/icon-192.png", "image/png"],
     ["/icons/icon-512.png", "image/png"],

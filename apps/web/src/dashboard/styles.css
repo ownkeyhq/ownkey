@@ -26,11 +26,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --chart: #6b9bff;
-  }
-
   :root:not([data-theme="light"]) {
+    --chart: #6b9bff;
     --series-new: #6496fd;
     --series-renewal: #00a888;
     --series-upgrade: #9887ef;
@@ -45,6 +42,7 @@
 }
 
 :root[data-theme="dark"] {
+  --chart: #6b9bff;
   --series-new: #6496fd;
   --series-renewal: #00a888;
   --series-upgrade: #9887ef;

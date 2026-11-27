@@ -9,7 +9,8 @@ without Tailwind (`apps/worker/test/web-assets.test.ts`).
 
 ## Direction
 
-- Neutral system UI, minimal, light first, with a dark theme from `prefers-color-scheme`.
+- Neutral system UI, minimal, light first, with a dark theme from the system or the seller's
+  choice (theme button).
   In the spirit of polar.sh (quiet surfaces, strong type, one dark primary action), not a copy
   of it: no brand marks, illustrations or color of theirs.
 - Content leads. A screen shows the fewest elements that finish its task; no decoration,
@@ -165,7 +166,11 @@ uses the kit and adds no parallel component.
 
 ### Layout
 
-- A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user.
+- A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user. The
+  theme button sits at the right end of the logo row: a ghost icon button showing the scheme it
+  switches to (moon in light, sun in dark), named "Switch to dark" or "Switch to light". A click
+  flips the scheme; landing on the system scheme forgets the choice. The account page follows the
+  system only.
   Active navigation uses `--well`. The desktop header to the right of the sidebar holds the
   seller name and brand switcher. On narrow screens the menu sheet holds those controls.
   Search shows the platform key shortcut in the interface font without a border.
@@ -173,8 +178,8 @@ uses the kit and adds no parallel component.
 - Detail and edits open in a right drawer, 560px wide and full width below 640px, over a scrim.
   A form replaces the drawer's view with Back; drawers never stack. Esc closes the innermost
   layer (palette, then dialog, then form, then drawer) and focus returns to its opener.
-- Below 760px the sidebar becomes a top bar with the logo and a Menu button that opens the
-  same sidebar as a sheet.
+- Below 760px the sidebar becomes a top bar with the logo, the theme button and a Menu button
+  that opens the same sidebar as a sheet.
 - The logo is the Ownkey mark and wordmark lockup (`dashboard/kit/ownkey-logo.tsx`), 20px tall
   in `currentColor`, with the accessible name "Ownkey". The sidebar, the top bar and the
   sign-in page show it. The favicon is the mark alone in `--fg`, light and dark, and the
