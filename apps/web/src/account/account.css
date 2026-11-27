@@ -11,11 +11,8 @@
   max-width: 472px;
   padding-top: 72px;
 }
-.inline-account {
-  padding-top: 16px;
-}
-.inline-account.narrow {
-  padding-top: 40px;
+.account.inline-account {
+  padding-top: var(--section-gap);
 }
 
 .account-header {
@@ -495,8 +492,8 @@ details[open] > summary > .disclosure-chevron {
   width: min(100%, 440px);
   margin: 22px auto 0;
 }
-.inline-account:not(.narrow) .account-skeleton {
-  margin-top: 46px;
+.inline-account .account-skeleton {
+  margin-top: 6px;
 }
 .account-skeleton > span[aria-hidden="true"] {
   height: 12px;

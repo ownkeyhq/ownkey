@@ -42,6 +42,7 @@ iframe[data-ready] { opacity: 1; }
 .placeholder > span:nth-of-type(3) { width: 85%; }
 .placeholder > span:nth-of-type(4) { width: 65%; }
 @keyframes pulse { 50% { opacity: 0.035; } }
+@media (max-width: 639px) { .placeholder { margin-top: 46px; } }
 @media (prefers-reduced-motion: reduce) {
   iframe, .placeholder { transition: none; }
   .placeholder > span { animation: none; }

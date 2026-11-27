@@ -199,7 +199,8 @@ and keys and versions use monospace.
 - Keep one column up to 760px wide, with 16px side gutters and 40px top padding. Leave 56px
   between sections, or 40px below 640px. Sign-in content is 440px wide with 72px top padding.
   The hosted view shows the brand mark. The embed fills from its top to the bottom of the viewport, at least
-  480px, and grows with content. Until the account is ready the embed shows a skeleton in its place,
+  480px, and grows with content. Every embedded view starts `--section-gap` (56px) below the
+  frame's top, and the first skeleton line sits where the title's letters start. Until the account is ready the embed shows a skeleton in its place,
   then fades the account in. Account skeletons are thin lines in a light tint of the text color
   that pulse slowly, and stay still under reduced motion. Storefronts give the embed the full page
   width between their navigation and footer, with no title of their own.
