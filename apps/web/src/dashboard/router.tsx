@@ -19,6 +19,7 @@ import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
 import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
+import { joinList, parseList } from "./kit/filter-values.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
 import { Events } from "./screens/activity/events.tsx";
@@ -28,7 +29,7 @@ import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { Notifications } from "./screens/notifications/index.tsx";
-import { paymentPeriods, paymentProviders } from "./screens/payments/filters.ts";
+import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
@@ -87,28 +88,40 @@ function customerSearch(search: Search): CustomerSearch {
 }
 
 type LicenseSearch = {
+  q?: string | undefined;
   product?: string | undefined;
-  status?: LicenseState | undefined;
-  sort?: "oldest" | "expires" | undefined;
+  status?: string | undefined;
+  sort?: "oldest" | "expires" | "sites" | undefined;
 };
 
+function querySearch(value: unknown) {
+  return ["string", "number", "boolean"].includes(typeof value)
+    ? String(value).trim() || undefined
+    : undefined;
+}
+
 function licenseSearch(search: Search): LicenseSearch {
-  const product = identifier(search.product);
-  const status = parseLicenseState(search.status);
-  const sort = oneOf(search.sort, ["oldest", "expires"]);
-  return { ...(product && { product }), ...(status && { status }), sort };
+  const q = querySearch(search.q);
+  const product = joinList(parseList(search.product, identifier));
+  const status = joinList(parseList<LicenseState>(search.status, parseLicenseState));
+  const sort = oneOf(search.sort, ["oldest", "expires", "sites"]);
+  return { q, product, status, sort };
 }
 
 type PaymentSearch = {
-  provider?: (typeof paymentProviders)[number] | undefined;
+  q?: string | undefined;
+  provider?: string | undefined;
   period?: (typeof paymentPeriods)[number]["value"] | undefined;
   from?: string | undefined;
   to?: string | undefined;
   product?: string | undefined;
-  sort?: (typeof dateSortOptions)[number]["value"] | undefined;
+  type?: string | undefined;
+  sort?: (typeof dateSortOptions)[number]["value"] | "amount" | undefined;
+  currency?: string | undefined;
 };
 
-type OverviewSearch = Pick<PaymentSearch, "provider"> & {
+type OverviewSearch = {
+  provider?: (typeof paymentProviders)[number] | undefined;
   period?: Exclude<PaymentSearch["period"], "30d">;
   chart?: "licenses" | undefined;
   currency?: string | undefined;
@@ -133,20 +146,29 @@ function dateSearch(value: unknown) {
 }
 
 function paymentSearch(search: Search): PaymentSearch {
-  const provider = oneOf(search.provider, paymentProviders);
+  const q = querySearch(search.q);
+  const provider = joinList(parseList(search.provider, (item) => oneOf(item, paymentProviders)));
   const from = dateSearch(search.from);
   const to = dateSearch(search.to);
   const period =
     from || to ? undefined : paymentPeriods.find(({ value }) => value === search.period);
-  const product = identifier(search.product);
-  const sort = dateSortOptions.find(({ value }) => value === search.sort)?.value;
+  const product = joinList(parseList(search.product, identifier));
+  const type = joinList(parseList(search.type, (item) => oneOf(item, paymentTypes)));
+  const currency = currencySearch(search.currency);
+  const sort =
+    currency && search.sort === "amount"
+      ? "amount"
+      : dateSortOptions.find(({ value }) => value === search.sort)?.value;
   return {
-    ...(provider && { provider }),
-    ...(period && { period: period.value }),
-    ...(from && { from }),
-    ...(to && { to }),
-    ...(product && { product }),
-    ...(sort && { sort }),
+    q,
+    provider,
+    period: period?.value,
+    from,
+    to,
+    product,
+    type,
+    sort,
+    currency: sort === "amount" ? currency : undefined,
   };
 }
 

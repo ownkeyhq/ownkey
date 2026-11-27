@@ -1,5 +1,7 @@
 export const paymentProviders = ["lemonsqueezy", "polar", "paddle_classic", "edd"] as const;
 
+export const paymentTypes = ["new", "renewal", "upgrade", "refunded"] as const;
+
 export const paymentPeriods = [
   { value: "7d", label: "Last 7 days", from: (time: number) => shiftDays(time, -7) },
   { value: "30d", label: "Last 30 days", from: (time: number) => shiftDays(time, -30) },

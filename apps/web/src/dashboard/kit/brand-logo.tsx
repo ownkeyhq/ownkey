@@ -74,3 +74,21 @@ export function BrandLabel({ brand }: { brand: BrandIdentity }) {
     </span>
   );
 }
+
+export const rowLogo = "size-3.5 rounded-[4px] text-[8px]";
+
+export function productFilterOptions(
+  catalog: readonly (BrandIdentity & { id: string })[],
+  selected: readonly string[],
+) {
+  return [
+    ...catalog.map((product) => ({
+      value: product.id,
+      label: product.name,
+      icon: <BrandLogoTile brand={product} />,
+    })),
+    ...selected
+      .filter((id) => !catalog.some((product) => product.id === id))
+      .map((id) => ({ value: id, label: "Unknown product" })),
+  ];
+}

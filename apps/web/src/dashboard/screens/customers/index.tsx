@@ -23,6 +23,7 @@ import {
   Truncate,
 } from "../../kit/index.ts";
 import { ListFilters } from "../../kit/list-filters.tsx";
+import { useSettledSearch } from "../../kit/list-search.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
@@ -47,16 +48,6 @@ type SearchInput = {
   nextSource?: string;
 };
 const pageSize = 50;
-function useSettledSearch(query: string) {
-  const [settled, setSettled] = useState(query);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(query), 250);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
-  return settled;
-}
-
 export function useCustomerSearch(query: string) {
   const settled = useSettledSearch(query);
   const canSearch = query.length >= 3 && query.length <= 320;
