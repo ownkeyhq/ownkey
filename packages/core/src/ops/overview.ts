@@ -13,6 +13,7 @@ import {
   refunds,
   usageDaily,
 } from "../db/schema";
+import { validLicenseCounts } from "../licenses/history";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
@@ -81,10 +82,12 @@ const attentionOutput = z.object({
 
 const dayMs = 86_400_000;
 
-const historyInput = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => {
-  const span = Date.parse(to) - Date.parse(from);
-  return span >= 0 && span < periods["12m"] * dayMs;
-}, "Select up to 365 days of usage history.");
+const historyInput = z
+  .object({ from: z.iso.date(), to: z.iso.date(), ...brandFilter })
+  .refine(({ from, to }) => {
+    const span = Date.parse(to) - Date.parse(from);
+    return span >= 0 && span < periods["12m"] * dayMs;
+  }, "Select up to 365 days of usage history.");
 const historyOutput = z.object({
   daily: z.array(z.object({ date: z.iso.date(), count: z.int() })),
 });
@@ -486,23 +489,19 @@ export const overviewOps = [
 export const dashboardOverviewOps = [
   defineOp({
     name: "overview.validLicenseHistory",
-    summary: "List the seller's recorded daily valid-license counts.",
+    summary: "List the seller's daily valid-license counts, from license periods.",
     scope: "read",
     input: historyInput,
     output: historyOutput,
     http: { method: "POST", path: "/app/ops/overview.validLicenseHistory" },
-    handler: async ({ db, auth }, { from, to }) => ({
-      daily: await db
-        .select({ date: usageDaily.date, count: usageDaily.validLicenses })
-        .from(usageDaily)
-        .where(
-          and(
-            eq(usageDaily.sellerId, auth.sellerId),
-            gte(usageDaily.date, from),
-            lte(usageDaily.date, to),
-          ),
-        )
-        .orderBy(asc(usageDaily.date)),
+    handler: async (ctx, { from, to, brand }) => ({
+      daily: await validLicenseCounts(ctx.db, {
+        sellerId: ctx.auth.sellerId,
+        brand,
+        from,
+        to,
+        now: nowIso(ctx),
+      }),
     }),
   }),
 ];

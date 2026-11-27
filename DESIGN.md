@@ -129,7 +129,9 @@ uses the kit and adds no parallel component.
   then clamps. Sparklines align to the bottom of their stat.
 - Charts show daily values in UTC with a line, muted axes, and a keyboard-readable data
   summary. Draw the selected period's data in summary sparklines. Show a count when history
-  is unavailable. The primary series uses `--chart`, or the selected brand's primary color
+  is unavailable. A group of stat sparklines shares one selected day: hovering, dragging
+  across, or arrowing over one sparkline shows a popover with that day's date and value above
+  every sparkline of the group. The primary series uses `--chart`, or the selected brand's primary color
   when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
