@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cd7467ec-0b11-423b-94dd-d2cc8e2e8daf",
+  "id": "8c42c155-ca0f-42ba-a9e9-dce3c88ba73d",
   "prevId": "01a968ee-91c5-47c0-b236-53bd23b7ff9b",
   "tables": {
     "licenses": {
@@ -1637,11 +1637,11 @@
         }
       },
       "indexes": {
-        "external_refs_seller_target_kind_idx": {
-          "name": "external_refs_seller_target_kind_idx",
+        "external_refs_target_seller_kind_idx": {
+          "name": "external_refs_target_seller_kind_idx",
           "columns": [
-            "seller_id",
             "target_id",
+            "seller_id",
             "kind"
           ],
           "isUnique": false

@@ -835,7 +835,7 @@ export const externalRefs = sqliteTable(
     note: text("note"),
   },
   (t) => [
-    index("external_refs_seller_target_kind_idx").on(t.sellerId, t.targetId, t.kind),
+    index("external_refs_target_seller_kind_idx").on(t.targetId, t.sellerId, t.kind),
     uniqueIndex("external_refs_connection_kind_external_unique").on(
       t.connectionId,
       t.kind,
