@@ -1383,7 +1383,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the seller's payments, newest first, with money amounts and refunds. */
+        /** List the seller's payments with optional search, filters and sorting. Defaults to newest first. */
         get: operations["payments.list"];
         put?: never;
         post?: never;
@@ -6273,6 +6273,11 @@ export interface operations {
                 brand?: string;
                 before?: string;
                 limit?: number;
+                q?: string;
+                products?: string[];
+                statuses?: ("valid" | "expiring" | "past_due" | "expired" | "disabled")[];
+                sort?: "newest" | "oldest" | "expires" | "sites";
+                before_sites?: number;
             };
             header?: never;
             path?: never;
@@ -7260,6 +7265,13 @@ export interface operations {
                 to?: string;
                 before?: string;
                 limit?: number;
+                q?: string;
+                product?: string;
+                products?: string[];
+                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+                types?: ("new" | "renewal" | "upgrade" | "refunded")[];
+                sort?: "newest" | "oldest" | "amount";
+                currency?: string;
             };
             header?: never;
             path?: never;

@@ -328,8 +328,6 @@ const licenseListInput = z.object({
   brand: id("brand").optional(),
   before: id("license").optional(),
   limit: z.int().min(1).max(200).default(50),
-});
-const dashboardLicenseListInput = licenseListInput.extend({
   q: customerQuery.optional(),
   products: z.array(id("product")).max(50).optional(),
   statuses: z.array(licenseState).max(licenseState.options.length).optional(),
@@ -358,7 +356,7 @@ function activeSites(license: SQL, kind: "production" | "staging" | "local") {
       AND ${activations.deactivatedAt} IS NULL)`;
 }
 
-async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLicenseListInput>) {
+async function listLicenses(ctx: OpContext, input: z.output<typeof licenseListInput>) {
   const {
     db,
     auth: { sellerId },
@@ -458,10 +456,7 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
   };
 }
 
-async function listDashboardLicenses(
-  ctx: OpContext,
-  input: z.output<typeof dashboardLicenseListInput>,
-) {
+async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof licenseListInput>) {
   const key = input.q === undefined ? "" : normalizeKey(input.q);
   const [list, keyMatch] = await Promise.all([
     listLicenses(ctx, input),
@@ -542,7 +537,7 @@ export const dashboardLicenseOps = [
     summary:
       "List licenses by search, statuses and products, with a selected sort order and active site counts.",
     scope: "read",
-    input: dashboardLicenseListInput,
+    input: licenseListInput,
     output: dashboardLicenseListOut,
     http: { method: "POST", path: "/app/ops/licenses.listForDashboard" },
     handler: listDashboardLicenses,

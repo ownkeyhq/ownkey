@@ -258,11 +258,18 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
   const day = (n: number) => `2026-02-0${n}T00:00:00.000Z`;
   let seller: string;
   let toolbarCookie: string;
+  let toolbarReadKey: string;
 
   beforeAll(async () => {
-    const user = await seedDashboardUser("support");
+    const user = await seedDashboardUser();
     seller = user.sellerId;
     toolbarCookie = await signIn(user);
+    const key = await dashboard(`${keyPath}create`, {
+      cookie: toolbarCookie,
+      body: { name: "Synthetic toolbar reader", scope: "read" },
+    });
+    expect(key.status).toBe(200);
+    toolbarReadKey = ((await key.json()) as Json).key;
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_toolbar', ?, 'toolbar', 'Toolbar')",
@@ -430,6 +437,37 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
     expect(second.currencies).toEqual([]);
     expect(await ids({ sort: "amount", currency: "EUR" })).toEqual(["pay_tb_3"]);
     expect(await ids({ sort: "amount", currency: "JPY" })).toEqual([]);
+  });
+
+  async function publicList(query: string) {
+    const result = await api(toolbarReadKey, "GET", `/v1/payments${query}`);
+    expect(result.status).toBe(200);
+    return result.body.payments as Json[];
+  }
+
+  it("searches and combines public payment filters while accepting a single product", async () => {
+    const matches = await publicList("?q=lovelace");
+    expect(matches.map(({ id }) => id)).toEqual(["pay_tb_3", "pay_tb_1"]);
+    expect(matches[0]).not.toHaveProperty("products");
+    expect(
+      (
+        await publicList(
+          "?products=prd_tb_a&products=prd_tb_b&providers=polar&providers=lemonsqueezy&types=new&types=renewal",
+        )
+      ).map(({ id }) => id),
+    ).toEqual(["pay_tb_4", "pay_tb_2", "pay_tb_1"]);
+    expect((await publicList("?product=prd_tb_a")).map(({ id }) => id)).toEqual([
+      "pay_tb_4",
+      "pay_tb_1",
+    ]);
+  });
+
+  it("requires a currency and pages the public amount sort across equal amounts", async () => {
+    expect((await api(toolbarReadKey, "GET", "/v1/payments?sort=amount")).status).toBe(400);
+    const first = await publicList("?sort=amount&currency=USD&limit=2");
+    expect(first.map(({ id }) => id)).toEqual(["pay_tb_4", "pay_tb_5"]);
+    const secondPage = await publicList(`?sort=amount&currency=USD&before=${first[1]?.id}`);
+    expect(secondPage.map(({ id }) => id)).toEqual(["pay_tb_2", "pay_tb_1"]);
   });
 
   it("carries the product logo with each payment's products", async () => {
