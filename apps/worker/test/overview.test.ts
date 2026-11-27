@@ -21,6 +21,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { dashboard, signIn } from "./dashboard-keys";
+import summaryOpenApi from "./fixtures/overview-summary-openapi.json";
 import { api, callTool, type Seller, seedSeller } from "./helpers";
 
 const now = "2026-12-01T12:00:00.000Z";
@@ -347,6 +348,11 @@ describe("overview.validLicenseHistory", () => {
 });
 
 describe("overview.summary", () => {
+  it("keeps the public /v1/overview contract of the base commit (criterion 9)", async () => {
+    const response = await api(null, "GET", "/openapi.json");
+    expect(response.body.paths["/v1/overview"]).toEqual(summaryOpenApi);
+  });
+
   it("keeps currency totals separate and sorts by current revenue (P-O1)", async () => {
     const { revenue } = await get(summaryPath);
     expect(
