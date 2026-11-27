@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
@@ -20,7 +20,7 @@ import {
   Truncate,
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters.tsx";
-import { searchable, useListSearch } from "../../kit/list-search.ts";
+import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
 import { useOp } from "../../query.ts";
@@ -43,13 +43,18 @@ export function Licenses() {
   const { q, product, status, sort } = useSearch({ from: "/licenses" });
   const { filter: brand, filterReady } = useBrandSelection();
   const navigate = useNavigate({ from: "/licenses" });
+  const router = useRouter();
   const writeQuery = useCallback(
     (next: string | undefined) =>
-      void navigate({ search: (previous) => ({ ...previous, q: next }), replace: true }),
-    [navigate],
+      void router.navigate({
+        to: ".",
+        search: (previous) => ({ ...previous, q: next }),
+        replace: true,
+      }),
+    [router],
   );
-  const search = useListSearch(q, writeQuery);
-  const query = searchable(q);
+  const search = useListSearch(q);
+  const query = search.active;
   const productIds = parseList(product, (item) => item);
   const statuses = parseList(status, parseLicenseState);
   const filters: DashboardInput<"licenses.listForDashboard"> = {
@@ -65,16 +70,20 @@ export function Licenses() {
   const list = useInfiniteQuery({
     queryKey: ["licenses.list", "pages", filters],
     enabled: filterReady,
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: undefined as { before: string; before_sites: number } | undefined,
     queryFn: ({ pageParam }) =>
-      op("licenses.listForDashboard", {
-        ...filters,
-        limit: pageSize + 1,
-        ...(pageParam === undefined ? {} : { before: pageParam }),
-      }),
-    getNextPageParam: ({ licenses }) =>
-      licenses.length > pageSize ? licenses[pageSize - 1]?.id : undefined,
+      op("licenses.listForDashboard", { ...filters, limit: pageSize + 1, ...pageParam }),
+    getNextPageParam: ({ licenses }) => {
+      const last = licenses.length > pageSize ? licenses[pageSize - 1] : undefined;
+      return last && { before: last.id, before_sites: last.sites.production };
+    },
   });
+  usePublishedSearch(
+    q,
+    search,
+    list.data ? !list.data.pages[0]?.query_has_key_match : undefined,
+    writeQuery,
+  );
   const catalog = products.data?.products ?? [];
   const rows = list.data?.pages.flatMap(({ licenses }) => licenses.slice(0, pageSize));
   const counts = list.data?.pages[0]?.counts;
@@ -264,18 +273,25 @@ function LicensesTable({
             </span>
           </span>,
           <Mono key="key">{formatMaskedKey(license.key)}</Mono>,
-          <Tooltip
-            key="sites"
-            content={`${license.sites.production} production · ${license.sites.staging} staging · ${license.sites.local} local`}
-          >
-            <span className={license.sites.production ? undefined : "text-muted"}>
-              {license.sites.production}
-            </span>
-          </Tooltip>,
+          <SitesCount key="sites" sites={license.sites} />,
           license.paid_until === null ? "Lifetime" : formatDate(license.paid_until),
           <LicenseStatus key="status" state={license.state} />,
         ],
       }))}
     />
+  );
+}
+
+function SitesCount({ sites }: { sites: List["licenses"][number]["sites"] }) {
+  const breakdown = `${sites.production} production · ${sites.staging} staging · ${sites.local} local`;
+  return (
+    <>
+      <Tooltip content={breakdown}>
+        <span aria-hidden="true" className={sites.production ? undefined : "text-muted"}>
+          {sites.production}
+        </span>
+      </Tooltip>
+      <span className="sr-only">{breakdown}</span>
+    </>
   );
 }

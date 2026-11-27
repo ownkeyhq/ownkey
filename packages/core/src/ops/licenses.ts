@@ -334,6 +334,11 @@ const dashboardLicenseListInput = licenseListInput.extend({
   products: z.array(id("product")).max(50).optional(),
   statuses: z.array(licenseState).max(licenseState.options.length).optional(),
   sort: z.enum(["newest", "oldest", "expires", "sites"]).optional(),
+  before_sites: z
+    .int()
+    .min(0)
+    .optional()
+    .describe("The production site count `before` had on the previous page, for the sites sort"),
 });
 
 const siteCounts = z.object({ production: z.int(), staging: z.int(), local: z.int() });
@@ -344,6 +349,7 @@ const dashboardLicenseListOut = licenseListOut.extend({
       sites: siteCounts,
     }),
   ),
+  query_has_key_match: z.boolean(),
 });
 
 function activeSites(license: SQL, kind: "production" | "staging" | "local") {
@@ -362,7 +368,7 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
   const productionSites = activeSites(sql`${licenses.id}`, "production");
   const cursor =
     sort === "sites"
-      ? sql`(${productionSites}, ${licenses.createdAt}, ${licenses.id}) < (SELECT ${activeSites(sql`l.id`, "production")}, l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
+      ? sql`(${productionSites}, ${licenses.createdAt}, ${licenses.id}) < (SELECT ${input.before_sites ?? activeSites(sql`l.id`, "production")}, l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before}) AND ${licenses.id} <> ${input.before}`
       : sort === "expires"
         ? sql`(${expiration}, ${licenses.id}) > (SELECT coalesce(l.paid_until, '9999-12-31'), l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
         : sort === "oldest"
@@ -451,7 +457,22 @@ async function listDashboardLicenses(
   ctx: OpContext,
   input: z.output<typeof dashboardLicenseListInput>,
 ) {
-  const list = await listLicenses(ctx, input);
+  const key = input.q === undefined ? "" : normalizeKey(input.q);
+  const [list, keyMatch] = await Promise.all([
+    listLicenses(ctx, input),
+    key.length >= 3 && input.before === undefined
+      ? ctx.db
+          .select({ id: licenses.id })
+          .from(licenses)
+          .where(
+            and(
+              eq(licenses.sellerId, ctx.auth.sellerId),
+              containsText(licenses.keyNormalized, key),
+            ),
+          )
+          .limit(1)
+      : [],
+  ]);
   const ids = list.licenses.map(({ id }) => id);
   const productIds = [...new Set(list.licenses.map(({ product_id }) => product_id))];
   const [sites, logos] = await Promise.all([
@@ -497,6 +518,7 @@ async function listDashboardLicenses(
       product_logo_url: logoOf.get(license.product_id) ?? null,
       sites: sitesOf.get(license.id) ?? { production: 0, staging: 0, local: 0 },
     })),
+    query_has_key_match: keyMatch.length > 0,
   };
 }
 

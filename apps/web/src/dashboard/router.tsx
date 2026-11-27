@@ -19,7 +19,7 @@ import { useEffect } from "react";
 import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
 import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
-import { joinList, parseList } from "./kit/filter-values.ts";
+import { joinList, maxProducts, parseList } from "./kit/filter-values.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
 import { Events } from "./screens/activity/events.tsx";
@@ -102,7 +102,7 @@ function querySearch(value: unknown) {
 
 function licenseSearch(search: Search): LicenseSearch {
   const q = querySearch(search.q);
-  const product = joinList(parseList(search.product, identifier));
+  const product = joinList(parseList(search.product, identifier).slice(0, maxProducts));
   const status = joinList(parseList<LicenseState>(search.status, parseLicenseState));
   const sort = oneOf(search.sort, ["oldest", "expires", "sites"]);
   return { q, product, status, sort };
@@ -152,7 +152,7 @@ function paymentSearch(search: Search): PaymentSearch {
   const to = dateSearch(search.to);
   const period =
     from || to ? undefined : paymentPeriods.find(({ value }) => value === search.period);
-  const product = joinList(parseList(search.product, identifier));
+  const product = joinList(parseList(search.product, identifier).slice(0, maxProducts));
   const type = joinList(parseList(search.type, (item) => oneOf(item, paymentTypes)));
   const currency = currencySearch(search.currency);
   const sort =

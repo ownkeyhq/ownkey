@@ -421,7 +421,7 @@ describe("licenses.listForDashboard search, filters and sites", () => {
     const response = await dashboard("/app/ops/licenses.listForDashboard", { cookie, body });
     const output = (await response.json()) as Json;
     expect(response.status, JSON.stringify(output)).toBe(200);
-    return output as { licenses: Json[]; counts: Json };
+    return output as { licenses: Json[]; counts: Json; query_has_key_match: boolean };
   }
   const ids = async (body: Record<string, unknown>) =>
     (await listDashboard(body)).licenses.map(({ id }) => id);
@@ -483,6 +483,30 @@ describe("licenses.listForDashboard search, filters and sites", () => {
       before = rows.at(-1);
     }
     expect(seen).toEqual(["lic_a1", "lic_b1", "lic_a2", "lic_b2", "lic_a3"]);
+  });
+
+  it("keeps paging from the site count the previous page showed when it changes", async () => {
+    expect(await ids({ sort: "sites", limit: 2 })).toEqual(["lic_a1", "lic_b1"]);
+    await env.DB.prepare("UPDATE activations SET deactivated_at = ? WHERE id = 'act_b1_p'")
+      .bind(now)
+      .run();
+    try {
+      expect(await ids({ sort: "sites", limit: 2, before: "lic_b1", before_sites: 1 })).toEqual([
+        "lic_a2",
+        "lic_b2",
+      ]);
+    } finally {
+      await env.DB.prepare(
+        "UPDATE activations SET deactivated_at = NULL WHERE id = 'act_b1_p'",
+      ).run();
+    }
+  });
+
+  it.each([
+    ["1111", true],
+    ["lovelace", false],
+  ])("reports whether %s matches a license key", async (q, matched) => {
+    expect((await listDashboard({ q })).query_has_key_match).toBe(matched);
   });
 
   it("accepts the largest filter it allows and refuses inputs past its bounds", async () => {

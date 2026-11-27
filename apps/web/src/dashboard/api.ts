@@ -147,12 +147,14 @@ interface DashboardOps {
       products?: string[];
       statuses?: Output<"licenses.list">["licenses"][number]["state"][];
       sort?: "newest" | "oldest" | "expires" | "sites";
+      before_sites?: number;
     };
     output: Omit<Output<"licenses.list">, "licenses"> & {
       licenses: (Output<"licenses.list">["licenses"][number] & {
         product_logo_url: string | null;
         sites: { production: number; staging: number; local: number };
       })[];
+      query_has_key_match: boolean;
     };
   };
   "connections.listPriceWarnings": {

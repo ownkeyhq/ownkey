@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { maxProducts } from "./filter-values.ts";
 
 export type BrandIdentity = { name: string; logo_url: string | null };
 const graphemes = new Intl.Segmenter();
@@ -76,13 +77,12 @@ export function BrandLabel({ brand }: { brand: BrandIdentity }) {
 }
 
 export const rowLogo = "size-3.5 rounded-[4px] text-[8px]";
-const maxProductFilter = 50;
 
 export function productFilterOptions(
   catalog: readonly (BrandIdentity & { id: string })[],
   selected: readonly string[],
 ) {
-  const full = selected.length >= maxProductFilter;
+  const full = selected.length >= maxProducts;
   return [
     ...catalog.map((product) => ({
       value: product.id,

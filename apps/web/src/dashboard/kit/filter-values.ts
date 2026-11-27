@@ -1,3 +1,5 @@
+export const maxProducts = 50;
+
 export function toggleValue(values: readonly string[], value: string) {
   return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
 }

@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback, useId } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { errorText } from "../../../shared/errors.ts";
@@ -18,7 +18,7 @@ import {
   Truncate,
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters.tsx";
-import { searchable, useListSearch } from "../../kit/list-search.ts";
+import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
@@ -46,13 +46,18 @@ export function Payments() {
     from: "/payments",
   });
   const navigate = useNavigate({ from: "/payments" });
+  const router = useRouter();
   const writeQuery = useCallback(
     (next: string | undefined) =>
-      void navigate({ search: (previous) => ({ ...previous, q: next }), replace: true }),
-    [navigate],
+      void router.navigate({
+        to: ".",
+        search: (previous) => ({ ...previous, q: next }),
+        replace: true,
+      }),
+    [router],
   );
-  const search = useListSearch(q, writeQuery);
-  const query = searchable(q);
+  const search = useListSearch(q);
+  const query = search.active;
   const chosenProviders = parseList(provider, (item) =>
     paymentProviders.find((value) => value === item),
   );
@@ -102,6 +107,7 @@ export function Payments() {
       payments.length > pageSize ? payments[pageSize - 1]?.id : undefined,
   });
   const rows = list.data?.pages.flatMap(({ payments }) => payments.slice(0, pageSize));
+  usePublishedSearch(q, search, true, writeQuery);
   const currencies = new Set(list.data?.pages[0]?.currencies);
   if (currency) currencies.add(currency);
 
