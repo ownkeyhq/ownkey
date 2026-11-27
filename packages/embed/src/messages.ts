@@ -1,6 +1,14 @@
 import { type BrowserRequest, readBrowserRequest } from "./browser-session.ts";
 
 export { type BrowserOperation, browserSessionPath } from "./browser-session.ts";
+export {
+  type CelebrateOptions,
+  type Celebration,
+  celebrate,
+  multicolor,
+  prefersReducedMotion,
+  sideBursts,
+} from "./celebrate.ts";
 
 export interface MessageLike {
   origin: string;
