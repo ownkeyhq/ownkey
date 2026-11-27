@@ -1,4 +1,5 @@
 import { type BrowserRequest, browserSessionPath } from "./browser-session.ts";
+import { celebrate, sideBursts } from "./celebrate.ts";
 import {
   accountTarget,
   arrivedWithLink,
@@ -150,6 +151,8 @@ class OwnkeyAccount extends HTMLElement {
           }),
         );
       }
+    } else if (message.type === "celebrate") {
+      celebrate(document.body, sideBursts);
     } else if (message.type === "open-account") {
       const target = accountTarget(message.url, location.href);
       if (target !== null && !arrivedWithLinkOrReference) location.replace(target);

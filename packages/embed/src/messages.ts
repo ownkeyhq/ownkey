@@ -21,6 +21,7 @@ export type FrameMessage =
   | { type: "close" }
   | { type: "purchase-ready" }
   | { type: "purchase-completed"; reference: string }
+  | { type: "celebrate" }
   | { type: "open-account"; url: string }
   | { type: "navigate"; license: string | null }
   | { type: "browser-request"; request: BrowserRequest };
@@ -187,6 +188,7 @@ export function readFrameMessage(
     const reference = checkoutReference(data.reference);
     return reference === null ? null : { type: "purchase-completed", reference };
   }
+  if (data.type === "ownkey:celebrate") return { type: "celebrate" };
   if (data.type === "ownkey:open-account" && typeof data.url === "string") {
     return { type: "open-account", url: data.url };
   }
