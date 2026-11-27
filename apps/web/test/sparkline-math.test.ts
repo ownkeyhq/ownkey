@@ -125,7 +125,7 @@ test("averages the trailing seven days, over fewer at the start", () => {
   ]);
 });
 
-test("leaves weekly buckets as they are and skips days outside the window", () => {
+test("drops points seven or more days old, so Monday-aligned weeks stay as they are", () => {
   const weeks = [
     { date: "2026-11-02", value: 70 },
     { date: "2026-11-09", value: 7 },

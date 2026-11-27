@@ -154,7 +154,7 @@ uses the kit and adds no parallel component.
   history (Past due) shows its count only. A product row (Products, Top products) may carry a
   static sparkline left of its number: no hover, popover or focus, the number stays in the cell,
   and the sparkline hides below 760px. A product row's revenue sparkline draws the trailing
-  7-day average. A sparkline uses `--chart`, or the selected brand's
+  7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
   primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a

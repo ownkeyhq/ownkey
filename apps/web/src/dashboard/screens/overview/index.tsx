@@ -177,17 +177,17 @@ function TopProducts({
   const trend = (productId: string) => {
     const index = charted?.products.findIndex(({ id }) => id === productId) ?? -1;
     if (!charted || index === -1) return null;
+    const points = charted.buckets.map((bucket) => ({
+      date: bucket.date,
+      value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
+    }));
+    const weekly = charted.bucket === "week";
     return (
       <Sparkline
-        points={trailingAverage(
-          charted.buckets.map((bucket) => ({
-            date: bucket.date,
-            value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
-          })),
-        )}
+        points={weekly ? points : trailingAverage(points)}
         from={charted.from}
         to={charted.to}
-        stepDays={charted.bucket === "week" ? 7 : 1}
+        stepDays={weekly ? 7 : 1}
         color={color}
         className="max-[760px]:hidden"
       />
