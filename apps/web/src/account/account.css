@@ -526,6 +526,7 @@ details[open] > summary > .disclosure-chevron {
   text-align: center;
 }
 .inline-account .checkout-status {
+  min-height: 376px;
   padding-top: 40px;
 }
 .checkout-text {
