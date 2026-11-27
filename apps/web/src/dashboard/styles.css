@@ -16,9 +16,13 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --chart: #6b9bff;
   }
+}
+
+:root[data-theme="dark"] {
+  --chart: #6b9bff;
 }
 
 @theme inline {

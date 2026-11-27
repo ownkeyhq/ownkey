@@ -9,7 +9,7 @@ import { READ_ONLY, RoleContext } from "../kit/index.ts";
 import { queryClient } from "../query.ts";
 import { useBrandSelection } from "./brand.ts";
 import { Palette } from "./palette.tsx";
-import { OrganizationScope, Sidebar, Wordmark } from "./sidebar.tsx";
+import { OrganizationScope, Sidebar, ThemeButton, Wordmark } from "./sidebar.tsx";
 
 const narrowViewport = "(width < 760px)";
 const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
@@ -102,8 +102,11 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
           <Sidebar user={user} onSearch={openPalette} />
         </aside>
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-          <header className="sb-topbar items-center justify-between border-b border-border px-4 py-2.5">
-            <Wordmark />
+          <header className="sb-topbar items-center gap-2 border-b border-border px-4 py-2.5">
+            <span className="mr-auto">
+              <Wordmark />
+            </span>
+            <ThemeButton />
             <Dialog.Trigger asChild>
               <button
                 type="button"

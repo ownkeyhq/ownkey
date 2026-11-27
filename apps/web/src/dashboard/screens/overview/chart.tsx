@@ -4,6 +4,7 @@ import { formatMoney, fractionDigits } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "../../components/ui/chart.tsx";
 import { Select, Tabs } from "../../kit/index.ts";
+import { subscribeToTheme } from "../../theme.ts";
 import { formatShortDate, hasRevenueActivity, periodWords } from "./stats.tsx";
 
 type Summary = Output<"overview.summary">;
@@ -23,13 +24,6 @@ const tooltipDate = new Intl.DateTimeFormat("en-GB", {
 });
 const axisTick = { fill: "var(--muted)", fontSize: 12 };
 const chartHeight = "h-[232px] max-[760px]:h-[184px]";
-const darkScheme = "(prefers-color-scheme: dark)";
-
-function subscribeToScheme(callback: () => void) {
-  const media = matchMedia(darkScheme);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
 
 function background() {
   return getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
@@ -45,7 +39,7 @@ function luminance(hex: string) {
 }
 
 export function useChartColor(primary: string | undefined) {
-  const bg = useSyncExternalStore(subscribeToScheme, background);
+  const bg = useSyncExternalStore(subscribeToTheme, background);
   if (!primary || !/^#[\da-f]{6}$/i.test(primary)) return "var(--chart)";
   const color = luminance(primary);
   const surface = luminance(bg);

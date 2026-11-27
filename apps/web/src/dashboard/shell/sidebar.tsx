@@ -2,11 +2,13 @@ import {
   CreditCardIcon,
   DashboardSquare01Icon,
   Key01Icon,
+  Moon02Icon,
   Notification03Icon,
   PackageIcon,
   Pulse01Icon,
   Search01Icon,
   Settings01Icon,
+  Sun03Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -21,6 +23,7 @@ import { count, Truncate } from "../kit/index.ts";
 import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
+import { nextTheme, setTheme, useTheme } from "../theme.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
 
@@ -43,6 +46,28 @@ const settingsNav = [
   ["/settings/usage", "Usage"],
   ["/settings/notifications", "Notifications"],
 ] as const;
+
+export function ThemeButton() {
+  const { mode, system, scheme } = useTheme();
+  const label = scheme === "dark" ? "Switch to light" : "Switch to dark";
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-input text-muted hover:bg-hover hover:text-fg"
+        onClick={() => setTheme(nextTheme(mode, system))}
+      >
+        <HugeiconsIcon
+          icon={scheme === "dark" ? Sun03Icon : Moon02Icon}
+          size={16}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </button>
+    </Tooltip>
+  );
+}
 
 const roleLabel = { owner: "Owner", admin: "Admin", support: "Support" };
 const listLimit = 200;
@@ -167,7 +192,7 @@ export function Sidebar({
     <>
       <div className="flex items-center justify-between gap-2 px-2">
         <Wordmark onClick={onNavigate} />
-        {mobile ? <CloseButton onClick={mobile.onClose} /> : null}
+        {mobile ? <CloseButton onClick={mobile.onClose} /> : <ThemeButton />}
       </div>
       {mobile ? (
         <SellerSearch
