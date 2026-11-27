@@ -286,7 +286,7 @@ function productStatCells(
       to={stats.to}
       color={color}
       flat
-      className="mt-px h-5 w-full"
+      className="mt-px h-5 w-full min-w-24 max-[760px]:min-w-10"
     />,
     stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
     row.new_licenses.toLocaleString("en"),
