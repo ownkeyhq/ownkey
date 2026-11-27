@@ -166,7 +166,12 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
                 [
                   ["Payment ID", payment.id, null],
                   ["External payment ID", payment.external_payment_id, null],
-                  ["External order ID", payment.external_order_id, payment.order_dashboard_url],
+                  ["External order ID", payment.dashboard_order_id, payment.order_dashboard_url],
+                  [
+                    "Imported order ID",
+                    payment.import_provider ? payment.external_order_id : null,
+                    null,
+                  ],
                   [
                     "External subscription ID",
                     payment.external_subscription_id,
@@ -194,6 +199,9 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
                     <Mono key={refund.id}>{refund.external_refund_id}</Mono>,
                   ] as const,
               ),
+              ...(payment.import_provider
+                ? ([["Import source", providerName(payment.import_provider)]] as const)
+                : []),
               ...(payment.imported_at
                 ? ([
                     ["Imported on", <RelativeDate key="imported" value={payment.imported_at} />],

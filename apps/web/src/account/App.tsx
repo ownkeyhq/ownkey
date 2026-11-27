@@ -275,7 +275,7 @@ export function App({ page }: { page: Page }) {
   if (page.purchaseUrl !== null && (purchase !== null || page.waitingForPurchase)) {
     const purchaseUrl = page.purchaseUrl;
     return (
-      <main className="account">
+      <main className={`account${inlineAccount ? " inline-account" : ""}`}>
         <header className="row account-header">
           {!inlineAccount && <BrandMark brand={page.brand} />}
           <div className="row buyer-links">
@@ -304,7 +304,7 @@ export function App({ page }: { page: Page }) {
             accountUrl={page.accountUrl}
             signIn={(reference) =>
               session.kind === "exchanging" ? (
-                <p className="muted" aria-live="polite">
+                <p className="muted" aria-live="polite" data-pending>
                   Signing you in…
                 </p>
               ) : (
@@ -378,8 +378,9 @@ export function App({ page }: { page: Page }) {
 
 function AccountLoading({ label }: { label: string }) {
   return (
-    <div className="account-skeleton" role="status">
+    <div className="account-skeleton" role="status" data-pending>
       <span className="visually-hidden">{label}</span>
+      <span aria-hidden="true" />
       <span aria-hidden="true" />
       <span aria-hidden="true" />
       <span aria-hidden="true" />
@@ -728,10 +729,10 @@ function SignedIn({
 
   return (
     <>
-      {(showBrand || account === null) && (
+      {(showBrand || load.kind === "error") && (
         <header className="row account-header">
           {showBrand && <BrandMark brand={page.brand} />}
-          {account === null && <SignOutButton logout={logout} onSignOut={onSignOut} />}
+          {load.kind === "error" && <SignOutButton logout={logout} onSignOut={onSignOut} />}
           {showBrand && avatar}
         </header>
       )}

@@ -49,14 +49,14 @@ with what the server does.
 `payments.get`, `payments.list`, the customer payment lists, `customers.get` and `licenses.get`
 return `order_dashboard_url`, `subscription_dashboard_url` or `dashboard_url`. The dashboard shows
 each as "Open in <provider>" beside the external ID. `dashboardUrls` builds them through
-`adapterFor(connection).dashboardLinks` with the connection's mode, its stored organization slug
-(`connections.external_store_slug`) and the brand's domain. Every ID is URL-encoded.
+`adapterFor(connection).dashboardLinks` with the connection's mode, its stored dashboard identifier
+(`connections.external_store_slug`). Every ID is URL-encoded.
 
 | Provider | Order | Subscription | Customer |
 |---|---|---|---|
 | Polar (`polar.sh`, sandbox `sandbox.polar.sh`) | `/dashboard/{slug}/sales/{order_id}` | `/dashboard/{slug}/sales/subscriptions/{subscription_id}` | `/dashboard/{slug}/customers/{customer_id}` |
 | Paddle Classic (`vendors.paddle.com`, sandbox `sandbox-vendors.paddle.com`) | `/orders/detail/{order_id}` | `/subscriptions/customers/manage/{subscription_id}` | none |
-| EDD (imported payments) | `https://{brand domain}/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id={order_id}`, only when the brand has a domain | none | none |
+| EDD (imported payments) | `https://{store host}/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id={order_id}`, only when the EDD connection has a host | none | none |
 | Lemon Squeezy | none | none | none |
 
 Polar's slug is read from `GET /v1/organizations/{id}` when the connection is created and each
@@ -64,6 +64,11 @@ time it is tested, so a renamed organization is picked up by a test. A Polar con
 before the column existed gets it on the first read that needs it (`dashboardLinks.needsStoreSlug`),
 retried at most every 10 minutes per Worker isolate. Without a slug there is no Polar link and the
 read still succeeds. In the payment drawer the Provider value links to the order.
+
+Use `connections.setEddDashboardHost` with a connection ID and a hostname to set the
+EDD store host. An imported EDD payment with a Paddle Classic order reference uses
+Paddle Classic as its provider and links to that order. Its payment detail identifies
+EDD as the import source and retains the imported identifiers.
 
 To add links for a provider, open one record of each kind in its seller dashboard, confirm the
 address holds only the record's ID and values the connection already stores, and add the

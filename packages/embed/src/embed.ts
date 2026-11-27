@@ -3,6 +3,7 @@ import { celebrate, sideBursts } from "./celebrate.ts";
 import {
   accountTarget,
   arrivedWithLink,
+  frameMinHeight,
   frameSrc,
   licenseId,
   prepareCheckoutReturn,
@@ -27,6 +28,26 @@ const sessionPath =
     ? "/ownkey/session/"
     : browserSessionPath;
 const sessionChannel = "ownkey:buyer-session";
+const revealAfterMs = 8_000;
+const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
+const placeholderStyle = `
+:host { display: block; position: relative; container-type: inline-size; }
+iframe { opacity: 0; transition: opacity 200ms ease; }
+iframe[data-ready] { opacity: 1; }
+.placeholder { position: absolute; inset: 0 0 auto; display: grid; gap: 12px; width: min(100% - 32px, 440px); margin: 62px auto 0; transition: opacity 200ms ease; pointer-events: none; }
+.placeholder[data-done] { opacity: 0; }
+.label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.placeholder > span { height: 12px; border-radius: 6px; background: currentColor; opacity: 0.07; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+.placeholder > span:first-of-type { width: 45%; height: 20px; margin-bottom: 8px; }
+.placeholder > span:nth-of-type(3) { width: 85%; }
+.placeholder > span:nth-of-type(4) { width: 65%; }
+@keyframes pulse { 50% { opacity: 0.035; } }
+@container (max-width: 639px) { .placeholder { margin-top: 46px; } }
+@media (prefers-reduced-motion: reduce) {
+  iframe, .placeholder { transition: none; }
+  .placeholder > span { animation: none; }
+}
+`;
 
 function takeCurrentFragment() {
   const taken = takeAccountFragment(location.href);
@@ -103,6 +124,10 @@ async function browserRequest(request: BrowserRequest) {
 
 class OwnkeyAccount extends HTMLElement {
   #frame: HTMLIFrameElement | null = null;
+  #placeholder: HTMLElement | null = null;
+  #revealTimer = 0;
+  #handoffs = 0;
+  #layout: ResizeObserver | null = null;
   #loaded = false;
   #outbox: unknown[] = [];
   #purchase: string | null = null;
@@ -131,6 +156,23 @@ class OwnkeyAccount extends HTMLElement {
     if (taken.code !== null) this.#post({ type: "ownkey:code", code: taken.code });
   };
 
+  #fill = () => {
+    if (this.#frame === null) return;
+    const top = this.getBoundingClientRect().top + window.scrollY;
+    this.#frame.style.minHeight = frameMinHeight(top);
+  };
+
+  #reveal() {
+    window.clearTimeout(this.#revealTimer);
+    const placeholder = this.#placeholder;
+    if (this.#frame === null || placeholder === null) return;
+    this.#placeholder = null;
+    this.#frame.inert = false;
+    this.#frame.dataset.ready = "";
+    placeholder.dataset.done = "";
+    window.setTimeout(() => placeholder.remove(), 250);
+  }
+
   #onPopState = () => {
     const license = licenseId(new URLSearchParams(location.search).get("license"));
     this.#post({ type: "ownkey:license", license });
@@ -140,7 +182,9 @@ class OwnkeyAccount extends HTMLElement {
     const message = readFrameMessage(event, ownkeyOrigin, this.#frame?.contentWindow);
     if (message === null || this.#frame === null) return;
     if (message.type === "resize") this.#frame.style.height = `${message.height}px`;
-    else if (message.type === "close") {
+    else if (message.type === "ready") {
+      if (message.handoffs >= this.#handoffs) this.#reveal();
+    } else if (message.type === "close") {
       this.dispatchEvent(new CustomEvent("ownkey:close", { bubbles: true }));
     } else if (message.type === "purchase-completed") {
       if (message.reference === checkoutReturn?.reference) {
@@ -181,6 +225,8 @@ class OwnkeyAccount extends HTMLElement {
       window.addEventListener("pageshow", this.#onPageShow);
       document.addEventListener("visibilitychange", this.#onVisibilityChange);
     }
+    this.#layout = new ResizeObserver(this.#fill);
+    this.#layout.observe(document.body);
     if (this.#frame !== null || ownkeyOrigin === "" || brand === "") return;
     const frame = document.createElement("iframe");
     this.#purchase = pendingPurchase;
@@ -197,23 +243,40 @@ class OwnkeyAccount extends HTMLElement {
     );
     frame.title = "Account";
     frame.allow = "clipboard-write";
-    frame.style.cssText = "display:block;width:100%;height:480px;min-height:480px;border:0";
     frame.addEventListener("load", () => {
       this.#loaded = true;
-      for (const message of this.#outbox.splice(0)) this.#post(message);
+      for (const message of this.#outbox.splice(0)) this.#deliver(message);
     });
     if (pendingCode !== null) {
-      this.#outbox.push({ type: "ownkey:code", code: pendingCode });
+      this.#post({ type: "ownkey:code", code: pendingCode });
       pendingCode = null;
     }
+    frame.style.cssText = "display:block;width:100%;height:480px;min-height:480px;border:0";
+    const placeholder = document.createElement("div");
+    placeholder.className = "placeholder";
+    placeholder.setAttribute("role", "status");
+    const label = document.createElement("p");
+    label.className = "label";
+    label.textContent = "Loading your account…";
+    placeholder.append(label, ...Array.from({ length: 4 }, () => document.createElement("span")));
+    frame.inert = true;
     this.#frame = frame;
-    this.attachShadow({ mode: "open" }).append(frame);
+    this.#placeholder = placeholder;
+    const shadow = this.attachShadow({ mode: "open" });
+    // Constructed sheets are exempt from a storefront's style-src CSP; a <style> element is not.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(placeholderStyle);
+    shadow.adoptedStyleSheets = [sheet];
+    shadow.append(placeholder, frame);
+    this.#revealTimer = window.setTimeout(() => this.#reveal(), revealAfterMs);
   }
 
   disconnectedCallback() {
     window.removeEventListener("message", this.#onMessage);
     window.removeEventListener("hashchange", this.#onHashChange);
     window.removeEventListener("popstate", this.#onPopState);
+    this.#layout?.disconnect();
+    this.#layout = null;
     window.removeEventListener("pageshow", this.#onPageShow);
     document.removeEventListener("visibilitychange", this.#onVisibilityChange);
     this.#sessionChannel?.close();
@@ -238,10 +301,14 @@ class OwnkeyAccount extends HTMLElement {
     }
   }
 
-  #post(message: unknown) {
-    const target = this.#frame?.contentWindow;
-    if (!this.#loaded || target == null) this.#outbox.push(message);
-    else target.postMessage(message, ownkeyOrigin);
+  #post(message: { type: string; [field: string]: unknown }) {
+    if (handOffTypes.has(message.type)) this.#handoffs += 1;
+    if (!this.#loaded || this.#frame?.contentWindow == null) this.#outbox.push(message);
+    else this.#deliver(message);
+  }
+
+  #deliver(message: unknown) {
+    this.#frame?.contentWindow?.postMessage(message, ownkeyOrigin);
   }
 }
 

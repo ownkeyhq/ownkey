@@ -10,6 +10,11 @@ export const slug = z
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "lower-case letters, digits and single dashes");
 
+export const hostname = z
+  .string()
+  .max(253)
+  .regex(/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "a host name");
+
 export const ref = (what: string) => z.string().min(1).max(80).describe(`${what} id or slug`);
 
 export const id = (what: string) => z.string().min(1).max(80).describe(`${what} id`);

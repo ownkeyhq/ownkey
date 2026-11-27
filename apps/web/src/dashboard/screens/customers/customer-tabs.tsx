@@ -172,11 +172,9 @@ export function CustomerLicenses({
 
 export function Payments({
   payments,
-  connections,
   onPick,
 }: {
   payments: readonly Payment[];
-  connections: Connections;
   onPick: (id: string) => void;
 }) {
   if (payments.length === 0) {
@@ -196,9 +194,7 @@ export function Payments({
           aside={<PaymentAmount payment={payment} focusable={false} />}
         >
           <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
-            <ProviderIcon
-              provider={connections.get(payment.connection_id)?.provider ?? "unknown"}
-            />
+            <ProviderIcon provider={payment.provider} />
             <span className="min-w-0 font-medium text-fg">
               <PaymentProductNames products={payment.products} />
             </span>
