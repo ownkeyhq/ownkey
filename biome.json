@@ -54,6 +54,12 @@
       }
     }
   },
+  "plugins": [
+    {
+      "path": "./scripts/biome/no-worker-redirect-error.grit",
+      "includes": ["apps/worker/src/**", "packages/core/src/**"]
+    }
+  ],
   "overrides": [
     {
       "includes": ["**/*.test.ts"],
