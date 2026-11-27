@@ -155,3 +155,32 @@ it("serves a public site's icon from the fixed image source and rejects other co
     fetchIcon.mockRestore();
   }
 });
+
+it("gives every chart series token a light value and a dark value for both dark selectors", async () => {
+  const css = (await stylesheets(`${env.APP_ORIGIN}/`)).map(({ css }) => css).join("\n");
+  const tokens = {
+    new: ["#2f6fed", "#6496fd"],
+    renewal: ["#00b894", "#00a888"],
+    upgrade: ["#6a4ce2", "#9887ef"],
+    refund: ["#ec4647", "#eb6263"],
+    "1": ["#2f6fed", "#6496fd"],
+    "2": ["#f47230", "#e76624"],
+    "3": ["#00b894", "#00a888"],
+    "4": ["#f2a600", "#d28e05"],
+    "5": ["#ee7fac", "#e24d8b"],
+    other: ["#a1a1aa", "#6b6b73"],
+  };
+  const block = (selector: RegExp) => {
+    const start = css.search(selector);
+    expect(start, String(selector)).toBeGreaterThanOrEqual(0);
+    return css.slice(start, css.indexOf("}", start));
+  };
+  const light = block(/:root\{[^}]*--series-new/);
+  const systemDark = block(/:root:not\(\[data-theme=["']?light["']?\]\)\{/);
+  const chosenDark = block(/:root\[data-theme=["']?dark["']?\]\{/);
+  for (const [name, [lightValue, darkValue]] of Object.entries(tokens)) {
+    expect(light).toContain(`--series-${name}:${lightValue}`);
+    expect(systemDark).toContain(`--series-${name}:${darkValue}`);
+    expect(chosenDark).toContain(`--series-${name}:${darkValue}`);
+  }
+});

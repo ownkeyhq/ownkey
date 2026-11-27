@@ -57,7 +57,13 @@ The dashboard maps them into Tailwind with `@theme inline` (`bg-bg`, `text-muted
 | `--warn` | `#9a5b00` | `#fbbf24` | expiring, past due, pending, missing setup |
 | `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed, disabled, chargeback |
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
-| `--chart` | `#2f6fed` | `#6b9bff` | the bars of the overview chart |
+| `--chart` | `#2f6fed` | `#6b9bff` | stat sparklines, the brand color's fallback |
+| `--series-new` | `#2f6fed` | `#6496fd` | overview chart: new purchases |
+| `--series-renewal` | `#00b894` | `#00a888` | overview chart: renewals |
+| `--series-upgrade` | `#6a4ce2` | `#9887ef` | overview chart: upgrades |
+| `--series-refund` | `#ec4647` | `#eb6263` | overview chart: refunds and chargebacks |
+| `--series-1` to `--series-5` | `#2f6fed` `#f47230` `#00b894` `#f2a600` `#ee7fac` | `#6496fd` `#e76624` `#00a888` `#d28e05` `#e24d8b` | overview chart: top products by revenue |
+| `--series-other` | `#a1a1aa` | `#6b6b73` | overview chart: the rest of the products |
 
 Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 40px, `--gap-section` 32px,
 `--row-pad` 12px, `--title-size` 30px, `--stat-size` 30px.
@@ -127,10 +133,14 @@ uses the kit and adds no parallel component.
   Pair positive and negative changes with an up or down arrow and the corresponding foreground
   tone. Neutral hints use `--muted`. A hint wraps to a second line only when it does not fit,
   then clamps. Sparklines align to the bottom of their stat.
-- Charts show daily values in UTC with a line, muted axes, and a keyboard-readable data
-  summary. Draw the selected period's data in summary sparklines. Show a count when history
-  is unavailable. The primary series uses `--chart`, or the selected brand's primary color
-  when it has a 3:1 contrast with `--bg` in the current scheme.
+- Sparklines show daily values in UTC with a line, muted axes, and a keyboard-readable data
+  summary. The overview chart stacks revenue per day (per week at 12 months) as bars at most
+  8px wide, each segment fully rounded with a 2px gap, refunds below a zero line, a muted dot
+  on an empty day, and Y labels on the right inside the content column. Its series use the
+  `--series-*` tokens, and a share table under it dims the other series on hover. Draw the
+  selected period's data in summary sparklines. Show a count when history is unavailable. A
+  sparkline uses `--chart`, or the selected brand's primary color when it has a 3:1 contrast
+  with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
   thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.
