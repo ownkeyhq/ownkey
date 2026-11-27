@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../ops/context";
 import { addIntervalSql } from "./dates";
+import { fullyRefunded } from "./ledger";
 
 const dayMs = 86_400_000;
 const never = "9999-12-31T23:59:59.999Z";
@@ -51,11 +52,10 @@ export async function validLicenseCounts(
         min(coalesce(${importedCoverage}, ip.starts_at), ip.starts_at)
       FROM scope s JOIN plans pl ON pl.id = s.plan_id
       JOIN license_periods ip ON ip.id = 'per_' || substr(s.id, 5) AND ip.license_id = s.id
-      JOIN payments pay ON pay.license_id = s.id AND pay.seller_id = ${sellerId}
-      WHERE pay.imported_at IS NOT NULL AND pay.kind IN ('new', 'renewal')
-        AND pay.paid_at < ip.starts_at
-        AND NOT (EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = pay.id)
-          AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = pay.id) >= pay.amount)
+      JOIN payments pay INDEXED BY payments_license_idx ON pay.license_id = s.id
+      WHERE ip.starts_at > ${first} AND pay.paid_at <= ${last}
+        AND pay.imported_at IS NOT NULL AND pay.kind IN ('new', 'renewal')
+        AND pay.paid_at < ip.starts_at AND NOT ${fullyRefunded(sql.raw("pay.id"))}
         AND NOT EXISTS (SELECT 1 FROM license_periods e
           WHERE e.license_id = s.id AND e.starts_at < ip.starts_at)
       UNION ALL

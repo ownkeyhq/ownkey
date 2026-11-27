@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { cn } from "../lib/utils.ts";
 import {
   nearestIndex,
   type Point,
@@ -32,18 +33,24 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-type Group = { date: string | null; select: (date: string | null) => void; hold: () => void };
+type Group = {
+  date: string | null;
+  hover: boolean;
+  select: (date: string | null, hover?: boolean) => void;
+  hold: () => void;
+  holding: () => boolean;
+};
 const GroupContext = createContext<Group | null>(null);
 
 export function SparklineGroup({ children }: { children: ReactNode }) {
-  const [date, setDate] = useState<string | null>(null);
+  const [{ date, hover }, setSelection] = useState({ date: null as string | null, hover: false });
   const timer = useRef<number | undefined>(undefined);
   const selected = date !== null;
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     if (!selected) return;
-    const clear = () => setDate(null);
+    const clear = () => setSelection({ date: null, hover: false });
     window.addEventListener("scroll", clear, { capture: true, passive: true });
     return () => window.removeEventListener("scroll", clear, { capture: true });
   }, [selected]);
@@ -51,16 +58,22 @@ export function SparklineGroup({ children }: { children: ReactNode }) {
   const group = useMemo<Group>(
     () => ({
       date,
-      select: (next) => {
+      hover,
+      select: (next, hovering = false) => {
         window.clearTimeout(timer.current);
-        setDate(next);
+        timer.current = undefined;
+        setSelection({ date: next, hover: hovering && next !== null });
       },
       hold: () => {
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setDate(null), touchHoldMs);
+        timer.current = window.setTimeout(() => {
+          timer.current = undefined;
+          setSelection({ date: null, hover: false });
+        }, touchHoldMs);
       },
+      holding: () => timer.current !== undefined,
     }),
-    [date],
+    [date, hover],
   );
   return <GroupContext.Provider value={group}>{children}</GroupContext.Provider>;
 }
@@ -89,7 +102,8 @@ export function LinkedSparkline({
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
     const index = nearestIndex(xs, ((event.clientX - rect.left) / rect.width) * sparklineWidth);
-    group?.select(index === null ? null : (points[index]?.date ?? null));
+    const hovering = event.pointerType !== "touch" && event.buttons === 0;
+    group?.select(index === null ? null : (points[index]?.date ?? null), hovering);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -112,10 +126,12 @@ export function LinkedSparkline({
       onPointerDown={pick}
       onPointerMove={pick}
       onPointerLeave={(event) => {
-        if (event.pointerType !== "touch") group.select(null);
+        if (event.pointerType === "touch") return;
+        if (event.pointerType === "pen" && group.holding()) return;
+        group.select(null);
       }}
       onPointerUp={(event) => {
-        if (event.pointerType === "touch") group.hold();
+        if (event.pointerType !== "mouse") group.hold();
       }}
       onPointerCancel={() => group.select(null)}
       onFocus={() => setFocused(true)}
@@ -153,7 +169,12 @@ export function LinkedSparkline({
             className="pointer-events-none absolute size-[11px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg forced-colors:border-[Canvas] forced-colors:bg-[CanvasText]"
             style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: color }}
           />
-          <Popover anchor={box} x={x} date={dayLabel.format(new Date(point.date))}>
+          <Popover
+            anchor={box}
+            x={x}
+            interactive={group.hover}
+            date={dayLabel.format(new Date(point.date))}
+          >
             {format(point.value)}
           </Popover>
         </>
@@ -168,11 +189,13 @@ export function LinkedSparkline({
 function Popover({
   anchor,
   x,
+  interactive,
   date,
   children,
 }: {
   anchor: RefObject<HTMLDivElement | null>;
   x: number;
+  interactive: boolean;
   date: string;
   children: ReactNode;
 }) {
@@ -195,7 +218,11 @@ function Popover({
     <div
       ref={own}
       aria-hidden="true"
-      className={place?.above === false ? "fixed z-[60] pt-2" : "fixed z-[60] pb-2"}
+      className={cn(
+        "fixed z-[60]",
+        place?.above === false ? "pt-2" : "pb-2",
+        !interactive && "pointer-events-none",
+      )}
       style={
         place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }
       }
