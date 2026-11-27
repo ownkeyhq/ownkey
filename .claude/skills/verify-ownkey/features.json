@@ -355,7 +355,7 @@
       "path": "/account/brd_verifystudio?license=lic_verifyaccountedd",
       "url": "^/account/brd_verifystudio\\?license=lic_verifyaccountedd$",
       "steps": [{ "wait": "text=/^Renews on /" }, { "hidden": "text=/Updates stop/" }],
-      "proof": "text=/^Renews on .+ for €15\\.$/",
+      "proof": "text=/^Renews on .+ for €15\\.00\\.$/",
       "route": "/account/:brand",
       "code": [
         "apps/web/src/account/**",
@@ -440,7 +440,7 @@
       "path": "/account/brd_verifystudio?license=lic_verifyaccounteddrenew",
       "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddrenew$",
       "steps": [{ "wait": ".license-state >> text=\"Expired\"" }],
-      "proof": ".license-state >> .btn-primary:has-text(\"Renew for €15 a month\")",
+      "proof": ".license-state >> .btn-primary:has-text(\"Renew for €15.00 a month\")",
       "route": "/account/:brand",
       "code": [
         "apps/web/src/account/**",
@@ -455,7 +455,7 @@
       "path": "/account/brd_verifystudio?license=lic_verifyaccounteddonly",
       "url": "^/account/brd_verifystudio\\?license=lic_verifyaccounteddonly$",
       "steps": [{ "wait": ".license-state >> text=\"Expired\"" }],
-      "proof": ".license-state >> .btn-primary:has-text(\"Renew for $79 a year\")",
+      "proof": ".license-state >> .btn-primary:has-text(\"Renew for $79.00 a year\")",
       "route": "/account/:brand",
       "code": [
         "apps/web/src/account/**",
@@ -589,7 +589,7 @@
       ],
       "proof": [
         "figure >> role=status >> time:text-matches(\"UTC$\")",
-        "figure >> role=status >> text=/^-\\$49 USD$/"
+        "figure >> role=status >> text=/^-\\$49\\.00 USD$/"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -2488,7 +2488,7 @@
       ],
       "proof": [
         "role=dialog[name=\"Renewal link\"s] >> text=\"https://checkout.example.test/renewal/verify\"",
-        "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at \\$99 before tax/",
+        "role=dialog[name=\"Renewal link\"s] >> text=/It renews the license at \\$99\\.00 before tax/",
         "role=dialog[name=\"Renewal link\"s] >> role=button[name=\"Done\"s]"
       ],
       "code": [
@@ -3008,7 +3008,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=/^Payment from Buyer 01/] >> details[open] >> li:has-text(\"Chargeback\") >> text=\"−$49\""
+        "role=dialog[name=/^Payment from Buyer 01/] >> details[open] >> li:has-text(\"Chargeback\") >> text=\"−$49.00\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -3043,7 +3043,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−€2\"",
+        "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−€2.00\"",
         "role=dialog[name=\"Payment\"s] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
       ],
       "code": [
@@ -3250,7 +3250,7 @@
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Publisher Annual\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Layout Blocks\"",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Studio Themes\"",
-        "role=dialog[name=/^Publisher Bundle\\.?$/] >> dd:text-is(\"$129\")",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> dd:text-is(\"$129.00\")",
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> role=table >> svg[aria-hidden=true] >> nth=0"
       ],
       "code": [
@@ -6420,7 +6420,7 @@
           "click": "role=dialog[name=\"Buyer 01\"s] >> button[data-drawer-opener=\"pay_verifyannual\"]"
         },
         {
-          "wait": "role=dialog[name=\"New purchase\"s] >> :text-is(\"$129\"):visible"
+          "wait": "role=dialog[name=\"New purchase\"s] >> :text-is(\"$129.00\"):visible"
         },
         {
           "click": "role=dialog[name=\"New purchase\"s] >> role=button[name=\"Back\"s]"
@@ -6440,7 +6440,7 @@
       ],
       "proof": [
         "role=dialog[name=\"New purchase\"s] >> dt:text-is(\"Net\") + dd:text-is(\"$122.80\")",
-        "role=dialog[name=\"New purchase\"s] >> li:has-text(\"Refund\") >> text=\"−$2\""
+        "role=dialog[name=\"New purchase\"s] >> li:has-text(\"Refund\") >> text=\"−$2.00\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/customers/**",
