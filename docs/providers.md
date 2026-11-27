@@ -237,5 +237,58 @@ worker test in `apps/worker/test` that fakes the provider API through `ctx.fetch
 7. Replay. Deliver every event of steps 3 to 6 again and in a different order, and check that
    nothing changes.
 
+Before the first live connection, answer these questions about the provider from its docs and
+the sandbox, and record each answer in the provider's subsection under section 3:
+
+- Does a refund cancel the subscription, or does the subscription keep charging until it is
+  canceled on its own? Lemon Squeezy keeps it.
+- Does a cancellation end the subscription at once or at the end of the paid period, and can
+  the API choose? Paddle Classic deletes it at once.
+- Can a canceled subscription be restarted, or does the buyer need a new checkout?
+- Does updating the card on a paused or past-due subscription charge it at once?
+- Is there a buyer portal, or only per-subscription pages?
+- Are prices tax-inclusive or is tax added on top, and can the API read that setting?
+- Which events arrive for each of these, and in which order?
+
+Then run one live renewal in production for a small amount on a test license, refund it and
+cancel the new subscription. Check the payment, the added period, the refund voiding it, and
+the subscription's final state. Watch what the buyer sees when the checkout returns before the
+webhook has landed.
+
 Then add the provider to SPEC.md section 10, both its capability table row and its own heading,
 and run `pnpm ci:local`.
+
+## 7. Migrating a store onto Ownkey
+
+A seller who switches to Ownkey brings licenses, payments and live subscriptions from another
+system, such as Easy Digital Downloads with Paddle Classic. The import is not done until the
+provider's own records agree with Ownkey.
+
+1. Reconcile with the provider, not only with the old store. List every subscription in every
+   state and every paid payment through the provider's API or its reports, and compare them
+   with Ownkey per license: matched, amount differs, missing in Ownkey, present only in Ownkey.
+   An importer that keeps only the payments it can verify from the old store's records drops
+   real payments silently.
+2. Map provider subscriptions to licenses through the old store's order and subscription
+   references, not by email. Buyers change emails between the store and the provider, and one
+   buyer can hold several licenses of the same product. Hold every ambiguous match.
+3. Keep one amount rule across every path that writes a payment: live webhooks, the importer,
+   and any backfill. Ownkey stores the amount before tax and the tax beside it. Check what each
+   source reports (gross, subtotal, total minus tax) and test that the renewal price taken from
+   an imported payment equals what the buyer agreed to pay before tax.
+4. Store at import what later decisions need. A renewal-routing rule that asks which provider
+   took the last payment fails when the importer read the gateway and dropped it.
+5. Map every renewable plan to the provider's plan or price before renewals open. Read the
+   provider's ids from its API or dashboard; old stores often created one provider plan per
+   price, so pick one per Ownkey plan and override the price at checkout.
+6. Before opening Renew on imported licenses, list the provider's subscriptions that can still
+   charge (active, past due, paused) and have no Ownkey subscription row. Renewing such a
+   license elsewhere charges the buyer twice.
+7. Show the imported license's real subscription state in the account from the start, and order
+   any import hold after the subscription checks, so a hold never hides a subscription that will
+   renew by itself.
+8. Read provider reports with care: check each report's default date range, and how it names an
+   order in different reports (see the Paddle Classic subsection).
+9. Write backfills as admin operations with exact provider evidence, idempotent on the
+   provider's ids, with a dry run and a one-buyer canary before the full run, and rerun the
+   reconciliation afterwards.
