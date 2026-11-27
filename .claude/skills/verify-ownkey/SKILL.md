@@ -22,7 +22,7 @@ For a new checkout, run `pnpm install`, then `start`, `seed`, `doctor`, and `che
 Run `stop` when the verification is finished. `check` and `shot` also start the Worker if needed
 and rebuild dashboard assets when reusing it, so the browser sees worktree edits. Pass
 `--width <px>`, `--theme light|dark`, or `--role owner|support` to either browser command.
-The default is 1280px, light, and owner. Run `shot --path '/customers/cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the seeded buyer.
+The default is 1280px, light, and owner. Run `shot --path '/customers/cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the account buyer `buyer-52@example.test` (`cus_verify52`), not `buyer@example.test`. That buyer holds only `VERIFY-ACCOUNT-BUNDLE`, `-EDD`, `-EDD-ONLY`, `-EDD-PAST-DUE`, `-EDD-PAUSED`, `-EDD-RENEW` and `-RETAINED`, so a test plan for the hosted account names these keys.
 
 The CLI uses the installed Google Chrome binary at
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver
@@ -86,6 +86,8 @@ feature's (`{ "shot": "<suffix>" }`), or go back in history (`{ "back": true }`)
 `check release-publish-files-fail --block '**/app/uploads/*agency*'`, then
 `check release-add-files-retry`; version 9.9.2 can be published once per local database. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.
+
+A `respond` step whose route no request matches before the proof fails the feature, so a glob that misses the op cannot let the real write through.
 
 To supply synthetic JSON for an op, add a step such as
 `{ "respond": "**/app/ops/imports.lemonsqueezy.run", "with": [{ "status": 200, "body": { "done": true, "wait_seconds": null, "runs": [] } }] }`.
