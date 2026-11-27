@@ -224,6 +224,7 @@ export function OverviewChart({
     series.map((entry) => [entry.key, { label: entry.name, color: entry.color }]),
   );
   const legend = series.filter((entry) => entry.key !== "refund" || entry.amount !== 0);
+  const hovered = legend.some((entry) => entry.key === focus) ? focus : null;
 
   return (
     <section>
@@ -388,7 +389,7 @@ export function OverviewChart({
                             box={props as SegmentBox & { fill?: string }}
                             seriesKey={key}
                             order={stack}
-                            dim={focus !== null && focus !== key}
+                            dim={hovered !== null && hovered !== key}
                           />
                         )}
                       />
@@ -428,7 +429,7 @@ export function OverviewChart({
               ? ["Product", "Share", "Revenue", "New licenses"]
               : ["Kind", "Share", "Amount"]
           }
-          focus={focus}
+          focus={hovered}
           onFocus={setFocus}
         />
       )}
