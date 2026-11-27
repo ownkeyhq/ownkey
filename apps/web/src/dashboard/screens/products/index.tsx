@@ -213,12 +213,12 @@ export function Products() {
               {
                 key: "trend",
                 label: <span className="sr-only">Revenue trend, 30 days</span>,
-                className: "w-[168px] pl-6 max-[760px]:w-[88px] max-[760px]:px-3",
+                className: "w-[168px] pl-6 max-[1100px]:w-[88px] max-[1100px]:px-3",
               },
               {
                 key: "revenue",
                 label: "Revenue, 30 days",
-                className: "w-[120px] text-right tabular-nums max-[760px]:w-auto",
+                className: "w-[120px] text-right tabular-nums max-[1100px]:w-auto",
               },
               {
                 key: "new",
@@ -228,7 +228,8 @@ export function Products() {
               {
                 key: "valid",
                 label: "Valid licenses",
-                className: "w-[120px] text-right tabular-nums max-[760px]:w-auto max-[480px]:hidden",
+                className:
+                  "w-[120px] text-right tabular-nums max-[1100px]:w-auto max-[480px]:hidden",
               },
               {
                 key: "plans",
@@ -286,7 +287,7 @@ function productStatCells(
       to={stats.to}
       color={color}
       flat
-      className="mt-px h-5 w-full min-w-24 max-[760px]:min-w-8"
+      className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
     stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
     row.new_licenses.toLocaleString("en"),
@@ -298,7 +299,7 @@ function productStatCells(
           change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
         )}
       >
-        <span className="sr-only">Change, 30 days: </span>
+        <span className="sr-only"> Change, 30 days: </span>
         {signedCount.format(change).replace("-", "−")}
       </span>
     </span>,

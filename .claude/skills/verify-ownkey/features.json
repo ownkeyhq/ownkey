@@ -3443,11 +3443,11 @@
       "steps": [
         { "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" },
         {
-          "wait": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
+          "wait": "tr:has-text(\"Publisher Bundle\") >> text=/Change, 30 days: \\+4$/",
           "minWidth": 480
         },
         {
-          "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
+          "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/Change, 30 days: \\+4$/",
           "maxWidth": 479
         },
         { "hidden": "role=columnheader[name=\"Plans\"s]", "maxWidth": 759 },
@@ -3460,7 +3460,7 @@
         "role=columnheader[name=\"Revenue trend, 30 days\"s]",
         "tr:has-text(\"Publisher Bundle\") >> svg[aria-hidden=\"true\"] >> nth=0",
         "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\"",
-        "tr:has-text(\"Studio Themes\") >> svg:has(path[stroke=\"var(--border)\"])"
+        "tr:has-text(\"Studio Themes\") >> svg:has(path[stroke$=\"var(--border))\"])"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/index.tsx",

@@ -106,7 +106,7 @@ export function Sparkline({
             : sparklineShape(points, from, to, stepDays).path
         }
         fill="none"
-        stroke={empty ? "var(--border)" : `var(--sparkline-stroke, ${color})`}
+        stroke={`var(--sparkline-stroke, ${empty ? "var(--border)" : color})`}
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
