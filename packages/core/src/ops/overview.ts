@@ -557,7 +557,8 @@ async function chart(
       .select({
         date: refundedDay,
         currency: refunds.currency,
-        productId: licenses.productId,
+        productId: products.id,
+        name: products.name,
         amount: sql<number>`-sum(${refunds.amount})`,
         count: count(),
       })
@@ -565,8 +566,9 @@ async function chart(
       .innerJoin(connections, refundConnection)
       .leftJoin(payments, and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)))
       .leftJoin(licenses, and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)))
+      .leftJoin(products, and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)))
       .where(refundWindow(from, to))
-      .groupBy(refundedDay, refunds.currency, licenses.productId),
+      .groupBy(refundedDay, refunds.currency, products.id),
     db
       .select({
         date: paidDay,
@@ -644,30 +646,53 @@ async function chart(
 
   const byProduct = new Map<
     string,
-    { id: string; name: string; amount: number; net: number; count: number; newLicenses: number }
+    {
+      id: string;
+      name: string;
+      amount: number;
+      net: number;
+      count: number;
+      newLicenses: number;
+      allNewLicenses: number;
+      charted: boolean;
+    }
   >();
-  for (const row of productRows) {
-    if (row.currency !== currency) continue;
-    const product = byProduct.get(row.productId) ?? {
-      id: row.productId,
-      name: row.name,
+  const productOf = (id: string, name: string) => {
+    const product = byProduct.get(id) ?? {
+      id,
+      name,
       amount: 0,
       net: 0,
       count: 0,
       newLicenses: 0,
+      allNewLicenses: 0,
+      charted: false,
     };
+    byProduct.set(id, product);
+    return product;
+  };
+  for (const row of productRows) {
+    const product = productOf(row.productId, row.name);
+    product.allNewLicenses += row.newLicenses;
+    if (row.currency !== currency) continue;
+    product.charted = true;
     product.amount += row.amount;
     product.net += row.amount;
     product.count += row.count;
     product.newLicenses += row.newLicenses;
-    byProduct.set(row.productId, product);
   }
   for (const row of refundRows) {
-    const product = row.currency === currency && row.productId && byProduct.get(row.productId);
-    if (product) product.net += row.amount;
+    if (row.productId === null || row.name === null || row.currency !== currency) continue;
+    const product = productOf(row.productId, row.name);
+    product.charted = true;
+    product.net += row.amount;
   }
   const top = [...byProduct.values()]
-    .sort((a, b) => b.net - a.net || b.newLicenses - a.newLicenses || a.name.localeCompare(b.name))
+    .filter((product) => product.charted && (product.net !== 0 || product.allNewLicenses > 0))
+    .sort(
+      (a, b) =>
+        b.net - a.net || b.allNewLicenses - a.allNewLicenses || a.name.localeCompare(b.name),
+    )
     .slice(0, 5);
   const logos = new Map<string, string | null>();
   if (top.length) {
@@ -772,7 +797,9 @@ async function chart(
       new_licenses: product.newLicenses,
     })),
     other: {
-      products: byProduct.size - top.length,
+      products:
+        [...byProduct.values()].filter((product) => product.count > 0).length -
+        top.filter((product) => product.count > 0).length,
       amount: kindTotal.amount - topTotal.amount,
       count: kindTotal.count - topTotal.count,
       new_licenses: kindTotal.newLicenses - topTotal.newLicenses,

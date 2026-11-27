@@ -1061,6 +1061,105 @@ describe("overview.chart", () => {
     });
   });
 
+  it("ranks the same products as Top products when refunds and other currencies decide", async () => {
+    const other = await seedSeller("Ranked chart fixture");
+    const { sellerId } = other;
+    const rows = [
+      ["lead", "Lead", "USD", 1000, "new", "2026-11-26T10:00:00.000Z"],
+      ["netzero", "Net zero", "USD", 500, "renewal", "2026-11-26T11:00:00.000Z"],
+      ["old", "Old sale", "USD", 300, "new", "2026-10-01T10:00:00.000Z"],
+      ["yak", "Yak", "USD", 400, "renewal", "2026-11-27T11:00:00.000Z"],
+      ["zed", "Zed", "USD", 400, "renewal", "2026-11-27T12:00:00.000Z"],
+      ["zed_eur", "Zed", "EUR", 100, "new", "2026-11-27T13:00:00.000Z"],
+    ] as const;
+    const slugs = [...new Set(rows.map(([id]) => id.replace("_eur", "")))];
+    await db.batch([
+      db.insert(users).values({ id: "usr_chart_ranked", email: "chart-ranked@example.test" }),
+      db.insert(sellerUsers).values({
+        id: "sus_chart_ranked",
+        sellerId,
+        userId: "usr_chart_ranked",
+        role: "owner",
+      }),
+      db.insert(brands).values({ id: "brd_chart_ranked", sellerId, slug: "ranked", name: "R" }),
+      db.insert(connections).values({
+        id: "con_chart_ranked",
+        sellerId,
+        brandId: "brd_chart_ranked",
+        provider: "polar",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      }),
+      db.insert(customers).values({ id: "cus_ranked", sellerId, email: "ranked@example.test" }),
+      ...slugs.flatMap((slug) => [
+        db.insert(products).values({
+          id: `prd_ranked_${slug}`,
+          sellerId,
+          brandId: "brd_chart_ranked",
+          slug: `ranked-${slug}`,
+          name: rows.find(([id]) => id === slug)?.[1] ?? slug,
+        }),
+        db.insert(plans).values({
+          id: `pln_ranked_${slug}`,
+          sellerId,
+          productId: `prd_ranked_${slug}`,
+          name: "Fixture",
+        }),
+        db.insert(licenses).values({
+          id: `lic_ranked_${slug}`,
+          sellerId,
+          key: `ranked-${slug}`,
+          keyNormalized: `RANKED-${slug.toUpperCase()}`,
+          productId: `prd_ranked_${slug}`,
+          planId: `pln_ranked_${slug}`,
+          customerId: "cus_ranked",
+          source: "manual",
+        }),
+      ]),
+    ]);
+    await db.batch([
+      db.insert(payments).values(
+        rows.map(([id, , currency, amount, kind, paidAt]) => ({
+          id: `pay_ranked_${id}`,
+          sellerId,
+          licenseId: `lic_ranked_${id.replace("_eur", "")}`,
+          connectionId: "con_chart_ranked",
+          externalPaymentId: `ranked_${id}`,
+          kind,
+          amount,
+          currency,
+          paidAt,
+        })),
+      ),
+      db.insert(refunds).values(
+        (["netzero", "old"] as const).map((id) => ({
+          id: `ref_ranked_${id}`,
+          sellerId,
+          paymentId: `pay_ranked_${id}`,
+          connectionId: "con_chart_ranked",
+          externalRefundId: `ranked_${id}`,
+          kind: "refund" as const,
+          amount: id === "netzero" ? 500 : 300,
+          currency: "USD",
+          refundedAt: "2026-11-28T10:00:00.000Z",
+        })),
+      ),
+    ]);
+    const summary = await get(summaryPath, other);
+    const rankedCookie = await signIn({ sellerId, userId: "usr_chart_ranked" });
+    const response = await dashboard(path, { cookie: rankedCookie, body: { period: "7d" } });
+    const chart = await response.json<Awaited<ReturnType<typeof chartOf>>>();
+    const expected = ["lead", "zed", "yak", "old"].map((slug) => `prd_ranked_${slug}`);
+    expect(
+      (summary.top_products as { product_id: string }[]).map(({ product_id }) => product_id),
+    ).toEqual(expected);
+    expect(chart.products.map(({ id, amount }) => [id, amount])).toEqual(
+      expected.map((id, index) => [id, [1000, 400, 400, 0][index]]),
+    );
+    expect(chart.other).toMatchObject({ products: 1, amount: 500, count: 1 });
+  });
+
   it("opens on the summary's first currency when another nets to zero each day", async () => {
     const other = await seedSeller("Netted chart fixture");
     const { sellerId } = other;
