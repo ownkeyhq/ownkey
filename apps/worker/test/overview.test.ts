@@ -810,8 +810,6 @@ describe("overview.chart", () => {
       ["p2_before", "p2", "con_chart_polar", "USD", 7000, "new", "2025-12-01T23:59:59.999Z"],
     ] as const;
     await db.batch([
-      db.insert(users).values({ id: userId, email: "chart-owner@example.test" }),
-      db.insert(sellerUsers).values({ id: "sus_chart_owner", sellerId, userId, role: "owner" }),
       db.insert(brands).values([
         { id: "brd_chart_a", sellerId, slug: "chart-a", name: "Chart A" },
         { id: "brd_chart_b", sellerId, slug: "chart-b", name: "Chart B" },
@@ -865,6 +863,8 @@ describe("overview.chart", () => {
       ]),
     ]);
     await db.batch([
+      db.insert(users).values({ id: userId, email: "chart-owner@example.test" }),
+      db.insert(sellerUsers).values({ id: "sus_chart_owner", sellerId, userId, role: "owner" }),
       ...paymentRows.map(([id, product, connectionId, currency, amount, kind, paidAt]) =>
         db.insert(payments).values({
           id: `pay_chart_${id}`,

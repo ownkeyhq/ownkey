@@ -2,6 +2,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
+import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -14,7 +15,7 @@ import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, provider, chart, currency } = useSearch({ from: "/overview" });
+  const { period, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
@@ -26,10 +27,12 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const summary = useOp(
-    "overview.summary",
-    { ...scope, period: period ?? "30d", ...(provider && { provider }) },
-    { enabled: filterReady },
+  const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) } as const;
+  const summary = useOp("overview.summary", filters, { enabled: filterReady });
+  const chart = useOp(
+    "overview.chart",
+    { ...filters, ...(currency && { currency }) },
+    { enabled: filterReady, placeholderData: (previous) => previous },
   );
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   const labeledConnections =
@@ -92,7 +95,9 @@ export function Overview() {
         <>
           {summary.isError && !summary.data ? (
             <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
-          ) : summary.data && !connections.isPending && !products.isPending ? (
+          ) : chart.isError && !chart.data ? (
+            <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
+          ) : summary.data && chart.data && !connections.isPending && !products.isPending ? (
             <>
               <OverviewStats
                 summary={summary.data}
@@ -101,15 +106,14 @@ export function Overview() {
                 color={chartColor}
               />
               <OverviewChart
-                summary={summary.data}
-                mode={chart ?? "revenue"}
-                currency={currency}
-                color={chartColor}
-                onMode={(mode) =>
+                key={JSON.stringify([filters, chart.data.currency])}
+                chart={chart.data}
+                breakdown={by ?? "kind"}
+                onBreakdown={(breakdown) =>
                   void navigate({
                     search: (previous) => ({
                       ...previous,
-                      chart: mode === "licenses" ? mode : undefined,
+                      by: breakdown === "product" ? breakdown : undefined,
                     }),
                   })
                 }
@@ -129,7 +133,12 @@ export function Overview() {
             <Attention items={items} />
           ) : null}
           {summary.data?.top_products.length ? (
-            <TopProducts products={summary.data.top_products} />
+            <TopProducts
+              products={summary.data.top_products}
+              logos={
+                new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
+              }
+            />
           ) : null}
         </>
       )}
@@ -137,7 +146,13 @@ export function Overview() {
   );
 }
 
-function TopProducts({ products }: { products: Output<"overview.summary">["top_products"] }) {
+function TopProducts({
+  products,
+  logos,
+}: {
+  products: Output<"overview.summary">["top_products"];
+  logos: Map<string, string | null>;
+}) {
   const navigate = useNavigate({ from: "/overview" });
   const currency = products[0]?.currency;
   return (
@@ -153,7 +168,13 @@ function TopProducts({ products }: { products: Output<"overview.summary">["top_p
           key: product.product_id,
           onOpen: () => void navigate({ to: "/products/$id", params: { id: product.product_id } }),
           cells: [
-            <Truncate key="name">{product.name}</Truncate>,
+            <span key="name" className="flex min-w-0 items-start gap-2">
+              <BrandLogoTile
+                brand={{ name: product.name, logo_url: logos.get(product.product_id) ?? null }}
+                className="mt-px"
+              />
+              <Truncate>{product.name}</Truncate>
+            </span>,
             product.currency ? formatMoney(product.amount, product.currency) : "0",
             product.new_licenses.toLocaleString("en"),
           ],

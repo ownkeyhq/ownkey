@@ -79,12 +79,7 @@ const attentionOutput = z.object({
   past_due_licenses: z.int(),
 });
 
-const chartInput = summaryInput.extend({
-  currency: z
-    .string()
-    .regex(/^[A-Z]{3}$/)
-    .optional(),
-});
+const chartInput = summaryInput.extend({ currency: currencyCode.optional() });
 const amountCount = z.object({ amount: z.int(), count: z.int() });
 const chartOutput = z.object({
   period: summaryInput.shape.period.unwrap(),
