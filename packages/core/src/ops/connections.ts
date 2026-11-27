@@ -142,6 +142,7 @@ const polarOrganization = z.object({
   id: z.string(),
   name: z.string(),
   website: storeDetails.shape.url,
+  slug: z.string().min(1).nullish().catch(null),
   default_tax_behavior: taxBehavior.nullish().catch(null),
 });
 const lemonSqueezyStore = z.object({
@@ -159,6 +160,7 @@ async function readProviderStore(
 ): Promise<{
   store: z.output<typeof storeOut>;
   taxBehavior: z.output<typeof taxBehavior> | null;
+  slug: string | null;
 }> {
   const unavailable = () =>
     new Refusal("provider_error", "Could not verify the provider account", 502);
@@ -177,6 +179,7 @@ async function readProviderStore(
       return {
         store: { id: org.data.id, name: org.data.name, url: org.data.website ?? null },
         taxBehavior: org.data.default_tax_behavior ?? null,
+        slug: org.data.slug ?? null,
       };
     }
     const result = lemonSqueezyStore.safeParse(
@@ -184,7 +187,11 @@ async function readProviderStore(
     );
     if (!result.success || Number(result.data.data.id) !== Number(storeId)) throw unavailable();
     const { id, attributes } = result.data.data;
-    return { store: { id, name: attributes.name, url: attributes.url ?? null }, taxBehavior: null };
+    return {
+      store: { id, name: attributes.name, url: attributes.url ?? null },
+      taxBehavior: null,
+      slug: null,
+    };
   } catch (error) {
     if (
       error instanceof Refusal &&
@@ -196,11 +203,19 @@ async function readProviderStore(
   }
 }
 
-export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+async function connectionColumnNames(ctx: OpContext): Promise<string[]> {
   const { results } = await ctx.d1
     .prepare("PRAGMA table_info(connections)")
     .all<{ name: string }>();
-  return results.some(({ name }) => name === "tax_behavior");
+  return results.map(({ name }) => name);
+}
+
+export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+  return (await connectionColumnNames(ctx)).includes("tax_behavior");
+}
+
+export async function hasConnectionStoreSlug(ctx: OpContext): Promise<boolean> {
+  return (await connectionColumnNames(ctx)).includes("external_store_slug");
 }
 
 export const dashboardConnectionOps = [
@@ -299,9 +314,11 @@ export const connectionOps = [
         .limit(1);
       if (existing) throw new Refusal("conflict", duplicate, 409);
 
-      const hasTaxBehavior = await hasConnectionTaxBehavior(ctx);
+      const columns = await connectionColumnNames(ctx);
+      const hasTaxBehavior = columns.includes("tax_behavior");
+      const hasStoreSlug = columns.includes("external_store_slug");
       const checked =
-        hasTaxBehavior && input.provider === "polar"
+        (hasTaxBehavior || hasStoreSlug) && input.provider === "polar"
           ? await readProviderStore(
               new Polar(input.api_key, input.mode, ctx.fetch),
               input.store_id,
@@ -324,12 +341,14 @@ export const connectionOps = [
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
       const policyValue = hasTaxBehavior ? sql`, ${checked?.taxBehavior ?? null}` : sql``;
+      const slugColumn = hasStoreSlug ? sql`, external_store_slug` : sql``;
+      const slugValue = hasStoreSlug ? sql`, ${checked?.slug ?? null}` : sql``;
       await unique(
         ctx.db.run(sql`
           INSERT INTO connections
-            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn})
+            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn}${slugColumn})
           VALUES (${row.id}, ${row.sellerId}, ${brand.id}, ${input.provider}, ${input.mode},
-                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue})
+                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue}${slugValue})
         `),
         duplicate,
       );

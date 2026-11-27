@@ -89,10 +89,11 @@ function testConnection(id: string) {
   return api(seller.admin, "POST", `/v1/connections/${id}/test`);
 }
 
-function organization(behavior?: unknown) {
+function organization(behavior?: unknown, slug: unknown = "fixture-org") {
   return Response.json({
     id: organizationId,
     name: "Fixture organization",
+    slug,
     default_tax_behavior: behavior,
   });
 }
@@ -101,6 +102,12 @@ function policy(id: string) {
   return env.DB.prepare("SELECT tax_behavior, updated_at FROM connections WHERE id = ?")
     .bind(id)
     .first<{ tax_behavior: string | null; updated_at: string }>();
+}
+
+function storeSlug(id: string) {
+  return env.DB.prepare("SELECT external_store_slug FROM connections WHERE id = ?")
+    .bind(id)
+    .first<string | null>("external_store_slug");
 }
 
 describe("connection tax behavior", () => {
@@ -124,7 +131,37 @@ describe("connection tax behavior", () => {
     expect(created.body).not.toHaveProperty("tax_behavior");
     expect(created.text).not.toContain(token);
     expect(await policy(created.body.id)).toMatchObject({ tax_behavior: stored });
+    expect(await storeSlug(created.body.id)).toBe("fixture-org");
     expect(provider.mock.calls).toHaveLength(1);
+  });
+
+  it.each([
+    [null, null],
+    ["", null],
+    [42, null],
+  ])(
+    "stores Polar Organization slug %s as %s and keeps creation available",
+    async (slug, stored) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => organization("exclusive", slug));
+      const created = await create();
+      expect(created.status, created.text).toBe(200);
+      expect(created.body).not.toHaveProperty("external_store_slug");
+      expect(await storeSlug(created.body.id)).toBe(stored);
+      expect(await policy(created.body.id)).toMatchObject({ tax_behavior: "exclusive" });
+    },
+  );
+
+  it("creates a Polar connection before the store slug migration", async () => {
+    await env.DB.prepare("ALTER TABLE connections DROP COLUMN external_store_slug").run();
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => organization("inclusive"));
+      const created = await create();
+      expect(created.status, created.text).toBe(200);
+      expect(await policy(created.body.id)).toMatchObject({ tax_behavior: "inclusive" });
+      expect((await api(seller.read, "GET", "/v1/connections")).body.connections).toHaveLength(1);
+    } finally {
+      await env.DB.prepare("ALTER TABLE connections ADD COLUMN external_store_slug TEXT").run();
+    }
   });
 
   it("refreshes the location policy, then clears it on a successful read without evidence", async () => {
@@ -201,6 +238,7 @@ describe("connection tax behavior", () => {
     expect(created.status, created.text).toBe(200);
     expect(created.text).not.toContain(token);
     expect(await policy(created.body.id)).toMatchObject({ tax_behavior: null });
+    expect(await storeSlug(created.body.id)).toBeNull();
     expect((await api(seller.read, "GET", "/v1/connections")).body.connections).toHaveLength(1);
 
     provider.mockImplementationOnce(async () => organization("exclusive"));
