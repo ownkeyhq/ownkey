@@ -732,6 +732,15 @@ describe("overview.productionSiteHistory", () => {
   const sites = [
     // A native site counts from the day it was first seen.
     ["native", "lic_history_renewed", "monthly", "production", "2026-11-22T10:00:00.000Z", null],
+    // An earlier span of the same site counts only on its own days.
+    [
+      "native_earlier",
+      "lic_history_renewed",
+      "monthly",
+      "production",
+      "2026-11-19T00:00:00.000Z",
+      "2026-11-21T12:00:00.000Z",
+    ],
     // A deactivated site stops counting on its deactivation day.
     [
       "native_gone",
@@ -772,7 +781,7 @@ describe("overview.productionSiteHistory", () => {
     ["edd_observed", eddLicense, "monthly", "production", "2026-11-27T10:00:00.000Z", null],
   ] as const;
 
-  const site = (slug: string) => `${slug.replace("_duplicate", "")}.example.test`;
+  const site = (slug: string) => `${slug.replace(/_(duplicate|earlier)$/, "")}.example.test`;
 
   beforeAll(async () => {
     const { sellerId } = seller;
@@ -845,14 +854,14 @@ describe("overview.productionSiteHistory", () => {
 
   it("counts each day's active production sites, dating EDD imports by their license", async () => {
     expect(await siteHistory(window)).toEqual(
-      [2, 4, 5, 5, 5, 4, 4, 5, 4, 4].map((count, index) => ({ date: days[index], count })),
+      [3, 4, 5, 5, 5, 4, 4, 5, 4, 4].map((count, index) => ({ date: days[index], count })),
     );
   });
 
   it("scopes the counts to a brand", async () => {
     const counts = async (brand: string) =>
       (await siteHistory({ ...window, brand })).map(({ count }) => count);
-    expect(await counts("brd_history_main")).toEqual([1, 3, 4, 4, 4, 3, 3, 4, 3, 3]);
+    expect(await counts("brd_history_main")).toEqual([2, 3, 4, 4, 4, 3, 3, 4, 3, 3]);
     expect(await counts("brd_history_foreign")).toEqual(days.map(() => 0));
   });
 
