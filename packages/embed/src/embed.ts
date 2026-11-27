@@ -3,9 +3,11 @@ import {
   accountTarget,
   arrivedWithLink,
   frameSrc,
+  licenseId,
   prepareCheckoutReturn,
   readFrameMessage,
   takeAccountFragment,
+  withLicense,
   withoutHash,
 } from "./messages.ts";
 
@@ -128,6 +130,11 @@ class OwnkeyAccount extends HTMLElement {
     if (taken.code !== null) this.#post({ type: "ownkey:code", code: taken.code });
   };
 
+  #onPopState = () => {
+    const license = licenseId(new URLSearchParams(location.search).get("license"));
+    this.#post({ type: "ownkey:license", license });
+  };
+
   #onMessage = (event: MessageEvent) => {
     const message = readFrameMessage(event, ownkeyOrigin, this.#frame?.contentWindow);
     if (message === null || this.#frame === null) return;
@@ -146,6 +153,9 @@ class OwnkeyAccount extends HTMLElement {
     } else if (message.type === "open-account") {
       const target = accountTarget(message.url, location.href);
       if (target !== null && !arrivedWithLinkOrReference) location.replace(target);
+    } else if (message.type === "navigate") {
+      const next = withLicense(location.href, message.license);
+      if (next !== location.href) history.pushState(null, "", next);
     } else if (message.type === "browser-request") {
       const [reply] = event.ports;
       if (browserSession && reply !== undefined) void this.#reply(message.request, reply);
@@ -161,6 +171,7 @@ class OwnkeyAccount extends HTMLElement {
   connectedCallback() {
     window.addEventListener("message", this.#onMessage);
     window.addEventListener("hashchange", this.#onHashChange);
+    window.addEventListener("popstate", this.#onPopState);
     if (browserSession) {
       this.#sessionChannel = new BroadcastChannel(sessionChannel);
       this.#sessionChannel.onmessage = () => this.#sessionChanged(true);
@@ -179,6 +190,7 @@ class OwnkeyAccount extends HTMLElement {
       this.#purchase !== null,
       browserSession,
       checkoutReturn?.reference != null,
+      true,
     );
     frame.title = "Account";
     frame.allow = "clipboard-write";
@@ -198,6 +210,7 @@ class OwnkeyAccount extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("message", this.#onMessage);
     window.removeEventListener("hashchange", this.#onHashChange);
+    window.removeEventListener("popstate", this.#onPopState);
     window.removeEventListener("pageshow", this.#onPageShow);
     document.removeEventListener("visibilitychange", this.#onVisibilityChange);
     this.#sessionChannel?.close();
