@@ -10,6 +10,7 @@ import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
 import { lemonReconciliationOp } from "./lemon-reconciliation";
 import { dashboardLicenseOps, licenseOps } from "./licenses";
+import { notificationOps } from "./notifications";
 import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
 import { dashboardPaymentOps, paymentOps } from "./payments";
@@ -53,4 +54,5 @@ export const dashboardRegistry = createRegistry([
   ...dashboardLicenseOps,
   ...dashboardOverviewOps,
   ...dashboardPaymentOps,
+  ...notificationOps,
 ]);

@@ -1,0 +1,256 @@
+import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import { newId, type PushMessage } from "@ownkey/core";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { dashboard, signIn } from "./dashboard-keys";
+import { api, type Json } from "./helpers";
+import {
+  consumeEvents,
+  deliverPolar,
+  event,
+  fakeProviders,
+  order,
+  type PolarWorld,
+  seedPolarWorld,
+  subscription,
+} from "./polar";
+
+const device = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`;
+const p256dh =
+  "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+const auth = "BTBZMqHH6r4Tts7J_aSIgg";
+
+let world: PolarWorld;
+let owner: { userId: string; cookie: string };
+let support: { userId: string; cookie: string };
+let vapid: string;
+const pushes: { endpoint: string; headers: Headers }[] = [];
+const queued: PushMessage[] = [];
+let seq = 0;
+
+async function member(role: "owner" | "support") {
+  const userId = newId("usr");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+      userId,
+      `${userId}@example.test`,
+    ),
+    env.DB.prepare(
+      "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, ?)",
+    ).bind(newId("sus"), world.seller.sellerId, userId, role),
+  ]);
+  return { userId, cookie: await signIn({ sellerId: world.seller.sellerId, userId }) };
+}
+
+async function op(cookie: string, name: string, body: Json = {}) {
+  const response = await dashboard(`/app/ops/${name}`, { cookie, body });
+  return { status: response.status, body: (await response.json()) as Json };
+}
+
+async function notices(userId: string) {
+  return (
+    await env.DB.prepare(
+      "SELECT id, kind, pushed_at FROM notifications WHERE user_id = ? ORDER BY created_at, id",
+    )
+      .bind(userId)
+      .all<{ id: string; kind: string; pushed_at: string | null }>()
+  ).results;
+}
+
+async function consumePushes(messages: PushMessage[]) {
+  const batch = createMessageBatch(
+    "ownkey-email-staging",
+    messages.map((body, i) => ({ id: `push-${i}`, timestamp: new Date(), attempts: 1, body })),
+  );
+  const ctx = createExecutionContext();
+  await worker.queue(batch, { ...env, VAPID_PRIVATE_KEY: vapid } as Env, ctx);
+  return getQueueResult(batch, ctx);
+}
+
+async function sale() {
+  seq += 1;
+  const paid = event("order.paid", order(`ord_push_${seq}`, { email: `buyer${seq}@example.com` }));
+  await deliverPolar(world.connection, paid);
+  return paid;
+}
+
+beforeAll(async () => {
+  world = await seedPolarWorld();
+  owner = await member("owner");
+  support = await member("support");
+  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+  ])) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(
+    (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+  );
+  vapid = btoa(String.fromCharCode(...pkcs8));
+  const providers = fakeProviders();
+  const vendors = providers.spy.getMockImplementation();
+  providers.spy.mockImplementation(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://fcm.googleapis.com/")) return vendors?.(input, init) as never;
+    pushes.push({ endpoint: url, headers: new Headers(init?.headers) });
+    return new Response(null, { status: url.endsWith("/gone") ? 410 : 201 });
+  });
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockImplementation((async (
+    messages: Iterable<MessageSendRequest>,
+  ) => {
+    for (const m of messages) queued.push(m.body as PushMessage);
+  }) as never);
+  vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
+});
+afterAll(() => vi.restoreAllMocks());
+beforeEach(() => {
+  pushes.length = 0;
+  queued.length = 0;
+});
+
+describe("seller notifications", () => {
+  it("notifies each seller user once per sale and pushes to the owner's devices", async () => {
+    for (const name of ["laptop", "gone"]) {
+      const saved = await op(owner.cookie, "notifications.registerDevice", {
+        endpoint: device(name),
+        p256dh,
+        auth,
+        user_agent: "Synthetic browser",
+      });
+      expect(saved.status).toBe(200);
+    }
+
+    const paid = await sale();
+    const [ownerNotice] = await notices(owner.userId);
+    expect(ownerNotice).toMatchObject({ kind: "sale", pushed_at: null });
+    expect(await notices(support.userId)).toHaveLength(1);
+    expect(queued.flatMap((m) => m.notificationId ?? []).sort()).toEqual(
+      [ownerNotice?.id, (await notices(support.userId))[0]?.id].sort(),
+    );
+
+    const [{ id: eventId }] = (
+      await env.DB.prepare("SELECT id FROM provider_events WHERE external_event_id = ?")
+        .bind(paid.id)
+        .all<{ id: string }>()
+    ).results as [{ id: string }];
+    expect(
+      (await api(world.seller.admin, "POST", `/v1/provider-events/${eventId}/replay`)).status,
+    ).toBe(200);
+    await consumeEvents([eventId]);
+    expect(await notices(owner.userId)).toHaveLength(1);
+    expect(await notices(support.userId)).toHaveLength(1);
+
+    const result = await consumePushes([{ notificationId: ownerNotice?.id ?? "" }]);
+    expect(result.explicitAcks).toHaveLength(1);
+    expect(pushes.map((p) => p.endpoint).sort()).toEqual([device("gone"), device("laptop")]);
+    const sent = pushes.find((p) => p.endpoint === device("laptop"));
+    expect(sent?.headers.get("content-encoding")).toBe("aes128gcm");
+    expect(sent?.headers.get("authorization")).toMatch(
+      /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/,
+    );
+    const settings = await op(owner.cookie, "notifications.getSettings");
+    expect(settings.body.devices.map((d: Json) => d.endpoint)).toEqual([device("laptop")]);
+
+    pushes.length = 0;
+    await consumePushes([{ notificationId: ownerNotice?.id ?? "" }]);
+    expect(pushes).toEqual([]);
+
+    const list = await op(owner.cookie, "notifications.list");
+    expect(list.body.unread).toBe(1);
+    expect(list.body.notifications[0]).toMatchObject({
+      kind: "sale",
+      body: expect.stringContaining(`buyer${seq}@example.com`),
+      url: expect.stringMatching(/^\/payments\/pay_/),
+    });
+  });
+
+  it("keeps a turned-off event in the list without pushing it", async () => {
+    const off = await op(owner.cookie, "notifications.updateSettings", { sales: false });
+    expect(off.body.events).toEqual({
+      sales: false,
+      renewals: true,
+      refunds: true,
+      subscriptions: true,
+    });
+    await sale();
+    const latest = (await notices(owner.userId)).at(-1);
+    await consumePushes([{ notificationId: latest?.id ?? "" }]);
+    expect(pushes).toEqual([]);
+
+    const list = await op(owner.cookie, "notifications.list");
+    expect(list.body.unread).toBe(2);
+    const read = await op(owner.cookie, "notifications.markRead", {
+      notification: list.body.notifications[0].id,
+    });
+    expect(read.body.unread).toBe(1);
+    expect((await op(owner.cookie, "notifications.markRead")).body.unread).toBe(0);
+    expect((await op(support.cookie, "notifications.list")).body.unread).toBe(2);
+    await op(owner.cookie, "notifications.updateSettings", { sales: true });
+  });
+
+  it("notifies a cancellation and a failed renewal once each, on the transition", async () => {
+    seq += 1;
+    const subId = `sub_push_${seq}`;
+    await deliverPolar(
+      world.connection,
+      event(
+        "order.paid",
+        order(`ord_push_${seq}`, { subscription: subscription(subId, {}), customerId: subId }),
+      ),
+    );
+    const failed = event(
+      "subscription.past_due",
+      subscription(subId, { status: "past_due", modifiedAt: "2026-11-20T10:00:00Z" }),
+    );
+    await deliverPolar(world.connection, failed);
+    const canceled = event(
+      "subscription.updated",
+      subscription(subId, { cancel: true, modifiedAt: "2026-11-21T10:00:00Z" }),
+    );
+    await deliverPolar(world.connection, canceled);
+    await deliverPolar(
+      world.connection,
+      event(
+        "subscription.updated",
+        subscription(subId, { cancel: true, modifiedAt: "2026-11-22T10:00:00Z" }),
+      ),
+    );
+    const kinds = (await notices(support.userId)).map((n) => n.kind);
+    expect(kinds.filter((k) => k === "renewal_failed")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "subscription_canceled")).toHaveLength(1);
+    const list = await op(support.cookie, "notifications.list", { limit: 1 });
+    expect(list.body.notifications[0]).toMatchObject({
+      kind: "subscription_canceled",
+      title: "Subscription canceled · $49.00",
+      url: expect.stringMatching(/^\/licenses\/lic_/),
+    });
+  });
+
+  it("accepts only browser push services as device endpoints", async () => {
+    const refused = await op(support.cookie, "notifications.registerDevice", {
+      endpoint: "https://attacker.example/collect",
+      p256dh,
+      auth,
+    });
+    expect(refused.status).toBe(400);
+    const badKey = await op(support.cookie, "notifications.registerDevice", {
+      endpoint: device("phone"),
+      p256dh: "short",
+      auth,
+    });
+    expect(badKey.status).toBe(400);
+    const keyCall = await api(world.seller.admin, "POST", "/app/ops/notifications.list");
+    expect(keyCall.status).toBe(404);
+  });
+
+  it("serves the manifest and the service worker on the dashboard origin", async () => {
+    const manifest = await dashboard("/manifest.webmanifest", { method: "GET" });
+    expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
+    expect(await manifest.json()).toMatchObject({ display: "standalone", start_url: "/overview" });
+    const sw = await dashboard("/sw.js", { method: "GET" });
+    expect(sw.status).toBe(200);
+    expect(sw.headers.get("cache-control")).toBe("no-cache");
+    expect(await sw.text()).toContain('addEventListener("push"');
+    const onApi = await dashboard("/sw.js", { method: "GET", host: env.API_ORIGIN });
+    expect(onApi.status).toBe(404);
+  });
+});

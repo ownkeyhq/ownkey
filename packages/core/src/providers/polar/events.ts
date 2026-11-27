@@ -26,6 +26,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
 import { polarFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
@@ -659,6 +660,7 @@ async function orderPaid(
       },
       s.now,
     ),
+    paymentNotice(s, order.id),
   );
   if (checkout !== null) {
     out.push(
@@ -718,6 +720,7 @@ async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promi
       },
       s.now,
     ),
+    refundNotice(s, `order:${order.id}:refunded:${order.refunded_amount}`),
     ...settle(s.d1, license, s.now),
   ];
 }
@@ -869,9 +872,15 @@ export async function applyPolarEvent(
             sub.status === "canceled",
           )
         : [];
+    const notices = subscriptionNotices(
+      s,
+      sub.id,
+      { status: statusOf(sub), cancelAtPeriodEnd: sub.cancel_at_period_end },
+      snapshotTime(sub),
+    );
     if (event.type !== "subscription.updated") {
       return {
-        statements: [...cancellation, ...subscriptionRecords(s, sub, license)],
+        statements: [...cancellation, ...notices, ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     }
@@ -904,13 +913,18 @@ export async function applyPolarEvent(
         },
       );
       return {
-        statements: [...planChange, ...cancellation, ...subscriptionRecords(s, sub, license)],
+        statements: [
+          ...planChange,
+          ...cancellation,
+          ...notices,
+          ...subscriptionRecords(s, sub, license),
+        ],
         followUp: null,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [...cancellation, subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...cancellation, ...notices, subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

@@ -1,13 +1,17 @@
 import {
   adapterFor,
   deliverEmail,
+  deliverPush,
   deliverSignupLink,
+  isPushMessage,
   log,
   type MailMessage,
   markDeadEmails,
   PermanentError,
   PermanentMailError,
+  type PushMessage,
   pruneSignupLinks,
+  queuePendingPushes,
   reconcileLemonSqueezy,
   requeueStaleEmails,
   sendDueLicenseNotices,
@@ -21,7 +25,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
 import { backupCron, scheduleBackup } from "./backup";
-import { mailOf, signupEnabled } from "./context";
+import { mailOf, signupEnabled, type WorkerBindings } from "./context";
 
 type EventMessage = { eventId: string };
 
@@ -48,6 +52,19 @@ function failed(env: Env, eventId: string, error: string, now: string) {
       SET status = 'failed', error = ${error}, attempts = attempts + 1, updated_at = ${now}
       WHERE id = ${eventId} AND status <> 'processed'`,
   );
+}
+
+function pushQueue(env: Env) {
+  return env.EMAIL_QUEUE as Queue<PushMessage>;
+}
+
+// A push that cannot be queued must not fail the provider event that recorded it.
+async function queuePushes(env: Env, sellerId: string | null, olderThanMs = 0) {
+  try {
+    await queuePendingPushes(drizzle(env.DB), pushQueue(env), sellerId, new Date(), olderThanMs);
+  } catch (error) {
+    log("warn", "queueing pushes failed", { error });
+  }
 }
 
 async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unknown>) => void) {
@@ -82,6 +99,7 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
           .get()
       )?.status,
   });
+  await queuePushes(env, row.connection.sellerId);
 }
 
 async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -154,8 +172,26 @@ function isMailMessage(body: unknown): body is MailMessage {
   );
 }
 
-async function consumeEmails(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
+async function consumeEmails(
+  batch: MessageBatch,
+  env: WorkerBindings,
+  ctx: ExecutionContext,
+): Promise<void> {
   for (const message of batch.messages) {
+    if (isPushMessage(message.body)) {
+      try {
+        await deliverPush(
+          backgroundContext(env, "", (p) => ctx.waitUntil(p)),
+          pushQueue(env),
+          message.body,
+        );
+        message.ack();
+      } catch (error) {
+        log("warn", "push delivery failed", { error });
+        message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
+      }
+      continue;
+    }
     if (!isMailMessage(message.body)) {
       log("error", "malformed email message", { queue: batch.queue, messageId: message.id });
       message.ack();
@@ -233,6 +269,7 @@ async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
     pendingAfterMs,
   );
   if (requeued > 0) log("info", "re-enqueued queued emails", { count: requeued });
+  await queuePushes(env, null, pendingAfterMs);
   const db = drizzle(env.DB);
   const now = Date.now();
   const stale = await db

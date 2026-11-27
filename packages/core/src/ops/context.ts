@@ -39,4 +39,5 @@ export interface OpContext {
   brandEmailFrom: (sellerId: string, brandId: string) => string | null;
   appOrigin: string;
   browserAudience?: BrowserAudience;
+  vapidPrivateKey?: string | undefined;
 }

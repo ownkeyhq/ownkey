@@ -27,6 +27,13 @@ export { newLicenseKey } from "./licenses/keys";
 export { statement } from "./licenses/ledger";
 export { admit, resolve, updateInfo } from "./licenses/service";
 export { log } from "./log";
+export {
+  deliverPush,
+  isPushMessage,
+  type PushMessage,
+  queuePendingPushes,
+  RetryPush,
+} from "./notifications/delivery";
 export { requestBrowserSignIn, runBrowserSession } from "./ops/browser-session";
 export { webhookSecretOf } from "./ops/connections";
 export type { Auth, Db, OpContext } from "./ops/context";

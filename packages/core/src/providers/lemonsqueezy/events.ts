@@ -15,6 +15,7 @@ import {
   hasPaymentReceiptColumn,
   type Statement,
 } from "../../licenses/ledger";
+import { subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError, planChangeRecords } from "../plan-changes";
@@ -32,6 +33,7 @@ import {
   pastDueRecords,
   type Scope,
   subscriptionRecords,
+  subscriptionState,
 } from "./records";
 
 export interface LsWebhook {
@@ -242,7 +244,12 @@ export async function applyWebhook(
             sub.status === "expired",
           )
         : [];
-    return [...planChange, ...cancellation, ...subscriptionRecords(s, sub, null)];
+    return [
+      ...planChange,
+      ...cancellation,
+      ...subscriptionNotices(s, sub.id, subscriptionState(sub), isoOf(sub.updated_at)),
+      ...subscriptionRecords(s, sub, null),
+    ];
   }
   if (invoiceEvents.has(name)) {
     const invoice = parse(lsInvoice);

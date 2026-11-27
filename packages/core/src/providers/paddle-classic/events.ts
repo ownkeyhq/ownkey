@@ -12,6 +12,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
+import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry } from "../customer-country";
 import { eddAmountBeforeTax, eddUtcDate } from "../edd/values";
@@ -294,6 +295,7 @@ async function applyAdjustment(
         ${time}, ${now}, ${now} WHERE ${chargeback || amount > 0} AND ${adjustmentAllowed}
       ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
     ),
+    refundNotice({ d1, connectionId, now }, event.alert_id),
     ...settle(d1, sql`CASE WHEN ${adjustmentAllowed} THEN ${payment.licenseId} END`, now),
   ];
   return { statements, adjustmentAllowed };
@@ -416,6 +418,7 @@ async function applyCheckoutAlert(
       },
       now,
     ),
+    paymentNotice({ d1, connectionId, now }, event.order_id),
     statement(
       d1,
       sql`UPDATE checkouts SET status = 'paid', updated_at = ${now}
@@ -504,7 +507,13 @@ export async function applyPaddleClassicAlert(
       const cancellation = canceled
         ? await cancellationNotice(ctx, connectionId, event.subscription_id, time)
         : [];
-      return { statements: [...cancellation, snapshot()] };
+      const notices = subscriptionNotices(
+        { d1, connectionId, now },
+        event.subscription_id,
+        { status, cancelAtPeriodEnd: canceled },
+        time,
+      );
+      return { statements: [...cancellation, ...notices, snapshot()] };
     }
     const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
@@ -685,6 +694,7 @@ export async function applyPaddleClassicAlert(
       },
       now,
     ),
+    paymentNotice({ d1, connectionId, now }, event.subscription_payment_id),
     ...applied,
   ];
   return { statements, renewalPersisted };
