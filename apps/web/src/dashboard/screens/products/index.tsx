@@ -209,17 +209,15 @@ export function Products() {
           <Table
             chevron
             head={[
-              { key: "name", label: "Name", wide: true },
+              { key: "name", label: "Name", wide: true, className: "max-[760px]:max-w-[176px]" },
               {
                 key: "trend",
                 label: <span className="sr-only">Revenue trend, 30 days</span>,
-                className: "w-[168px] pl-6 max-[1100px]:w-[88px] max-[1100px]:px-3",
+                className: "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3",
               },
               {
                 key: "revenue",
-                label: (
-                  <span className="min-[760px]:whitespace-normal">{"Revenue, 30\u00a0days"}</span>
-                ),
+                label: <span className="whitespace-normal">{"Revenue, 30\u00a0days"}</span>,
                 className: "w-[120px] text-right tabular-nums",
               },
               {
