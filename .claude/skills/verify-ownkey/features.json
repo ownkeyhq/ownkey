@@ -552,7 +552,12 @@
         ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
         ".ok-stats >> role=group[name=/^Daily valid license counts\\./]"
       ],
-      "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "apps/web/src/dashboard/kit/sparkline.tsx",
+        "apps/web/src/dashboard/kit/sparkline-math.ts",
+        "packages/core/src/ops/overview.ts"
+      ]
     },
     {
       "id": "licenses-stat-sparklines",
@@ -573,6 +578,8 @@
       ],
       "code": [
         "apps/web/src/dashboard/screens/licenses/index.tsx",
+        "apps/web/src/dashboard/kit/sparkline.tsx",
+        "apps/web/src/dashboard/kit/sparkline-math.ts",
         "packages/core/src/ops/licenses.ts",
         "packages/core/src/licenses/history.ts"
       ]
@@ -3447,6 +3454,7 @@
         "apps/web/src/dashboard/screens/products/index.tsx",
         "apps/web/src/dashboard/screens/products/search.ts",
         "apps/web/src/dashboard/kit/sparkline.tsx",
+        "apps/web/src/dashboard/kit/sparkline-math.ts",
         "packages/core/src/ops/products.ts",
         "packages/core/src/licenses/history.ts"
       ]

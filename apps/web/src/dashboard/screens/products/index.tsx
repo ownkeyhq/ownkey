@@ -7,6 +7,7 @@ import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { Sparkline } from "../../kit/sparkline.tsx";
+import { type Point, trailingAverage } from "../../kit/sparkline-math.ts";
 import type { TableRow } from "../../kit/table.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
@@ -269,10 +270,10 @@ function productStatCells(
   color: string,
 ) {
   if (!stats || !row) return ["—", "—", "—"];
-  const trend = (value: "revenue" | "valid", text: string) => (
+  const trend = (value: "revenue" | "valid", text: string, points: Point[]) => (
     <span key={value} className="flex items-center justify-end gap-3">
       <Sparkline
-        points={row.daily.map((day) => ({ date: day.date, value: day[value] }))}
+        points={points}
         from={stats.from}
         to={stats.to}
         color={color}
@@ -281,9 +282,17 @@ function productStatCells(
       <span className="whitespace-nowrap">{text}</span>
     </span>
   );
+  const daily = (value: "revenue" | "valid") =>
+    row.daily.map((day) => ({ date: day.date, value: day[value] }));
   return [
-    stats.currency ? trend("revenue", formatMoney(row.revenue, stats.currency)) : "—",
+    stats.currency
+      ? trend(
+          "revenue",
+          formatMoney(row.revenue, stats.currency),
+          trailingAverage(daily("revenue")),
+        )
+      : "—",
     row.new_licenses.toLocaleString("en"),
-    trend("valid", row.valid_licenses.toLocaleString("en")),
+    trend("valid", row.valid_licenses.toLocaleString("en"), daily("valid")),
   ];
 }

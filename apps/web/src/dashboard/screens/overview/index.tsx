@@ -5,6 +5,7 @@ import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
 import { Sparkline } from "../../kit/sparkline.tsx";
+import { trailingAverage } from "../../kit/sparkline-math.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
@@ -178,10 +179,12 @@ function TopProducts({
     if (!charted || index === -1) return null;
     return (
       <Sparkline
-        points={charted.buckets.map((bucket) => ({
-          date: bucket.date,
-          value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
-        }))}
+        points={trailingAverage(
+          charted.buckets.map((bucket) => ({
+            date: bucket.date,
+            value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
+          })),
+        )}
         from={charted.from}
         to={charted.to}
         stepDays={charted.bucket === "week" ? 7 : 1}

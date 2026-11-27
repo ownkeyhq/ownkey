@@ -215,8 +215,8 @@ it("serves a public site's icon from the fixed image source and rejects other co
 it("gives every chart series token a light value and a dark value for both dark selectors", async () => {
   const css = (await stylesheets(`${env.APP_ORIGIN}/`)).map(({ css }) => css).join("\n");
   const tokens = {
-    new: ["#2f6fed", "#6496fd"],
-    renewal: ["#00b894", "#00a888"],
+    new: ["#269364", "#0e9a3f"],
+    renewal: ["#1b97e2", "#1180b5"],
     upgrade: ["#6a4ce2", "#9887ef"],
     refund: ["#ec4647", "#eb6263"],
     "1": ["#2f6fed", "#6496fd"],
