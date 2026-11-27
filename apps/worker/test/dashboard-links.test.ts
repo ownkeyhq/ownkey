@@ -175,10 +175,15 @@ describe("provider dashboard links", () => {
 
   it("stores an EDD order host through the admin operation", async () => {
     const path = "/v1/connections/con_edd_bare/edd-dashboard-host";
+    const host = { host: "edd.example.test" };
+    expect((await api(seller.read, "PUT", path, host)).status).toBe(403);
+    expect(
+      (await api(seller.admin, "PUT", "/v1/connections/con_polar/edd-dashboard-host", host)).status,
+    ).toBe(404);
     expect(
       (await api(seller.admin, "PUT", path, { host: "https://invalid.example/path" })).status,
     ).toBe(400);
-    expect((await api(seller.admin, "PUT", path, { host: "edd.example.test" })).status).toBe(200);
+    expect((await api(seller.admin, "PUT", path, host)).status).toBe(200);
     expect((await payment("pay_edd_bare")).order_dashboard_url).toBe(
       "https://edd.example.test/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id=43",
     );

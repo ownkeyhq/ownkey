@@ -218,6 +218,13 @@
       "when": 1795773133857,
       "tag": "0030_wild_living_lightning",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1795788901861,
+      "tag": "0031_steep_mandarin",
+      "breakpoints": true
     }
   ]
 }

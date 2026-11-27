@@ -5504,6 +5504,102 @@
         }
       }
     },
+    "/v1/connections/{connection}/edd-dashboard-host": {
+      "put": {
+        "operationId": "connections.setEddDashboardHost",
+        "summary": "Set the hostname used for links to a WordPress store's imported EDD orders.",
+        "tags": [
+          "connections"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "pattern": "^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+                  }
+                },
+                "required": [
+                  "host"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+                    }
+                  },
+                  "required": [
+                    "host"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/connections/{connection}/credentials": {
       "put": {
         "operationId": "connections.setCredentials",
@@ -16918,6 +17014,9 @@
                           "connection_id": {
                             "type": "string"
                           },
+                          "provider": {
+                            "type": "string"
+                          },
                           "external_payment_id": {
                             "type": "string"
                           },
@@ -17070,9 +17169,6 @@
                               }
                             ]
                           },
-                          "provider": {
-                            "type": "string"
-                          },
                           "customer_email": {
                             "type": [
                               "string",
@@ -17091,6 +17187,7 @@
                           "customer_id",
                           "license_id",
                           "connection_id",
+                          "provider",
                           "external_payment_id",
                           "external_subscription_id",
                           "external_order_id",
@@ -17107,7 +17204,6 @@
                           "tax_amount",
                           "fee_amount",
                           "net_amount",
-                          "provider",
                           "customer_email",
                           "customer_name"
                         ],
@@ -17201,6 +17297,9 @@
                       ]
                     },
                     "connection_id": {
+                      "type": "string"
+                    },
+                    "provider": {
                       "type": "string"
                     },
                     "external_payment_id": {
@@ -17355,9 +17454,6 @@
                         }
                       ]
                     },
-                    "provider": {
-                      "type": "string"
-                    },
                     "customer_email": {
                       "type": [
                         "string",
@@ -17369,6 +17465,23 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "import_provider": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "edd"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dashboard_order_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -17376,6 +17489,7 @@
                     "customer_id",
                     "license_id",
                     "connection_id",
+                    "provider",
                     "external_payment_id",
                     "external_subscription_id",
                     "external_order_id",
@@ -17392,9 +17506,10 @@
                     "tax_amount",
                     "fee_amount",
                     "net_amount",
-                    "provider",
                     "customer_email",
-                    "customer_name"
+                    "customer_name",
+                    "import_provider",
+                    "dashboard_order_id"
                   ],
                   "additionalProperties": false
                 }
@@ -17484,6 +17599,9 @@
                             ]
                           },
                           "connection_id": {
+                            "type": "string"
+                          },
+                          "provider": {
                             "type": "string"
                           },
                           "external_payment_id": {
@@ -17608,6 +17726,7 @@
                           "customer_id",
                           "license_id",
                           "connection_id",
+                          "provider",
                           "external_payment_id",
                           "external_subscription_id",
                           "external_order_id",

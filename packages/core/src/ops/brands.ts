@@ -10,16 +10,12 @@ import { brands, connections } from "../db/schema";
 import { newId } from "../ids";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
-import { definedOnly, findBrand, nowIso, ref, slug, timestamps, unique } from "./shared";
+import { definedOnly, findBrand, hostname, nowIso, ref, slug, timestamps, unique } from "./shared";
 
 const origin = z
   .string()
   .max(200)
   .regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/, "an origin such as https://example.com");
-const hostname = z
-  .string()
-  .max(253)
-  .regex(/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "a host name");
 const httpsUrl = z.url({ protocol: /^https$/ }).max(500);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "a hex color such as #1a2b3c");
 
