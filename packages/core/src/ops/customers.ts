@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { customerAccounts, customers, externalRefs, licenses, payments } from "../db/schema";
 import { isoOf } from "../licenses/dates";
+import { dashboardUrls } from "../providers/dashboard-links";
 import { eddCustomerRef, selectEddSources } from "../providers/edd/connection";
 import { eddCustomerDate } from "../providers/edd/source";
 import type { OpContext } from "./context";
@@ -236,7 +237,13 @@ export const customerOps = [
       edd_created_on: eddCustomerDate
         .nullable()
         .describe("Original EDD customer registration date when the source records agree."),
-      accounts: z.array(z.object({ connection_id: z.string(), external_customer_id: z.string() })),
+      accounts: z.array(
+        z.object({
+          connection_id: z.string(),
+          external_customer_id: z.string(),
+          dashboard_url: z.string().nullable(),
+        }),
+      ),
     }),
     http: { method: "GET", path: "/v1/customers/{customer}" },
     handler: async (ctx, input) => {
@@ -270,6 +277,10 @@ export const customerOps = [
           )
           .limit(2),
       ]);
+      const dashboardUrl = await dashboardUrls(
+        ctx,
+        accounts.map((a) => a.connectionId),
+      );
       return {
         ...toCustomer(row),
         edd_created_on:
@@ -277,6 +288,7 @@ export const customerOps = [
         accounts: accounts.map((a) => ({
           connection_id: a.connectionId,
           external_customer_id: a.externalCustomerId,
+          dashboard_url: dashboardUrl("customer", a.connectionId, a.externalCustomerId),
         })),
       };
     },

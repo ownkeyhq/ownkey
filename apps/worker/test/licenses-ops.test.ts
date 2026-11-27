@@ -491,7 +491,7 @@ describe("customers, payments and the match queue", () => {
     const got = await read("GET", `/v1/customers/${customerId}`);
     expect(got.body.email).toBe(email);
     expect(got.body.accounts).toEqual([
-      { connection_id: world.connection, external_customer_id: "77" },
+      { connection_id: world.connection, external_customer_id: "77", dashboard_url: null },
     ]);
     const owned = await read("GET", `/v1/customers/${customerId}/licenses`);
     expect(owned.body.licenses.map((l: { id: string }) => l.id)).toEqual([license.id]);

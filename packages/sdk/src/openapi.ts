@@ -6416,6 +6416,7 @@ export interface operations {
                             id: string;
                             connection_id: string;
                             external_subscription_id: string;
+                            dashboard_url: string | null;
                             /** @enum {string} */
                             status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
@@ -6601,6 +6602,7 @@ export interface operations {
                             id: string;
                             connection_id: string;
                             external_subscription_id: string;
+                            dashboard_url: string | null;
                             /** @enum {string} */
                             status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
@@ -7167,6 +7169,7 @@ export interface operations {
                         accounts: {
                             connection_id: string;
                             external_customer_id: string;
+                            dashboard_url: string | null;
                         }[];
                     };
                 };
@@ -7218,6 +7221,8 @@ export interface operations {
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;
+                            order_dashboard_url: string | null;
+                            subscription_dashboard_url: string | null;
                             /** @enum {string} */
                             kind: "new" | "renewal" | "upgrade";
                             /** @description before tax, in minor units */
@@ -7291,6 +7296,8 @@ export interface operations {
                         external_payment_id: string;
                         external_subscription_id: string | null;
                         external_order_id: string | null;
+                        order_dashboard_url: string | null;
+                        subscription_dashboard_url: string | null;
                         /** @enum {string} */
                         kind: "new" | "renewal" | "upgrade";
                         /** @description before tax, in minor units */
@@ -7364,6 +7371,8 @@ export interface operations {
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;
+                            order_dashboard_url: string | null;
+                            subscription_dashboard_url: string | null;
                             /** @enum {string} */
                             kind: "new" | "renewal" | "upgrade";
                             /** @description before tax, in minor units */

@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { open, seal } from "../crypto/secretbox";
 import {
@@ -8,6 +8,7 @@ import {
   connectionTaxBehaviors,
 } from "../db/schema";
 import { newId } from "../ids";
+import { log } from "../log";
 import { capabilitiesOf } from "../providers/adapter";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
@@ -216,6 +217,33 @@ export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean>
 
 export async function hasConnectionStoreSlug(ctx: OpContext): Promise<boolean> {
   return (await connectionColumnNames(ctx)).includes("external_store_slug");
+}
+
+export async function fillStoreSlug(ctx: OpContext, row: ConnectionRow): Promise<string | null> {
+  if (row.provider !== "polar") return null;
+  try {
+    const { slug } = await readProviderStore(
+      await polarFor(ctx, row),
+      row.externalStoreId,
+      AbortSignal.timeout(2000),
+    );
+    if (slug !== null) {
+      await ctx.db
+        .update(connections)
+        .set({ externalStoreSlug: slug })
+        .where(
+          and(
+            eq(connections.sellerId, row.sellerId),
+            eq(connections.id, row.id),
+            isNull(connections.externalStoreSlug),
+          ),
+        );
+    }
+    return slug;
+  } catch (error) {
+    log("warn", "Polar organization slug unavailable", { connectionId: row.id, error });
+    return null;
+  }
 }
 
 export const dashboardConnectionOps = [
