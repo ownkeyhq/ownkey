@@ -548,9 +548,9 @@
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",
         ".ok-stats >> dt:text-is(\"Production sites\")",
-        ".ok-stats >> role=img[name=\"Daily revenue in USD\"s]",
-        ".ok-stats >> role=img[name=\"Daily new license counts\"s]",
-        ".ok-stats >> role=img[name=\"Recorded daily valid license counts across all brands and providers\"s]"
+        ".ok-stats >> role=group[name=/^Daily revenue in USD\\./]",
+        ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
+        ".ok-stats >> role=group[name=/^Daily valid license counts\\./]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
