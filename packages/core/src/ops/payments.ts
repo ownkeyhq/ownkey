@@ -570,14 +570,14 @@ async function listCustomerPayments(
   };
 }
 
-const paymentProvider = sellerPaymentListInput.shape.provider.unwrap();
+const paymentProviderName = sellerPaymentListInput.shape.provider.unwrap();
 const paymentType = z.enum(["new", "renewal", "upgrade", "refunded"]);
 const dashboardPaymentListInput = sellerPaymentListInput
   .extend({
     q: customerQuery.optional(),
     product: id("product").optional(),
     products: z.array(id("product")).max(50).optional(),
-    providers: z.array(paymentProvider).max(paymentProvider.options.length).optional(),
+    providers: z.array(paymentProviderName).max(paymentProviderName.options.length).optional(),
     types: z.array(paymentType).max(paymentType.options.length).optional(),
     sort: z.enum(["newest", "oldest", "amount"]).default("newest"),
     currency: currency.optional(),
@@ -589,7 +589,12 @@ const dashboardPaymentListInput = sellerPaymentListInput
 
 function paymentSearch(q: string) {
   const { email, name } = customerSearchTerms(q);
-  return or(email, name, containsText(payments.externalOrderId, q));
+  return or(
+    email,
+    name,
+    containsText(payments.externalOrderId, q),
+    containsText(externalRefs.externalId, q),
+  );
 }
 
 async function listDashboardPayments(
@@ -626,7 +631,7 @@ async function listDashboardPayments(
           { ...input, provider: undefined, before: byAmount ? undefined : input.before },
           oldestFirst,
         ),
-        providers.length ? inArray(connections.provider, providers) : undefined,
+        providers.length ? inArray(paymentProvider, providers) : undefined,
         productIds.length ? paymentProductFilter(productIds) : undefined,
         types.length
           ? or(kinds.length ? inArray(payments.kind, kinds) : undefined, refunded)

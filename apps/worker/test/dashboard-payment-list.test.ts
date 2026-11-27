@@ -453,3 +453,47 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
     }
   });
 });
+
+it("filters and finds an EDD payment linked to a Paddle order as that Paddle order", async () => {
+  const user = await seedDashboardUser("support");
+  const { sellerId } = user;
+  const linkCookie = await signIn(user);
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_link', ?, 'link', 'Link')",
+    ).bind(sellerId),
+    ...[
+      ["con_link_edd", "edd"],
+      ["con_link_classic", "paddle_classic"],
+    ].map(([id, provider]) =>
+      env.DB.prepare(
+        `INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials)
+         VALUES (?, ?, 'brd_link', ?, 'live', 'unused')`,
+      ).bind(id, sellerId, provider),
+    ),
+    ...[
+      ["pay_link_classic", "4401"],
+      ["pay_link_edd", "4501"],
+    ].map(([id, order]) =>
+      env.DB.prepare(
+        `INSERT INTO payments (id, seller_id, connection_id, external_payment_id, external_order_id,
+           kind, amount, currency, paid_at)
+         VALUES (?, ?, 'con_link_edd', ?, ?, 'new', 4900, 'USD', ?)`,
+      ).bind(id, sellerId, id, order, firstDay),
+    ),
+    env.DB.prepare(
+      `INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id)
+       VALUES ('xrf_link', ?, 'con_link_classic', 'paddle-classic-initial-payment', '321-654', 'pay_link_classic')`,
+    ).bind(sellerId),
+  ]);
+  const ids = async (body: Record<string, unknown>) => {
+    const response = await dashboard(path, { cookie: linkCookie, body });
+    const output = (await response.json()) as { payments: Json[] };
+    expect(response.status, JSON.stringify(output)).toBe(200);
+    return output.payments.map(({ id }) => id);
+  };
+  expect(await ids({ providers: ["paddle_classic"] })).toEqual(["pay_link_classic"]);
+  expect(await ids({ providers: ["edd"] })).toEqual(["pay_link_edd"]);
+  expect(await ids({ q: "321-654" })).toEqual(["pay_link_classic"]);
+  expect(await ids({ q: "4401" })).toEqual(["pay_link_classic"]);
+});
