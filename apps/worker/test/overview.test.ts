@@ -973,19 +973,24 @@ describe("overview.chart", () => {
     ]);
   });
 
-  it("ranks the top five products in the currency and puts the rest in Other", async () => {
+  it("ranks the top five products by net revenue in the currency, as Top products does, and puts the rest in Other", async () => {
     const chart = await chartOf({ period: "7d" });
     expect(chart.products.map(({ id, amount, logo_url }) => [id, amount, logo_url])).toEqual([
       ["prd_chart_p1", 1800, "https://cdn.example.test/p1.png"],
-      ["prd_chart_p2", 800, null],
       ["prd_chart_p3", 600, null],
       ["prd_chart_p4", 400, null],
       ["prd_chart_p5", 300, null],
+      ["prd_chart_p6", 200, null],
     ]);
-    expect(chart.other).toEqual({ products: 2, amount: 350, count: 3, new_licenses: 2 });
-    expect(chart.buckets[0]?.products).toEqual([pair(1000, 1), pair(800, 1), zero, zero, zero]);
-    expect(chart.buckets[3]?.products).toEqual([zero, zero, zero, zero, pair(300, 1)]);
-    expect(chart.buckets[3]?.other).toEqual(pair(200, 1));
+    const summary = await get(summaryPath, chartSeller);
+    expect(chart.products.map(({ id }) => id)).toEqual(
+      (summary.top_products as { product_id: string }[]).map(({ product_id }) => product_id),
+    );
+    expect(chart.other).toEqual({ products: 2, amount: 950, count: 3, new_licenses: 2 });
+    expect(chart.buckets[0]?.products).toEqual([pair(1000, 1), zero, zero, zero, zero]);
+    expect(chart.buckets[0]?.other).toEqual(pair(800, 1));
+    expect(chart.buckets[3]?.products).toEqual([zero, zero, zero, pair(300, 1), pair(200, 1)]);
+    expect(chart.buckets[3]?.other).toEqual(zero);
     expect(chart.buckets[4]?.other).toEqual(pair(150, 2));
   });
 

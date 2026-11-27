@@ -557,13 +557,16 @@ async function chart(
       .select({
         date: refundedDay,
         currency: refunds.currency,
+        productId: licenses.productId,
         amount: sql<number>`-sum(${refunds.amount})`,
         count: count(),
       })
       .from(refunds)
       .innerJoin(connections, refundConnection)
+      .leftJoin(payments, and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)))
+      .leftJoin(licenses, and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)))
       .where(refundWindow(from, to))
-      .groupBy(refundedDay, refunds.currency),
+      .groupBy(refundedDay, refunds.currency, licenses.productId),
     db
       .select({
         date: paidDay,
@@ -641,7 +644,7 @@ async function chart(
 
   const byProduct = new Map<
     string,
-    { id: string; name: string; amount: number; count: number; newLicenses: number }
+    { id: string; name: string; amount: number; net: number; count: number; newLicenses: number }
   >();
   for (const row of productRows) {
     if (row.currency !== currency) continue;
@@ -649,19 +652,22 @@ async function chart(
       id: row.productId,
       name: row.name,
       amount: 0,
+      net: 0,
       count: 0,
       newLicenses: 0,
     };
     product.amount += row.amount;
+    product.net += row.amount;
     product.count += row.count;
     product.newLicenses += row.newLicenses;
     byProduct.set(row.productId, product);
   }
+  for (const row of refundRows) {
+    const product = row.currency === currency && row.productId && byProduct.get(row.productId);
+    if (product) product.net += row.amount;
+  }
   const top = [...byProduct.values()]
-    .sort(
-      (a, b) =>
-        b.amount - a.amount || b.newLicenses - a.newLicenses || a.name.localeCompare(b.name),
-    )
+    .sort((a, b) => b.net - a.net || b.newLicenses - a.newLicenses || a.name.localeCompare(b.name))
     .slice(0, 5);
   const logos = new Map<string, string | null>();
   if (top.length) {
