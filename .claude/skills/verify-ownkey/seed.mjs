@@ -647,6 +647,20 @@ function fixtures() {
       deactivated_at: null,
     });
   }
+  for (let i = 1; i <= 8; i += 1) {
+    const site = `retired-${i}.example.test`;
+    owned("activations", `act_verifyretired${i}`, {
+      license_id: license,
+      product_id: product,
+      instance_id: `verify-retired-${i}`,
+      site_url: `https://${site}`,
+      site_url_normalized: site,
+      kind: "production",
+      first_seen_at: day(i - 24),
+      last_seen_at: day(i - 12),
+      deactivated_at: day(i - 12),
+    });
+  }
   owned("activations", "act_verifylocal", {
     license_id: "lic_verify02",
     product_id: blocks,
@@ -1213,6 +1227,7 @@ export const readOps = [
   ["payments.get", { payment: "pay_verifychargeback" }],
   ["overview.summary", { period: "30d" }],
   ["overview.validLicenseHistory", { from: "2026-11-01", to: "2026-11-30" }],
+  ["overview.productionSiteHistory", { from: "2026-11-01", to: "2026-11-30" }],
   ["overview.attention", {}],
   ["connections.listPriceWarnings", {}],
 ];

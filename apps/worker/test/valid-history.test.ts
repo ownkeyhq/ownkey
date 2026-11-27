@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import {
+  activations,
   brands,
   connections,
   customers,
@@ -14,7 +15,7 @@ import {
   subscriptions,
   users,
 } from "@ownkey/core/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -720,6 +721,138 @@ describe("licenses.statusHistory import disables", () => {
           disabled: day.disabled + Number(day.date >= "2026-11-24"),
         })),
       );
+    }
+  });
+});
+
+describe("overview.productionSiteHistory", () => {
+  const importedAt = "2026-11-26T08:00:00.000Z";
+  const eddLicense = "lic_history_sites_edd";
+  // Each site names the days it counts on, 2026-11-20 to 2026-11-29.
+  const sites = [
+    // A native site counts from the day it was first seen.
+    ["native", "lic_history_renewed", "monthly", "production", "2026-11-22T10:00:00.000Z", null],
+    // A deactivated site stops counting on its deactivation day.
+    [
+      "native_gone",
+      "lic_history_renewed",
+      "monthly",
+      "production",
+      "2026-11-18T10:00:00.000Z",
+      "2026-11-25T09:00:00.000Z",
+    ],
+    // A site gone before the window never counts.
+    [
+      "native_old",
+      "lic_history_renewed",
+      "monthly",
+      "production",
+      "2026-11-01T00:00:00.000Z",
+      "2026-11-10T00:00:00.000Z",
+    ],
+    // A Lemon Squeezy import keeps its source date; this one is in the other brand.
+    ["lemon", "lic_history_other_brand", "other", "production", "2026-11-19T00:00:00.000Z", null],
+    ["staging", "lic_history_renewed", "monthly", "staging", "2026-11-19T00:00:00.000Z", null],
+    // An EDD import has no source date, so it counts from its license's creation.
+    ["edd", eddLicense, "monthly", "production", importedAt, null],
+    // A site that was inactive in EDD at import never counts.
+    ["edd_inactive", eddLicense, "monthly", "production", importedAt, importedAt],
+    ["edd_later_off", eddLicense, "monthly", "production", importedAt, "2026-11-28T10:00:00.000Z"],
+    // A site observed after the import keeps its observation date.
+    ["edd_observed", eddLicense, "monthly", "production", "2026-11-27T10:00:00.000Z", null],
+  ] as const;
+
+  beforeAll(async () => {
+    const { sellerId } = seller;
+    await db.batch([
+      db.insert(licenses).values({
+        id: eddLicense,
+        sellerId,
+        key: "HISTORY-SITES-EDD",
+        keyNormalized: "HISTORY-SITES-EDD",
+        productId: "prd_history_monthly",
+        planId: "pln_history_monthly",
+        customerId: "cus_history",
+        externalLicenseId: "77",
+        source: "edd",
+        createdAt: "2026-11-21T00:00:00.000Z",
+        updatedAt: importedAt,
+      }),
+      db.insert(externalRefs).values({
+        id: "xrf_history_sites_edd",
+        sellerId,
+        connectionId: "con_history_edd",
+        kind: "edd-license",
+        externalId: "77",
+        targetId: eddLicense,
+        createdAt: importedAt,
+      }),
+    ]);
+    await insertEach(
+      [
+        ...sites,
+        [
+          "foreign",
+          "lic_history_foreign",
+          "foreign",
+          "production",
+          "2026-11-19T00:00:00.000Z",
+          null,
+        ],
+      ] as const,
+      ([slug, licenseId, product, kind, firstSeenAt, deactivatedAt]) =>
+        db.insert(activations).values({
+          id: `act_history_${slug}`,
+          sellerId: slug === "foreign" ? foreign.sellerId : sellerId,
+          licenseId,
+          productId: `prd_history_${product}`,
+          instanceId: slug,
+          siteUrl: `https://${slug}.example.test`,
+          siteUrlNormalized: `${slug}.example.test`,
+          kind,
+          firstSeenAt,
+          lastSeenAt: firstSeenAt,
+          deactivatedAt,
+        }),
+    );
+  });
+
+  afterAll(async () => {
+    await db.batch([
+      db.delete(activations).where(like(activations.id, "act_history_%")),
+      db.delete(externalRefs).where(eq(externalRefs.id, "xrf_history_sites_edd")),
+      db.delete(licenses).where(eq(licenses.id, eddLicense)),
+    ]);
+  });
+
+  async function siteHistory(body: object) {
+    const response = await dashboard("/app/ops/overview.productionSiteHistory", { cookie, body });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { daily: { date: string; count: number }[] }).daily;
+  }
+
+  it("counts each day's active production sites, dating EDD imports by their license", async () => {
+    expect(await siteHistory(window)).toEqual(
+      [2, 4, 5, 5, 5, 4, 4, 5, 4, 4].map((count, index) => ({ date: days[index], count })),
+    );
+  });
+
+  it("scopes the counts to a brand", async () => {
+    const counts = async (brand: string) =>
+      (await siteHistory({ ...window, brand })).map(({ count }) => count);
+    expect(await counts("brd_history_main")).toEqual([1, 3, 4, 4, 4, 3, 3, 4, 3, 3]);
+    expect(await counts("brd_history_foreign")).toEqual(days.map(() => 0));
+  });
+
+  it("ends on the Production sites count of overview.summary", async () => {
+    for (const [query, brand] of [
+      ["", undefined],
+      ["&brand=brd_history_main", "brd_history_main"],
+    ] as const) {
+      const summary = await api(seller.read, "GET", `/v1/overview?period=7d${query}`);
+      expect(summary.status).toBe(200);
+      const daily = await siteHistory({ ...window, ...(brand ? { brand } : {}) });
+      expect(daily.at(-1)?.count).toBe(summary.body.production_sites);
     }
   });
 });

@@ -539,10 +539,7 @@
       "path": "/",
       "route": "/overview",
       "url": "^/overview$",
-      "steps": [
-        { "wait": ".ok-stats >> dt:text-is(\"Production sites\")" },
-        { "hidden": ".ok-stats >> div:has(dt:text-is(\"Production sites\")) >> svg" }
-      ],
+      "steps": [{ "wait": ".ok-stats >> dt:text-is(\"Production sites\")" }],
       "proof": [
         ".ok-stats >> dt:text-is(\"Revenue\")",
         ".ok-stats >> dt:text-is(\"New licenses\")",
@@ -550,13 +547,15 @@
         ".ok-stats >> dt:text-is(\"Production sites\")",
         ".ok-stats >> role=group[name=/^Daily revenue in USD\\./]",
         ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
-        ".ok-stats >> role=group[name=/^Daily valid license counts\\./]"
+        ".ok-stats >> role=group[name=/^Daily valid license counts\\./]",
+        ".ok-stats >> role=group[name=/^Daily production site counts\\./]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
         "apps/web/src/dashboard/kit/sparkline.tsx",
         "apps/web/src/dashboard/kit/sparkline-math.ts",
-        "packages/core/src/ops/overview.ts"
+        "packages/core/src/ops/overview.ts",
+        "packages/core/src/licenses/history.ts"
       ]
     },
     {
