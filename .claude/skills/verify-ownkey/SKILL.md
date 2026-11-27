@@ -24,6 +24,8 @@ and rebuild dashboard assets when reusing it, so the browser sees worktree edits
 `--width <px>`, `--theme light|dark`, or `--role owner|support` to either browser command.
 The default is 1280px, light, and owner. Run `shot --path '/customers/cus_verify01'` to open the seeded customer drawer. A `--path` under `/account/brd_verifystudio` opens the hosted buyer account signed in as the account buyer `buyer-52@example.test` (`cus_verify52`), not `buyer@example.test`. That buyer holds only `VERIFY-ACCOUNT-BUNDLE`, `-EDD`, `-EDD-ONLY`, `-EDD-PAST-DUE`, `-EDD-PAUSED`, `-EDD-RENEW` and `-RETAINED`, so a test plan for the hosted account names these keys.
 
+The email sign-in hop that carries `return_url` to the hosted account cannot be walked locally. `signInTarget` in `packages/core/src/account/brand.ts` accepts only an https return URL, and the local API is http, so the `license` and `checkout` parameters are dropped. A QA plan for that hop runs on staging.
+
 The CLI uses the installed Google Chrome binary at
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver
 with `npm i --prefix ~/.cache/ownkey-verify playwright-core` or set `OWNKEY_PLAYWRIGHT` to the
