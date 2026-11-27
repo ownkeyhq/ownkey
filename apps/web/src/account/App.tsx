@@ -275,7 +275,7 @@ export function App({ page }: { page: Page }) {
   if (page.purchaseUrl !== null && (purchase !== null || page.waitingForPurchase)) {
     const purchaseUrl = page.purchaseUrl;
     return (
-      <main className="account">
+      <main className={`account${inlineAccount ? " inline-account" : ""}`}>
         <header className="row account-header">
           {!inlineAccount && <BrandMark brand={page.brand} />}
           <div className="row buyer-links">

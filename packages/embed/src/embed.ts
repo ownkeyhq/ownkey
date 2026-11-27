@@ -31,7 +31,7 @@ const sessionChannel = "ownkey:buyer-session";
 const revealAfterMs = 8_000;
 const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
 const placeholderStyle = `
-:host { display: block; position: relative; }
+:host { display: block; position: relative; container-type: inline-size; }
 iframe { opacity: 0; transition: opacity 200ms ease; }
 iframe[data-ready] { opacity: 1; }
 .placeholder { position: absolute; inset: 0 0 auto; display: grid; gap: 12px; width: min(100% - 32px, 440px); margin: 62px auto 0; transition: opacity 200ms ease; pointer-events: none; }
@@ -42,6 +42,7 @@ iframe[data-ready] { opacity: 1; }
 .placeholder > span:nth-of-type(3) { width: 85%; }
 .placeholder > span:nth-of-type(4) { width: 65%; }
 @keyframes pulse { 50% { opacity: 0.035; } }
+@container (max-width: 639px) { .placeholder { margin-top: 46px; } }
 @media (prefers-reduced-motion: reduce) {
   iframe, .placeholder { transition: none; }
   .placeholder > span { animation: none; }
