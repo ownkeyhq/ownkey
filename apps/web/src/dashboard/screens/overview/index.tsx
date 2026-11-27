@@ -32,7 +32,13 @@ export function Overview() {
   const chart = useOp(
     "overview.chart",
     { ...filters, ...(currency && { currency }) },
-    { enabled: filterReady, placeholderData: (previous) => previous },
+    {
+      enabled: filterReady,
+      placeholderData: (previous, previousQuery) => {
+        const { currency: _, ...previousFilters } = previousQuery?.queryKey[1] ?? {};
+        return JSON.stringify(previousFilters) === JSON.stringify(filters) ? previous : undefined;
+      },
+    },
   );
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   const labeledConnections =
@@ -95,9 +101,7 @@ export function Overview() {
         <>
           {summary.isError && !summary.data ? (
             <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
-          ) : chart.isError && !chart.data ? (
-            <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
-          ) : summary.data && chart.data && !connections.isPending && !products.isPending ? (
+          ) : summary.data && !connections.isPending && !products.isPending ? (
             <>
               <OverviewStats
                 summary={summary.data}
@@ -105,22 +109,28 @@ export function Overview() {
                 hasProvider={provider !== undefined}
                 color={chartColor}
               />
-              <OverviewChart
-                key={JSON.stringify([filters, chart.data.currency])}
-                chart={chart.data}
-                breakdown={by ?? "kind"}
-                onBreakdown={(breakdown) =>
-                  void navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      by: breakdown === "product" ? breakdown : undefined,
-                    }),
-                  })
-                }
-                onCurrency={(value) =>
-                  void navigate({ search: (previous) => ({ ...previous, currency: value }) })
-                }
-              />
+              {chart.isError && !chart.data ? (
+                <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
+              ) : !chart.data ? (
+                <div className="h-[377px]" aria-hidden="true" />
+              ) : (
+                <OverviewChart
+                  key={JSON.stringify(filters)}
+                  chart={chart.data}
+                  breakdown={by ?? "kind"}
+                  onBreakdown={(breakdown) =>
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        by: breakdown === "product" ? breakdown : undefined,
+                      }),
+                    })
+                  }
+                  onCurrency={(value) =>
+                    void navigate({ search: (previous) => ({ ...previous, currency: value }) })
+                  }
+                />
+              )}
             </>
           ) : (
             <div className="mb-(--gap-section) h-24 max-[760px]:h-40" aria-hidden="true" />

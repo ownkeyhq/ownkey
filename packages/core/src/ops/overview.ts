@@ -602,14 +602,14 @@ async function chart(
 
   const money = new Map<
     string,
-    { currency: string; amount: number; previousAmount: number; daily: Map<string, number> }
+    { currency: string; amount: number; previousAmount: number; hasActivity: boolean }
   >();
   const totals = (code: string) => {
     const entry = money.get(code) ?? {
       currency: code,
       amount: 0,
       previousAmount: 0,
-      daily: new Map(),
+      hasActivity: false,
     };
     money.set(code, entry);
     return entry;
@@ -617,17 +617,12 @@ async function chart(
   for (const row of [...kindRows, ...refundRows]) {
     const entry = totals(row.currency);
     entry.amount += row.amount;
-    entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
+    entry.hasActivity ||= row.amount !== 0;
   }
   for (const row of [...previousPayments, ...previousRefunds]) {
     totals(row.currency).previousAmount += row.amount;
   }
-  const ranked = [...money.values()]
-    .map((entry) => ({
-      ...entry,
-      hasActivity: entry.amount !== 0 || [...entry.daily.values()].some((amount) => amount !== 0),
-    }))
-    .sort(moneyOrder);
+  const ranked = [...money.values()].sort(moneyOrder);
   const chosen = ranked.find((entry) => entry.currency === wanted) ?? ranked[0];
   const currency = chosen?.currency ?? null;
 

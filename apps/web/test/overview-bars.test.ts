@@ -15,6 +15,31 @@ test("shortens an inner segment by the gap and rounds both ends of each segment"
   });
 });
 
+test("narrows the gap instead of dropping a thin inner segment", () => {
+  const payload = { new: 30, renewal: 1, refund: 0 };
+  expect(
+    segmentShape({ x: 0, y: 70, width: 8, height: 2, payload }, "renewal", [
+      "new",
+      "renewal",
+      "upgrade",
+    ]),
+  ).toEqual({
+    kind: "path",
+    d: "M0,67A4,4 0 0 1 4,63H4A4,4 0 0 1 8,67V67A4,4 0 0 1 4,71H4A4,4 0 0 1 0,67Z",
+  });
+  const middle = { new: 30, renewal: 1, upgrade: 10 };
+  expect(
+    segmentShape({ x: 0, y: 70, width: 8, height: 2, payload: middle }, "renewal", [
+      "new",
+      "renewal",
+      "upgrade",
+    ]),
+  ).toEqual({
+    kind: "path",
+    d: "M0,70.5A0.5,0.5 0 0 1 0.5,70H7.5A0.5,0.5 0 0 1 8,70.5V70.5A0.5,0.5 0 0 1 7.5,71H0.5A0.5,0.5 0 0 1 0,70.5Z",
+  });
+});
+
 test("draws a dot on a day with nothing", () => {
   const payload = { new: 0, renewal: 0, refund: 0 };
   expect(segmentShape({ x: 10, y: 100, width: 8, height: 0, payload }, "new", order)).toEqual({

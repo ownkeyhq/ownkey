@@ -39,7 +39,6 @@ const darkScheme = "(prefers-color-scheme: dark)";
 const narrowScreen = "(width < 760px)";
 const productColors = [1, 2, 3, 4, 5].map((slot) => `var(--series-${slot})`);
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 function subscribeToScheme(callback: () => void) {
   const media = matchMedia(darkScheme);
@@ -195,13 +194,9 @@ export function OverviewChart({
   );
   const format = (value: number) => minus(formatMoney(value, currency));
   const digits = fractionDigits(currency);
-  const axisValue = (value: number) => minus(compact.format(value / 10 ** digits));
+  const change = ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100;
   const delta =
-    chart.previous_amount === 0
-      ? undefined
-      : Math.round(
-          ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100,
-        );
+    chart.previous_amount === 0 ? undefined : Math.sign(change) * Math.round(Math.abs(change));
 
   const stacked = rows.flatMap((row) => {
     const up = stack.reduce(
@@ -212,6 +207,12 @@ export function OverviewChart({
   });
   const empty = stacked.every((value) => value === 0);
   const yTicks = valueTicks(stacked);
+  const tickStep = ((yTicks[1] ?? 0) - (yTicks[0] ?? 0)) / 10 ** digits;
+  const compact = new Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: Math.max(1, Math.ceil(-Math.log10(tickStep))),
+  });
+  const axisValue = (value: number) => minus(compact.format(value / 10 ** digits));
   const tickCount = Math.min(rows.length, narrow ? 4 : 6);
   const step = (rows.length - 1) / Math.max(1, tickCount - 1);
   const ticks = Array.from(
@@ -289,6 +290,7 @@ export function OverviewChart({
               </div>
             ) : (
               <ChartContainer
+                key={currency}
                 config={config}
                 className={`${plotHeight} aspect-auto w-full has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary`}
               >

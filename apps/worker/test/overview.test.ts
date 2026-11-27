@@ -806,6 +806,7 @@ describe("overview.chart", () => {
       ["p7_new", "p7", "con_chart_edd", "USD", 100, "new", "2026-11-29T10:00:00.000Z"],
       ["unlinked", null, "con_chart_polar", "USD", 50, "renewal", "2026-11-29T11:00:00.000Z"],
       ["p1_eur", "p1", "con_chart_polar", "EUR", 900, "new", "2026-11-30T10:00:00.000Z"],
+      ["p3_gbp", "p3", "con_chart_polar", "GBP", 500, "new", "2026-11-28T10:00:00.000Z"],
       ["p2_previous", "p2", "con_chart_polar", "USD", 1000, "new", "2026-11-20T10:00:00.000Z"],
       ["p2_before", "p2", "con_chart_polar", "USD", 7000, "new", "2025-12-01T23:59:59.999Z"],
     ] as const;
@@ -891,6 +892,17 @@ describe("overview.chart", () => {
           refundedAt: "2026-11-30T12:00:00.000Z",
         },
         {
+          id: "ref_chart_gbp",
+          sellerId,
+          paymentId: "pay_chart_p3_gbp",
+          connectionId: "con_chart_polar",
+          externalRefundId: "chart_gbp",
+          kind: "refund",
+          amount: 500,
+          currency: "GBP",
+          refundedAt: "2026-11-28T18:00:00.000Z",
+        },
+        {
           id: "ref_chart_chargeback",
           sellerId,
           paymentId: "pay_chart_p2_new",
@@ -936,7 +948,7 @@ describe("overview.chart", () => {
     const chart = await chartOf({ period: "7d" });
     expect(chart).toMatchObject({
       bucket: "day",
-      currencies: ["USD", "EUR"],
+      currencies: ["USD", "EUR", "GBP"],
       currency: "USD",
       amount: 3250,
       previous_amount: 1000,
@@ -1002,11 +1014,14 @@ describe("overview.chart", () => {
     }
   });
 
-  it("charts the selected currency and falls back to the first for an unknown one", async () => {
+  it("charts the selected currency, keeps a fully refunded one, and falls back for an unknown one", async () => {
     const eur = await chartOf({ period: "7d", currency: "EUR" });
     expect(eur.products.map(({ id }) => id)).toEqual(["prd_chart_p1"]);
     expect(eur.buckets[5]?.new).toEqual(pair(900, 1));
     expect(eur.other).toEqual({ products: 0, amount: 0, count: 0, new_licenses: 0 });
+    const refunded = await chartOf({ period: "7d", currency: "GBP" });
+    expect(refunded.amount).toBe(0);
+    expect(refunded.buckets[3]).toMatchObject({ new: pair(500, 1), refunds: pair(-500, 1) });
     expect((await chartOf({ period: "7d", currency: "JPY" })).currency).toBe("USD");
   });
 
