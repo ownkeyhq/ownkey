@@ -12,7 +12,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
-import { paymentBreakdown } from "../customers/customer-tabs.tsx";
+import { ExternalId, paymentBreakdown } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
@@ -133,15 +133,28 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
         <DetailSection title="Details" collapsible>
           <Facts
             items={[
-              ...[
-                ["Payment ID", payment.id],
-                ["External payment ID", payment.external_payment_id],
-                ["External order ID", payment.external_order_id],
-                ["External subscription ID", payment.external_subscription_id],
-                ["License ID", payment.license_id],
-                ["Connection ID", payment.connection_id],
-              ].flatMap(([label, value]) =>
-                label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
+              ...(
+                [
+                  ["Payment ID", payment.id, null],
+                  ["External payment ID", payment.external_payment_id, null],
+                  ["External order ID", payment.external_order_id, payment.order_dashboard_url],
+                  [
+                    "External subscription ID",
+                    payment.external_subscription_id,
+                    payment.subscription_dashboard_url,
+                  ],
+                  ["License ID", payment.license_id, null],
+                  ["Connection ID", payment.connection_id, null],
+                ] as const
+              ).flatMap(([label, value, url]) =>
+                value
+                  ? [
+                      [
+                        label,
+                        <ExternalId key={label} id={value} url={url} provider={payment.provider} />,
+                      ] as const,
+                    ]
+                  : [],
               ),
               ...payment.refunds.map(
                 (refund, index) =>
