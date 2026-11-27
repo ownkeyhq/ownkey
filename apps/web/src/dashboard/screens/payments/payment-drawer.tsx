@@ -70,7 +70,7 @@ function ProviderOrderLink({ provider, href }: { provider: string; href: string 
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`${providerName(provider, "full")}, open the order`}
+      aria-label={`${name}, open the order`}
       className="inline-flex max-w-full items-center gap-1.5 underline decoration-border underline-offset-4 hover:decoration-current"
     >
       <ProviderMark provider={provider} />
