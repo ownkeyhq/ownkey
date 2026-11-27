@@ -46,6 +46,7 @@ export function LicensePage({
   back,
   titleAside,
   onActivationRemoved,
+  onRenewed,
   onError,
 }: {
   license: License;
@@ -55,6 +56,7 @@ export function LicensePage({
   back: ReactNode;
   titleAside: ReactNode;
   onActivationRemoved: (id: string) => void;
+  onRenewed: () => void;
   onError: (error: unknown) => string;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
@@ -334,6 +336,10 @@ export function LicensePage({
           : renewal === "confirming"
             ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
             : null;
+  const renewed = renewal === "paid" && renewalStatus !== null;
+  useEffect(() => {
+    if (renewed) onRenewed();
+  }, [renewed, onRenewed]);
 
   const stateBlock =
     renewalStatus !== null ? (

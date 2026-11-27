@@ -500,18 +500,91 @@ details[open] > summary > .disclosure-chevron {
   border-radius: var(--radius-pill);
   background: var(--well);
 }
-.checkout-skeleton {
+.checkout-status {
   display: grid;
-  gap: calc(var(--title-size) * 0.34);
-  padding-block: calc(var(--title-size) * 0.17);
+  justify-items: center;
+  align-content: start;
+  min-height: 392px;
+  padding-top: 56px;
+  text-align: center;
 }
-.checkout-skeleton > span[aria-hidden="true"] {
-  height: calc(var(--title-size) * 0.86);
-  border-radius: var(--radius-pill);
-  background: var(--well);
+.checkout-text {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-top: 24px;
 }
-.checkout-skeleton > span:last-child {
-  width: 58%;
+.checkout-text h1 {
+  font-size: 26px;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.checkout-line {
+  max-width: 34ch;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.checkout-actions {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.checkout-actions:not(:empty) {
+  margin-top: 28px;
+}
+.checkout-actions > .btn-primary {
+  padding-inline: 16px;
+}
+.checkout-quiet {
+  justify-content: center;
+  gap: 6px 16px;
+}
+.checkout-quiet > .btn-link {
+  font-size: 13px;
+}
+.checkout-quiet > .btn-link[aria-disabled="true"] {
+  cursor: progress;
+  text-decoration: none;
+}
+.checkout-mark {
+  display: block;
+  width: 48px;
+  height: 48px;
+  overflow: visible;
+}
+.checkout-mark-spin,
+.checkout-mark-arc {
+  transform-box: view-box;
+  transform-origin: 24px 24px;
+}
+.checkout-mark-track,
+.checkout-mark-arc,
+.checkout-mark-check,
+.checkout-mark-glyph {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.checkout-mark-track {
+  stroke: var(--well);
+}
+.checkout-mark:is([data-phase="late"], [data-phase="failed"], [data-phase="unavailable"])
+  .checkout-mark-track {
+  stroke: var(--border);
+}
+.checkout-mark-arc {
+  stroke: var(--accent);
+  transform: rotate(-90deg);
+}
+.checkout-mark-check {
+  stroke: var(--accent);
+}
+.checkout-mark-glyph {
+  stroke: var(--muted);
+}
+.checkout-mark-dot {
+  fill: var(--muted);
 }
 .account-skeleton > span:nth-child(2) {
   width: 56%;

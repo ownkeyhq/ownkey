@@ -58,6 +58,19 @@ describe("rule-15: embed.js accepts messages only from its own iframe", () => {
     expect(readFrameMessage({ origin: ownkey, source: null, data }, ownkey, null)).toBeNull();
   });
 
+  it("accepts a celebration only from the account frame on the Ownkey origin", () => {
+    const data = { type: "ownkey:celebrate" };
+    expect(
+      readFrameMessage({ origin: ownkey, source: frameWindow, data }, ownkey, frameWindow),
+    ).toEqual({ type: "celebrate" });
+    expect(
+      readFrameMessage({ origin: site, source: frameWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+    expect(
+      readFrameMessage({ origin: ownkey, source: otherWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+  });
+
   it("allows buyer session calls only from the account frame and only for named operations", () => {
     const send = (data: object, origin = ownkey, source = frameWindow) =>
       readFrameMessage({ origin, source, data }, ownkey, frameWindow);
