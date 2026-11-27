@@ -59,8 +59,8 @@ The dashboard maps them into Tailwind with `@theme inline` (`bg-bg`, `text-muted
 | `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed, disabled, chargeback |
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
 | `--chart` | `#2f6fed` | `#6b9bff` | stat sparklines, the brand color's fallback |
-| `--series-new` | `#2f6fed` | `#6496fd` | overview chart: new purchases |
-| `--series-renewal` | `#00b894` | `#00a888` | overview chart: renewals |
+| `--series-new` | `#269364` | `#0e9a3f` | overview chart: new purchases, green like the New badge |
+| `--series-renewal` | `#1b97e2` | `#1180b5` | overview chart: renewals, blue like the Renewal badge |
 | `--series-upgrade` | `#6a4ce2` | `#9887ef` | overview chart: upgrades |
 | `--series-refund` | `#ec4647` | `#eb6263` | overview chart: refunds and chargebacks |
 | `--series-1` to `--series-5` | `#2f6fed` `#f47230` `#00b894` `#f2a600` `#ee7fac` | `#6496fd` `#e76624` `#00a888` `#d28e05` `#e24d8b` | overview chart: top products by revenue |
@@ -141,8 +141,9 @@ uses the kit and adds no parallel component.
   Pair positive and negative changes with an up or down arrow and the corresponding foreground
   tone. Neutral hints use `--muted`. A hint wraps to a second line only when it does not fit,
   then clamps. Sparklines align to the bottom of their stat.
-- Sparklines show daily values in UTC with a line, muted axes, and a keyboard-readable data
-  summary. The overview chart stacks revenue per day (per week at 12 months) as bars at most
+- Sparklines show daily values in UTC with a monotone curve through the points, which never
+  rises above the highest value or dips below the lowest, muted axes, and a keyboard-readable
+  data summary. The overview chart stacks revenue per day (per week at 12 months) as bars at most
   8px wide, each segment fully rounded with a 2px gap, refunds below a zero line, a muted dot
   on an empty day, and Y labels on the right inside the content column. Its series use the
   `--series-*` tokens, and a share table under it dims the other series on hover. Draw the
@@ -152,7 +153,8 @@ uses the kit and adds no parallel component.
   group. The Licenses stat cards form such a group over the last 30 days; a stat without stored
   history (Past due) shows its count only. A product row (Products, Top products) may carry a
   static sparkline left of its number: no hover, popover or focus, the number stays in the cell,
-  and the sparkline hides below 760px. A sparkline uses `--chart`, or the selected brand's
+  and the sparkline hides below 760px. A product row's revenue sparkline draws the trailing
+  7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
   primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a

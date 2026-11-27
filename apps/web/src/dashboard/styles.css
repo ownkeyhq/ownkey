@@ -13,8 +13,8 @@
   --gap-section: 32px;
   --row-pad: 12px;
   --stat-size: 30px;
-  --series-new: #2f6fed;
-  --series-renewal: #00b894;
+  --series-new: #269364;
+  --series-renewal: #1b97e2;
   --series-upgrade: #6a4ce2;
   --series-refund: #ec4647;
   --series-1: #2f6fed;
@@ -28,8 +28,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --chart: #6b9bff;
-    --series-new: #6496fd;
-    --series-renewal: #00a888;
+    --series-new: #0e9a3f;
+    --series-renewal: #1180b5;
     --series-upgrade: #9887ef;
     --series-refund: #eb6263;
     --series-1: #6496fd;
@@ -43,8 +43,8 @@
 
 :root[data-theme="dark"] {
   --chart: #6b9bff;
-  --series-new: #6496fd;
-  --series-renewal: #00a888;
+  --series-new: #0e9a3f;
+  --series-renewal: #1180b5;
   --series-upgrade: #9887ef;
   --series-refund: #eb6263;
   --series-1: #6496fd;
