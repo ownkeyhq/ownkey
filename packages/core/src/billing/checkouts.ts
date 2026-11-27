@@ -551,7 +551,7 @@ async function offersForPlans(
   ctx: OpContext,
   productId: string,
   planIds: string[],
-  connection: typeof connections.$inferSelect,
+  connection: CheckoutConnectionRow,
   checkout: Checkout,
   priceKey: PriceKey,
 ): Promise<CheckoutOffer[]> {
@@ -618,7 +618,7 @@ async function offersForPlans(
 function offerPrice(
   plan: typeof plans.$inferSelect,
   mapping: Pick<typeof providerPrices.$inferSelect, "amount" | "currency">,
-  connection: typeof connections.$inferSelect,
+  connection: CheckoutConnectionRow,
   checkout: Checkout,
 ) {
   // Polar uses the inline price as the recurring base price, including after a coupon expires.

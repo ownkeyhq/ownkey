@@ -31,6 +31,7 @@ import {
 } from "../db/schema";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
+import { type DashboardUrl, dashboardUrls } from "../providers/dashboard-links";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import {
   parsePolarWebhook,
@@ -64,6 +65,8 @@ const paymentOut = z.object({
   external_payment_id: z.string(),
   external_subscription_id: z.string().nullable(),
   external_order_id: z.string().nullable(),
+  order_dashboard_url: z.string().nullable(),
+  subscription_dashboard_url: z.string().nullable(),
   kind: z.enum(["new", "renewal", "upgrade"]),
   amount: z.int().describe("before tax, in minor units"),
   currency: z.string(),
@@ -400,7 +403,11 @@ async function readRefunds(ctx: OpContext, sourcePayments: Pick<PaymentRow, "id"
   return [...archived, ...current].sort(oldestFirst);
 }
 
-function toPayment(p: PaymentRow, paymentRefunds: z.input<typeof refundOut>[]) {
+function toPayment(
+  p: PaymentRow,
+  paymentRefunds: z.input<typeof refundOut>[],
+  dashboardUrl: DashboardUrl,
+) {
   return {
     id: p.id,
     customer_id: p.customerId,
@@ -409,6 +416,12 @@ function toPayment(p: PaymentRow, paymentRefunds: z.input<typeof refundOut>[]) {
     external_payment_id: p.externalPaymentId,
     external_subscription_id: p.externalSubscriptionId,
     external_order_id: p.externalOrderId,
+    order_dashboard_url: dashboardUrl("order", p.connectionId, p.externalOrderId),
+    subscription_dashboard_url: dashboardUrl(
+      "subscription",
+      p.connectionId,
+      p.externalSubscriptionId,
+    ),
     kind: p.kind,
     amount: p.amount,
     currency: p.currency,
@@ -452,9 +465,15 @@ async function sellerPayments(
     .where(and(eq(payments.sellerId, sellerId), ...filters))
     .orderBy(order(payments.paidAt), order(payments.id))
     .limit(limit);
-  const byPayment = groupRefunds(await readRefunds(ctx, rows));
+  const [byPayment, dashboardUrl] = await Promise.all([
+    readRefunds(ctx, rows).then(groupRefunds),
+    dashboardUrls(
+      ctx,
+      rows.map((row) => row.connectionId),
+    ),
+  ]);
   return rows.map(({ provider, customer_email, customer_name, ...p }) => ({
-    ...toPayment(p, byPayment.get(p.id) ?? []),
+    ...toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl),
     provider,
     customer_email,
     customer_name,
@@ -508,9 +527,15 @@ async function listCustomerPayments(
   )
     .where(mine)
     .orderBy(desc(payments.paidAt), desc(payments.id));
-  const byPayment = groupRefunds(await readRefunds(ctx, rows));
+  const [byPayment, dashboardUrl] = await Promise.all([
+    readRefunds(ctx, rows).then(groupRefunds),
+    dashboardUrls(
+      ctx,
+      rows.map((row) => row.connectionId),
+    ),
+  ]);
   return {
-    payments: rows.map((p) => toPayment(p, byPayment.get(p.id) ?? [])),
+    payments: rows.map((p) => toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl)),
   };
 }
 

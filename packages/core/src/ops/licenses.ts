@@ -16,6 +16,7 @@ import { normalizeKey } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
 import { settle, statement } from "../licenses/ledger";
+import { dashboardUrls } from "../providers/dashboard-links";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
@@ -80,6 +81,7 @@ const subscriptionOut = z.object({
   id: z.string(),
   connection_id: z.string(),
   external_subscription_id: z.string(),
+  dashboard_url: z.string().nullable(),
   status: z.enum(subscriptions.status.enumValues),
   cancel_at_period_end: z.boolean(),
   amount: z.int().nullable(),
@@ -262,6 +264,10 @@ async function licenseDetail(
       .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id)),
     renewability(ctx, row.id),
   ]);
+  const dashboardUrl = await dashboardUrls(
+    ctx,
+    subscriptionRows.map((s) => s.connectionId),
+  );
   return {
     ...toLicense(row),
     state,
@@ -285,6 +291,7 @@ async function licenseDetail(
       id: s.id,
       connection_id: s.connectionId,
       external_subscription_id: s.externalSubscriptionId,
+      dashboard_url: dashboardUrl("subscription", s.connectionId, s.externalSubscriptionId),
       status: s.status,
       cancel_at_period_end: s.cancelAtPeriodEnd,
       amount: s.amount,

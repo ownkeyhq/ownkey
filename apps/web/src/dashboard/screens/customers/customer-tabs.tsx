@@ -1,6 +1,7 @@
-import { ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
+import { providerName } from "../../../shared/provider-mark.tsx";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
@@ -22,6 +23,37 @@ export type Connections = ReadonlyMap<string, Connection>;
 export function ConnectionLabel({ connection }: { connection: Connection | undefined }) {
   if (!connection) return "Unknown provider";
   return <ProviderLabel provider={connection.provider} />;
+}
+
+export function ExternalId({
+  id,
+  url,
+  provider,
+}: {
+  id: string;
+  url: string | null;
+  provider: string | undefined;
+}) {
+  if (!url || !provider) return <Mono>{id}</Mono>;
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <Mono>{id}</Mono>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline decoration-border underline-offset-4 hover:decoration-current"
+      >
+        Open in {providerName(provider)}
+        <ArrowUpRight
+          size={14}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="ml-0.5 inline align-[-2px]"
+        />
+      </a>
+    </span>
+  );
 }
 
 export function CustomerDetails({
@@ -63,7 +95,12 @@ export function CustomerDetails({
                 ],
                 [
                   "External customer ID",
-                  <Mono key="external-id">{account.external_customer_id}</Mono>,
+                  <ExternalId
+                    key="external-id"
+                    id={account.external_customer_id}
+                    url={account.dashboard_url}
+                    provider={connections.get(account.connection_id)?.provider}
+                  />,
                 ],
               ]}
             />

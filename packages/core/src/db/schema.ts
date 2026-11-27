@@ -129,16 +129,23 @@ export const connections = sqliteTable(
     webhookSecret: text("webhook_secret"),
     externalStoreId: text("external_store_id"),
     taxBehavior: text("tax_behavior", { enum: connectionTaxBehaviors }),
+    externalStoreSlug: text("external_store_slug"),
   },
   (t) => [
     uniqueIndex("connections_store_unique").on(t.sellerId, t.provider, t.mode, t.externalStoreId),
   ],
 );
 
-// Existing connection queries also run before the tax behavior migration.
-export const { taxBehavior: _connectionTaxBehavior, ...connectionColumns } =
-  getTableColumns(connections);
-export type ConnectionRow = Omit<typeof connections.$inferSelect, "taxBehavior">;
+// Existing connection queries also run before the tax behavior and store slug migrations.
+export const {
+  taxBehavior: _connectionTaxBehavior,
+  externalStoreSlug: _connectionExternalStoreSlug,
+  ...connectionColumns
+} = getTableColumns(connections);
+export type ConnectionRow = Omit<
+  typeof connections.$inferSelect,
+  "taxBehavior" | "externalStoreSlug"
+>;
 
 export const products = sqliteTable(
   "products",

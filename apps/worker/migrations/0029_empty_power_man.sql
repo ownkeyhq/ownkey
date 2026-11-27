@@ -1,0 +1,1 @@
+ALTER TABLE `connections` ADD `external_store_slug` text;

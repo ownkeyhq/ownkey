@@ -2,6 +2,7 @@ import type { SQL } from "drizzle-orm";
 import type { ConnectionRow, connections, payments, subscriptions } from "../db/schema";
 import type { Statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
+import { eddDashboardLinks } from "./edd/dashboard";
 import { lemonSqueezyAdapter } from "./lemonsqueezy/adapter";
 import { paddleClassicAdapter } from "./paddle-classic/adapter";
 import { polarAdapter } from "./polar/adapter";
@@ -58,6 +59,14 @@ export type ReceiptPayment = Pick<
   typeof payments.$inferSelect,
   "kind" | "externalPaymentId" | "externalSubscriptionId"
 >;
+
+export interface DashboardTarget {
+  mode: "live" | "sandbox";
+  storeSlug: string | null;
+  brandDomain: string | null;
+}
+
+export type DashboardLink = (target: DashboardTarget, id: string) => string | null;
 
 export interface ProviderAdapter {
   webhook?: {
@@ -119,6 +128,12 @@ export interface ProviderAdapter {
       payment: ReceiptPayment,
     ) => Promise<{ url: string }>;
   };
+  dashboardLinks?: {
+    needsStoreSlug?: true;
+    order?: DashboardLink;
+    subscription?: DashboardLink;
+    customer?: DashboardLink;
+  };
   priceKey: "product" | "price" | null;
   sharedAcrossBrands?: true;
   subscriptionRules: { cancelHoldMs: number; pastDueEndsAtClose: boolean };
@@ -136,7 +151,7 @@ function table() {
     ["polar", polarAdapter],
     ["lemonsqueezy", lemonSqueezyAdapter],
     ["paddle_classic", paddleClassicAdapter],
-    ["edd", importOnly],
+    ["edd", { ...importOnly, dashboardLinks: eddDashboardLinks }],
   ]);
   return registry;
 }

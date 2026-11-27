@@ -14201,6 +14201,12 @@
                           "external_subscription_id": {
                             "type": "string"
                           },
+                          "dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -14261,6 +14267,7 @@
                           "id",
                           "connection_id",
                           "external_subscription_id",
+                          "dashboard_url",
                           "status",
                           "cancel_at_period_end",
                           "amount",
@@ -14939,6 +14946,12 @@
                           "external_subscription_id": {
                             "type": "string"
                           },
+                          "dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -14999,6 +15012,7 @@
                           "id",
                           "connection_id",
                           "external_subscription_id",
+                          "dashboard_url",
                           "status",
                           "cancel_at_period_end",
                           "amount",
@@ -16729,11 +16743,18 @@
                           },
                           "external_customer_id": {
                             "type": "string"
+                          },
+                          "dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
                           "connection_id",
-                          "external_customer_id"
+                          "external_customer_id",
+                          "dashboard_url"
                         ],
                         "additionalProperties": false
                       }
@@ -16912,6 +16933,18 @@
                               "null"
                             ]
                           },
+                          "order_dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "subscription_dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "kind": {
                             "type": "string",
                             "enum": [
@@ -17061,6 +17094,8 @@
                           "external_payment_id",
                           "external_subscription_id",
                           "external_order_id",
+                          "order_dashboard_url",
+                          "subscription_dashboard_url",
                           "kind",
                           "amount",
                           "currency",
@@ -17178,6 +17213,18 @@
                       ]
                     },
                     "external_order_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "order_dashboard_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "subscription_dashboard_url": {
                       "type": [
                         "string",
                         "null"
@@ -17332,6 +17379,8 @@
                     "external_payment_id",
                     "external_subscription_id",
                     "external_order_id",
+                    "order_dashboard_url",
+                    "subscription_dashboard_url",
                     "kind",
                     "amount",
                     "currency",
@@ -17452,6 +17501,18 @@
                               "null"
                             ]
                           },
+                          "order_dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "subscription_dashboard_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "kind": {
                             "type": "string",
                             "enum": [
@@ -17550,6 +17611,8 @@
                           "external_payment_id",
                           "external_subscription_id",
                           "external_order_id",
+                          "order_dashboard_url",
+                          "subscription_dashboard_url",
                           "kind",
                           "amount",
                           "currency",

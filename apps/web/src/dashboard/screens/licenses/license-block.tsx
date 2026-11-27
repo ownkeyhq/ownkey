@@ -2,7 +2,7 @@ import { formatDate, formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { CopyButton, Facts, Mono } from "../../kit/index.ts";
-import type { Connections, Payment } from "../customers/customer-tabs.tsx";
+import { type Connections, ExternalId, type Payment } from "../customers/customer-tabs.tsx";
 import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
 
 type License = Output<"licenses.get">;
@@ -81,14 +81,14 @@ export function LicenseBlock({
           />
         </DetailSection>
         <DetailSection title="Details" collapsible>
-          <LicenseDetails license={license} />
+          <LicenseDetails license={license} connections={connections} />
         </DetailSection>
       </div>
     </article>
   );
 }
 
-function LicenseDetails({ license }: { license: License }) {
+function LicenseDetails({ license, connections }: { license: License; connections: Connections }) {
   return (
     <Facts
       items={[
@@ -112,7 +112,12 @@ function LicenseDetails({ license }: { license: License }) {
               license.subscriptions.length === 1
                 ? "External subscription ID"
                 : `External subscription ID ${index + 1}`,
-              <Mono key="subscription">{subscription.external_subscription_id}</Mono>,
+              <ExternalId
+                key="subscription"
+                id={subscription.external_subscription_id}
+                url={subscription.dashboard_url}
+                provider={connections.get(subscription.connection_id)?.provider}
+              />,
             ] as const,
         ),
         ...license.periods

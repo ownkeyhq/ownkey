@@ -94,7 +94,7 @@ export async function createFixtureConnection(
     }
     return Response.json(
       polar
-        ? { id: input.store_id, name: "Fixture organization" }
+        ? { id: input.store_id, name: "Fixture organization", slug: "fixture-org" }
         : { data: { type: "stores", id: input.store_id, attributes: { name: "Fixture store" } } },
     );
   });
