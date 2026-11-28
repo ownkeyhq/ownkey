@@ -303,6 +303,10 @@ async function fixture() {
       VALUES ('pln_browser', ?, 'prd_browser', 'Personal', 'USD')`)
       .bind(seller),
     db
+      .prepare(`INSERT INTO plan_grants (id, seller_id, plan_id, product_id)
+      VALUES ('pgr_browser', ?, 'pln_browser', 'prd_browser')`)
+      .bind(seller),
+    db
       .prepare(`INSERT INTO licenses (id, seller_id, customer_id, product_id, plan_id, key, key_normalized, source)
       VALUES (?, ?, ?, 'prd_browser', 'pln_browser', 'SYN-DEMO', 'SYN-DEMO', 'manual')`)
       .bind(license, seller, customer),
