@@ -6,6 +6,7 @@ import {
   connectionColumns,
   connections,
   licenses,
+  plans,
   products,
   lemonReconciliationRuns as runs,
   subscriptions,
@@ -175,6 +176,7 @@ async function comparePage(
         externalId: licenses.externalLicenseId,
         disabledAt: licenses.disabledAt,
         limit: licenses.activationLimit,
+        interval: plans.interval,
         paidUntil: licenses.paidUntil,
         periodEnd: sql<string | null>`(
         SELECT s.current_period_end FROM subscriptions s
@@ -198,6 +200,7 @@ async function comparePage(
       })
       .from(licenses)
       .innerJoin(products, eq(licenses.productId, products.id))
+      .innerJoin(plans, eq(licenses.planId, plans.id))
       .where(
         and(
           licenseScope(connection),
@@ -232,7 +235,9 @@ async function comparePage(
             : "valid";
       compare(row.id, "status", ownStatus, sourceStatus);
       compare(row.id, "activation_limit", own.limit, source.activation_limit);
-      compare(row.id, "paid_until", own.paidUntil, expiry === null ? null : isoOf(expiry));
+      if (expiry !== null || own.interval === null) {
+        compare(row.id, "paid_until", own.paidUntil, expiry === null ? null : isoOf(expiry));
+      }
       compare(row.id, "active_instances", own.instances, source.instances_count);
     }
     return differences;

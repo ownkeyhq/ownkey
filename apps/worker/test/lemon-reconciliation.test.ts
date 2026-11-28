@@ -683,6 +683,44 @@ it("reports the expired provider status even without a source expiry date", asyn
   });
 });
 
+it.each([
+  { interval: "year", mismatches: [] },
+  {
+    interval: null,
+    mismatches: [
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "paid_until",
+        ownkey: expiry,
+        lemon_squeezy: null,
+      },
+    ],
+  },
+])(
+  "compares an undated Lemon key on a plan with interval $interval",
+  async ({ interval, mismatches }) => {
+    const { world, path, key } = await fixture();
+    await env.DB.prepare("UPDATE plans SET interval = ? WHERE id = ?")
+      .bind(interval, world.personal.id)
+      .run();
+    key.attributes = { ...key.attributes, expires_at: null };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      Response.json({
+        data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+      }),
+    );
+
+    await tick(today);
+
+    expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+      completed_on: today,
+      clean_days: mismatches.length === 0 ? 1 : 0,
+      mismatches,
+    });
+  },
+);
+
 it("starts a shifted activation resource from its first page after a rate limit", async () => {
   const { world, path, key } = await fixture();
   const next = "https://api.lemonsqueezy.com/v1/license-key-instances?page%5Bnumber%5D=2";
