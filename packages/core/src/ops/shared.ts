@@ -81,6 +81,7 @@ export const productColumns = {
 };
 
 const optionalProductColumns = {
+  keyVisible: products.keyVisible,
   installInstructions: products.installInstructions,
   activateInstructions: products.activateInstructions,
   logoUrl: products.logoUrl,
@@ -107,10 +108,17 @@ export function missingProductColumn(error: unknown): OptionalProductColumn | un
 }
 
 export async function withProductFields<T>(
-  query: (columns: Record<OptionalProductColumn, SQL<string | null>>) => PromiseLike<T>,
+  query: (
+    columns: Record<Exclude<OptionalProductColumn, "keyVisible">, SQL<string | null>> & {
+      keyVisible: SQL<boolean>;
+    },
+  ) => PromiseLike<T>,
 ): Promise<T> {
   // SQLite can treat an unqualified missing quoted column as a string literal.
   const columns = {
+    keyVisible: sql<boolean>`${products}.${sql.identifier(products.keyVisible.name)}`.mapWith(
+      Boolean,
+    ),
     installInstructions: sql<
       string | null
     >`${products}.${sql.identifier(products.installInstructions.name)}`,
@@ -127,7 +135,8 @@ export async function withProductFields<T>(
       const field = missingProductColumn(error);
       if (!field || missing.has(field)) throw error;
       missing.add(field);
-      columns[field] = sql`null`;
+      if (field === "keyVisible") columns.keyVisible = sql<boolean>`1`.mapWith(Boolean);
+      else columns[field] = sql`null`;
     }
   }
 }

@@ -342,6 +342,69 @@ describe("rule-15: embed tokens and the account iframe", () => {
 });
 
 describe("the customer account", () => {
+  it("hides the existing key only in the opted-in buyer view and restores it with one setting", async () => {
+    const token = await embedToken(license.customer_id);
+    const productPath = `/v1/products/${world.product.id}`;
+    const legacy = () => api(token, "GET", `/v1/account?brand=${world.brand.slug}`);
+    const buyer = () => api(token, "GET", `/app/account/${world.brand.slug}/view`);
+    const toggle = (visible: boolean) =>
+      api(world.seller.admin, "PATCH", productPath, { key_visible: visible });
+    await api(world.seller.admin, "PATCH", productPath, {
+      activate_instructions: "Paste the key",
+    });
+    try {
+      const before = await legacy();
+      expect(before.status).toBe(200);
+      expect(before.body.licenses[0].key).toBe(license.key);
+      expect((await toggle(false)).body.key_visible).toBe(false);
+      const hidden = await buyer();
+      expect(hidden.status).toBe(200);
+      expect(hidden.body.licenses).toEqual([
+        expect.objectContaining({
+          id: license.id,
+          key_visible: false,
+          support_until: before.body.licenses[0].support_until,
+          payments: before.body.licenses[0].payments,
+          sites: before.body.licenses[0].sites,
+          product: expect.objectContaining({ activate_instructions: null, activate_html: null }),
+        }),
+      ]);
+      expect(hidden.body.licenses[0]).not.toHaveProperty("key");
+      expect(JSON.stringify(hidden.body)).not.toContain(license.key);
+      expect((await legacy()).body).toEqual(before.body);
+      const sellerLicense = `/v1/licenses/${license.id}`;
+      const sellerProduct = await api(world.seller.admin, "GET", productPath);
+      expect(sellerProduct.body).not.toHaveProperty("key_visible");
+      expect((await api(world.seller.admin, "GET", sellerLicense)).body).not.toHaveProperty(
+        "key_visible",
+      );
+      const headers = { "X-Ownkey-Key-Visibility": "1" };
+      expect(
+        (await api(world.seller.admin, "GET", productPath, undefined, headers)).body.key_visible,
+      ).toBe(false);
+      expect(
+        (await api(world.seller.admin, "GET", sellerLicense, undefined, headers)).body,
+      ).toMatchObject({ key: license.key, key_visible: false });
+      expect(
+        (await api(null, "POST", `${productPath}/licenses/validate`, { key: license.key })).body
+          .valid,
+      ).toBe(true);
+
+      expect((await toggle(true)).body.key_visible).toBe(true);
+      expect((await buyer()).body.licenses[0]).toMatchObject({
+        id: license.id,
+        key: license.key,
+        key_visible: true,
+        product: { activate_instructions: "Paste the key" },
+      });
+    } finally {
+      await api(world.seller.admin, "PATCH", productPath, {
+        key_visible: true,
+        activate_instructions: null,
+      });
+    }
+  });
+
   it("shows the customer's keys and sites, and deactivates a site", async () => {
     const token = await signIn();
     const res = await api(token, "GET", `/v1/account?brand=${world.brand.slug}`);

@@ -171,6 +171,11 @@ function ProductSections({
               ),
             ),
             row(
+              "Buyer key visibility",
+              "key_visible",
+              product.key_visible !== false ? "Shown" : "Hidden",
+            ),
+            row(
               "Buyer instructions",
               "instructions",
               instructions.length ? (

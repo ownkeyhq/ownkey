@@ -24,6 +24,7 @@ export interface OpContext {
   apiOrigin: string;
   directUpload?: DirectUploadSigner;
   eddLegacyEnabled?: boolean;
+  includeKeyVisibility?: boolean;
   keyMode: KeyMode;
   now: () => Date;
   fetch: typeof fetch;

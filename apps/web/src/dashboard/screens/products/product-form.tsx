@@ -37,7 +37,7 @@ const maxLengths = { name: 120, slug: 64, key_prefix: 8 };
 const instructionFields = ["install_instructions", "activate_instructions"] as const;
 type InstructionField = (typeof instructionFields)[number];
 type ProductField = keyof typeof maxLengths | InstructionField;
-export type EditableProductField = "name" | "key_prefix" | "instructions";
+export type EditableProductField = "name" | "key_prefix" | "key_visible" | "instructions";
 type FieldErrors = Partial<Record<ProductField, string>>;
 type ProductFormProps = { onClose: () => void } & (
   | { product: Product; focus: EditableProductField }
@@ -55,10 +55,11 @@ export function ProductForm(props: ProductFormProps) {
   const formId = useId();
   const { canWrite } = useContext(RoleContext);
   const create = useOpMutation("products.create", { invalidates: ["products"] });
-  const update = useOpMutation("products.update", { invalidates: ["products"] });
+  const update = useOpMutation("products.update", { invalidates: ["products", "licenses"] });
   const { busy, error, run, setError } = useBusyAction();
   const [brand, setBrand] = useState(creating?.defaultBrand ?? "");
   const selectedBrand = creating?.brands.find(({ id }) => id === brand);
+  const [keyVisible, setKeyVisible] = useState(product?.key_visible ?? true);
   const [draft, setDraft] = useState<Record<ProductField, string>>({
     name: product?.name ?? "",
     slug: "",
@@ -139,6 +140,7 @@ export function ProductForm(props: ProductFormProps) {
     const input = {
       name: draft.name.trim(),
       key_prefix: draft.key_prefix.trim() || null,
+      key_visible: keyVisible,
       install_instructions: draft.install_instructions.trim() || null,
       activate_instructions: draft.activate_instructions.trim() || null,
     } satisfies Omit<DashboardInput<"products.create">, "brand" | "slug">;
@@ -148,6 +150,7 @@ export function ProductForm(props: ProductFormProps) {
       if (input.key_prefix !== (product.key_prefix?.trim() || null)) {
         changes.key_prefix = input.key_prefix;
       }
+      if (input.key_visible !== product.key_visible) changes.key_visible = input.key_visible;
       for (const field of instructionFields) {
         if (input[field] !== (product[field]?.trim() || null)) changes[field] = input[field];
       }
@@ -261,6 +264,28 @@ export function ProductForm(props: ProductFormProps) {
         "Key prefix",
         "New license keys start with it. Leave empty to start them with OK.",
       )}
+      <div className="grid gap-1.5">
+        <label className="flex w-fit items-center gap-2 font-normal">
+          <input
+            type="checkbox"
+            name="key_visible"
+            className="size-4 shrink-0 accent-(--primary)"
+            aria-describedby={`${formId}-key-visibility`}
+            data-autofocus={editing?.focus === "key_visible" || undefined}
+            checked={keyVisible}
+            disabled={busy || !canWrite}
+            onChange={(event) => {
+              setKeyVisible(event.target.checked);
+              setError(null);
+            }}
+          />
+          Show license keys to buyers
+        </label>
+        <p id={`${formId}-key-visibility`} className="text-[13px] text-muted">
+          Applies to existing and future purchases. A bundle shows its key if any product in it has
+          this setting on.
+        </p>
+      </div>
       <fieldset
         className="grid min-w-0 gap-4 border-t border-border pt-4"
         ref={instructionsSection}
@@ -332,7 +357,11 @@ export function ProductForm(props: ProductFormProps) {
             />
             <InstructionEditor
               label="Activate"
-              help="Leave empty when the product needs no key. The key still shows in the account."
+              help={
+                keyVisible
+                  ? "Leave empty when buyers don't need to enter a key."
+                  : "Buyers only see these instructions when their license key is shown."
+              }
               error={fieldErrors.activate_instructions}
               value={draft.activate_instructions}
               onChange={(value) => change("activate_instructions", value)}

@@ -36,6 +36,13 @@ const instructionsInput = z.string().trim().max(2000).nullable().optional();
 
 function rethrowProductWriteError(error: unknown): never {
   const missing = missingProductColumn(error);
+  if (missing === "keyVisible") {
+    throw new Refusal(
+      "key_visibility_unavailable",
+      "Key visibility is temporarily unavailable",
+      503,
+    );
+  }
   if (missing === "installInstructions") {
     throw new Refusal(
       "install_instructions_unavailable",
@@ -59,19 +66,24 @@ const productOut = z.object({
   slug: z.string(),
   name: z.string(),
   key_prefix: z.string().nullable(),
+  key_visible: z.boolean().optional(),
   install_instructions: z.string().nullable(),
   activate_instructions: z.string().nullable(),
   logo_url: z.url().nullable(),
   ...timestamps,
 });
 
-function toProduct(row: Awaited<ReturnType<typeof findProduct>>): z.input<typeof productOut> {
+function toProduct(
+  row: Awaited<ReturnType<typeof findProduct>>,
+  includeVisibility?: boolean,
+): z.input<typeof productOut> {
   return {
     id: row.id,
     brand_id: row.brandId,
     slug: row.slug,
     name: row.name,
     key_prefix: row.keyPrefix,
+    ...(includeVisibility ? { key_visible: row.keyVisible } : {}),
     install_instructions: row.installInstructions,
     activate_instructions: row.activateInstructions,
     logo_url: row.logoUrl,
@@ -102,7 +114,7 @@ export const productOps = [
           )
           .orderBy(asc(products.slug)),
       );
-      return { products: rows.map(toProduct) };
+      return { products: rows.map((row) => toProduct(row, ctx.includeKeyVisibility)) };
     },
   }),
   defineOp({
@@ -112,7 +124,8 @@ export const productOps = [
     input: z.object({ product: ref("product") }),
     output: productOut,
     http: { method: "GET", path: "/v1/products/{product}" },
-    handler: async (ctx, input) => toProduct(await findProduct(ctx, input.product)),
+    handler: async (ctx, input) =>
+      toProduct(await findProduct(ctx, input.product), ctx.includeKeyVisibility),
   }),
   defineOp({
     name: "products.create",
@@ -123,6 +136,7 @@ export const productOps = [
       slug,
       name: z.string().min(1).max(120),
       key_prefix: keyPrefix.nullable().optional(),
+      key_visible: z.boolean().optional(),
       install_instructions: instructionsInput,
       activate_instructions: instructionsInput,
     }),
@@ -137,25 +151,31 @@ export const productOps = [
         ctx.db.run(sql`
           INSERT INTO ${products} (id, seller_id, brand_id, slug, name, key_prefix
             ${install == null ? sql`` : sql`, install_instructions`}
-            ${activate === null ? sql`` : sql`, activate_instructions`})
+            ${activate === null ? sql`` : sql`, activate_instructions`}
+            ${input.key_visible === false ? sql`, key_visible` : sql``})
           VALUES (${id}, ${ctx.auth.sellerId}, ${brand.id}, ${input.slug}, ${input.name},
             ${input.key_prefix ?? null}
             ${install == null ? sql`` : sql`, ${install}`}
-            ${activate === null ? sql`` : sql`, ${activate}`})
+            ${activate === null ? sql`` : sql`, ${activate}`}
+            ${input.key_visible === false ? sql`, 0` : sql``})
         `),
         `A product with slug "${input.slug}" already exists`,
       ).catch(rethrowProductWriteError);
-      return toProduct(await findProduct(ctx, id));
+      return toProduct(
+        await findProduct(ctx, id),
+        ctx.includeKeyVisibility || input.key_visible !== undefined,
+      );
     },
   }),
   defineOp({
     name: "products.update",
-    summary: "Change a product's name, key prefix, or buyer instructions.",
+    summary: "Change a product's name, key prefix, buyer instructions, or key visibility.",
     scope: "admin",
     input: z.object({
       product: ref("product"),
       name: z.string().min(1).max(120).optional(),
       key_prefix: keyPrefix.nullable().optional(),
+      key_visible: z.boolean().optional(),
       install_instructions: instructionsInput,
       activate_instructions: instructionsInput,
     }),
@@ -166,6 +186,7 @@ export const productOps = [
       const set = definedOnly({
         name: input.name,
         keyPrefix: input.key_prefix,
+        keyVisible: input.key_visible,
         installInstructions: input.install_instructions,
         activateInstructions:
           input.activate_instructions === undefined
@@ -186,11 +207,18 @@ export const productOps = [
           break;
         } catch (error) {
           const field = missingProductColumn(error);
+          if (field === "keyVisible" && set.keyVisible === true) {
+            delete set.keyVisible;
+            continue;
+          }
           if (!field || field === "logoUrl" || set[field] !== null) rethrowProductWriteError(error);
           delete set[field];
         }
       }
-      return toProduct(await findProduct(ctx, row.id));
+      return toProduct(
+        await findProduct(ctx, row.id),
+        ctx.includeKeyVisibility || input.key_visible !== undefined,
+      );
     },
   }),
   defineOp({
@@ -211,6 +239,7 @@ export const productOps = [
           input.expected_updated_at,
           upload,
         ),
+        ctx.includeKeyVisibility,
       ),
   }),
   defineOp({
@@ -228,6 +257,7 @@ export const productOps = [
           input.expected_updated_at,
           null,
         ),
+        ctx.includeKeyVisibility,
       ),
   }),
 ];

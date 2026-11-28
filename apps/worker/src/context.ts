@@ -94,6 +94,8 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     secrets: secretsOf(c.env),
     apiOrigin: c.env.API_ORIGIN,
     eddLegacyEnabled: c.env.EDD_LEGACY_ENABLED === "true",
+    includeKeyVisibility:
+      c.req.path.startsWith("/app/ops/") || c.req.header("X-Ownkey-Key-Visibility") === "1",
     keyMode: keyModeFor(c.env.ENVIRONMENT),
     now: () => new Date(),
     fetch: (input, init) => fetch(input, init),

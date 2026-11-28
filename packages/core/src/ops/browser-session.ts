@@ -89,7 +89,17 @@ const sessionOps = [
   }),
 ];
 
-const boundBrand = ["account.get", "purchase.recover"];
+const buyerOperations = new Map([
+  ["account.get", "account.getForBuyer"],
+  ["purchase.recover", "purchase.recoverForBuyer"],
+]);
+
+const boundBrand = [
+  "account.get",
+  "account.getForBuyer",
+  "purchase.recover",
+  "purchase.recoverForBuyer",
+];
 const browserOps = createRegistry<BrowserContext>([
   ...sessionOps,
   ...[
@@ -164,11 +174,15 @@ export async function runBrowserSession(
   const audience = await browserAudience(ctx, brandRef, origin);
   const parsed = envelope.safeParse(data);
   if (!parsed.success) throw new Refusal("invalid_input", "Invalid browser session request", 400);
-  const { operation, input } = parsed.data;
+  const { operation: requested, input } = parsed.data;
+  const buyerOperation = input.buyer_view === true ? buyerOperations.get(requested) : undefined;
+  const { buyer_view: _, ...buyerInput } = input;
+  const params = buyerOperation === undefined ? input : buyerInput;
+  const operation = buyerOperation ?? requested;
   const op = browserOps.get(operation);
   if (!op) throw new Refusal("unknown_op", "Unknown browser session operation", 404);
 
-  const opInput = boundBrand.includes(operation) ? { ...input, brand: audience.brandId } : input;
+  const opInput = boundBrand.includes(operation) ? { ...params, brand: audience.brandId } : params;
   const returnUrl = opInput.return_url;
   const target = typeof returnUrl === "string" ? URL.parse(returnUrl) : null;
   if (

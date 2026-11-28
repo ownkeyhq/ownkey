@@ -214,7 +214,7 @@
         { "fill": "role=textbox[name=\"Email\"s]", "value": "buyer@example.test" }
       ],
       "proof": [
-        "role=heading[name=\"Sign in. Your keys and downloads.\"s]",
+        "role=heading[name=\"Sign in. Your purchases and downloads.\"s]",
         "role=textbox[name=\"Email\"s]"
       ],
       "fitViewport": { "width": 320, "selector": "form.sign-in" },
@@ -2640,6 +2640,7 @@
       ],
       "proof": [
         "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> text=\"VERIFY-DEMO-06\"",
+        "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> text=\"Key shown to buyers\"",
         "role=dialog[name=/Layout Blocks.*Blocks Lifetime.*Buyer 08/] >> summary:has-text(\"Periods\")"
       ],
       "code": [
@@ -3537,7 +3538,8 @@
       ],
       "proof": [
         "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"VERIFY\"",
-        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Key prefix\""
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> text=\"Key prefix\"",
+        "role=dialog[name=/^Publisher Bundle\\.?$/] >> div:has(> dt:text-is(\"Buyer key visibility\")) >> text=\"Shown\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/**",
@@ -3683,7 +3685,7 @@
     },
     {
       "id": "product-create",
-      "title": "Create a product for the second brand and land on its plans",
+      "title": "Create a product for the second brand and edit its buyer key visibility",
       "path": "/products",
       "route": "/products",
       "url": "^/products/prd_[\\w-]+\\?tab=plans$",
@@ -3704,6 +3706,16 @@
           "value": "vct"
         },
         {
+          "wait": "role=dialog >> role=checkbox[name=\"Show license keys to buyers\"s][checked]"
+        },
+        {
+          "press": "role=dialog >> role=checkbox[name=\"Show license keys to buyers\"s]",
+          "value": "Space"
+        },
+        {
+          "wait": "role=dialog >> text=\"Buyers only see these instructions when their license key is shown.\""
+        },
+        {
           "fill": "role=dialog >> role=textbox[name=\"Install\"s]",
           "value": "Run the installer, then sign in."
         },
@@ -3715,10 +3727,33 @@
         },
         {
           "reload": true
+        },
+        {
+          "wait": "role=dialog >> div:has(> dt:text-is(\"Buyer key visibility\")) >> text=\"Hidden\""
+        },
+        {
+          "click": "role=dialog >> div:has(> dt:text-is(\"Buyer key visibility\")) >> role=button[name=\"Edit\"s]"
+        },
+        {
+          "wait": "role=dialog >> input[name=key_visible]:focus:not(:checked)"
+        },
+        {
+          "press": "role=dialog >> role=checkbox[name=\"Show license keys to buyers\"s]",
+          "value": "Space"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save changes\"s]"
+        },
+        {
+          "wait": "role=dialog >> div:has(> dt:text-is(\"Buyer key visibility\")) >> text=\"Shown\""
+        },
+        {
+          "reload": true
         }
       ],
       "proof": [
         "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:has-text(\"Key prefix\")) >> text=\"VCT\"",
+        "role=dialog[name=/^Verify catalog tool/] >> div:has(> dt:text-is(\"Buyer key visibility\")) >> text=\"Shown\"",
         "role=dialog[name=/^Verify catalog tool/] >> .ok-drawer-header >> text=\"Verification Workshop\""
       ],
       "code": [

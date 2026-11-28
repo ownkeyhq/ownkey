@@ -308,6 +308,11 @@ details[open] > summary > .disclosure-chevron {
 .license-panels {
   gap: 12px;
 }
+
+.license-panels[hidden],
+.action-stack[hidden] {
+  display: none;
+}
 .panel-heading .icon-button {
   margin-inline-end: -8px;
 }

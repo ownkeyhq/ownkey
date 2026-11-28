@@ -1,5 +1,5 @@
 import { Unplug } from "lucide-react";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { BusySwap } from "../shared/BusySwap.tsx";
 import { HoldButton } from "../shared/HoldButton.tsx";
 import { Menu } from "../shared/Menu.tsx";
@@ -20,6 +20,7 @@ export function Activations({
   noun,
   sharedUsage,
   busy,
+  emptyFocus,
   onDeactivate,
   onDone,
   errorFor,
@@ -28,6 +29,7 @@ export function Activations({
   noun: "site" | "device";
   sharedUsage: boolean;
   busy: boolean;
+  emptyFocus: RefObject<HTMLHeadingElement | null>;
   onDeactivate: (id: string) => Promise<boolean>;
   onDone: (id: string) => void;
   errorFor: (id: string) => string | null;
@@ -76,6 +78,11 @@ export function Activations({
     ", no limit",
   );
 
+  function focusAfterDeactivation() {
+    const target = license.key_visible !== true && rows.length === 1 ? emptyFocus : heading;
+    target.current?.focus({ preventScroll: true });
+  }
+
   return (
     <section className="section-stack">
       <div className="spread activation-heading">
@@ -117,7 +124,7 @@ export function Activations({
                 onDone={() => {
                   const rowElement = document.getElementById(labelId)?.closest("li");
                   if (rowElement?.contains(document.activeElement)) {
-                    heading.current?.focus({ preventScroll: true });
+                    focusAfterDeactivation();
                   }
                   onDone(row.id);
                 }}
@@ -170,7 +177,7 @@ export function Activations({
                                   try {
                                     const done = await onDeactivate(row.id);
                                     if (panel?.contains(document.activeElement)) {
-                                      if (done) heading.current?.focus({ preventScroll: true });
+                                      if (done) focusAfterDeactivation();
                                       else close();
                                     }
                                     if (done) onDone(row.id);

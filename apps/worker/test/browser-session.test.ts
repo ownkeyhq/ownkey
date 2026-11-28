@@ -296,6 +296,62 @@ it("returns receipts only for the buyer and brand bound to the storefront sessio
   }
 });
 
+it("lets a cached storefront bridge opt in using the existing account operation name", async () => {
+  const { cookie } = await login();
+  expect(
+    (
+      await api(world.seller.admin, "PATCH", `/v1/products/${world.first.product.id}`, {
+        key_visible: false,
+      })
+    ).status,
+  ).toBe(200);
+  const old = await operation("account.get", {}, cookie);
+  expect(old.status).toBe(200);
+  expect((await old.json<{ licenses: { key: string }[] }>()).licenses[0]?.key).toBe("SYNTHETIC-0");
+  const buyer = await operation("account.get", { buyer_view: true }, cookie);
+  expect(buyer.status).toBe(200);
+  const payload = await buyer.json<{ licenses: object[] }>();
+  expect(payload.licenses).toEqual([
+    expect.objectContaining({
+      id: world.licenses[0],
+      key_visible: false,
+      sites: [expect.anything()],
+    }),
+  ]);
+  expect(payload.licenses[0]).not.toHaveProperty("key");
+  expect(
+    (await operation("account.get", { buyer_view: true, brand: world.second.brand.id }, cookie))
+      .status,
+  ).toBe(400);
+});
+
+it("reuses the bundle key when any granted product shows keys", async () => {
+  const { cookie } = await login();
+  const { seller, first, second } = world;
+  const hide = (id: string) =>
+    api(seller.admin, "PATCH", `/v1/products/${id}`, { key_visible: false });
+  expect((await hide(first.product.id)).status).toBe(200);
+  await env.DB.prepare("UPDATE plans SET kind = 'bundle' WHERE id = ?").bind(first.plan.id).run();
+  expect(
+    (
+      await api(seller.admin, "PUT", `/v1/plans/${first.plan.id}/grants`, {
+        products: [second.product.id],
+      })
+    ).status,
+  ).toBe(200);
+  const account = async () =>
+    (
+      await (
+        await operation("account.get", { buyer_view: true }, cookie)
+      ).json<{ licenses: unknown[] }>()
+    ).licenses[0];
+  expect(await account()).toMatchObject({ key: "SYNTHETIC-0", key_visible: true });
+  expect((await hide(second.product.id)).status).toBe(200);
+  const hidden = await account();
+  expect(hidden).toMatchObject({ id: world.licenses[0], key_visible: false });
+  expect(hidden).not.toHaveProperty("key");
+});
+
 it("consumes a 15-minute storefront code once and binds it to storefront, brand and environment", async () => {
   const token = await code();
   expect((await api(null, "POST", "/v1/account/sessions", { code: token })).status).toBe(401);

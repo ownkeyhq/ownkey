@@ -5,6 +5,7 @@ import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../a
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
 import { checkouts } from "../db/schema";
 import { checkDownload } from "../downloads/access";
+import { buyerKeyVisible } from "../licenses/key-visibility";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
 import { createRegistry, defineOp, Refusal } from "./registry";
@@ -28,6 +29,44 @@ async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>
   if (brand === null || purchaseAccountUrl(brand) === null) return null;
   const scope = await validatePurchaseScope(ctx, brand, input.scope, now);
   return scope && { brand, ...scope };
+}
+
+const recoveredPurchaseOut = z.object({
+  product,
+  id: z.string(),
+  key: z.string(),
+  downloadable: z.boolean(),
+  version: z.string().nullable(),
+  bundle_downloads: z.array(bundleDownloadOut).nullable(),
+});
+
+async function recoverPurchase(ctx: OpContext, input: z.output<typeof purchaseInput>) {
+  const now = ctx.now();
+  const scope = await resolveScope(ctx, input, now);
+  if (scope === null || scope.brand.sellerId !== ctx.auth.sellerId || !ctx.auth.customerId) {
+    return null;
+  }
+  const row = await findPurchase(ctx, scope.brand, scope.licenseId, ctx.auth.customerId);
+  if (row === null) return null;
+  const bundle =
+    row.plan.kind === "bundle" ? await bundleDownloads(ctx, row.license, row.plan, now) : null;
+  const asset =
+    bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
+  const downloadable =
+    bundle === null
+      ? asset !== null && (await ctx.files.head(asset.r2Key)) !== null
+      : bundle.length > 0;
+  return {
+    planId: row.plan.id,
+    purchase: {
+      product: { name: row.name, logo_url: row.logoUrl, ...buyerInstructions(row) },
+      id: row.license.id,
+      key: row.license.key,
+      downloadable,
+      version: downloadable ? (asset?.version ?? null) : null,
+      bundle_downloads: bundle?.map(({ file }) => file) ?? null,
+    },
+  };
 }
 
 export const purchaseRegistry = createRegistry([
@@ -94,6 +133,7 @@ export const purchaseRegistry = createRegistry([
       purchase: z
         .object({
           product,
+          key_visible: z.boolean(),
           reference: z.string(),
           state: linkState,
           download_url: z.string().nullable(),
@@ -112,6 +152,7 @@ export const purchaseRegistry = createRegistry([
       if (scope === null) return { purchase: null };
       const row = await findPurchase(ctx, scope.brand, scope.licenseId);
       if (row === null) return { purchase: null };
+      const visible = await buyerKeyVisible(ctx.d1, row.plan.id);
       const download = scope.download;
       const bundle =
         download?.kind === "bundle" && row.plan.kind === "bundle"
@@ -141,7 +182,12 @@ export const purchaseRegistry = createRegistry([
             : "unavailable";
       return {
         purchase: {
-          product: { name: row.name, logo_url: row.logoUrl, ...buyerInstructions(row) },
+          product: {
+            name: row.name,
+            logo_url: row.logoUrl,
+            ...buyerInstructions(visible ? row : { ...row, activateInstructions: null }),
+          },
+          key_visible: visible,
           reference: scope.reference,
           state,
           download_url: available && zip ? `${ctx.apiOrigin}/download/${zip.token}` : null,
@@ -156,43 +202,36 @@ export const purchaseRegistry = createRegistry([
     summary: "Select only the purchase matching the reference and the signed-in customer.",
     scope: "customer",
     input: purchaseInput,
+    output: z.object({ purchase: recoveredPurchaseOut.nullable() }),
+    http: { method: "POST", path: "/app/account/{brand}/purchase/license" },
+    handler: async (ctx, input) => ({
+      purchase: (await recoverPurchase(ctx, input))?.purchase ?? null,
+    }),
+  }),
+  defineOp({
+    name: "purchase.recoverForBuyer",
+    summary: "Recover a signed-in buyer's purchase with product key visibility applied.",
+    scope: "customer",
+    input: purchaseInput,
     output: z.object({
-      purchase: z
-        .object({
-          product,
-          id: z.string(),
-          key: z.string(),
-          downloadable: z.boolean(),
-          version: z.string().nullable(),
-          bundle_downloads: z.array(bundleDownloadOut).nullable(),
-        })
+      purchase: recoveredPurchaseOut
+        .extend({ key: z.string().optional(), key_visible: z.boolean() })
         .nullable(),
     }),
-    http: { method: "POST", path: "/app/account/{brand}/purchase/license" },
+    http: { method: "POST", path: "/app/account/{brand}/purchase/view" },
     handler: async (ctx, input) => {
-      const now = ctx.now();
-      const scope = await resolveScope(ctx, input, now);
-      if (scope === null || scope.brand.sellerId !== ctx.auth.sellerId || !ctx.auth.customerId) {
-        return { purchase: null };
-      }
-      const row = await findPurchase(ctx, scope.brand, scope.licenseId, ctx.auth.customerId);
-      if (row === null) return { purchase: null };
-      const bundle =
-        row.plan.kind === "bundle" ? await bundleDownloads(ctx, row.license, row.plan, now) : null;
-      const asset =
-        bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
-      const downloadable =
-        bundle === null
-          ? asset !== null && (await ctx.files.head(asset.r2Key)) !== null
-          : bundle.length > 0;
+      const recovered = await recoverPurchase(ctx, input);
+      if (recovered === null) return { purchase: null };
+      const visible = await buyerKeyVisible(ctx.d1, recovered.planId);
+      const { key, product, ...purchase } = recovered.purchase;
       return {
         purchase: {
-          product: { name: row.name, logo_url: row.logoUrl, ...buyerInstructions(row) },
-          id: row.license.id,
-          key: row.license.key,
-          downloadable,
-          version: downloadable ? (asset?.version ?? null) : null,
-          bundle_downloads: bundle?.map(({ file }) => file) ?? null,
+          ...purchase,
+          key_visible: visible,
+          ...(visible ? { key } : {}),
+          product: visible
+            ? product
+            : { ...product, activate_instructions: null, activate_html: null },
         },
       };
     },

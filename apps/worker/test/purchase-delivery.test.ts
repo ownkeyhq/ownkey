@@ -519,6 +519,98 @@ it("recovers the exact expired purchase through normal sign-in and excludes othe
   expect((await exchange(plain.params.get("ownkey_code"))).status).toBe(200);
 });
 
+it.each([
+  ["branded download", true],
+  ["hosted account", false],
+] as const)("uses current key visibility when resending the %s email", async (_kind, branded) => {
+  if (branded) {
+    await publishZip();
+  } else {
+    expect(
+      (
+        await api(world.seller.admin, "PATCH", `/v1/brands/${world.brand.id}`, {
+          account_url: null,
+        })
+      ).status,
+    ).toBe(200);
+  }
+  const { license, mail } = await buy();
+  await consumeEmails([mail]);
+  expect(mailLink().message.text).toContain(license.key);
+
+  const queueResend = async () => {
+    const resend = await api(world.seller.admin, "POST", `/v1/licenses/${license.id}/resend-email`);
+    expect(resend.status).toBe(200);
+    return resend.body.id;
+  };
+  const setKeyVisibility = (key_visible: boolean) =>
+    api(world.seller.admin, "PATCH", `/v1/products/${world.product.id}`, { key_visible });
+
+  const hidden = await queueResend();
+  expect((await setKeyVisibility(false)).status).toBe(200);
+  await consumeEmails([hidden]);
+  const { message, link, scope } = mailLink();
+  const account = `${origin}/account/${world.brand.slug}`;
+  const action = branded ? "Download Ghost Kit Pro" : "Open your account";
+  expect(message.subject).toBe(branded ? "Ghost Kit Pro is ready" : "Your Ghost Kit Pro purchase");
+  expect(message.replyTo).toBe("support@ghostkit.example");
+  expect(message.text).toContain(`${action}\n${link.href}`);
+  expect(message.text).toContain(`Install\n${instructions}`);
+  expect(message.text).toContain(
+    "Questions? Reply to this email or write to support@ghostkit.example.",
+  );
+  expect(message.html).toContain(`href="${link.href}"`);
+  expect(message.html).toContain(`>${action}</a>`);
+  expect(message.html).toContain("<li>Unpack the <strong>ZIP</strong>.</li>");
+  expect(message.html).toContain('href="mailto:support@ghostkit.example"');
+  expect(message.html).toContain(`href="${account}"`);
+  for (const body of [message.text, message.html?.replaceAll("<wbr>", "")]) {
+    expect(body).not.toContain(license.key);
+    expect(body).not.toContain("License key");
+    expect(body).not.toContain("Activate");
+    expect(body).not.toContain("Paste the");
+  }
+  if (branded) {
+    expect(link.origin + link.pathname + link.search).toBe(destination);
+    const inspected = (await inspect(scope)).body.purchase;
+    expect(inspected).toMatchObject({
+      key_visible: false,
+      product: { activate_instructions: null, activate_html: null },
+    });
+    expect((await SELF.fetch(inspected.download_url, { method: "HEAD" })).status).toBe(200);
+    const signedIn = await signInRequest(buyer, link.href);
+    const { body: session } = await exchange(signedIn.params.get("ownkey_code"));
+    expect((await recover(session.token, scope)).body.purchase.key).toBe(license.key);
+    const current = await api(
+      session.token,
+      "POST",
+      `/app/account/${world.brand.slug}/purchase/view`,
+      { scope },
+    );
+    expect(current.status).toBe(200);
+    expect(current.body.purchase).toMatchObject({
+      id: license.id,
+      key_visible: false,
+      downloadable: true,
+    });
+    expect(current.body.purchase).not.toHaveProperty("key");
+  } else {
+    expect(link.href).toBe(account);
+  }
+
+  const visible = await queueResend();
+  expect((await setKeyVisibility(true)).status).toBe(200);
+  await consumeEmails([visible]);
+  const restored = mailLink().message;
+  expect(restored.subject).toBe(
+    branded ? "Ghost Kit Pro is ready" : "Your Ghost Kit Pro license key",
+  );
+  expect(restored.text).toContain(`License key\n${license.key}`);
+  expect(restored.text).toContain(`Activate\n${activation}`);
+  expect(restored.html?.replaceAll("<wbr>", "")).toContain(license.key);
+  expect(restored.html).toContain("Paste the <em>key</em>.");
+});
+
 it("retries delivery with a fresh hour, reports missing ZIPs, and honors revocation and resend", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const start = Date.now();

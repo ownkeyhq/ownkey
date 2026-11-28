@@ -522,7 +522,7 @@ function SignInForm({
     >
       {!inline && (
         <h1>
-          Sign in. <span className="muted">Your keys and downloads.</span>
+          Sign in. <span className="muted">Your purchases and downloads.</span>
         </h1>
       )}
       {notice !== null && (

@@ -2060,6 +2060,9 @@
                               "null"
                             ]
                           },
+                          "key_visible": {
+                            "type": "boolean"
+                          },
                           "install_instructions": {
                             "type": [
                               "string",
@@ -2189,6 +2192,9 @@
                       }
                     ]
                   },
+                  "key_visible": {
+                    "type": "boolean"
+                  },
                   "install_instructions": {
                     "anyOf": [
                       {
@@ -2246,6 +2252,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "install_instructions": {
                       "type": [
@@ -2374,6 +2383,9 @@
                         "null"
                       ]
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "install_instructions": {
                       "type": [
                         "string",
@@ -2455,7 +2467,7 @@
       },
       "patch": {
         "operationId": "products.update",
-        "summary": "Change a product's name, key prefix, or buyer instructions.",
+        "summary": "Change a product's name, key prefix, buyer instructions, or key visibility.",
         "tags": [
           "products"
         ],
@@ -2495,6 +2507,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "key_visible": {
+                    "type": "boolean"
                   },
                   "install_instructions": {
                     "anyOf": [
@@ -2549,6 +2564,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "install_instructions": {
                       "type": [
@@ -2698,6 +2716,9 @@
                         "null"
                       ]
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "install_instructions": {
                       "type": [
                         "string",
@@ -2832,6 +2853,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "install_instructions": {
                       "type": [
@@ -13614,6 +13638,9 @@
                           "key": {
                             "type": "string"
                           },
+                          "key_visible": {
+                            "type": "boolean"
+                          },
                           "product_id": {
                             "type": "string"
                           },
@@ -13883,6 +13910,9 @@
                     "key": {
                       "type": "string"
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -14081,6 +14111,9 @@
                     },
                     "key": {
                       "type": "string"
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "product_id": {
                       "type": "string"
@@ -14585,6 +14618,9 @@
                           "key": {
                             "type": "string"
                           },
+                          "key_visible": {
+                            "type": "boolean"
+                          },
                           "product_id": {
                             "type": "string"
                           },
@@ -14826,6 +14862,9 @@
                     },
                     "key": {
                       "type": "string"
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "product_id": {
                       "type": "string"
@@ -15352,6 +15391,9 @@
                     "key": {
                       "type": "string"
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -15576,6 +15618,9 @@
                     "key": {
                       "type": "string"
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -15787,6 +15832,9 @@
                     "key": {
                       "type": "string"
                     },
+                    "key_visible": {
+                      "type": "boolean"
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -15997,6 +16045,9 @@
                     },
                     "key": {
                       "type": "string"
+                    },
+                    "key_visible": {
+                      "type": "boolean"
                     },
                     "product_id": {
                       "type": "string"
@@ -20254,6 +20305,640 @@
                           "latest_release",
                           "latest_version",
                           "bundle_downloads"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "customer",
+                    "licenses"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app/account/{brand}/view": {
+      "get": {
+        "operationId": "account.getForBuyer",
+        "summary": "Read a signed-in buyer's account with product key visibility applied.",
+        "tags": [
+          "account"
+        ],
+        "x-scope": "customer",
+        "security": [
+          {
+            "customerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "email": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "email",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "licenses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "product": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "logo_url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uri"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "install_instructions": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "activate_instructions": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "install_html": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "activate_html": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "logo_url",
+                              "install_instructions",
+                              "activate_instructions",
+                              "install_html",
+                              "activate_html"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "plan": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "interval": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "month",
+                                      "year"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "interval_count": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "interval",
+                              "interval_count"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "valid",
+                              "expired",
+                              "disabled"
+                            ]
+                          },
+                          "paid_until": {
+                            "description": "null = lifetime",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "support_until": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "activation_limit": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "site_exemption": {
+                            "type": "boolean"
+                          },
+                          "sites": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "product_id": {
+                                  "type": "string"
+                                },
+                                "site_url": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "production",
+                                    "staging",
+                                    "local"
+                                  ]
+                                },
+                                "first_seen_at": {
+                                  "type": "string"
+                                },
+                                "last_seen_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "product_id",
+                                "site_url",
+                                "kind",
+                                "first_seen_at",
+                                "last_seen_at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "devices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "platform": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "first_seen_at": {
+                                  "type": "string"
+                                },
+                                "last_seen_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "platform",
+                                "first_seen_at",
+                                "last_seen_at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "payments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "paid_at": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "new",
+                                    "renewal",
+                                    "upgrade"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "refunded_amount": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "receipt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "stored",
+                                        "on_request"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "receipt_url": {
+                                  "type": "string",
+                                  "format": "uri"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "paid_at",
+                                "kind",
+                                "amount",
+                                "currency",
+                                "provider",
+                                "refunded_amount",
+                                "receipt"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "renewal_price": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "amount": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amount",
+                                  "currency"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "disabled_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "chargeback",
+                                  "refund",
+                                  "manual"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "renewable": {
+                            "type": "boolean"
+                          },
+                          "renew_blocked_by": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "disabled",
+                                  "lifetime",
+                                  "subscription_active",
+                                  "past_due",
+                                  "subscription_paused"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "subscription": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "active",
+                                      "past_due",
+                                      "canceled",
+                                      "ended",
+                                      "paused"
+                                    ]
+                                  },
+                                  "provider": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "currency": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "cancel_at_period_end": {
+                                    "type": "boolean"
+                                  },
+                                  "current_period_end": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "manageable": {
+                                    "type": "boolean",
+                                    "description": "the provider offers a page to manage it"
+                                  },
+                                  "manage_pages": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "portal",
+                                        "update_payment",
+                                        "cancel"
+                                      ]
+                                    },
+                                    "description": "provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel"
+                                  },
+                                  "renew_page": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "portal",
+                                          "update_payment",
+                                          "cancel"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "the provider page that renews the license by resuming its paused subscription; the provider charges at once"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "provider",
+                                  "amount",
+                                  "currency",
+                                  "cancel_at_period_end",
+                                  "current_period_end",
+                                  "manageable",
+                                  "manage_pages",
+                                  "renew_page"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "latest_release": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "string"
+                                  },
+                                  "released_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "released_at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "latest_version": {
+                            "description": "the version a download gives, when allowed",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "bundle_downloads": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "product_id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "version": {
+                                      "type": "string"
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "included",
+                                        "bundle"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "product_id",
+                                    "name",
+                                    "version",
+                                    "filename",
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "eligible ZIPs included in a bundle plan"
+                          },
+                          "key_visible": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "product",
+                          "plan",
+                          "status",
+                          "paid_until",
+                          "support_until",
+                          "activation_limit",
+                          "site_exemption",
+                          "sites",
+                          "devices",
+                          "payments",
+                          "renewal_price",
+                          "disabled_reason",
+                          "renewable",
+                          "renew_blocked_by",
+                          "subscription",
+                          "latest_release",
+                          "latest_version",
+                          "bundle_downloads",
+                          "key_visible"
                         ],
                         "additionalProperties": false
                       }

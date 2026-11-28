@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Includes SDK support for product key visibility and the buyer account view.
+
 ## 0.3.0
 
 - Breaking: `overview.summary` reports `valid_licenses.tier` on the eight-tier hosted ladder, `start`, `indie`, `grow`, `studio`, `pro`, `business`, `scale` and `scale_100k`. Above 100,000 valid licenses it reports `custom`, which replaces `above_scale`.

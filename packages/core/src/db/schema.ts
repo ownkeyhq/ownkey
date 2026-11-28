@@ -161,6 +161,7 @@ export const products = sqliteTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     keyPrefix: text("key_prefix"),
+    keyVisible: integer("key_visible", { mode: "boolean" }).notNull().default(true),
     installInstructions: text("install_instructions"),
     activateInstructions: text("activate_instructions"),
     logoUrl: text("logo_url"),
