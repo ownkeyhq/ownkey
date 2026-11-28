@@ -409,6 +409,42 @@ async function buyerCookie(context, shop) {
   return item.value;
 }
 
+async function verifyBuyerKeyVisibility(engine, world) {
+  const browser = await playwright[engine].launch();
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    const page = await context.newPage();
+    await page.goto(`${world.shop}/account/`);
+    await signedOut(page);
+    await page.goto(await signInLink(page, world));
+    await signedIn(page);
+    await account(page).getByText("SYN-DEMO", { exact: true }).waitFor();
+    const purchasePage = await context.newPage();
+    await world.setBuyerKeyVisibility(false);
+    try {
+      await page.reload();
+      await signedIn(page);
+      await account(page).getByText("SYN-DEMO", { exact: true }).waitFor({ state: "hidden" });
+      await account(page).getByRole("heading", { name: "Sites", exact: true }).waitFor();
+      await account(page).getByText("buyer.example.test", { exact: true }).waitFor();
+      await purchasePage.goto(world.purchase);
+      await account(purchasePage).getByRole("heading", { name: product }).waitFor();
+      assert.equal(await account(purchasePage).getByText("SYN-DEMO", { exact: true }).count(), 0);
+    } finally {
+      await world.setBuyerKeyVisibility(true);
+    }
+    await purchasePage.goto(`${world.shop}/account/`);
+    await signedIn(purchasePage);
+    await page.reload();
+    await account(page).getByText("SYN-DEMO", { exact: true }).waitFor();
+    process.stdout.write(
+      `${engine}: buyer key visibility changed without losing the existing site\n`,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 async function verify(engine, world) {
   const profile = join(temporary, engine);
   const launch = () =>
@@ -446,27 +482,6 @@ async function verify(engine, world) {
     await purchasePage.goto(`${world.shop}/account/`);
     await signedIn(purchasePage);
     process.stdout.write(`${engine}: reload and scoped purchase passed\n`);
-
-    await world.setBuyerKeyVisibility(false);
-    try {
-      await page.reload();
-      await signedIn(page);
-      await account(page).getByText("SYN-DEMO", { exact: true }).waitFor({ state: "hidden" });
-      await account(page).getByRole("heading", { name: "Sites", exact: true }).waitFor();
-      await account(page).getByText("buyer.example.test", { exact: true }).waitFor();
-      await purchasePage.goto(world.purchase);
-      await account(purchasePage).getByRole("heading", { name: product }).waitFor();
-      assert.equal(await account(purchasePage).getByText("SYN-DEMO", { exact: true }).count(), 0);
-    } finally {
-      await world.setBuyerKeyVisibility(true);
-    }
-    await purchasePage.goto(`${world.shop}/account/`);
-    await signedIn(purchasePage);
-    await page.reload();
-    await account(page).getByText("SYN-DEMO", { exact: true }).waitFor();
-    process.stdout.write(
-      `${engine}: buyer key visibility changed without losing the existing site\n`,
-    );
 
     for (const site of [world.other, world.staging]) {
       const isolated = await context.newPage();
@@ -761,11 +776,20 @@ try {
   const world = await fixture();
   const args = process.argv.slice(2);
   const diagnosticsOnly = args.includes("--diagnostics-only");
-  const engines = args.filter((arg) => arg !== "--diagnostics-only");
+  const keyVisibilityOnly = args.includes("--key-visibility-only");
+  const engines = args.filter((arg) => !arg.startsWith("--"));
   for (const engine of engines.length ? engines : ["chromium", "webkit"]) {
     await world.reset();
-    await verifySignInDiagnostics(engine, world);
-    if (!diagnosticsOnly) await verify(engine, world);
+    if (keyVisibilityOnly) {
+      await verifyBuyerKeyVisibility(engine, world);
+    } else {
+      await verifySignInDiagnostics(engine, world);
+      if (!diagnosticsOnly) {
+        await verify(engine, world);
+        await world.reset();
+        await verifyBuyerKeyVisibility(engine, world);
+      }
+    }
   }
 } finally {
   for (const close of cleanup.reverse()) await close();
