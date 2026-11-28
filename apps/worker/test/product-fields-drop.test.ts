@@ -157,3 +157,26 @@ it("keeps the existing install field readable and writable before the activation
     body: { install_instructions: "Open the ZIP.", activate_instructions: null },
   });
 });
+
+it("keeps pre-migration key delivery enabled and rejects an unavailable hide atomically", async () => {
+  const { seller, product } = await seedPolarWorld();
+  const path = `/v1/products/${product.id}`;
+  await env.DB.prepare("ALTER TABLE products DROP COLUMN key_visible").run();
+  expect(await api(seller.read, "GET", path)).toMatchObject({
+    status: 200,
+    body: { key_visible: true },
+  });
+  expect(
+    await api(seller.admin, "PATCH", path, { name: "Example", key_visible: true }),
+  ).toMatchObject({
+    status: 200,
+    body: { name: "Example", key_visible: true },
+  });
+  expect(
+    await api(seller.admin, "PATCH", path, { name: "Discard this edit", key_visible: false }),
+  ).toMatchObject({
+    status: 503,
+    body: { error: { code: "key_visibility_unavailable" } },
+  });
+  expect((await api(seller.read, "GET", path)).body.name).toBe("Example");
+});

@@ -33,6 +33,9 @@ export function LicenseBlock({
       <div className="flex items-center justify-between gap-3 rounded-input bg-subtle py-1.5 pr-1.5 pl-3">
         <div className="min-w-0 wrap-anywhere">
           <Mono>{license.key}</Mono>
+          <p className="text-[13px] text-muted">
+            {license.key_visible ? "Key shown to buyers" : "Key hidden from buyers"}
+          </p>
         </div>
         <CopyButton value={license.key} label="Copy key" icon />
       </div>

@@ -142,7 +142,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a product's name, key prefix, or buyer instructions. */
+        /** Change a product's name, key prefix, buyer instructions, or key visibility. */
         patch: operations["products.update"];
         trace?: never;
     };
@@ -1631,6 +1631,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/app/account/{brand}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a signed-in buyer's account with product key visibility applied. */
+        get: operations["account.getForBuyer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account/payments/{payment}/receipt-link": {
         parameters: {
             query?: never;
@@ -2397,6 +2414,7 @@ export interface operations {
                             slug: string;
                             name: string;
                             key_prefix: string | null;
+                            key_visible: boolean;
                             install_instructions: string | null;
                             activate_instructions: string | null;
                             logo_url: string | null;
@@ -2437,6 +2455,7 @@ export interface operations {
                     slug: string;
                     name: string;
                     key_prefix?: string | null;
+                    key_visible?: boolean;
                     install_instructions?: string | null;
                     activate_instructions?: string | null;
                 };
@@ -2455,6 +2474,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
+                        key_visible: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2502,6 +2522,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
+                        key_visible: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2540,6 +2561,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     key_prefix?: string | null;
+                    key_visible?: boolean;
                     install_instructions?: string | null;
                     activate_instructions?: string | null;
                 };
@@ -2558,6 +2580,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
+                        key_visible: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2611,6 +2634,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
+                        key_visible: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2660,6 +2684,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
+                        key_visible: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -6295,6 +6320,7 @@ export interface operations {
                         licenses: {
                             id: string;
                             key: string;
+                            key_visible: boolean;
                             product_id: string;
                             plan_id: string;
                             customer_id: string;
@@ -6366,6 +6392,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6424,6 +6451,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6538,6 +6566,7 @@ export interface operations {
                         licenses: {
                             id: string;
                             key: string;
+                            key_visible: boolean;
                             product_id: string;
                             plan_id: string;
                             customer_id: string;
@@ -6610,6 +6639,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6729,6 +6759,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6794,6 +6825,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6856,6 +6888,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6918,6 +6951,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
+                        key_visible: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -8225,6 +8259,140 @@ export interface operations {
                                 /** @enum {string} */
                                 source: "included" | "bundle";
                             }[] | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "account.getForBuyer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        customer: {
+                            email: string;
+                            name: string | null;
+                        };
+                        licenses: {
+                            id: string;
+                            key?: string;
+                            product: {
+                                id: string;
+                                name: string;
+                                logo_url: string | null;
+                                install_instructions: string | null;
+                                activate_instructions: string | null;
+                                install_html: string | null;
+                                activate_html: string | null;
+                            };
+                            plan: {
+                                id: string;
+                                name: string;
+                                interval: ("month" | "year") | null;
+                                interval_count: number;
+                            };
+                            /** @enum {string} */
+                            status: "valid" | "expired" | "disabled";
+                            /** @description null = lifetime */
+                            paid_until: string | null;
+                            support_until: string | null;
+                            activation_limit: number | null;
+                            site_exemption: boolean;
+                            sites: {
+                                id: string;
+                                product_id: string;
+                                site_url: string;
+                                /** @enum {string} */
+                                kind: "production" | "staging" | "local";
+                                first_seen_at: string;
+                                last_seen_at: string;
+                            }[];
+                            devices: {
+                                id: string;
+                                label: string;
+                                platform: string | null;
+                                first_seen_at: string;
+                                last_seen_at: string;
+                            }[];
+                            payments: {
+                                id: string;
+                                paid_at: string;
+                                /** @enum {string} */
+                                kind: "new" | "renewal" | "upgrade";
+                                amount: number;
+                                currency: string;
+                                provider: string;
+                                refunded_amount: number;
+                                receipt: ("stored" | "on_request") | null;
+                                /** Format: uri */
+                                receipt_url?: string;
+                            }[];
+                            renewal_price: {
+                                amount: number;
+                                currency: string;
+                            } | null;
+                            disabled_reason: ("chargeback" | "refund" | "manual") | null;
+                            renewable: boolean;
+                            renew_blocked_by: ("disabled" | "lifetime" | "subscription_active" | "past_due" | "subscription_paused") | null;
+                            subscription: {
+                                /** @enum {string} */
+                                status: "active" | "past_due" | "canceled" | "ended" | "paused";
+                                provider: string;
+                                amount: number | null;
+                                currency: string | null;
+                                cancel_at_period_end: boolean;
+                                current_period_end: string | null;
+                                /** @description the provider offers a page to manage it */
+                                manageable: boolean;
+                                /** @description provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel */
+                                manage_pages: ("portal" | "update_payment" | "cancel")[];
+                                /** @description the provider page that renews the license by resuming its paused subscription; the provider charges at once */
+                                renew_page: ("portal" | "update_payment" | "cancel") | null;
+                            } | null;
+                            latest_release: {
+                                version: string;
+                                released_at: string;
+                            } | null;
+                            /** @description the version a download gives, when allowed */
+                            latest_version: string | null;
+                            /** @description eligible ZIPs included in a bundle plan */
+                            bundle_downloads: {
+                                product_id: string;
+                                name: string;
+                                version: string;
+                                filename: string;
+                                /** @enum {string} */
+                                source: "included" | "bundle";
+                            }[] | null;
+                            key_visible: boolean;
                         }[];
                     };
                 };

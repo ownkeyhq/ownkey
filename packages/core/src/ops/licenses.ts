@@ -16,6 +16,7 @@ import { normalizeKey } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
 import { historyTotal, licenseHistory } from "../licenses/history";
+import { buyerKeyVisible, hiddenBuyerPlans } from "../licenses/key-visibility";
 import { settle, statement } from "../licenses/ledger";
 import { dashboardUrls } from "../providers/dashboard-links";
 import type { OpContext } from "./context";
@@ -29,6 +30,7 @@ const interval = z.enum(["month", "year"]);
 const licenseOut = z.object({
   id: z.string(),
   key: z.string(),
+  key_visible: z.boolean(),
   product_id: z.string(),
   plan_id: z.string(),
   customer_id: z.string(),
@@ -164,10 +166,11 @@ export function licenseStateAt(now: string) {
   END`;
 }
 
-function toLicense(row: LicenseRow): z.input<typeof licenseOut> {
+function toLicense(row: LicenseRow, keyVisible: boolean): z.input<typeof licenseOut> {
   return {
     id: row.id,
     key: row.key,
+    key_visible: keyVisible,
     product_id: row.productId,
     plan_id: row.planId,
     customer_id: row.customerId,
@@ -274,7 +277,7 @@ async function licenseDetail(
     subscriptionRows.map((s) => s.connectionId),
   );
   return {
-    ...toLicense(row),
+    ...toLicense(row, await buyerKeyVisible(ctx.d1, row.planId)),
     state,
     periods: periodRows.map((p) => ({
       id: p.id,
@@ -321,7 +324,8 @@ async function updateLicense(
     .update(licenses)
     .set({ ...set, updatedAt: nowIso(ctx) })
     .where(and(eq(licenses.id, row.id), only));
-  return toLicense(await findLicense(ctx, row.id));
+  const saved = await findLicense(ctx, row.id);
+  return toLicense(saved, await buyerKeyVisible(ctx.d1, saved.planId));
 }
 
 const licenseInput = z.object({ license: id("license") });
@@ -450,9 +454,13 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof licenseListIn
       .orderBy(...ordering)
       .limit(input.limit),
   ]);
+  const hidden = await hiddenBuyerPlans(
+    ctx.d1,
+    rows.map(({ license }) => license.planId),
+  );
   return {
     licenses: rows.map(({ license, sortedSites: _sortedSites, ...details }) => ({
-      ...toLicense(license),
+      ...toLicense(license, !hidden.has(license.planId)),
       ...details,
     })),
     counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
@@ -630,7 +638,7 @@ export const licenseOps = [
         )
         .limit(1);
       if (!row) throw new Refusal("not_found", "No license with this key", 404);
-      return toLicense(row);
+      return toLicense(row, await buyerKeyVisible(ctx.d1, row.planId));
     },
   }),
   defineOp({
@@ -656,7 +664,11 @@ export const licenseOps = [
         .from(licenses)
         .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.customerId, customer.id)))
         .orderBy(asc(licenses.createdAt), asc(licenses.id));
-      return { licenses: rows.map(toLicense) };
+      const hidden = await hiddenBuyerPlans(
+        ctx.d1,
+        rows.map((row) => row.planId),
+      );
+      return { licenses: rows.map((row) => toLicense(row, !hidden.has(row.planId))) };
     },
   }),
   defineOp({

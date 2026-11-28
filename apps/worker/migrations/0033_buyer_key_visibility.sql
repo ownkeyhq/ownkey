@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `key_visible` integer DEFAULT true NOT NULL;

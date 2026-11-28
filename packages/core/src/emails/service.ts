@@ -9,6 +9,7 @@ import { purchaseEmailLink } from "../account/purchase";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
+import { buyerKeyVisible } from "../licenses/key-visibility";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
@@ -244,12 +245,13 @@ async function render(
         .limit(1),
     );
     if (!license) throw new PermanentMailError("the license is gone");
+    const keyVisible = await buyerKeyVisible(ctx.d1, license.license.planId);
     const destination = purchaseAccountUrl(brand);
     const input = {
       ...identity,
       logoUrl: license.logoUrl ?? identity.logoUrl,
       productName: license.productName,
-      key: license.license.key,
+      key: keyVisible ? license.license.key : null,
       installInstructions: license.installInstructions,
       activateInstructions: license.activateInstructions,
     };

@@ -38,6 +38,7 @@ import { downloadLinkSeconds } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
 import { mayDownload, stateOf } from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
+import { hiddenBuyerPlans } from "../licenses/key-visibility";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
 import { adapterFor, managePages, type ReceiptPayment } from "../providers/adapter";
@@ -294,6 +295,188 @@ function requireDownload(
   }
 }
 
+const accountInput = z.object({ brand: z.string().min(1).max(80) });
+const accountOut = z.object({
+  customer: z.object({ email: z.string(), name: z.string().nullable() }),
+  licenses: z.array(accountLicenseOut),
+});
+
+async function loadAccount(
+  ctx: OpContext,
+  input: z.output<typeof accountInput>,
+): Promise<z.input<typeof accountOut>> {
+  const brand = await brandOrRefuse(ctx, input.brand);
+  const customer = await findCustomer(ctx, customerId(ctx));
+  const rows = await withProductFields((fields) =>
+    ctx.db
+      .select({
+        license: licenses,
+        plan: plans,
+        eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
+        historyAvailable: sql<boolean>`exists (
+          SELECT 1 FROM sqlite_master
+          WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
+        )`.mapWith(Boolean),
+        receiptColumn: sql<boolean>`exists (
+          SELECT 1 FROM pragma_table_info('payments') WHERE name = 'receipt_url'
+        )`.mapWith(Boolean),
+        product: {
+          id: products.id,
+          name: products.name,
+          ...fields,
+        },
+      })
+      .from(licenses)
+      .innerJoin(plans, eq(plans.id, licenses.planId))
+      .innerJoin(products, eq(products.id, licenses.productId))
+      .where(
+        and(
+          eq(licenses.sellerId, ctx.auth.sellerId),
+          eq(licenses.customerId, customer.id),
+          eq(products.sellerId, ctx.auth.sellerId),
+          eq(products.brandId, brand.id),
+        ),
+      )
+      .orderBy(asc(licenses.createdAt), asc(licenses.id)),
+  );
+  const buyer = { email: customer.email, name: customer.name };
+  const [first] = rows;
+  if (!first) return { customer: buyer, licenses: [] };
+
+  const ids = rows.map(({ license }) => license.id);
+  const active = and(
+    inArray(activations.licenseId, sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`),
+    isNull(activations.deactivatedAt),
+  );
+  const [sites, devices, paymentHistory] = await ctx.db.batch([
+    ctx.db
+      .select({
+        id: activations.id,
+        licenseId: activations.licenseId,
+        productId: activations.productId,
+        siteUrl: activations.siteUrl,
+        kind: siteColumns.kind,
+        firstSeenAt: activations.firstSeenAt,
+        lastSeenAt: activations.lastSeenAt,
+      })
+      .from(activations)
+      .where(and(active, siteActivation))
+      .orderBy(asc(activations.firstSeenAt)),
+    ctx.db
+      .select({
+        id: activations.id,
+        licenseId: activations.licenseId,
+        fingerprint: activations.fingerprintHash,
+        first_seen_at: activations.firstSeenAt,
+        last_seen_at: activations.lastSeenAt,
+      })
+      .from(activations)
+      .where(and(active, machineActivation))
+      .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
+    customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
+  ]);
+  const now = ctx.now();
+  const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
+  const out = [];
+  for (const { license, plan, product, eddBound } of rows) {
+    const state = {
+      ...license,
+      freeSites: 0,
+      downloads: plan.downloads,
+    };
+    const status = stateOf(state, now);
+    const [r, live, latest, renewal] = await Promise.all([
+      renewability(ctx, license.id),
+      liveSubscription(ctx, license.id),
+      plan.kind === "single" && mayDownload(state, now)
+        ? latestFor(ctx, license.productId, license.planId)
+        : Promise.resolve(null),
+      renewalPrice(ctx, license, plan, Boolean(eddBound)),
+    ]);
+    out.push({
+      id: license.id,
+      key: license.key,
+      product: {
+        id: product.id,
+        name: product.name,
+        logo_url: product.logoUrl,
+        ...buyerInstructions(product),
+      },
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        interval: plan.interval,
+        interval_count: plan.intervalCount,
+      },
+      status,
+      paid_until: license.paidUntil,
+      support_until: license.supportUntil,
+      activation_limit: license.activationLimit,
+      site_exemption: license.siteExemption,
+      sites: sites
+        .filter((s) => s.licenseId === license.id)
+        .map((s) => ({
+          id: s.id,
+          product_id: s.productId,
+          site_url: s.siteUrl,
+          kind: s.kind,
+          first_seen_at: s.firstSeenAt,
+          last_seen_at: s.lastSeenAt,
+        })),
+      devices: devices
+        .filter((device) => device.licenseId === license.id)
+        .map(({ licenseId: _, fingerprint, ...device }) => ({
+          ...device,
+          label: `Device ${(fingerprint ?? device.id).slice(-8).toUpperCase()}`,
+          platform: null,
+        })),
+      payments: paymentHistory
+        .filter((payment) => payment.licenseId === license.id)
+        .map(({ licenseId: _, receiptData, ...payment }) => {
+          const receipt = receiptOf({
+            ...receiptData,
+            kind: payment.kind,
+          });
+          return {
+            ...payment,
+            receipt:
+              receipt === null
+                ? null
+                : receipt.kind === "stored"
+                  ? ("stored" as const)
+                  : ("on_request" as const),
+            ...(receipt?.kind === "stored" ? { receipt_url: receipt.url } : {}),
+          };
+        }),
+      disabled_reason: license.disabledReason,
+      renewal_price: renewal,
+      renewable: r.renewable,
+      renew_blocked_by: r.reason === "edd_billing_unverified" ? null : r.reason,
+      subscription: live
+        ? {
+            status: live.sub.status,
+            provider: live.provider,
+            amount: live.sub.amount,
+            currency: live.sub.currency,
+            cancel_at_period_end: live.sub.cancelAtPeriodEnd,
+            current_period_end: live.sub.currentPeriodEnd,
+            manageable: managePagesOf(live).length > 0,
+            manage_pages: [...managePagesOf(live)],
+            renew_page: r.reason === "subscription_paused" ? renewPageOf(live) : null,
+          }
+        : null,
+      latest_release:
+        latest?.asset && latest.release
+          ? { version: latest.release.version, released_at: latest.release.released_at }
+          : null,
+      latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
+      bundle_downloads:
+        plan.kind === "bundle" ? (bundleFiles.get(license.id) ?? []).map(({ file }) => file) : null,
+    });
+  }
+  return { customer: buyer, licenses: out };
+}
+
 export const accountOps = [
   defineOp({
     name: "account.requestSignIn",
@@ -395,185 +578,42 @@ export const accountOps = [
     summary:
       "The signed-in customer's licenses for one brand: keys, sites, devices, payments, renewal and available downloads.",
     scope: "customer",
-    input: z.object({ brand: z.string().min(1).max(80) }),
-    output: z.object({
-      customer: z.object({ email: z.string(), name: z.string().nullable() }),
-      licenses: z.array(accountLicenseOut),
-    }),
+    input: accountInput,
+    output: accountOut,
     http: { method: "GET", path: "/v1/account" },
+    handler: loadAccount,
+  }),
+  defineOp({
+    name: "account.getForBuyer",
+    summary: "Read a signed-in buyer's account with product key visibility applied.",
+    scope: "customer",
+    input: accountInput,
+    output: accountOut.extend({
+      licenses: z.array(
+        accountLicenseOut.extend({ key: z.string().optional(), key_visible: z.boolean() }),
+      ),
+    }),
+    http: { method: "GET", path: "/app/account/{brand}/view" },
     handler: async (ctx, input) => {
-      const brand = await brandOrRefuse(ctx, input.brand);
-      const customer = await findCustomer(ctx, customerId(ctx));
-      const rows = await withProductFields((fields) =>
-        ctx.db
-          .select({
-            license: licenses,
-            plan: plans,
-            eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
-            historyAvailable: sql<boolean>`exists (
-              SELECT 1 FROM sqlite_master
-              WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
-            )`.mapWith(Boolean),
-            receiptColumn: sql<boolean>`exists (
-              SELECT 1 FROM pragma_table_info('payments') WHERE name = 'receipt_url'
-            )`.mapWith(Boolean),
-            product: {
-              id: products.id,
-              name: products.name,
-              ...fields,
-            },
-          })
-          .from(licenses)
-          .innerJoin(plans, eq(plans.id, licenses.planId))
-          .innerJoin(products, eq(products.id, licenses.productId))
-          .where(
-            and(
-              eq(licenses.sellerId, ctx.auth.sellerId),
-              eq(licenses.customerId, customer.id),
-              eq(products.sellerId, ctx.auth.sellerId),
-              eq(products.brandId, brand.id),
-            ),
-          )
-          .orderBy(asc(licenses.createdAt), asc(licenses.id)),
+      const account = await loadAccount(ctx, input);
+      const hidden = await hiddenBuyerPlans(
+        ctx.d1,
+        account.licenses.map(({ plan }) => plan.id),
       );
-      const buyer = { email: customer.email, name: customer.name };
-      const [first] = rows;
-      if (!first) return { customer: buyer, licenses: [] };
-
-      const ids = rows.map(({ license }) => license.id);
-      const active = and(
-        inArray(activations.licenseId, sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`),
-        isNull(activations.deactivatedAt),
-      );
-      const [sites, devices, paymentHistory] = await ctx.db.batch([
-        ctx.db
-          .select({
-            id: activations.id,
-            licenseId: activations.licenseId,
-            productId: activations.productId,
-            siteUrl: activations.siteUrl,
-            kind: siteColumns.kind,
-            firstSeenAt: activations.firstSeenAt,
-            lastSeenAt: activations.lastSeenAt,
-          })
-          .from(activations)
-          .where(and(active, siteActivation))
-          .orderBy(asc(activations.firstSeenAt)),
-        ctx.db
-          .select({
-            id: activations.id,
-            licenseId: activations.licenseId,
-            fingerprint: activations.fingerprintHash,
-            first_seen_at: activations.firstSeenAt,
-            last_seen_at: activations.lastSeenAt,
-          })
-          .from(activations)
-          .where(and(active, machineActivation))
-          .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
-        customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
-      ]);
-      const now = ctx.now();
-      const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
-      const out = [];
-      for (const { license, plan, product, eddBound } of rows) {
-        const state = {
-          ...license,
-          freeSites: 0,
-          downloads: plan.downloads,
-        };
-        const status = stateOf(state, now);
-        const [r, live, latest, renewal] = await Promise.all([
-          renewability(ctx, license.id),
-          liveSubscription(ctx, license.id),
-          plan.kind === "single" && mayDownload(state, now)
-            ? latestFor(ctx, license.productId, license.planId)
-            : Promise.resolve(null),
-          renewalPrice(ctx, license, plan, Boolean(eddBound)),
-        ]);
-        out.push({
-          id: license.id,
-          key: license.key,
-          product: {
-            id: product.id,
-            name: product.name,
-            logo_url: product.logoUrl,
-            ...buyerInstructions(product),
-          },
-          plan: {
-            id: plan.id,
-            name: plan.name,
-            interval: plan.interval,
-            interval_count: plan.intervalCount,
-          },
-          status,
-          paid_until: license.paidUntil,
-          support_until: license.supportUntil,
-          activation_limit: license.activationLimit,
-          site_exemption: license.siteExemption,
-          sites: sites
-            .filter((s) => s.licenseId === license.id)
-            .map((s) => ({
-              id: s.id,
-              product_id: s.productId,
-              site_url: s.siteUrl,
-              kind: s.kind,
-              first_seen_at: s.firstSeenAt,
-              last_seen_at: s.lastSeenAt,
-            })),
-          devices: devices
-            .filter((device) => device.licenseId === license.id)
-            .map(({ licenseId: _, fingerprint, ...device }) => ({
-              ...device,
-              label: `Device ${(fingerprint ?? device.id).slice(-8).toUpperCase()}`,
-              platform: null,
-            })),
-          payments: paymentHistory
-            .filter((payment) => payment.licenseId === license.id)
-            .map(({ licenseId: _, receiptData, ...payment }) => {
-              const receipt = receiptOf({
-                ...receiptData,
-                kind: payment.kind,
-              });
-              return {
-                ...payment,
-                receipt:
-                  receipt === null
-                    ? null
-                    : receipt.kind === "stored"
-                      ? ("stored" as const)
-                      : ("on_request" as const),
-                ...(receipt?.kind === "stored" ? { receipt_url: receipt.url } : {}),
-              };
-            }),
-          disabled_reason: license.disabledReason,
-          renewal_price: renewal,
-          renewable: r.renewable,
-          renew_blocked_by: r.reason === "edd_billing_unverified" ? null : r.reason,
-          subscription: live
-            ? {
-                status: live.sub.status,
-                provider: live.provider,
-                amount: live.sub.amount,
-                currency: live.sub.currency,
-                cancel_at_period_end: live.sub.cancelAtPeriodEnd,
-                current_period_end: live.sub.currentPeriodEnd,
-                manageable: managePagesOf(live).length > 0,
-                manage_pages: [...managePagesOf(live)],
-                renew_page: r.reason === "subscription_paused" ? renewPageOf(live) : null,
-              }
-            : null,
-          latest_release:
-            latest?.asset && latest.release
-              ? { version: latest.release.version, released_at: latest.release.released_at }
-              : null,
-          latest_version: latest?.asset ? (latest.release?.version ?? null) : null,
-          bundle_downloads:
-            plan.kind === "bundle"
-              ? (bundleFiles.get(license.id) ?? []).map(({ file }) => file)
-              : null,
-        });
-      }
-      return { customer: buyer, licenses: out };
+      return {
+        ...account,
+        licenses: account.licenses.map(({ key, product, ...license }) => {
+          const visible = !hidden.has(license.plan.id);
+          return {
+            ...license,
+            key_visible: visible,
+            ...(visible ? { key } : {}),
+            product: visible
+              ? product
+              : { ...product, activate_instructions: null, activate_html: null },
+          };
+        }),
+      };
     },
   }),
   defineOp({

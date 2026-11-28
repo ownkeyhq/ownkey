@@ -64,14 +64,17 @@ export function LicensePage({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [releaseLoad, setReleaseLoad] = useState<ReleaseLoad>({ kind: "loading" });
   const action = useRef<Action | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panelClose = useRef<HTMLButtonElement>(null);
   const panelTitle = useId();
   const alive = useRef(true);
   const [initialDevices] = useState(license.devices.length > 0);
   const [initialSites] = useState(license.sites.length > 0);
-  const hasDevices = initialDevices || license.devices.length > 0;
-  const hasSites = initialSites || license.sites.length > 0 || !hasDevices;
+  const keyVisible = license.key_visible === true;
+  const key = keyVisible ? license.key : undefined;
+  const hasDevices = license.devices.length > 0 || (keyVisible && initialDevices);
+  const hasSites = license.sites.length > 0 || (keyVisible && (initialSites || !hasDevices));
 
   useEffect(() => {
     alive.current = true;
@@ -116,7 +119,7 @@ export function LicensePage({
   const release = license.latest_release;
   const instructionSteps = [
     { label: "Install", html: license.product.install_html },
-    { label: "Activate", html: license.product.activate_html },
+    { label: "Activate", html: keyVisible ? license.product.activate_html : null },
   ].filter((step) => step.html);
   const showDownload = release !== null;
   const showManage = license.subscription?.manageable;
@@ -381,6 +384,10 @@ export function LicensePage({
       ? [{ label: "Installation steps", onSelect: () => setPanel("install") }]
       : []),
   ];
+  const showActions =
+    key !== undefined ||
+    (bundle === null ? showDownload || menuItems.length > 0 : bundle.length > 0);
+  const showPanel = panel !== null && (panel !== "install" || instructionSteps.length > 0);
 
   return (
     <div className="account-view">
@@ -388,7 +395,7 @@ export function LicensePage({
         {back && <div className="spread">{back}</div>}
         <div className="spread title-row">
           <div className="spread license-title">
-            <h1 className="wrap product-identity">
+            <h1 className="wrap product-identity" ref={title} tabIndex={-1}>
               <ProductLogo url={license.product.logo_url} />
               <span>
                 {license.product.name}. <span className="muted">{license.plan.name}.</span>
@@ -400,15 +407,17 @@ export function LicensePage({
         {stateBlock}
       </div>
 
-      <div className="stack license-panels">
-        <section className="raised-card action-stack">
-          <div className="section-stack">
-            <h2 className="small muted">License key</h2>
-            <div className="keybox">
-              <span className="mono">{license.key}</span>
-              <CopyButton value={license.key} />
+      <div className="stack license-panels" hidden={!showActions && !showPanel}>
+        <section className="raised-card action-stack" hidden={!showActions}>
+          {key !== undefined && (
+            <div className="section-stack">
+              <h2 className="small muted">License key</h2>
+              <div className="keybox">
+                <span className="mono">{key}</span>
+                <CopyButton value={key} />
+              </div>
             </div>
-          </div>
+          )}
           {bundle !== null
             ? bundle.length > 0 && (
                 <BundleDownloads
@@ -467,7 +476,7 @@ export function LicensePage({
                 </div>
               )}
         </section>
-        {panel !== null && (
+        {showPanel && (
           <section className="list-card" aria-labelledby={panelTitle}>
             <div className="spread list-row panel-heading">
               <h2 id={panelTitle}>{panel === "install" ? "Installation steps" : "All versions"}</h2>
@@ -558,6 +567,7 @@ export function LicensePage({
           noun="site"
           sharedUsage={hasDevices}
           busy={busy !== null}
+          emptyFocus={title}
           onDeactivate={(id) =>
             run(`site:${id}`, async () => {
               await api.deactivateSite(access, id);
@@ -575,6 +585,7 @@ export function LicensePage({
           noun="device"
           sharedUsage={hasSites}
           busy={busy !== null}
+          emptyFocus={title}
           onDeactivate={(id) =>
             run(`device:${id}`, async () => {
               await api.deactivateDevice(access, id);

@@ -122,6 +122,25 @@ test("manual renewal guidance appears in Billing while disabled guidance stays b
   assert.equal(disabled.notice, "This license was disabled. Contact support if this is a mistake.");
 });
 
+test("renewal guidance mentions key reuse only when the buyer can see the key", () => {
+  const license = {
+    status: "expired",
+    paid_until: "2020-01-01T00:00:00.000Z",
+    renewable: true,
+    subscription: null,
+    product: { name: "Synthetic Plugin" },
+    latest_release: null,
+    bundle_downloads: null,
+  };
+  const renewal =
+    "Ended on Jan 1, 2020. Renew to keep using Synthetic Plugin with updates and support.";
+  assert.equal(licenseState({ ...license, key_visible: false }).notice, renewal);
+  assert.equal(
+    licenseState({ ...license, key_visible: true }).notice,
+    `${renewal} The key stays the same.`,
+  );
+});
+
 test("compact prices distinguish dollars and retain fractional minor units", () => {
   assert.equal(formatMoney(4900, "USD"), "$49.00");
   assert.equal(formatMoney(4930, "USD"), "$49.30");
@@ -200,4 +219,37 @@ test("a checkout status carries a well-formed license id only once paid", async 
   assert.equal(await status({ state: "paid" }), null);
   assert.equal(await status({ state: "paid", license_id: "../x" }), null);
   assert.equal(await status({ state: "processing", license_id: "lic_abc123" }), null);
+});
+
+test("a hosted buyer loads the visibility-aware account and purchase routes", async (t) => {
+  const access = { kind: "bearer", token: "synthetic-session" };
+  const license = { id: "lic_synthetic", key_visible: false };
+  const account = { customer: { email: "buyer@example.test", name: null }, licenses: [license] };
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(init.headers.Authorization, "Bearer synthetic-session");
+    if (path === "/app/account/brd_synthetic/view" && init.method === "GET") {
+      return Response.json(account);
+    }
+    if (path === "/app/account/brd_synthetic/purchase/view" && init.method === "POST") {
+      assert.deepEqual(JSON.parse(init.body), { scope: "synthetic-scope" });
+      return Response.json({ purchase: license });
+    }
+    throw new Error(`Unexpected buyer request: ${init.method} ${path}`);
+  });
+  assert.deepEqual(await api.get(access, "brd_synthetic"), account);
+  assert.deepEqual(await api.purchaseLicense(access, "brd_synthetic", "synthetic-scope"), {
+    purchase: license,
+  });
+});
+
+test("a missing buyer route cannot fall back to a legacy key response", async (t) => {
+  const access = { kind: "bearer", token: "synthetic-session" };
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: { code: "not_found" } }, { status: 404 }),
+  );
+  await assert.rejects(api.get(access, "brd_synthetic"), { status: 404 });
+  await assert.rejects(api.purchaseLicense(access, "brd_synthetic", "synthetic-scope"), {
+    status: 404,
+  });
+  assert.equal(fetch.mock.callCount(), 2);
 });

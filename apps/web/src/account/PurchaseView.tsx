@@ -153,6 +153,8 @@ export function PurchaseView({
     );
   }
 
+  const keyVisible = load.purchase.key_visible === true;
+  const key = load.kind === "license" && keyVisible ? load.purchase.key : undefined;
   const { install_html: install, activate_html: activate } = product;
   const showInstall =
     install && available && (bundle === null || bundle.some((file) => file.source === "included"));
@@ -228,6 +230,7 @@ export function PurchaseView({
                 Check again
               </button>
             )}
+            {!available && load.kind === "link" && !keyVisible && signIn(load.purchase.reference)}
           </div>
         </li>
         {showInstall && (
@@ -241,42 +244,43 @@ export function PurchaseView({
             </div>
           </li>
         )}
-        <li className="list-row step-row">
-          <span className="step-number" aria-hidden="true">
-            {showInstall ? 3 : 2}
-          </span>
-          <div>
-            <h3>{activate ? "Activate" : "License key"}</h3>
-            {activate && <InstructionText html={activate} />}
-            {load.kind === "license" ? (
-              <div className="keybox">
-                <span className="mono">{load.purchase.key}</span>
-                <CopyButton value={load.purchase.key} />
-              </div>
-            ) : (
-              <>
-                <p className="muted">The key is in your purchase email.</p>
-                {available ? (
-                  <details className="purchase-sign-in">
-                    <summary>
-                      Can't find the email?
-                      <ChevronDown size={15} aria-hidden="true" className="disclosure-chevron" />
-                    </summary>
-                    {signIn(load.purchase.reference)}
-                  </details>
-                ) : (
-                  signIn(load.purchase.reference)
-                )}
-              </>
-            )}
-          </div>
-        </li>
+        {keyVisible && (load.kind === "link" || key !== undefined || activate) && (
+          <li className="list-row step-row">
+            <span className="step-number" aria-hidden="true">
+              {showInstall ? 3 : 2}
+            </span>
+            <div>
+              <h3>{activate ? "Activate" : "License key"}</h3>
+              {activate && <InstructionText html={activate} />}
+              {key !== undefined && (
+                <div className="keybox">
+                  <span className="mono">{key}</span>
+                  <CopyButton value={key} />
+                </div>
+              )}
+              {load.kind === "link" && (
+                <>
+                  <p className="muted">The key is in your purchase email.</p>
+                  {available ? (
+                    <details className="purchase-sign-in">
+                      <summary>
+                        Can't find the email?
+                        <ChevronDown size={15} aria-hidden="true" className="disclosure-chevron" />
+                      </summary>
+                      {signIn(load.purchase.reference)}
+                    </details>
+                  ) : (
+                    signIn(load.purchase.reference)
+                  )}
+                </>
+              )}
+            </div>
+          </li>
+        )}
       </ol>
       {accountUrl !== null && (
         <div className="spread purchase-footer">
-          <p className="small muted">
-            Your key, sites, other versions and receipts are in your account.
-          </p>
+          <p className="small muted">Find your purchases and receipts in your account.</p>
           <a className="btn" href={accountUrl} target="_top">
             Open your account
           </a>

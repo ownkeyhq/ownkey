@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Use the new buyer account view to omit hidden keys and activation instructions. The legacy account endpoint still returns its required key. Products expose `key_visible`, and seller licenses report the effective value.
+
 ## 0.3.0
 
 - Breaking: `overview.summary` reports `valid_licenses.tier` on the eight-tier hosted ladder, `start`, `indie`, `grow`, `studio`, `pro`, `business`, `scale` and `scale_100k`. Above 100,000 valid licenses it reports `custom`, which replaces `above_scale`.

@@ -64,14 +64,15 @@ function keyBlock(key: string): EmailBlock {
   };
 }
 
-function instructionBlocks({
+function licenseBlocks({
+  key,
   installInstructions,
   activateInstructions,
 }: LicenseEmail): EmailBlock[] {
-  return (
+  const instructions = (
     [
       ["Install", installInstructions],
-      ["Activate", activateInstructions],
+      ["Activate", key === null ? null : activateInstructions],
     ] as const
   ).flatMap(([label, markdown]) => {
     const html = renderInstructions(markdown, "email");
@@ -84,6 +85,7 @@ function instructionBlocks({
           },
         ];
   });
+  return key === null ? instructions : [keyBlock(key), ...instructions];
 }
 
 function factsTable(facts: NonNullable<EmailLayout["facts"]>): EmailBlock {
@@ -205,20 +207,20 @@ ${body.map((block) => block.html).join("\n")}
 
 interface LicenseEmail extends EmailBrand {
   productName: string;
-  key: string;
+  key: string | null;
   installInstructions: string | null;
   activateInstructions: string | null;
 }
 
 export function licenseIssued(input: LicenseEmail): Rendered {
-  const subject = `Your ${input.productName} license key`;
+  const subject = `Your ${input.productName} ${input.key === null ? "purchase" : "license key"}`;
   return layout({
     ...input,
     subject,
     title: `${subject}.`,
     lead: "Sign in with the email you used at checkout to download your files.",
     action: { label: "Open your account", url: input.accountUrl },
-    body: [keyBlock(input.key), ...instructionBlocks(input)],
+    body: licenseBlocks(input),
     reason: `you bought ${input.productName}`,
   });
 }
@@ -226,7 +228,7 @@ export function licenseIssued(input: LicenseEmail): Rendered {
 export function purchaseReady(
   input: LicenseEmail & { url: string; bundle: boolean; timedDownload: boolean },
 ): Rendered {
-  const { productName, key, url, bundle, accountUrl, timedDownload } = input;
+  const { productName, url, bundle, accountUrl, timedDownload } = input;
   const subject = `${productName} is ready`;
   const recoveryLead = timedDownload ? "The download link works for one hour. After that, " : "";
   const recoveryAction = timedDownload ? "sign in to your account" : "Sign in to your account";
@@ -240,8 +242,7 @@ export function purchaseReady(
     ...(bundle ? { lead: "Download each product separately." } : {}),
     action: { label: bundle ? "View downloads" : `Download ${productName}`, url },
     body: [
-      keyBlock(key),
-      ...instructionBlocks(input),
+      ...licenseBlocks(input),
       {
         text: `${recoveryLead}${recoveryAction}${recoveryEnd}`,
         html: `<p class="muted" style="margin:20px 0 0;color:${muted}">${recoveryLead}${link(accountUrl, recoveryAction)}${recoveryEnd}</p>`,

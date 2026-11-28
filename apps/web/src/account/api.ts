@@ -2,7 +2,7 @@ import { type BrowserOperation, licenseId } from "@ownkey/embed";
 import type { Output } from "@ownkeyhq/sdk";
 import { ApiError, parseResponse } from "../shared/errors.ts";
 
-export type Account = Output<"account.get">;
+export type Account = Output<"account.getForBuyer">;
 export type License = Account["licenses"][number];
 export type ManagePage = NonNullable<License["subscription"]>["manage_pages"][number];
 export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
@@ -17,6 +17,7 @@ export type PurchaseLink = {
   product: PurchaseProduct;
   reference: string;
   state: "ready" | "expired" | "unavailable";
+  key_visible: boolean;
   download_url: string | null;
   version: string | null;
   bundle_downloads: (BundleDownload & { url: string })[] | null;
@@ -24,7 +25,8 @@ export type PurchaseLink = {
 export type PurchaseLicense = {
   product: PurchaseProduct;
   id: string;
-  key: string;
+  key_visible: boolean;
+  key?: string;
   downloadable: boolean;
   version: string | null;
   bundle_downloads: BundleDownload[] | null;
@@ -85,7 +87,7 @@ function browserCall(parentOrigin: string, operation: BrowserOperation, input = 
   return browserRequest(parentOrigin, operation, input).then(parseResponse);
 }
 
-function authenticated(
+function buyerAuthenticated(
   access: AccountAccess,
   operation: BrowserOperation,
   method: "GET" | "POST",
@@ -93,7 +95,7 @@ function authenticated(
   input?: object,
 ) {
   return access.kind === "browser"
-    ? browserCall(access.parentOrigin, operation, input)
+    ? browserCall(access.parentOrigin, operation, { ...input, buyer_view: true })
     : call(method, path, access.token, input);
 }
 
@@ -132,11 +134,11 @@ export const api = {
   logoutBrowser: (parentOrigin: string, sessionId: string) =>
     browserCall(parentOrigin, "browserSession.logout", { session_id: sessionId }),
   get: (access: AccountAccess, brand: string) =>
-    authenticated(
+    buyerAuthenticated(
       access,
       "account.get",
       "GET",
-      `/v1/account?brand=${id(brand)}`,
+      `/app/account/${id(brand)}/view`,
     ) as Promise<Account>,
   checkoutStatus: async (
     brand: string,
@@ -169,11 +171,11 @@ export const api = {
       purchase: PurchaseLink | null;
     }>,
   purchaseLicense: (access: AccountAccess, brand: string, scope: string) =>
-    authenticated(
+    buyerAuthenticated(
       access,
       "purchase.recover",
       "POST",
-      `/app/account/${id(brand)}/purchase/license`,
+      `/app/account/${id(brand)}/purchase/view`,
       { scope },
     ) as Promise<{
       purchase: PurchaseLicense | null;

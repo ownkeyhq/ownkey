@@ -48,7 +48,8 @@ export function licenseState(license: License) {
     if (hasDownload) notice += ` You can still download ${license.product.name}.`;
     if (resumePage !== null) notice += ` ${resumeNotice}`;
     else if (!hasDownload && license.renewable) {
-      notice += ` Renew to keep using ${license.product.name} with updates and support. The key stays the same.`;
+      notice += ` Renew to keep using ${license.product.name} with updates and support.`;
+      if (license.key_visible === true) notice += " The key stays the same.";
     }
     billing = `Ended on ${end}.`;
   } else if (paused) {

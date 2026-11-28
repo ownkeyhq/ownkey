@@ -329,6 +329,13 @@ async function fixture() {
       return { reached: reached.promise, release: released.resolve };
     },
     blockedPosts: () => blockedPosts,
+    setBuyerKeyVisibility: (visible) =>
+      db
+        .prepare(
+          "UPDATE products SET key_visible = ? WHERE id = (SELECT product_id FROM licenses WHERE id = ?)",
+        )
+        .bind(Number(visible), license)
+        .run(),
     failNext(operation) {
       failedOperation = operation;
     },
@@ -435,6 +442,26 @@ async function verify(engine, world) {
     await purchasePage.goto(`${world.shop}/account/`);
     await signedIn(purchasePage);
     process.stdout.write(`${engine}: reload and scoped purchase passed\n`);
+
+    await world.setBuyerKeyVisibility(false);
+    try {
+      await page.reload();
+      await signedIn(page);
+      await account(page).getByText("SYN-DEMO", { exact: true }).waitFor({ state: "hidden" });
+      await account(page).getByRole("button", { name: "Deactivate", exact: true }).waitFor();
+      await purchasePage.goto(world.purchase);
+      await account(purchasePage).getByRole("heading", { name: product }).waitFor();
+      assert.equal(await account(purchasePage).getByText("SYN-DEMO", { exact: true }).count(), 0);
+    } finally {
+      await world.setBuyerKeyVisibility(true);
+    }
+    await purchasePage.goto(`${world.shop}/account/`);
+    await signedIn(purchasePage);
+    await page.reload();
+    await account(page).getByText("SYN-DEMO", { exact: true }).waitFor();
+    process.stdout.write(
+      `${engine}: buyer key visibility changed without losing the existing site\n`,
+    );
 
     for (const site of [world.other, world.staging]) {
       const isolated = await context.newPage();

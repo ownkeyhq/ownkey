@@ -11,7 +11,7 @@ const content: Record<Shown, [string, string]> = {
   paid: ["You're all set", "We've emailed you the download link."],
   failed: ["We couldn't check your payment", "Give it a moment and try again."],
   unavailable: ["We can't find this payment yet", "It may still go through in a few minutes."],
-  opening: ["Your purchases are in your account.", "Open it to download and see your keys."],
+  opening: ["Your purchases are in your account.", "Open it to find downloads and receipts."],
 };
 
 const POLL_EVERY = 2_000;
