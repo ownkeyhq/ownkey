@@ -81,7 +81,9 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
         const upload = op.upload ? uploadOf(c) : null;
         const result = await runOp(
           registry,
-          which === "public" ? publicOpContext(c) : opContext(c, c.get("auth")),
+          which === "public"
+            ? publicOpContext(c, op.name === "licenses.validate")
+            : opContext(c, c.get("auth")),
           op.name,
           { ...rest, ...params },
           upload,
@@ -97,7 +99,10 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
       }
     };
     if (which === "proxy") {
-      const authorize = secretKeyAuth(op.name === "licenses.eddLegacy" ? "eddLegacy" : "shared");
+      let proxy: Parameters<typeof secretKeyAuth>[0] = "shared";
+      if (op.name === "licenses.eddLegacy") proxy = "eddLegacy";
+      if (op.name === "licenses.mirrorLemonActivation") proxy = "background";
+      const authorize = secretKeyAuth(proxy);
       app.on(op.http.method, honoPath, authorize, handle);
     } else if (op.name === "account.createSession") {
       app.on(op.http.method, honoPath, diagnoseSignInExchange("bearer"), handle);
