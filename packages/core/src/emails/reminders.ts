@@ -293,6 +293,7 @@ export async function cancellationNotice(
   externalId: string,
   snapshotAt: string,
   terminalAtSameTime = false,
+  applicable = sql`1`,
 ) {
   const acceptsSnapshot = (version: SQL) =>
     sql`(${version} IS NULL OR ${version} < ${snapshotAt}
@@ -333,7 +334,7 @@ export async function cancellationNotice(
       sql`EXISTS (
     SELECT 1 FROM subscriptions s WHERE s.id = ${subscription.id}
       AND s.license_id = l.id AND s.cancel_at_period_end = 0 AND s.status NOT IN ('canceled', 'ended')
-      AND ${acceptsSnapshot(sql`s.provider_updated_at`)}
+      AND ${acceptsSnapshot(sql`s.provider_updated_at`)} AND ${applicable}
   )`,
     ),
   ];

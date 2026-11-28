@@ -91,6 +91,20 @@ export async function seedWorld(options: { personalLimit?: number | null } = {})
   return { seller, product: product.body, personal, agency, connection, items: new Map() };
 }
 
+export async function linkPolarSuccessor(world: World, licenseId: string, predecessor: string) {
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials)
+       SELECT id || '_polar', seller_id, brand_id, 'polar', mode, '{}' FROM connections WHERE id = ?`,
+    ).bind(world.connection),
+    env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status, migrated_from_id)
+       SELECT id || '_polar', seller_id, license_id, connection_id || '_polar', 'successor', 'active', id
+       FROM subscriptions WHERE connection_id = ? AND license_id = ? AND external_subscription_id = ?`,
+    ).bind(world.connection, licenseId, predecessor),
+  ]);
+}
+
 export function fakeLemonSqueezyApi(world: World) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));

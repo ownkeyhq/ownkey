@@ -349,20 +349,23 @@ export function subscriptionRecords(
   s: Scope,
   sub: LsSubscription,
   amount: { amount: number; currency: string } | null,
+  applicable = sql`1`,
 ): Statement[] {
   const { status, cancelAtPeriodEnd, currentPeriodEnd } = subscriptionState(sub);
   const updatedAt = isoOf(sub.updated_at);
   const orderId = String(sub.order_id);
+  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${applicable})`;
   return [
     statement(
       s.d1,
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           payment_method, external_order_id, created_at, updated_at)
-        VALUES (${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
+        SELECT ${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
           ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
           ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
-          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now})
+          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now}
+        WHERE ${applicable}
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
           cancel_at_period_end = excluded.cancel_at_period_end,
@@ -383,10 +386,11 @@ export function subscriptionRecords(
       s.d1,
       sql`UPDATE subscriptions SET license_id = ${licenseOfOrder(s.sellerId, orderId)}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL`,
+          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL
+          AND ${applicable}`,
     ),
-    ...linkPayments(s, licenseOfSubscription(s.connectionId, sub.id)),
-    ...settle(s.d1, licenseOfSubscription(s.connectionId, sub.id), s.now),
+    ...linkPayments(s, license),
+    ...settle(s.d1, license, s.now),
   ];
 }
 
@@ -441,9 +445,10 @@ export function licenseRecords(
   key: LsLicenseKey,
   plan: PlanRow,
   imported: ImportedPeriod | null,
+  applicable = sql`1`,
 ): Statement[] {
   const normalized = normalizeKey(key.key);
-  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized})`;
+  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized} AND ${applicable})`;
   const mail = email(key.user_email);
   const orderId = String(key.order_id);
   const createdAt = isoOf(key.created_at);
@@ -474,7 +479,7 @@ export function licenseRecords(
           ${customerOf(s, key.customer_id, mail)},
           ${imported ? null : createdAt}, ${support}, ${limit}, ${key.activation_limit}, ${locked}, ${lockedCurrency},
           'lemonsqueezy', ${key.id}, ${orderId}, ${createdAt}, ${s.now}
-        WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL
+        WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL AND ${applicable}
         ON CONFLICT (seller_id, key_normalized) DO UPDATE SET
           activation_limit = CASE WHEN licenses.external_limit IS NULL THEN licenses.activation_limit
             ELSE max(excluded.external_limit, (

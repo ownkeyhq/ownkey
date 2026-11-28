@@ -25,6 +25,7 @@ const messages = {
     keyRequired: "The license key field is required.",
     urlRequired: "The instance name field is required.",
     notFound: "license_key not found.",
+    wrongProduct: "This license key is for a different product.",
     disabled: "This license key is disabled.",
     expired: "This license key is expired.",
     limit: "This license key has reached the activation limit.",
@@ -91,7 +92,8 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const ctx = publicOpContext(c, action === "update");
+  const checkProduct = action !== "deactivate" && uuidV4.test(request.license);
+  const ctx = publicOpContext(c, action === "update", checkProduct);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {
@@ -101,6 +103,23 @@ export async function wordpress(c: Context<AppEnv>) {
     throw error;
   }
   const { product, license } = await resolve(ctx, c.req.param("product_id") ?? "", request.license);
+
+  if (checkProduct && license === null && product !== null) {
+    const sellerId = await ctx.proxySellerId();
+    if (
+      sellerId === product.sellerId &&
+      (await ctx.d1
+        .prepare(
+          `SELECT 1 FROM licenses l
+         WHERE l.seller_id = ? AND l.key_normalized = upper(?) AND l.source = 'lemonsqueezy'
+           AND NOT EXISTS (SELECT 1 FROM plan_grants g WHERE g.plan_id = l.plan_id AND g.product_id = ?)`,
+        )
+        .bind(sellerId, request.license, product.id)
+        .first())
+    ) {
+      return fail(c, messages.lemonsqueezy.wrongProduct);
+    }
+  }
 
   if (action === "update") {
     if (dialect === "lemonsqueezy" && request.license !== "") {

@@ -8,6 +8,7 @@ import {
   invoice,
   licenseKey,
   licenseRow,
+  linkPolarSuccessor,
   order,
   periods,
   post,
@@ -74,6 +75,115 @@ beforeEach(async () => {
   fakeLemonSqueezyApi(world);
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("terminal Lemon snapshots", () => {
+  it.each([
+    ["subscription_updated", "cancelled", "canceled"],
+    ["subscription_updated", "expired", "ended"],
+    ["subscription_cancelled", "cancelled", "canceled"],
+    ["subscription_cancelled", "expired", "ended"],
+    ["subscription_expired", "expired", "ended"],
+  ])("applies %s with %s only before a Polar successor exists", async (name, status, expected) => {
+    await buy();
+    await issue();
+    await subscribe();
+    const lic = await license();
+    const update = (updatedAt: string) =>
+      deliver(name, "subscriptions", "900", {
+        ...subscription("900", { status, updatedAt, endsAt: updatedAt }),
+        variant_id: variants.agency,
+      });
+    expect((await update("2026-02-01T00:00:00Z")).retryMessages).toEqual([]);
+    const readSubscription = () =>
+      env.DB.prepare("SELECT status, current_period_end FROM subscriptions WHERE connection_id = ?")
+        .bind(world.connection)
+        .first();
+    expect(await readSubscription()).toEqual({
+      status: expected,
+      current_period_end: "2026-02-01T00:00:00.000Z",
+    });
+    if (name === "subscription_updated") expect((await license()).plan_id).toBe(world.agency.id);
+
+    await linkPolarSuccessor(world, lic.id, "900");
+    const before = await state();
+    expect((await update("2026-03-01T00:00:00Z")).retryMessages).toEqual([]);
+    expect(await state()).toEqual(before);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS failures FROM provider_events WHERE connection_id = ? AND status <> 'processed'",
+      )
+        .bind(world.connection)
+        .first("failures"),
+    ).toBe(0);
+  });
+
+  it.each(["disabled", "expired"])("preserves a linked key after a %s update", async (status) => {
+    await buy();
+    await issue();
+    await subscribe();
+    const lic = await license();
+    const update = (limit: number) =>
+      deliver("license_key_updated", "license-keys", "300", licenseKey({ status, limit }));
+    expect((await update(4)).retryMessages).toEqual([]);
+    expect(await license()).toMatchObject({
+      activation_limit: 4,
+      disabled_reason: status === "disabled" ? "manual" : null,
+    });
+    await env.DB.prepare(
+      "UPDATE licenses SET disabled_at = NULL, disabled_reason = NULL WHERE id = ?",
+    )
+      .bind(lic.id)
+      .run();
+    await linkPolarSuccessor(world, lic.id, "900");
+    const before = await state();
+    expect((await update(8)).retryMessages).toEqual([]);
+    expect(await state()).toEqual(before);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS failures FROM provider_events WHERE connection_id = ? AND status <> 'processed'",
+      )
+        .bind(world.connection)
+        .first("failures"),
+    ).toBe(0);
+  });
+
+  it("fences a disable when Polar links the license during the Lemon order-item lookup", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    const lic = await license();
+    const before = await license();
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      await linkPolarSuccessor(world, lic.id, "900");
+      return Response.json({ data: { attributes: { variant_id: variants.personal } } });
+    });
+    expect(
+      (
+        await deliver(
+          "license_key_updated",
+          "license-keys",
+          "300",
+          licenseKey({ disabled: true, limit: 9 }),
+        )
+      ).retryMessages,
+    ).toEqual([]);
+    expect(await license()).toEqual(before);
+    expect(
+      await env.DB.prepare(
+        "SELECT license_id FROM subscriptions WHERE connection_id = ? AND migrated_from_id IS NOT NULL",
+      )
+        .bind(`${world.connection}_polar`)
+        .first("license_id"),
+    ).toBe(lic.id);
+    expect(
+      await env.DB.prepare(
+        "SELECT status FROM provider_events WHERE connection_id = ? AND type = 'license_key_updated'",
+      )
+        .bind(world.connection)
+        .first("status"),
+    ).toBe("processed");
+  });
+});
 
 describe("POST /webhooks/lemonsqueezy/{connection_id}", () => {
   it("fills an empty country through the customer account for the signed store and customer", async () => {

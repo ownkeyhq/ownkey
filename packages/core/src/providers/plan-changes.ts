@@ -25,11 +25,18 @@ interface Snapshot {
   at: string;
   fallbackLicense?: SQL;
   acceptAtSameTime?: SQL;
+  applicable?: SQL;
 }
 
 export async function planChangeRecords(
   s: Scope,
-  { subscriptionId, at, fallbackLicense = sql`NULL`, acceptAtSameTime = sql`0` }: Snapshot,
+  {
+    subscriptionId,
+    at,
+    fallbackLicense = sql`NULL`,
+    acceptAtSameTime = sql`0`,
+    applicable = sql`1`,
+  }: Snapshot,
   target: string,
   findPlan: (currentPlanId: string) => Promise<Plan | null | undefined>,
 ): Promise<Statement[]> {
@@ -37,8 +44,8 @@ export async function planChangeRecords(
     FROM (SELECT 1) LEFT JOIN subscriptions sub
       ON sub.connection_id = ${s.connectionId} AND sub.external_subscription_id = ${subscriptionId}
       AND sub.seller_id = ${s.sellerId}
-    WHERE sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${at}
-      OR (sub.provider_updated_at = ${at} AND ${acceptAtSameTime})`;
+    WHERE ${applicable} AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${at}
+      OR (sub.provider_updated_at = ${at} AND ${acceptAtSameTime}))`;
   const current = await statement(
     s.d1,
     sql`SELECT plan_id FROM licenses WHERE id = (${license}) AND seller_id = ${s.sellerId}`,

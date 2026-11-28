@@ -196,14 +196,19 @@ async function registeredProxyHash(
   return hash === sharedHash || hash === eddHash ? hash : null;
 }
 
-export function publicOpContext(c: Context<AppEnv>, allowBackground = false): OpContext {
+export function publicOpContext(
+  c: Context<AppEnv>,
+  allowBackground = false,
+  allowProxyIdentity = false,
+): OpContext & { proxySellerId: () => Promise<string | null> } {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
   const background = allowBackground && c.req.header("x-ownkey-traffic") === "background";
   const resolveAdmission = async () => {
-    const direct = { ip: connectionIp(c), background: false };
+    const direct = { ip: connectionIp(c), background: false, proxySellerId: null };
     const ip = forwardedIp(c);
     const key = bearerKey(c.req.header("authorization"));
-    if (key === null || (ip === null && !background)) return direct;
+    const identifyProxy = allowProxyIdentity && c.req.header("origin") === undefined;
+    if (key === null || (ip === null && !background && !identifyProxy)) return direct;
     const hash = await registeredProxyHash(c, key);
     if (hash === null) return direct;
     if (!background) await requireRateLimit(c, "proxy", hash);
@@ -212,7 +217,11 @@ export function publicOpContext(c: Context<AppEnv>, allowBackground = false): Op
       if (auth.scope !== "proxy") return direct;
       if (background) await requireRateLimit(c, "proxy", hash, true);
       touchKey(c, touch);
-      return { ip: ip ?? direct.ip, background };
+      return {
+        ip: ip ?? direct.ip,
+        background,
+        proxySellerId: identifyProxy ? auth.sellerId : null,
+      };
     } catch (error) {
       if (error instanceof Refusal && error.status === 401) return direct;
       throw error;
@@ -223,6 +232,7 @@ export function publicOpContext(c: Context<AppEnv>, allowBackground = false): Op
   return {
     ...ctx,
     publicClientIp: async () => (await admit()).ip,
+    proxySellerId: async () => (await admit()).proxySellerId,
     rateLimit: background
       ? async (bucket, key) => rateLimit(c.env, bucket, key, (await admit()).background)
       : ctx.rateLimit,

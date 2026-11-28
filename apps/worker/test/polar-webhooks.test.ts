@@ -3,6 +3,13 @@ import { addInterval, verifyStandardWebhook } from "@ownkey/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Json, seedSeller } from "./helpers";
 import {
+  drain,
+  subscription as lemonSubscription,
+  licenseKey,
+  post,
+  webhookBody,
+} from "./lemonsqueezy";
+import {
   consumeEmails,
   consumeEvents,
   deliverPolar,
@@ -1813,6 +1820,126 @@ describe("subscription.migrated", () => {
       expect(await matches(sub.id)).toEqual([]);
     },
   );
+
+  it("renews the original Lemon entitlement and legacy instance through Polar", async () => {
+    const { licenseId } = await importedLicense(3900);
+    const old = await predecessor(licenseId, "Lemon Squeezy");
+    const { sub, message } = migration("lemon_squeezy", old.previousId);
+    const [license] = await rows("SELECT key, paid_until FROM licenses WHERE id = ?", licenseId);
+    const url = "https://legacy.example.com/";
+    const path = `/v1/products/${world.product.id}/licenses`;
+    expect(
+      (await api(null, "POST", `${path}/activate`, { key: license.key, site_url: url })).status,
+    ).toBe(200);
+    const [legacy] = await rows(
+      "UPDATE activations SET instance_id = 'lemon-legacy-instance' WHERE license_id = ? RETURNING *",
+      licenseId,
+    );
+    expect(legacy.instance_id).toBe("lemon-legacy-instance");
+
+    async function lemon(name: string, type: string, id: string, attributes: Json) {
+      expect((await post(world.lsConnection, webhookBody(name, type, id, attributes))).status).toBe(
+        200,
+      );
+      expect((await drain(world.lsConnection)).retryMessages).toEqual([]);
+    }
+    await lemon(
+      "subscription_cancelled",
+      "subscriptions",
+      old.previousId,
+      lemonSubscription(old.previousId, {
+        status: "cancelled",
+        endsAt: license.paid_until,
+        updatedAt: "2026-11-28T00:00:00Z",
+      }),
+    );
+    const predecessorRow = () =>
+      rows("SELECT status, current_period_end FROM subscriptions WHERE id = ?", old.id);
+    const canceled = [{ status: "canceled", current_period_end: license.paid_until }];
+    expect(await predecessorRow()).toEqual(canceled);
+    expect((await deliverPolar(world.connection, message))?.retryMessages).toEqual([]);
+    expect(await links(sub.id)).toEqual([{ license_id: licenseId, migrated_from_id: old.id }]);
+
+    await lemon(
+      "subscription_expired",
+      "subscriptions",
+      old.previousId,
+      lemonSubscription(old.previousId, {
+        status: "expired",
+        endsAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      }),
+    );
+    await lemon(
+      "license_key_updated",
+      "license-keys",
+      "300",
+      licenseKey({
+        key: license.key,
+        disabled: true,
+        limit: 9,
+      }),
+    );
+    expect(await predecessorRow()).toEqual(canceled);
+    expect(
+      await rows(
+        "SELECT paid_until, disabled_at, activation_limit FROM licenses WHERE id = ?",
+        licenseId,
+      ),
+    ).toEqual([{ paid_until: license.paid_until, disabled_at: null, activation_limit: 1 }]);
+    expect(await rows("SELECT * FROM activations WHERE license_id = ?", licenseId)).toEqual([
+      legacy,
+    ]);
+    expect(
+      await rows("SELECT status FROM provider_events WHERE connection_id = ?", world.lsConnection),
+    ).toEqual([{ status: "processed" }, { status: "processed" }, { status: "processed" }]);
+
+    const foreignKey = "POLAR-GENERATED-KEY";
+    const renewal = ids();
+    const paid = order(renewal.order, {
+      reason: "subscription_cycle",
+      subscription: sub,
+      createdAt: "2026-12-20T00:00:00Z",
+      metadata: { license_key: foreignKey, instance_id: "polar-generated-instance" },
+    });
+    await deliverPolar(world.connection, event("order.paid", paid));
+    await deliverPolar(
+      world.connection,
+      event("benefit_grant.created", {
+        benefit_type: "license_keys",
+        properties: { key: foreignKey, activation_id: "polar-generated-instance" },
+      }),
+    );
+    expect(
+      await rows(
+        "SELECT license_id, kind FROM payments WHERE external_payment_id = ?",
+        renewal.order,
+      ),
+    ).toEqual([{ license_id: licenseId, kind: "renewal" }]);
+    expect(
+      await rows(
+        "SELECT id, key, paid_until, disabled_at FROM licenses WHERE id = ? OR key = ?",
+        licenseId,
+        foreignKey,
+      ),
+    ).toEqual([
+      {
+        id: licenseId,
+        key: license.key,
+        paid_until: "2027-12-20T00:00:00.000Z",
+        disabled_at: null,
+      },
+    ]);
+    expect(
+      await rows(
+        "SELECT * FROM activations WHERE license_id = ? OR instance_id = 'polar-generated-instance'",
+        licenseId,
+      ),
+    ).toEqual([legacy]);
+    expect(
+      (await api(null, "POST", `${path}/activate`, { key: foreignKey, site_url: url })).status,
+    ).toBe(404);
+  });
 
   it("links a newer unassigned subscription snapshot without replacing its billing data", async () => {
     const { licenseId } = await importedLicense(3900);

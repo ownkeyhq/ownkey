@@ -7,6 +7,7 @@ import { api, type Json, origin, seedSeller } from "./helpers";
 import {
   activations,
   licenseKey,
+  linkPolarSuccessor,
   seedLicense,
   seedWorld,
   subscription,
@@ -121,6 +122,130 @@ it("counts consecutive clean days and records one difference for a changed expir
   });
   const outsider = await seedSeller("other-reconciliation");
   expect((await api(outsider.read, "GET", path)).status).toBe(404);
+});
+
+it("skips migrated keys, subscriptions and instances in both comparison directions", async () => {
+  const { world, license, path, key } = await fixture();
+  const ordinary = await seedLicense(world, { paidUntil: expiry });
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE licenses SET source = 'lemonsqueezy', external_license_id = '124' WHERE id = ?",
+    ).bind(ordinary.id),
+    ...[license, ordinary].map((entry, index) =>
+      env.DB.prepare(
+        `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+         VALUES (?, ?, ?, ?, ?, 'active')`,
+      ).bind(
+        `sub_lemon${index}`,
+        world.seller.sellerId,
+        entry.id,
+        world.connection,
+        String(900 + index),
+      ),
+    ),
+  ]);
+  await linkPolarSuccessor(world, license.id, "900");
+  const site = "https://migrated.example.com/";
+  expect(
+    (
+      await api(null, "POST", `/v1/products/${world.product.id}/licenses/activate`, {
+        key: license.key,
+        site_url: site,
+      })
+    ).status,
+  ).toBe(200);
+  const before = await activations(license.id);
+  let listed = true;
+  const detailPaths: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const route = new URL(String(input)).pathname;
+    if (route === "/v1/license-keys") {
+      return Response.json({
+        data: listed
+          ? [
+              { ...key, attributes: { ...key.attributes, status: "expired" } },
+              { ...key, id: "124", attributes: { ...key.attributes, status: "disabled" } },
+            ]
+          : [],
+      });
+    }
+    if (route === "/v1/subscriptions") {
+      return Response.json({
+        data: listed
+          ? ["900", "901"].map((id) => ({
+              type: "subscriptions",
+              id,
+              attributes: {
+                ...subscription(id, { status: "expired", renewsAt: null }),
+                first_subscription_item: null,
+              },
+            }))
+          : [],
+      });
+    }
+    if (route === "/v1/license-key-instances") {
+      return Response.json({
+        data: [123, 124].map((id) => ({
+          type: "license-key-instances",
+          id: String(id + 200),
+          attributes: { license_key_id: id, identifier: `external-${id}`, name: site },
+        })),
+      });
+    }
+    detailPaths.push(route);
+    return new Response(null, { status: 404 });
+  });
+
+  await tick(previous);
+  const first = await api(world.seller.read, "GET", path);
+  expect(first.body.completed_on).toBe(previous);
+  expect(first.body.mismatches).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ resource: "license-keys", external_id: "124", field: "status" }),
+      expect.objectContaining({ resource: "subscriptions", external_id: "901", field: "status" }),
+      expect.objectContaining({
+        resource: "license-key-instances",
+        external_id: "324",
+        field: "active",
+      }),
+    ]),
+  );
+  expect(
+    first.body.mismatches.every(({ external_id }: { external_id: string }) =>
+      ["124", "901", "324"].includes(external_id),
+    ),
+  ).toBe(true);
+  expect(detailPaths).toEqual([]);
+
+  listed = false;
+  await tick(today);
+  const second = await api(world.seller.read, "GET", path);
+  expect(second.body.completed_on).toBe(today);
+  expect(second.body.mismatches).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        external_id: "124",
+        field: "present",
+        ownkey: true,
+        lemon_squeezy: false,
+      }),
+      expect.objectContaining({
+        external_id: "901",
+        field: "present",
+        ownkey: true,
+        lemon_squeezy: false,
+      }),
+      expect.objectContaining({ external_id: "324", field: "active" }),
+    ]),
+  );
+  expect(second.body.mismatches).toHaveLength(3);
+  expect(detailPaths).toEqual(["/v1/license-keys/124", "/v1/subscriptions/901"]);
+  expect(await activations(license.id)).toEqual(before);
+  expect(
+    await env.DB.prepare("SELECT instance_id FROM lemon_instance_ids WHERE license_id = ?")
+      .bind(license.id)
+      .all(),
+  ).toMatchObject({ results: [] });
 });
 
 it("completes a scan with requests accepted by the Workers runtime", async () => {

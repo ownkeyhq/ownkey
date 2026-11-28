@@ -68,6 +68,7 @@ export function subscriptionNotices(
   externalSubscriptionId: string,
   next: { canceled: boolean; failed: boolean },
   snapshotAt: string,
+  applicable = sql`1`,
 ): Statement[] {
   const notice = (kind: "subscription_canceled" | "renewal_failed", before: SQL) =>
     fanOut(
@@ -78,7 +79,7 @@ export function subscriptionNotices(
         WHERE sub.connection_id = ${s.connectionId}
           AND sub.external_subscription_id = ${externalSubscriptionId}
           AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotAt})
-          AND ${before}`,
+          AND ${before} AND ${applicable}`,
     );
   const out: Statement[] = [];
   if (next.canceled) {
