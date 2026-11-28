@@ -93,7 +93,7 @@ export async function wordpress(c: Context<AppEnv>) {
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
   const lemonKey = uuidV4.test(request.license);
-  const ctx = publicOpContext(c, action === "update", lemonKey);
+  const ctx = publicOpContext(c, lemonKey);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {

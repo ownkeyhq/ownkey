@@ -114,7 +114,6 @@ export async function rateLimit(
     | Parameters<SignupContext["rateLimit"]>[0]
     | "download",
   key: string,
-  background = false,
 ): Promise<boolean> {
   const limiter = {
     download: env.DOWNLOAD_LIMIT,
@@ -126,10 +125,7 @@ export async function rateLimit(
   }[bucket];
   if (!limiter) throw new Refusal("misconfigured", "Rate limiting is unavailable", 500);
   const digest = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(`${background ? "background:" : ""}${bucket}:${key}`),
-    ),
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${bucket}:${key}`)),
   );
   const id = [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return (await limiter.limit({ key: id })).success;
@@ -174,13 +170,8 @@ function forwardedIp(c: Context<AppEnv>): string | null {
   return ip === undefined ? null : canonicalIp(ip);
 }
 
-async function requireRateLimit(
-  c: Context<AppEnv>,
-  bucket: "ip" | "proxy",
-  key: string,
-  background = false,
-) {
-  if (!(await rateLimit(c.env, bucket, key, background))) {
+async function requireRateLimit(c: Context<AppEnv>, bucket: "ip" | "proxy", key: string) {
+  if (!(await rateLimit(c.env, bucket, key))) {
     throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
   }
 }
@@ -198,28 +189,24 @@ async function registeredProxyHash(
 
 export function publicOpContext(
   c: Context<AppEnv>,
-  allowBackground = false,
   allowProxyIdentity = false,
 ): OpContext & { proxySellerId: () => Promise<string | null> } {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
-  const background = allowBackground && c.req.header("x-ownkey-traffic") === "background";
   const resolveAdmission = async () => {
-    const direct = { ip: connectionIp(c), background: false, proxySellerId: null };
+    const direct = { ip: connectionIp(c), proxySellerId: null };
     const ip = forwardedIp(c);
     const key = bearerKey(c.req.header("authorization"));
     const identifyProxy = allowProxyIdentity && c.req.header("origin") === undefined;
-    if (key === null || (ip === null && !background && !identifyProxy)) return direct;
+    if (key === null || (ip === null && !identifyProxy)) return direct;
     const hash = await registeredProxyHash(c, key);
     if (hash === null) return direct;
-    if (!background) await requireRateLimit(c, "proxy", hash);
+    await requireRateLimit(c, "proxy", hash);
     try {
       const { auth, touch } = await authenticate(ctx.db, key, ctx.keyMode, ctx.now());
       if (auth.scope !== "proxy") return direct;
-      if (background) await requireRateLimit(c, "proxy", hash, true);
       touchKey(c, touch);
       return {
         ip: ip ?? direct.ip,
-        background,
         proxySellerId: identifyProxy ? auth.sellerId : null,
       };
     } catch (error) {
@@ -233,14 +220,11 @@ export function publicOpContext(
     ...ctx,
     publicClientIp: async () => (await admit()).ip,
     proxySellerId: async () => (await admit()).proxySellerId,
-    rateLimit: background
-      ? async (bucket, key) => rateLimit(c.env, bucket, key, (await admit()).background)
-      : ctx.rateLimit,
   };
 }
 
 export const secretKeyAuth =
-  (proxy?: "shared" | "eddLegacy" | "background"): MiddlewareHandler<AppEnv> =>
+  (proxy?: "shared" | "eddLegacy"): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     try {
       if (c.req.header("origin") !== undefined) {
@@ -253,9 +237,8 @@ export const secretKeyAuth =
       secretsOf(c.env);
       const key = bearerKey(c.req.header("authorization"));
       const eddHash = proxy === "eddLegacy" ? c.env.EDD_LEGACY_PROXY_KEY_SHA256 : undefined;
-      const background = proxy === "background";
       const hash = proxy && key !== null ? await registeredProxyHash(c, key, eddHash) : null;
-      if (hash !== null && !background) await requireRateLimit(c, "proxy", hash);
+      if (hash !== null) await requireRateLimit(c, "proxy", hash);
       const { auth, touch } = await authenticate(
         drizzle(c.env.DB),
         key,
@@ -265,8 +248,7 @@ export const secretKeyAuth =
       if (auth.scope === "proxy") {
         if (hash === null) throw new Refusal("forbidden", "This endpoint needs a seller key", 403);
         c.header("Cache-Control", "no-store");
-        if (background) await requireRateLimit(c, "proxy", hash, true);
-        await requireRateLimit(c, "ip", forwardedIp(c) ?? connectionIp(c) ?? "unknown", background);
+        await requireRateLimit(c, "ip", forwardedIp(c) ?? connectionIp(c) ?? "unknown");
       } else if (proxy === "eddLegacy") {
         throw new Refusal("forbidden", "This endpoint needs the registered proxy", 403);
       }

@@ -951,23 +951,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/products/{product_id}/licenses/lemon-activation-mirror": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record a successful Lemon Squeezy activation or deactivation using the registered proxy bearer. An unknown instance returns 404 on deactivation. */
-        post: operations["licenses.mirrorLemonActivation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/products/{product_id}/update": {
         parameters: {
             query?: never;
@@ -5735,55 +5718,6 @@ export interface operations {
                         sections: Record<string, never>;
                         package: string;
                         download_link: string;
-                    };
-                };
-            };
-            /** @description Refusal */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: {
-                            code: string;
-                            message: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    "licenses.mirrorLemonActivation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                product_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    action: "activate" | "deactivate";
-                    key: string;
-                    instance_id: string;
-                    /** @description Required for activate */
-                    site_url?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        active: boolean;
                     };
                 };
             };
