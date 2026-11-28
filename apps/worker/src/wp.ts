@@ -92,8 +92,8 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const checkProduct = action !== "deactivate" && uuidV4.test(request.license);
-  const ctx = publicOpContext(c, action === "update", checkProduct);
+  const lemonKey = uuidV4.test(request.license);
+  const ctx = publicOpContext(c, action === "update", lemonKey);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {
@@ -104,8 +104,9 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const { product, license } = await resolve(ctx, c.req.param("product_id") ?? "", request.license);
 
-  if (checkProduct && license === null && product !== null) {
-    const sellerId = await ctx.proxySellerId();
+  const sellerId = await ctx.proxySellerId();
+  const proxiedLemon = license?.source === "lemonsqueezy" && license.sellerId === sellerId;
+  if (action !== "deactivate" && lemonKey && license === null && product !== null) {
     if (
       sellerId === product.sellerId &&
       (await ctx.d1
@@ -159,9 +160,10 @@ export async function wordpress(c: Context<AppEnv>) {
       dialect === "lemonsqueezy" && request.instanceId !== ""
         ? { instanceId: request.instanceId }
         : { siteUrl: request.url };
-    if ("siteUrl" in target && target.siteUrl === "") return c.json({ success: true });
-    await deactivate(ctx.d1, license, product.id, target, now);
-    return c.json({ success: true });
+    const deactivated =
+      ("instanceId" in target || target.siteUrl !== "") &&
+      (await deactivate(ctx.d1, license, product.id, target, now));
+    return c.json(proxiedLemon ? { success: true, deactivated } : { success: true });
   }
 
   if (license === null || product === null) return fail(c, messages[dialect].notFound);
@@ -174,9 +176,16 @@ export async function wordpress(c: Context<AppEnv>) {
     if (result.reason === "limit") return fail(c, messages[dialect].limit);
     return fail(c, messages[dialect][result.reason]);
   }
-  return c.json(
-    dialect === "lemonsqueezy"
-      ? { success: true, instance_id: result.activation.instanceId }
-      : { success: true },
-  );
+  if (dialect === "edd") return c.json({ success: true });
+  const supplied =
+    proxiedLemon && request.instanceId !== ""
+      ? await findActivation(ctx.d1, license, product.id, { instanceId: request.instanceId })
+      : null;
+  return c.json({
+    success: true,
+    instance_id:
+      supplied?.site_url === result.activation.siteUrl
+        ? supplied.instance_id
+        : result.activation.instanceId,
+  });
 }

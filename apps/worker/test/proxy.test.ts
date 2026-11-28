@@ -515,6 +515,56 @@ describe("registered WordPress Lemon compatibility", () => {
     });
     expect(await activations(id)).toEqual(rows);
   });
+
+  it("reuses a supplied Lemon alias for its site and reports an actual release to the proxy", async () => {
+    const world = await seedWorld();
+    const { id, key } = await seedLicense(world, {
+      key: "A56A4180-65AA-42EC-A945-5FD21DEC0538",
+      limit: null,
+    });
+    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?").bind(id).run();
+    const proxy = (await issueProxy(world.seller.admin)).key;
+    const site = "https://compat.example.com/legacy/";
+    const otherSite = "https://other.example.com/";
+    const action = async (
+      action: string,
+      instance_id: string,
+      url: string,
+      bearer: string | null = proxy,
+    ) => {
+      const res = await sellerRequest(`/wp/v1/${world.product.id}/${action}`, bearer, proxy, {
+        method: "POST",
+        body: JSON.stringify({ license: key, instance_id, url }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const alias = "other-lemon-instance";
+    const original = await action("activate", "", site);
+    await env.DB.prepare(
+      `INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
+       SELECT 'lai_fixture_alias', seller_id, license_id, ?, id FROM activations WHERE license_id = ?`,
+    )
+      .bind(alias, id)
+      .run();
+
+    expect(await action("activate", alias, "http://www.compat.example.com/legacy")).toEqual({
+      success: true,
+      instance_id: alias,
+    });
+    expect(await action("activate", alias, site, null)).toEqual(original);
+    const other = await action("activate", alias, otherSite);
+    expect(other).toEqual({ success: true, instance_id: expect.any(String) });
+    expect(other).not.toEqual({ success: true, instance_id: alias });
+    expect(await action("deactivate", alias, "")).toEqual({ success: true, deactivated: true });
+    expect(await action("deactivate", alias, "")).toEqual({ success: true, deactivated: false });
+    expect(await action("deactivate", "unknown-instance", "")).toEqual({
+      success: true,
+      deactivated: false,
+    });
+    expect(await action("deactivate", alias, "", null)).toEqual({ success: true });
+    expect(await action("activate", alias, site)).toEqual(original);
+  });
 });
 
 describe("public forwarding", () => {

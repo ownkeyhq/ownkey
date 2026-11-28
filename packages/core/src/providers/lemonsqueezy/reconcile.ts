@@ -36,6 +36,7 @@ type Value = string | number | boolean | null;
 type Difference = {
   id: string;
   externalId: string;
+  externalLicenseId?: string | null;
   field: string;
   ownkey: Value;
   lemonSqueezy: Value;
@@ -112,9 +113,22 @@ async function comparePage(
   hasLemonIds: boolean,
 ) {
   const differences: Difference[] = [];
-  function compare(externalId: string, field: string, ownkey: Value, lemonSqueezy: Value) {
+  function compare(
+    externalId: string,
+    field: string,
+    ownkey: Value,
+    lemonSqueezy: Value,
+    externalLicenseId: string | null = null,
+  ) {
     if (ownkey !== lemonSqueezy)
-      differences.push({ id: newId("lrm"), externalId, field, ownkey, lemonSqueezy });
+      differences.push({
+        id: newId("lrm"),
+        externalId,
+        field,
+        ownkey,
+        lemonSqueezy,
+        externalLicenseId,
+      });
   }
   if (rows.some((row) => row.type !== run.resource))
     throw new Error("Unexpected Lemon Squeezy resource");
@@ -267,7 +281,8 @@ async function comparePage(
   const items = rows.flatMap((row) => {
     const parsed = instance.safeParse(row.attributes);
     if (!parsed.success) {
-      compare(row.id, "comparable", true, false);
+      const keyId = instance.shape.license_key_id.safeParse(row.attributes.license_key_id);
+      compare(row.id, "comparable", true, false, keyId.success ? String(keyId.data) : null);
       return [];
     }
     return [
@@ -294,7 +309,8 @@ async function comparePage(
   );
   const select = statement(
     ctx.d1,
-    sql`SELECT json_extract(item.value, '$.id') AS id, max(${activations.id} IS NOT NULL) AS active
+    sql`SELECT json_extract(item.value, '$.id') AS id, json_extract(item.value, '$.license') AS license,
+      max(${activations.id} IS NOT NULL) AS active
       ${source}
       ${
         hasLemonIds
@@ -313,9 +329,10 @@ async function comparePage(
       WHERE ${scope}
       GROUP BY item.key`,
   );
+  type ComparedInstance = { id: string; active: number; license: string };
   const local = hasLemonIds
     ? (
-        await ctx.d1.batch<{ id: string; active: number }>([
+        await ctx.d1.batch<ComparedInstance>([
           recordLemonInstanceIds(
             ctx.d1,
             sql`SELECT json_extract(item.value, '$.localId'), ${licenses.sellerId},
@@ -332,8 +349,9 @@ async function comparePage(
           select,
         ])
       )[1]
-    : await select.all<{ id: string; active: number }>();
-  for (const row of local?.results ?? []) compare(row.id, "active", row.active === 1, true);
+    : await select.all<ComparedInstance>();
+  for (const row of local?.results ?? [])
+    compare(row.id, "active", row.active === 1, true, row.license);
   return differences;
 }
 
@@ -388,6 +406,18 @@ async function restartResource(ctx: OpContext, connection: ConnectionRow, run: A
 }
 
 function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Difference[]) {
+  const connection = { id: run.connectionId, sellerId: run.sellerId };
+  const externalId = sql`json_extract(diff.value, '$.externalId')`;
+  const migrated =
+    run.resource === "subscriptions"
+      ? hasPolarSuccessor(connection, { subscription: externalId })
+      : sql`EXISTS (
+          SELECT 1 FROM licenses l JOIN products p ON p.id = l.product_id
+          JOIN connections c ON c.id = ${connection.id} AND c.brand_id = p.brand_id
+          WHERE l.seller_id = ${connection.sellerId} AND l.source = 'lemonsqueezy'
+            AND l.external_license_id = ${run.resource === "license-keys" ? externalId : sql`json_extract(diff.value, '$.externalLicenseId')`}
+            AND ${hasPolarSuccessor(connection, { license: sql`l.id` })}
+        )`;
   return statement(
     ctx.d1,
     sql`
@@ -398,6 +428,7 @@ function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Differen
       diff.value -> '$.ownkey', diff.value -> '$.lemonSqueezy'
     FROM json_each(${JSON.stringify(differences)}) diff
     WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)})
+      AND NOT ${migrated}
     ${
       run.hasExplanations
         ? sql`AND NOT EXISTS (
@@ -475,7 +506,14 @@ async function confirmUnobserved(
       }
     }
     const stored = await recordDifferences(ctx, run, differences).run();
-    if (!stored.meta.changes) break;
+    if (
+      !stored.meta.changes &&
+      !(await statement(
+        ctx.d1,
+        sql`SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)}`,
+      ).first())
+    )
+      break;
   }
 }
 

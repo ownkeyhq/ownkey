@@ -152,13 +152,15 @@ export function upsertCustomer(
     name: string | null;
     country?: string | undefined;
   },
+  applicable = sql`1`,
 ): Statement[] {
   if (c.email === null) return [];
   const out = [
     statement(
       s.d1,
       sql`INSERT INTO customers (id, seller_id, email, name, created_at, updated_at)
-        VALUES (${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${s.now}, ${s.now})
+        SELECT ${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${s.now}, ${s.now}
+        WHERE ${applicable}
         ON CONFLICT (seller_id, email) DO UPDATE SET
           name = excluded.name,
           updated_at = excluded.updated_at
@@ -171,10 +173,10 @@ export function upsertCustomer(
         s.d1,
         sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
           SELECT ${newId("cac")}, ${s.sellerId}, id, ${s.connectionId}, ${String(c.externalId)}, ${s.now}, ${s.now}
-          FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email}
+          FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email} AND ${applicable}
           ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
       ),
-      ...fillCustomerCountry(s, linkedCustomerId(s, String(c.externalId)), c.country),
+      ...fillCustomerCountry(s, linkedCustomerId(s, String(c.externalId)), c.country, applicable),
     );
   }
   return out;
@@ -349,23 +351,22 @@ export function subscriptionRecords(
   s: Scope,
   sub: LsSubscription,
   amount: { amount: number; currency: string } | null,
-  applicable = sql`1`,
+  entitlementApplicable = sql`1`,
 ): Statement[] {
   const { status, cancelAtPeriodEnd, currentPeriodEnd } = subscriptionState(sub);
   const updatedAt = isoOf(sub.updated_at);
   const orderId = String(sub.order_id);
-  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${applicable})`;
+  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable})`;
   return [
     statement(
       s.d1,
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           payment_method, external_order_id, created_at, updated_at)
-        SELECT ${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
+        VALUES (${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
           ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
           ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
-          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now}
-        WHERE ${applicable}
+          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now})
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
           cancel_at_period_end = excluded.cancel_at_period_end,
@@ -386,8 +387,7 @@ export function subscriptionRecords(
       s.d1,
       sql`UPDATE subscriptions SET license_id = ${licenseOfOrder(s.sellerId, orderId)}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL
-          AND ${applicable}`,
+          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL`,
     ),
     ...linkPayments(s, license),
     ...settle(s.d1, license, s.now),
@@ -465,11 +465,15 @@ export function licenseRecords(
     : sql`${plan.currency}`;
   const licenseId = newId("lic");
   const out: Statement[] = [
-    ...upsertCustomer(s, {
-      externalId: key.customer_id,
-      email: mail,
-      name: key.user_name,
-    }),
+    ...upsertCustomer(
+      s,
+      {
+        externalId: key.customer_id,
+        email: mail,
+        name: key.user_name,
+      },
+      applicable,
+    ),
     statement(
       s.d1,
       sql`INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,

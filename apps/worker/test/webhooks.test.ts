@@ -83,17 +83,17 @@ describe("terminal Lemon snapshots", () => {
     ["subscription_cancelled", "cancelled", "canceled"],
     ["subscription_cancelled", "expired", "ended"],
     ["subscription_expired", "expired", "ended"],
-  ])("applies %s with %s only before a Polar successor exists", async (name, status, expected) => {
+  ])("preserves the migrated entitlement for %s with %s", async (name, status, expected) => {
     await buy();
     await issue();
     await subscribe();
     const lic = await license();
-    const update = (updatedAt: string) =>
+    const update = (updatedAt: string, variant: number) =>
       deliver(name, "subscriptions", "900", {
         ...subscription("900", { status, updatedAt, endsAt: updatedAt }),
-        variant_id: variants.agency,
+        variant_id: variant,
       });
-    expect((await update("2026-02-01T00:00:00Z")).retryMessages).toEqual([]);
+    expect((await update("2026-02-01T00:00:00Z", variants.agency)).retryMessages).toEqual([]);
     const readSubscription = () =>
       env.DB.prepare("SELECT status, current_period_end FROM subscriptions WHERE connection_id = ?")
         .bind(world.connection)
@@ -105,9 +105,14 @@ describe("terminal Lemon snapshots", () => {
     if (name === "subscription_updated") expect((await license()).plan_id).toBe(world.agency.id);
 
     await linkPolarSuccessor(world, lic.id, "900");
-    const before = await state();
-    expect((await update("2026-03-01T00:00:00Z")).retryMessages).toEqual([]);
-    expect(await state()).toEqual(before);
+    const { subscriptions: _before, ...before } = await state();
+    expect((await update("2026-03-01T00:00:00Z", variants.personal)).retryMessages).toEqual([]);
+    expect(await readSubscription()).toEqual({
+      status: expected,
+      current_period_end: "2026-03-01T00:00:00.000Z",
+    });
+    const { subscriptions: _after, ...after } = await state();
+    expect(after).toEqual(before);
     expect(
       await env.DB.prepare(
         "SELECT count(*) AS failures FROM provider_events WHERE connection_id = ? AND status <> 'processed'",
@@ -152,22 +157,22 @@ describe("terminal Lemon snapshots", () => {
     await issue();
     await subscribe();
     const lic = await license();
-    const before = await license();
+    const { subscriptions: _before, ...before } = await state();
     vi.mocked(fetch).mockImplementationOnce(async () => {
       await linkPolarSuccessor(world, lic.id, "900");
       return Response.json({ data: { attributes: { variant_id: variants.personal } } });
     });
     expect(
       (
-        await deliver(
-          "license_key_updated",
-          "license-keys",
-          "300",
-          licenseKey({ disabled: true, limit: 9 }),
-        )
+        await deliver("license_key_updated", "license-keys", "300", {
+          ...licenseKey({ disabled: true, limit: 9 }),
+          user_email: "updated@example.test",
+          customer_id: 78,
+        })
       ).retryMessages,
     ).toEqual([]);
-    expect(await license()).toEqual(before);
+    const { subscriptions: _after, ...after } = await state();
+    expect(after).toEqual(before);
     expect(
       await env.DB.prepare(
         "SELECT license_id FROM subscriptions WHERE connection_id = ? AND migrated_from_id IS NOT NULL",

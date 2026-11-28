@@ -3,7 +3,7 @@ import { hashApiKey } from "@ownkey/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { app } from "../src/app";
 import worker from "../src/index";
-import { api, type Json, origin, seedSeller } from "./helpers";
+import { api, createFixtureConnection, type Json, origin, seedSeller } from "./helpers";
 import {
   activations,
   licenseKey,
@@ -246,6 +246,99 @@ it("skips migrated keys, subscriptions and instances in both comparison directio
       .bind(license.id)
       .all(),
   ).toMatchObject({ results: [] });
+});
+
+it("skips instance aliases from another store for a migrated license", async () => {
+  const { world, license, key } = await fixture();
+  const brand = await env.DB.prepare("SELECT brand_id FROM connections WHERE id = ?")
+    .bind(world.connection)
+    .first<string>("brand_id");
+  if (!brand) throw new Error("missing Lemon fixture brand");
+  const other = await createFixtureConnection(world.seller.admin, {
+    brand,
+    provider: "lemonsqueezy",
+    mode: "live",
+    store_id: "5678",
+    api_key: "lsq_fixture_key_other_store",
+  });
+  expect(other.status).toBe(200);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+       VALUES ('sub_migrated_lemon', ?, ?, ?, '900', 'active')`,
+    ).bind(world.seller.sellerId, license.id, world.connection),
+    env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?").bind(world.connection),
+  ]);
+  await linkPolarSuccessor(world, license.id, "900");
+  const site = "https://migrated.example.com/";
+  expect(
+    (
+      await api(null, "POST", `/v1/products/${world.product.id}/licenses/activate`, {
+        key: license.key,
+        site_url: site,
+      })
+    ).status,
+  ).toBe(200);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const route = new URL(String(input)).pathname;
+    return Response.json({
+      data:
+        route === "/v1/license-key-instances"
+          ? [
+              {
+                type: "license-key-instances",
+                id: "323",
+                attributes: { license_key_id: 123, identifier: "migrated-instance", name: site },
+              },
+            ]
+          : route === "/v1/license-keys"
+            ? [
+                {
+                  ...key,
+                  attributes: { ...key.attributes, status: "disabled" },
+                },
+              ]
+            : [],
+    });
+  });
+  await tick(today);
+  expect(
+    (await api(world.seller.read, "GET", `/v1/connections/${other.body.id}/lemon-reconciliation`))
+      .body,
+  ).toMatchObject({ completed_on: today, clean_days: 1, mismatches: [] });
+  expect(
+    await env.DB.prepare("SELECT instance_id FROM lemon_instance_ids WHERE license_id = ?")
+      .bind(license.id)
+      .all(),
+  ).toMatchObject({ results: [] });
+});
+
+it("drops a missing-key difference if Polar links while Lemon confirms the key is missing", async () => {
+  const { world, license, path } = await fixture();
+  await env.DB.prepare(
+    `INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status)
+     VALUES ('sub_reconcile_race', ?, ?, ?, '900', 'active')`,
+  )
+    .bind(world.seller.sellerId, license.id, world.connection)
+    .run();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    if (new URL(String(input)).pathname === "/v1/license-keys/123") {
+      await linkPolarSuccessor(world, license.id, "900");
+      return new Response(null, { status: 404 });
+    }
+    return Response.json({ data: [] });
+  });
+  await tick(today);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 1,
+    mismatches: [],
+  });
+  expect(
+    await env.DB.prepare(
+      "SELECT license_id FROM subscriptions WHERE migrated_from_id = 'sub_reconcile_race'",
+    ).first("license_id"),
+  ).toBe(license.id);
 });
 
 it("completes a scan with requests accepted by the Workers runtime", async () => {

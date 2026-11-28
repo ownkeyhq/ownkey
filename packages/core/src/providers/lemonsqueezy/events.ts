@@ -222,11 +222,10 @@ export async function applyWebhook(
       throw new PermanentError(`${name}: expected a subscription object`);
     }
     const sub = parse(lsSubscription);
-    const terminal = sub.status === "cancelled" || sub.status === "expired";
+    const terminal = sub.cancelled || sub.status === "cancelled" || sub.status === "expired";
     const applicable = terminal
       ? sql`NOT ${hasPolarSuccessor(connection, { subscription: sql`${sub.id}` })}`
       : sql`1`;
-    if (terminal && !(await statement(s.d1, sql`SELECT 1 WHERE ${applicable}`).first())) return [];
     const planChange =
       name === "subscription_updated" || name === "subscription_plan_changed"
         ? await planChangeRecords(
