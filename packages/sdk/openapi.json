@@ -2099,7 +2099,6 @@
                           "slug",
                           "name",
                           "key_prefix",
-                          "key_visible",
                           "install_instructions",
                           "activate_instructions",
                           "logo_url",
@@ -2293,7 +2292,6 @@
                     "slug",
                     "name",
                     "key_prefix",
-                    "key_visible",
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
@@ -2424,7 +2422,6 @@
                     "slug",
                     "name",
                     "key_prefix",
-                    "key_visible",
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
@@ -2607,7 +2604,6 @@
                     "slug",
                     "name",
                     "key_prefix",
-                    "key_visible",
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
@@ -2759,7 +2755,6 @@
                     "slug",
                     "name",
                     "key_prefix",
-                    "key_visible",
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
@@ -2898,7 +2893,6 @@
                     "slug",
                     "name",
                     "key_prefix",
-                    "key_visible",
                     "install_instructions",
                     "activate_instructions",
                     "logo_url",
@@ -13781,7 +13775,6 @@
                         "required": [
                           "id",
                           "key",
-                          "key_visible",
                           "product_id",
                           "plan_id",
                           "customer_id",
@@ -14029,7 +14022,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -14526,7 +14518,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -14739,7 +14730,6 @@
                         "required": [
                           "id",
                           "key",
-                          "key_visible",
                           "product_id",
                           "plan_id",
                           "customer_id",
@@ -15279,7 +15269,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -15514,7 +15503,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -15742,7 +15730,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -15957,7 +15944,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",
@@ -16172,7 +16158,6 @@
                   "required": [
                     "id",
                     "key",
-                    "key_visible",
                     "product_id",
                     "plan_id",
                     "customer_id",

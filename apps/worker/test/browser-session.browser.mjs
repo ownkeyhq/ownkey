@@ -452,7 +452,8 @@ async function verify(engine, world) {
       await page.reload();
       await signedIn(page);
       await account(page).getByText("SYN-DEMO", { exact: true }).waitFor({ state: "hidden" });
-      await account(page).getByRole("button", { name: "Deactivate", exact: true }).waitFor();
+      await account(page).getByRole("heading", { name: "Sites", exact: true }).waitFor();
+      await account(page).getByText("buyer.example.test", { exact: true }).waitFor();
       await purchasePage.goto(world.purchase);
       await account(purchasePage).getByRole("heading", { name: product }).waitFor();
       assert.equal(await account(purchasePage).getByText("SYN-DEMO", { exact: true }).count(), 0);

@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-- Use the new buyer account view to omit hidden keys and activation instructions. The legacy account endpoint still returns its required key. Products expose `key_visible`, and seller licenses report the effective value.
+- Use the new buyer account view to omit hidden keys and activation instructions. The legacy account endpoint still returns its required key. Use `X-Ownkey-Key-Visibility: 1` to read product key visibility and its effective value on seller licenses.
 
 ## 0.3.0
 

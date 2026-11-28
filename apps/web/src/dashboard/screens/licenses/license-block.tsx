@@ -34,7 +34,7 @@ export function LicenseBlock({
         <div className="min-w-0 wrap-anywhere">
           <Mono>{license.key}</Mono>
           <p className="text-[13px] text-muted">
-            {license.key_visible ? "Key shown to buyers" : "Key hidden from buyers"}
+            {license.key_visible !== false ? "Key shown to buyers" : "Key hidden from buyers"}
           </p>
         </div>
         <CopyButton value={license.key} label="Copy key" icon />

@@ -162,7 +162,9 @@ it("keeps pre-migration key delivery enabled and rejects an unavailable hide ato
   const { seller, product } = await seedPolarWorld();
   const path = `/v1/products/${product.id}`;
   await env.DB.prepare("ALTER TABLE products DROP COLUMN key_visible").run();
-  expect(await api(seller.read, "GET", path)).toMatchObject({
+  expect(
+    await api(seller.read, "GET", path, undefined, { "X-Ownkey-Key-Visibility": "1" }),
+  ).toMatchObject({
     status: 200,
     body: { key_visible: true },
   });

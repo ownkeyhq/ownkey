@@ -372,8 +372,18 @@ describe("the customer account", () => {
       expect(hidden.body.licenses[0]).not.toHaveProperty("key");
       expect(JSON.stringify(hidden.body)).not.toContain(license.key);
       expect((await legacy()).body).toEqual(before.body);
+      const sellerLicense = `/v1/licenses/${license.id}`;
+      const sellerProduct = await api(world.seller.admin, "GET", productPath);
+      expect(sellerProduct.body).not.toHaveProperty("key_visible");
+      expect((await api(world.seller.admin, "GET", sellerLicense)).body).not.toHaveProperty(
+        "key_visible",
+      );
+      const headers = { "X-Ownkey-Key-Visibility": "1" };
       expect(
-        (await api(world.seller.admin, "GET", `/v1/licenses/${license.id}`)).body,
+        (await api(world.seller.admin, "GET", productPath, undefined, headers)).body.key_visible,
+      ).toBe(false);
+      expect(
+        (await api(world.seller.admin, "GET", sellerLicense, undefined, headers)).body,
       ).toMatchObject({ key: license.key, key_visible: false });
       expect(
         (await api(null, "POST", `${productPath}/licenses/validate`, { key: license.key })).body

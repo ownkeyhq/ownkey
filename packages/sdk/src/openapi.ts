@@ -2414,7 +2414,7 @@ export interface operations {
                             slug: string;
                             name: string;
                             key_prefix: string | null;
-                            key_visible: boolean;
+                            key_visible?: boolean;
                             install_instructions: string | null;
                             activate_instructions: string | null;
                             logo_url: string | null;
@@ -2474,7 +2474,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2522,7 +2522,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2580,7 +2580,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2634,7 +2634,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -2684,7 +2684,7 @@ export interface operations {
                         slug: string;
                         name: string;
                         key_prefix: string | null;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         install_instructions: string | null;
                         activate_instructions: string | null;
                         logo_url: string | null;
@@ -6320,7 +6320,7 @@ export interface operations {
                         licenses: {
                             id: string;
                             key: string;
-                            key_visible: boolean;
+                            key_visible?: boolean;
                             product_id: string;
                             plan_id: string;
                             customer_id: string;
@@ -6392,7 +6392,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6451,7 +6451,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6566,7 +6566,7 @@ export interface operations {
                         licenses: {
                             id: string;
                             key: string;
-                            key_visible: boolean;
+                            key_visible?: boolean;
                             product_id: string;
                             plan_id: string;
                             customer_id: string;
@@ -6639,7 +6639,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6759,7 +6759,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6825,7 +6825,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6888,7 +6888,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;
@@ -6951,7 +6951,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         key: string;
-                        key_visible: boolean;
+                        key_visible?: boolean;
                         product_id: string;
                         plan_id: string;
                         customer_id: string;

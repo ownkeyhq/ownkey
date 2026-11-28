@@ -170,7 +170,11 @@ function ProductSections({
                 <span className="text-muted">Not set. Keys start with OK.</span>
               ),
             ),
-            row("Buyer key visibility", "key_visible", product.key_visible ? "Shown" : "Hidden"),
+            row(
+              "Buyer key visibility",
+              "key_visible",
+              product.key_visible !== false ? "Shown" : "Hidden",
+            ),
             row(
               "Buyer instructions",
               "instructions",
