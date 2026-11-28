@@ -25,6 +25,7 @@ const messages = {
     keyRequired: "The license key field is required.",
     urlRequired: "The instance name field is required.",
     notFound: "license_key not found.",
+    wrongProduct: "This license key is for a different product.",
     disabled: "This license key is disabled.",
     expired: "This license key is expired.",
     limit: "This license key has reached the activation limit.",
@@ -91,7 +92,8 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const ctx = publicOpContext(c, action === "update");
+  const lemonKey = uuidV4.test(request.license);
+  const ctx = publicOpContext(c, action === "update", lemonKey);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {
@@ -101,6 +103,24 @@ export async function wordpress(c: Context<AppEnv>) {
     throw error;
   }
   const { product, license } = await resolve(ctx, c.req.param("product_id") ?? "", request.license);
+
+  const sellerId = await ctx.proxySellerId();
+  const proxiedLemon = license?.source === "lemonsqueezy" && license.sellerId === sellerId;
+  if (action !== "deactivate" && lemonKey && license === null && product !== null) {
+    if (
+      sellerId === product.sellerId &&
+      (await ctx.d1
+        .prepare(
+          `SELECT 1 FROM licenses l
+         WHERE l.seller_id = ? AND l.key_normalized = upper(?) AND l.source = 'lemonsqueezy'
+           AND NOT EXISTS (SELECT 1 FROM plan_grants g WHERE g.plan_id = l.plan_id AND g.product_id = ?)`,
+        )
+        .bind(sellerId, request.license, product.id)
+        .first())
+    ) {
+      return fail(c, messages.lemonsqueezy.wrongProduct);
+    }
+  }
 
   if (action === "update") {
     if (dialect === "lemonsqueezy" && request.license !== "") {
@@ -140,9 +160,10 @@ export async function wordpress(c: Context<AppEnv>) {
       dialect === "lemonsqueezy" && request.instanceId !== ""
         ? { instanceId: request.instanceId }
         : { siteUrl: request.url };
-    if ("siteUrl" in target && target.siteUrl === "") return c.json({ success: true });
-    await deactivate(ctx.d1, license, product.id, target, now);
-    return c.json({ success: true });
+    const deactivated =
+      ("instanceId" in target || target.siteUrl !== "") &&
+      (await deactivate(ctx.d1, license, product.id, target, now));
+    return c.json(proxiedLemon ? { success: true, deactivated } : { success: true });
   }
 
   if (license === null || product === null) return fail(c, messages[dialect].notFound);
@@ -155,9 +176,16 @@ export async function wordpress(c: Context<AppEnv>) {
     if (result.reason === "limit") return fail(c, messages[dialect].limit);
     return fail(c, messages[dialect][result.reason]);
   }
-  return c.json(
-    dialect === "lemonsqueezy"
-      ? { success: true, instance_id: result.activation.instanceId }
-      : { success: true },
-  );
+  if (dialect === "edd") return c.json({ success: true });
+  const supplied =
+    proxiedLemon && request.instanceId !== ""
+      ? await findActivation(ctx.d1, license, product.id, { instanceId: request.instanceId })
+      : null;
+  return c.json({
+    success: true,
+    instance_id:
+      supplied?.site_url === result.activation.siteUrl
+        ? supplied.instance_id
+        : result.activation.instanceId,
+  });
 }

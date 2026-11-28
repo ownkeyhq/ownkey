@@ -152,13 +152,15 @@ export function upsertCustomer(
     name: string | null;
     country?: string | undefined;
   },
+  applicable = sql`1`,
 ): Statement[] {
   if (c.email === null) return [];
   const out = [
     statement(
       s.d1,
       sql`INSERT INTO customers (id, seller_id, email, name, created_at, updated_at)
-        VALUES (${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${s.now}, ${s.now})
+        SELECT ${newId("cus")}, ${s.sellerId}, ${c.email}, ${c.name}, ${s.now}, ${s.now}
+        WHERE ${applicable}
         ON CONFLICT (seller_id, email) DO UPDATE SET
           name = excluded.name,
           updated_at = excluded.updated_at
@@ -171,10 +173,10 @@ export function upsertCustomer(
         s.d1,
         sql`INSERT INTO customer_accounts (id, seller_id, customer_id, connection_id, external_customer_id, created_at, updated_at)
           SELECT ${newId("cac")}, ${s.sellerId}, id, ${s.connectionId}, ${String(c.externalId)}, ${s.now}, ${s.now}
-          FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email}
+          FROM customers WHERE seller_id = ${s.sellerId} AND email = ${c.email} AND ${applicable}
           ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
       ),
-      ...fillCustomerCountry(s, linkedCustomerId(s, String(c.externalId)), c.country),
+      ...fillCustomerCountry(s, linkedCustomerId(s, String(c.externalId)), c.country, applicable),
     );
   }
   return out;
@@ -349,10 +351,12 @@ export function subscriptionRecords(
   s: Scope,
   sub: LsSubscription,
   amount: { amount: number; currency: string } | null,
+  entitlementApplicable = sql`1`,
 ): Statement[] {
   const { status, cancelAtPeriodEnd, currentPeriodEnd } = subscriptionState(sub);
   const updatedAt = isoOf(sub.updated_at);
   const orderId = String(sub.order_id);
+  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable})`;
   return [
     statement(
       s.d1,
@@ -385,8 +389,8 @@ export function subscriptionRecords(
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
           AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL`,
     ),
-    ...linkPayments(s, licenseOfSubscription(s.connectionId, sub.id)),
-    ...settle(s.d1, licenseOfSubscription(s.connectionId, sub.id), s.now),
+    ...linkPayments(s, license),
+    ...settle(s.d1, license, s.now),
   ];
 }
 
@@ -441,9 +445,10 @@ export function licenseRecords(
   key: LsLicenseKey,
   plan: PlanRow,
   imported: ImportedPeriod | null,
+  applicable = sql`1`,
 ): Statement[] {
   const normalized = normalizeKey(key.key);
-  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized})`;
+  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized} AND ${applicable})`;
   const mail = email(key.user_email);
   const orderId = String(key.order_id);
   const createdAt = isoOf(key.created_at);
@@ -460,11 +465,15 @@ export function licenseRecords(
     : sql`${plan.currency}`;
   const licenseId = newId("lic");
   const out: Statement[] = [
-    ...upsertCustomer(s, {
-      externalId: key.customer_id,
-      email: mail,
-      name: key.user_name,
-    }),
+    ...upsertCustomer(
+      s,
+      {
+        externalId: key.customer_id,
+        email: mail,
+        name: key.user_name,
+      },
+      applicable,
+    ),
     statement(
       s.d1,
       sql`INSERT INTO licenses (id, seller_id, key, key_normalized, product_id, plan_id, customer_id,
@@ -474,7 +483,7 @@ export function licenseRecords(
           ${customerOf(s, key.customer_id, mail)},
           ${imported ? null : createdAt}, ${support}, ${limit}, ${key.activation_limit}, ${locked}, ${lockedCurrency},
           'lemonsqueezy', ${key.id}, ${orderId}, ${createdAt}, ${s.now}
-        WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL
+        WHERE ${customerOf(s, key.customer_id, mail)} IS NOT NULL AND ${applicable}
         ON CONFLICT (seller_id, key_normalized) DO UPDATE SET
           activation_limit = CASE WHEN licenses.external_limit IS NULL THEN licenses.activation_limit
             ELSE max(excluded.external_limit, (

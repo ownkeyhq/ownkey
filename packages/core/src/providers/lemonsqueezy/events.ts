@@ -9,17 +9,20 @@ import {
 } from "../../db/schema";
 import { cancellationNotice } from "../../emails/reminders";
 import { toHex } from "../../encoding";
+import { normalizeKey } from "../../licenses/access";
 import { isoOf } from "../../licenses/dates";
 import {
   hasPaymentMoneyColumns,
   hasPaymentReceiptColumn,
   type Statement,
+  statement,
 } from "../../licenses/ledger";
 import { noticesReady, subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError, planChangeRecords } from "../plan-changes";
 import type { LemonSqueezy } from "./client";
+import { hasPolarSuccessor } from "./polar-successor";
 import {
   invoiceRecords,
   type LsLicenseKey,
@@ -219,12 +222,17 @@ export async function applyWebhook(
       throw new PermanentError(`${name}: expected a subscription object`);
     }
     const sub = parse(lsSubscription);
+    const terminal = sub.cancelled || sub.status === "cancelled" || sub.status === "expired";
+    const applicable = terminal
+      ? sql`NOT ${hasPolarSuccessor(connection, { subscription: sql`${sub.id}` })}`
+      : sql`1`;
     const planChange =
       name === "subscription_updated" || name === "subscription_plan_changed"
         ? await planChangeRecords(
             s,
             {
               subscriptionId: sub.id,
+              applicable,
               at: isoOf(sub.updated_at),
               fallbackLicense: sql`(SELECT license_id FROM payments
                 WHERE connection_id = ${s.connectionId} AND external_payment_id = ${String(sub.order_id)}
@@ -242,6 +250,7 @@ export async function applyWebhook(
             sub.id,
             isoOf(sub.updated_at),
             sub.status === "expired",
+            applicable,
           )
         : [];
     return [
@@ -255,8 +264,9 @@ export async function applyWebhook(
           failed: sub.status === "past_due" || sub.status === "unpaid",
         },
         isoOf(sub.updated_at),
+        applicable,
       ),
-      ...subscriptionRecords(s, sub, null),
+      ...subscriptionRecords(s, sub, null, applicable),
     ];
   }
   if (invoiceEvents.has(name)) {
@@ -276,7 +286,23 @@ export async function applyWebhook(
   }
   if (name === "license_key_created" || name === "license_key_updated") {
     const key = parse(lsLicenseKey);
-    return licenseRecords(s, key, await planOfKey(ctx, await client(), connection.id, key), null);
+    const terminal =
+      name === "license_key_updated" &&
+      (key.disabled || key.status === "disabled" || key.status === "expired");
+    const applicable = terminal
+      ? sql`NOT ${hasPolarSuccessor(connection, {
+          license: sql`(SELECT id FROM licenses
+            WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalizeKey(key.key)})`,
+        })}`
+      : sql`1`;
+    if (terminal && !(await statement(s.d1, sql`SELECT 1 WHERE ${applicable}`).first())) return [];
+    return licenseRecords(
+      s,
+      key,
+      await planOfKey(ctx, await client(), connection.id, key),
+      null,
+      applicable,
+    );
   }
   return [];
 }

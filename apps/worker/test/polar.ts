@@ -17,6 +17,8 @@ import {
   seedSeller,
 } from "./helpers";
 
+import { webhookSecret as lemonWebhookSecret } from "./lemonsqueezy";
+
 export const polarSecret = "polar_whs_test_0123456789abcdef";
 export const polarToken = "polar_oat_test_0123456789abcdefghij";
 export const brandSite = "https://lazyblocks.example";
@@ -81,6 +83,7 @@ export async function seedPolarWorld(): Promise<PolarWorld> {
     mode: "live",
     api_key: "lsq_fixture_api_key_0123456789",
     store_id: String(90000 + worlds),
+    webhook_secret: lemonWebhookSecret,
   });
   await api(seller.admin, "POST", `/v1/plans/${plan.id}/provider-prices`, {
     connection_id: connection,

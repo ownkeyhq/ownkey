@@ -24,6 +24,7 @@ import type { OpContext } from "../../ops/context";
 import { normalizeSiteUrl } from "../../sites/patterns";
 import { fetchStore } from "./catalog";
 import type { LemonSqueezy } from "./client";
+import { hasPolarSuccessor } from "./polar-successor";
 import { lsLicenseKey, lsSubscription, subscriptionState } from "./records";
 
 const resources = ["license-keys", "subscriptions", "license-key-instances"] as const;
@@ -35,6 +36,7 @@ type Value = string | number | boolean | null;
 type Difference = {
   id: string;
   externalId: string;
+  externalLicenseId?: string | null;
   field: string;
   ownkey: Value;
   lemonSqueezy: Value;
@@ -111,9 +113,22 @@ async function comparePage(
   hasLemonIds: boolean,
 ) {
   const differences: Difference[] = [];
-  function compare(externalId: string, field: string, ownkey: Value, lemonSqueezy: Value) {
+  function compare(
+    externalId: string,
+    field: string,
+    ownkey: Value,
+    lemonSqueezy: Value,
+    externalLicenseId: string | null = null,
+  ) {
     if (ownkey !== lemonSqueezy)
-      differences.push({ id: newId("lrm"), externalId, field, ownkey, lemonSqueezy });
+      differences.push({
+        id: newId("lrm"),
+        externalId,
+        field,
+        ownkey,
+        lemonSqueezy,
+        externalLicenseId,
+      });
   }
   if (rows.some((row) => row.type !== run.resource))
     throw new Error("Unexpected Lemon Squeezy resource");
@@ -122,7 +137,17 @@ async function comparePage(
   if (run.resource === "subscriptions") {
     const ids = JSON.stringify(rows.map(({ id }) => id));
     const local = await ctx.db
-      .select()
+      .select({
+        externalSubscriptionId: subscriptions.externalSubscriptionId,
+        status: subscriptions.status,
+        cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+        currentPeriodEnd: subscriptions.currentPeriodEnd,
+        amount: subscriptions.amount,
+        currency: subscriptions.currency,
+        migrated: hasPolarSuccessor(connection, {
+          subscription: sql`${subscriptions.externalSubscriptionId}`,
+        }).mapWith(Boolean),
+      })
       .from(subscriptions)
       .where(
         and(
@@ -134,6 +159,7 @@ async function comparePage(
     for (const row of rows) {
       const parsed = lsSubscription.safeParse({ ...row.attributes, id: row.id });
       const own = byId.get(row.id);
+      if (own?.migrated) continue;
       if (!own) {
         compare(row.id, "present", false, true);
         continue;
@@ -175,6 +201,7 @@ async function comparePage(
     const local = await ctx.db
       .select({
         externalId: licenses.externalLicenseId,
+        migrated: hasPolarSuccessor(connection, { license: sql`${licenses.id}` }).mapWith(Boolean),
         disabledAt: licenses.disabledAt,
         disabledForRefund: sql<boolean>`CASE
           WHEN ${licenses.disabledAt} IS NOT NULL AND ${licenses.disabledReason} = 'refund'
@@ -216,6 +243,7 @@ async function comparePage(
     for (const row of rows) {
       const parsed = remoteKey.safeParse(row.attributes);
       const own = byId.get(row.id);
+      if (own?.migrated) continue;
       if (!own) {
         compare(row.id, "present", false, true);
         continue;
@@ -253,7 +281,8 @@ async function comparePage(
   const items = rows.flatMap((row) => {
     const parsed = instance.safeParse(row.attributes);
     if (!parsed.success) {
-      compare(row.id, "comparable", true, false);
+      const keyId = instance.shape.license_key_id.safeParse(row.attributes.license_key_id);
+      compare(row.id, "comparable", true, false, keyId.success ? String(keyId.data) : null);
       return [];
     }
     return [
@@ -274,10 +303,14 @@ async function comparePage(
   const scopedActivation = sql`${activations.licenseId} = ${licenses.id}
     AND ${activations.productId} = ${licenses.productId} AND ${activations.deactivatedAt} IS NULL
     AND ${activations.kind} <> 'machine'`;
-  const scope = licenseScope(connection);
+  const scope = and(
+    licenseScope(connection),
+    sql`NOT ${hasPolarSuccessor(connection, { license: sql`${licenses.id}` })}`,
+  );
   const select = statement(
     ctx.d1,
-    sql`SELECT json_extract(item.value, '$.id') AS id, max(${activations.id} IS NOT NULL) AS active
+    sql`SELECT json_extract(item.value, '$.id') AS id, json_extract(item.value, '$.license') AS license,
+      max(${activations.id} IS NOT NULL) AS active
       ${source}
       ${
         hasLemonIds
@@ -296,9 +329,10 @@ async function comparePage(
       WHERE ${scope}
       GROUP BY item.key`,
   );
+  type ComparedInstance = { id: string; active: number; license: string };
   const local = hasLemonIds
     ? (
-        await ctx.d1.batch<{ id: string; active: number }>([
+        await ctx.d1.batch<ComparedInstance>([
           recordLemonInstanceIds(
             ctx.d1,
             sql`SELECT json_extract(item.value, '$.localId'), ${licenses.sellerId},
@@ -315,8 +349,9 @@ async function comparePage(
           select,
         ])
       )[1]
-    : await select.all<{ id: string; active: number }>();
-  for (const row of local?.results ?? []) compare(row.id, "active", row.active === 1, true);
+    : await select.all<ComparedInstance>();
+  for (const row of local?.results ?? [])
+    compare(row.id, "active", row.active === 1, true, row.license);
   return differences;
 }
 
@@ -333,12 +368,14 @@ function sourceRows(run: Run) {
 
 function missingLocalRows(run: Run, connection: ConnectionRow) {
   if (run.resource === "subscriptions")
-    return sql`SELECT external_subscription_id AS external_id FROM subscriptions
-      WHERE seller_id = ${run.sellerId} AND connection_id = ${run.connectionId}`;
+    return sql`SELECT s.external_subscription_id AS external_id FROM subscriptions s
+      WHERE s.seller_id = ${run.sellerId} AND s.connection_id = ${run.connectionId}
+        AND NOT ${hasPolarSuccessor(connection, { subscription: sql`s.external_subscription_id` })}`;
   return sql`SELECT l.external_license_id AS external_id FROM licenses l
     JOIN products p ON p.id = l.product_id
     WHERE l.seller_id = ${run.sellerId} AND l.source = 'lemonsqueezy'
       AND l.external_license_id IS NOT NULL AND p.brand_id = ${connection.brandId}
+      AND NOT ${hasPolarSuccessor(connection, { license: sql`l.id` })}
       AND (
         (SELECT count(*) FROM connections c WHERE c.seller_id = l.seller_id
           AND c.brand_id = p.brand_id AND c.provider = 'lemonsqueezy') = 1
@@ -369,6 +406,18 @@ async function restartResource(ctx: OpContext, connection: ConnectionRow, run: A
 }
 
 function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Difference[]) {
+  const connection = { id: run.connectionId, sellerId: run.sellerId };
+  const externalId = sql`json_extract(diff.value, '$.externalId')`;
+  const migrated =
+    run.resource === "subscriptions"
+      ? hasPolarSuccessor(connection, { subscription: externalId })
+      : sql`EXISTS (
+          SELECT 1 FROM licenses l JOIN products p ON p.id = l.product_id
+          JOIN connections c ON c.id = ${connection.id} AND c.brand_id = p.brand_id
+          WHERE l.seller_id = ${connection.sellerId} AND l.source = 'lemonsqueezy'
+            AND l.external_license_id = ${run.resource === "license-keys" ? externalId : sql`json_extract(diff.value, '$.externalLicenseId')`}
+            AND ${hasPolarSuccessor(connection, { license: sql`l.id` })}
+        )`;
   return statement(
     ctx.d1,
     sql`
@@ -379,6 +428,7 @@ function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Differen
       diff.value -> '$.ownkey', diff.value -> '$.lemonSqueezy'
     FROM json_each(${JSON.stringify(differences)}) diff
     WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)})
+      AND NOT ${migrated}
     ${
       run.hasExplanations
         ? sql`AND NOT EXISTS (
@@ -456,7 +506,14 @@ async function confirmUnobserved(
       }
     }
     const stored = await recordDifferences(ctx, run, differences).run();
-    if (!stored.meta.changes) break;
+    if (
+      !stored.meta.changes &&
+      !(await statement(
+        ctx.d1,
+        sql`SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)}`,
+      ).first())
+    )
+      break;
   }
 }
 
