@@ -13,7 +13,7 @@ import {
 } from "../../db/schema";
 import { newId } from "../../ids";
 import { isoOf } from "../../licenses/dates";
-import { statement } from "../../licenses/ledger";
+import { fullyRefunded, statement } from "../../licenses/ledger";
 import {
   lemonInstanceIdsAvailable,
   recordLemonInstanceIds,
@@ -30,6 +30,7 @@ const resources = ["license-keys", "subscriptions", "license-key-instances"] as 
 type Resource = (typeof resources)[number];
 const instanceFirst = [resources[2], resources[0], resources[1]] as const;
 type Run = typeof runs.$inferSelect;
+type ActiveRun = Run & { hasExplanations: boolean };
 type Value = string | number | boolean | null;
 type Difference = {
   id: string;
@@ -175,6 +176,10 @@ async function comparePage(
       .select({
         externalId: licenses.externalLicenseId,
         disabledAt: licenses.disabledAt,
+        disabledForRefund: sql<boolean>`CASE
+          WHEN ${licenses.disabledAt} IS NOT NULL AND ${licenses.disabledReason} = 'refund'
+          THEN ${fullyRefunded(sql`(SELECT p.id FROM payments p WHERE p.license_id = ${licenses.id}
+            AND p.kind = 'new' ORDER BY p.paid_at, p.id LIMIT 1)`)} ELSE 0 END`.mapWith(Boolean),
         limit: licenses.activationLimit,
         interval: plans.interval,
         paidUntil: licenses.paidUntil,
@@ -233,11 +238,13 @@ async function comparePage(
           : source.status === "expired"
             ? "expired"
             : "valid";
-      compare(row.id, "status", ownStatus, sourceStatus);
-      compare(row.id, "activation_limit", own.limit, source.activation_limit);
-      if (expiry !== null || own.interval === null) {
-        compare(row.id, "paid_until", own.paidUntil, expiry === null ? null : isoOf(expiry));
+      if (!own.disabledForRefund) {
+        compare(row.id, "status", ownStatus, sourceStatus);
+        if (expiry !== null || own.interval === null) {
+          compare(row.id, "paid_until", own.paidUntil, expiry === null ? null : isoOf(expiry));
+        }
       }
+      compare(row.id, "activation_limit", own.limit, source.activation_limit);
       compare(row.id, "active_instances", own.instances, source.instances_count);
     }
     return differences;
@@ -342,7 +349,7 @@ function missingLocalRows(run: Run, connection: ConnectionRow) {
       )`;
 }
 
-async function restartResource(ctx: OpContext, connection: ConnectionRow, run: Run) {
+async function restartResource(ctx: OpContext, connection: ConnectionRow, run: ActiveRun) {
   const position = scanPosition(run);
   const { instancesFirst } = cursor.parse(JSON.parse(run.next));
   const next = JSON.stringify({ url: first(run.resource, connection), instancesFirst });
@@ -361,17 +368,29 @@ async function restartResource(ctx: OpContext, connection: ConnectionRow, run: R
   return result[1]?.meta.changes ? { ...run, next } : null;
 }
 
-function recordDifferences(ctx: OpContext, run: Run, differences: Difference[]) {
+function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Difference[]) {
   return statement(
     ctx.d1,
     sql`
     INSERT OR IGNORE INTO lemon_reconciliation_mismatches
       (id, seller_id, connection_id, started_on, resource, external_id, field, ownkey, lemon_squeezy)
-    SELECT json_extract(value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn}, ${run.resource},
-      json_extract(value, '$.externalId'), json_extract(value, '$.field'),
-      value -> '$.ownkey', value -> '$.lemonSqueezy'
-    FROM json_each(${JSON.stringify(differences)})
+    SELECT json_extract(diff.value, '$.id'), ${run.sellerId}, ${run.connectionId}, ${run.startedOn}, ${run.resource},
+      json_extract(diff.value, '$.externalId'), json_extract(diff.value, '$.field'),
+      diff.value -> '$.ownkey', diff.value -> '$.lemonSqueezy'
+    FROM json_each(${JSON.stringify(differences)}) diff
     WHERE EXISTS (SELECT 1 FROM lemon_reconciliation_runs WHERE ${scanPosition(run)})
+    ${
+      run.hasExplanations
+        ? sql`AND NOT EXISTS (
+          SELECT 1 FROM lemon_reconciliation_explanations e
+          WHERE e.connection_id = ${run.connectionId} AND e.resource = ${run.resource}
+            AND e.external_id = json_extract(diff.value, '$.externalId')
+            AND e.field = json_extract(diff.value, '$.field') AND e.field <> 'observed'
+            AND e.ownkey = diff.value -> '$.ownkey'
+            AND e.lemon_squeezy = diff.value -> '$.lemonSqueezy'
+        )`
+        : sql``
+    }
   `,
   );
 }
@@ -380,7 +399,7 @@ async function confirmUnobserved(
   ctx: OpContext,
   client: LemonSqueezy,
   connection: ConnectionRow,
-  run: Run,
+  run: ActiveRun,
   sourceIds: string[],
   hasLemonIds: boolean,
   amounts: Map<number, number | string>,
@@ -442,7 +461,7 @@ async function confirmUnobserved(
 
 async function savePage(
   ctx: OpContext,
-  run: Run,
+  run: ActiveRun,
   day: string,
   yesterday: string,
   sourceIds: string[],
@@ -509,6 +528,13 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
   const day = scheduledAt.slice(0, 10);
   if (day >= "2027-03-31" || !(await lemonReconciliationAvailable(ctx))) return;
   const hasLemonIds = await lemonInstanceIdsAvailable(ctx.d1);
+  const hasExplanations = Boolean(
+    await ctx.d1
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lemon_reconciliation_explanations'",
+      )
+      .first(),
+  );
   const initialResource = hasLemonIds ? instanceFirst[0] : resources[0];
   const yesterday = new Date(scheduledTime - 86_400_000).toISOString().slice(0, 10);
   const rows = await ctx.db
@@ -615,7 +641,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
         return storeCurrency;
       };
       const visited = new Set<string>();
-      let current = { ...run, attemptedOn: day };
+      let current = { ...run, attemptedOn: day, hasExplanations };
       const checkpoint = cursor.parse(JSON.parse(current.next));
       if (checkpoint.previous) {
         const prior = page.parse(await client.get(checkpoint.previous.url));
