@@ -10,6 +10,7 @@ import { connectionColumns, connections } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fromBase64Url, toBase64Url } from "../../../packages/core/src/encoding";
 import { noticesReady } from "../../../packages/core/src/notifications/notices";
 import {
   applyWebhook,
@@ -47,7 +48,7 @@ let world: PolarWorld;
 let owner: { userId: string; cookie: string };
 let support: { userId: string; cookie: string };
 let vapid: string;
-const pushes: { endpoint: string; headers: Headers }[] = [];
+const pushes: { endpoint: string; headers: Headers; body: ArrayBuffer }[] = [];
 const queued: PushMessage[] = [];
 let queueDown = false;
 let seq = 0;
@@ -71,6 +72,16 @@ async function op(cookie: string, name: string, body: Json = {}) {
   return { status: response.status, body: (await response.json()) as Json };
 }
 
+async function registerDevice(cookie: string, name: string) {
+  const saved = await op(cookie, "notifications.registerDevice", {
+    endpoint: device(name),
+    p256dh,
+    auth,
+    user_agent: "Synthetic browser",
+  });
+  expect(saved.status).toBe(200);
+}
+
 async function notices(userId: string) {
   return (
     await env.DB.prepare(
@@ -89,6 +100,68 @@ async function consumePushes(messages: PushMessage[]) {
   const ctx = createExecutionContext();
   await worker.queue(batch, { ...env, VAPID_PRIVATE_KEY: vapid } as Env, ctx);
   return getQueueResult(batch, ctx);
+}
+
+async function readPush(body: ArrayBuffer) {
+  const record = new Uint8Array(body);
+  const receiverPublic = fromBase64Url(p256dh);
+  const authSecret = fromBase64Url(auth);
+  if (!receiverPublic || !authSecret) throw new Error("Invalid push test keys");
+  const algorithm = { name: "ECDH", namedCurve: "P-256" };
+  const receiverKey = await crypto.subtle.importKey(
+    "jwk",
+    {
+      kty: "EC",
+      crv: "P-256",
+      x: toBase64Url(receiverPublic.slice(1, 33)),
+      y: toBase64Url(receiverPublic.slice(33)),
+      d: "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
+    },
+    algorithm,
+    false,
+    ["deriveBits"],
+  );
+  const salt = record.slice(0, 16);
+  const ciphertextOffset = 21 + new DataView(body).getUint8(20);
+  const senderPublic = record.slice(21, ciphertextOffset);
+  const senderKey = await crypto.subtle.importKey("raw", senderPublic, algorithm, false, []);
+  const sharedSecret = await crypto.subtle.deriveBits(
+    { name: "ECDH", public: senderKey } as unknown as SubtleCryptoDeriveKeyAlgorithm,
+    receiverKey,
+    256,
+  );
+  const encoder = new TextEncoder();
+  const derive = async (
+    key: ArrayBuffer,
+    salt: Uint8Array<ArrayBuffer>,
+    info: Uint8Array,
+    bits: number,
+  ) =>
+    crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt, info: new Uint8Array(info) },
+      await crypto.subtle.importKey("raw", key, "HKDF", false, ["deriveBits"]),
+      bits,
+    );
+  const info = new Uint8Array([
+    ...encoder.encode("WebPush: info\0"),
+    ...receiverPublic,
+    ...senderPublic,
+  ]);
+  const material = await derive(sharedSecret, authSecret, info, 256);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    await derive(material, salt, encoder.encode("Content-Encoding: aes128gcm\0"), 128),
+    "AES-GCM",
+    false,
+    ["decrypt"],
+  );
+  const iv = await derive(material, salt, encoder.encode("Content-Encoding: nonce\0"), 96);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv },
+    key,
+    record.slice(ciphertextOffset),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext.slice(0, -1)));
 }
 
 async function sale() {
@@ -114,7 +187,11 @@ beforeAll(async () => {
   providers.spy.mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith("https://fcm.googleapis.com/")) return vendors?.(input, init) as never;
-    pushes.push({ endpoint: url, headers: new Headers(init?.headers) });
+    pushes.push({
+      endpoint: url,
+      headers: new Headers(init?.headers),
+      body: await new Response(init?.body).arrayBuffer(),
+    });
     return new Response(null, { status: url.endsWith("/gone") ? 410 : 201 });
   });
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
@@ -136,13 +213,7 @@ beforeEach(() => {
 describe("seller notifications", () => {
   it("notifies each seller user once per sale and pushes to the owner's devices", async () => {
     for (const name of ["laptop", "gone"]) {
-      const saved = await op(owner.cookie, "notifications.registerDevice", {
-        endpoint: device(name),
-        p256dh,
-        auth,
-        user_agent: "Synthetic browser",
-      });
-      expect(saved.status).toBe(200);
+      await registerDevice(owner.cookie, name);
     }
 
     const paid = await sale();
@@ -169,8 +240,9 @@ describe("seller notifications", () => {
     expect(result.explicitAcks).toHaveLength(1);
     expect(pushes.map((p) => p.endpoint).sort()).toEqual([device("gone"), device("laptop")]);
     const sent = pushes.find((p) => p.endpoint === device("laptop"));
-    expect(sent?.headers.get("content-encoding")).toBe("aes128gcm");
-    expect(sent?.headers.get("authorization")).toMatch(
+    if (!sent) throw new Error("The laptop did not receive a push");
+    expect(sent.headers.get("content-encoding")).toBe("aes128gcm");
+    expect(sent.headers.get("authorization")).toMatch(
       /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/,
     );
     const settings = await op(owner.cookie, "notifications.getSettings");
@@ -184,8 +256,15 @@ describe("seller notifications", () => {
     expect(list.body.unread).toBe(1);
     expect(list.body.notifications[0]).toMatchObject({
       kind: "sale",
+      title: "New sale · $41.18",
       body: expect.stringContaining(`buyer${seq}@example.com`),
       url: expect.stringMatching(/^\/payments\/pay_/),
+    });
+    expect(await readPush(sent.body)).toEqual({
+      title: "$41.18 · New sale",
+      body: "Lazy Blocks Pro · A Buyer",
+      url: list.body.notifications[0].url,
+      tag: ownerNotice?.id,
     });
   });
 
@@ -228,6 +307,7 @@ describe("seller notifications", () => {
   });
 
   it("notifies a cancellation and a failed renewal once each, on the transition", async () => {
+    await registerDevice(owner.cookie, "laptop");
     seq += 1;
     const subId = `sub_push_${seq}`;
     await deliverPolar(
@@ -263,6 +343,16 @@ describe("seller notifications", () => {
       title: "Subscription canceled · $49.00",
       url: expect.stringMatching(/^\/licenses\/lic_/),
     });
+
+    const subscriptionPushes = (await notices(owner.userId)).filter(
+      ({ kind }) => kind === "renewal_failed" || kind === "subscription_canceled",
+    );
+    await consumePushes(subscriptionPushes.map(({ id }) => ({ notificationId: id })));
+    const payloads = await Promise.all(pushes.map(({ body }) => readPush(body)));
+    expect(payloads.map(({ title }) => title).sort()).toEqual([
+      "Renewal failed",
+      "Subscription canceled",
+    ]);
   });
 
   it("notifies a Polar subscription canceled at once, not only at period end", async () => {
@@ -319,6 +409,48 @@ describe("seller notifications", () => {
     expect(await sw.text()).toContain('addEventListener("push"');
     const onApi = await dashboard("/sw.js", { method: "GET", host: env.API_ORIGIN });
     expect(onApi.status).toBe(404);
+  });
+
+  it("puts renewal amounts first and refund amounts after the event, with email for unnamed buyers", async () => {
+    await registerDevice(owner.cookie, "laptop");
+    const customerId = "customer_without_name";
+    const email = "unnamed@example.test";
+    const sub = subscription("sub_push_email", {});
+    const purchase = order("ord_push_email_purchase", { subscription: sub, customerId, email });
+    const renewal = order("ord_push_email_renewal", {
+      reason: "subscription_cycle",
+      subscription: sub,
+      customerId,
+      email,
+    });
+    purchase.customer.name = null;
+    renewal.customer.name = null;
+    await deliverPolar(world.connection, event("order.paid", purchase));
+    await deliverPolar(world.connection, event("order.paid", renewal));
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...renewal, status: "partially_refunded", refunded_amount: 1200 }),
+    );
+    const rows = await notices(owner.userId);
+    const renewalNotice = rows.findLast(({ kind }) => kind === "renewal");
+    const refundNotice = rows.findLast(({ kind }) => kind === "refund");
+    if (!renewalNotice || !refundNotice) throw new Error("Missing renewal or refund notification");
+
+    await consumePushes([
+      { notificationId: renewalNotice.id },
+      { notificationId: refundNotice.id },
+    ]);
+    const payloads = await Promise.all(pushes.map(({ body }) => readPush(body)));
+    expect(payloads).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "$41.18 · Renewal",
+          body: "Lazy Blocks Pro · unnamed@example.test",
+          tag: renewalNotice.id,
+        }),
+        expect.objectContaining({ title: "Refund · $12.00", tag: refundNotice.id }),
+      ]),
+    );
   });
 });
 

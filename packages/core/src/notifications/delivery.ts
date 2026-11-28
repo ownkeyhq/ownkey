@@ -80,8 +80,16 @@ function formatAmount(amount: number | null, currency: string | null): string | 
   }
 }
 
-function viewOf(row: ViewRow): NotificationView {
-  const amount = formatAmount(row.amount, row.currency);
+function viewOf(row: ViewRow, surface: "dashboard" | "push"): NotificationView {
+  const forPush = surface === "push";
+  const subscriptionStatus = row.kind === "subscription_canceled" || row.kind === "renewal_failed";
+  const amount = forPush && subscriptionStatus ? null : formatAmount(row.amount, row.currency);
+  const event = titles[row.kind];
+  const amountFirst = forPush && (row.kind === "sale" || row.kind === "renewal");
+  const title = (amountFirst ? [amount, event] : [event, amount]).filter(Boolean).join(" · ");
+  const customer = forPush
+    ? row.customer_name?.trim() || row.customer_email
+    : (row.customer_email ?? row.customer_name);
   const url = row.payment_id
     ? `/payments/${row.payment_id}`
     : row.license_id
@@ -92,8 +100,8 @@ function viewOf(row: ViewRow): NotificationView {
   return {
     id: row.id,
     kind: row.kind,
-    title: [titles[row.kind], amount].filter(Boolean).join(" · "),
-    body: [row.product_name, row.customer_email ?? row.customer_name].filter(Boolean).join(" · "),
+    title,
+    body: [row.product_name, customer].filter(Boolean).join(" · "),
     url,
     amount: row.amount,
     currency: row.currency,
@@ -106,6 +114,7 @@ export async function notificationViews(
   d1: D1Database,
   where: { sellerId: string; userId: string; before?: string | undefined; ids?: string[] },
   limit: number,
+  surface: "dashboard" | "push" = "dashboard",
 ): Promise<NotificationView[]> {
   const cursor =
     where.before === undefined
@@ -135,7 +144,7 @@ export async function notificationViews(
       ORDER BY n.created_at DESC, n.id DESC
       LIMIT ${limit}`,
   ).all<ViewRow>();
-  return results.map(viewOf);
+  return results.map((row) => viewOf(row, surface));
 }
 
 export async function pushKeys(ctx: PushContext): Promise<VapidKeys | null> {
@@ -196,6 +205,7 @@ async function pushPlan(
     ctx.d1,
     { sellerId: row.sellerId, userId: row.userId, ids: [row.id] },
     1,
+    "push",
   );
   return view ? { keys, devices, payload: pushPayload(view) } : null;
 }
