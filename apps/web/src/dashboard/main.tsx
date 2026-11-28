@@ -6,6 +6,9 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "./kit/tooltip.tsx";
 import { queryClient } from "./query.ts";
 import { router } from "./router.tsx";
+import { startTheme } from "./theme.ts";
+
+startTheme();
 
 const root = document.getElementById("root");
 if (root !== null) {

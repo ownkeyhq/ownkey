@@ -1,9 +1,9 @@
 import { keyModeFor, type OpContext } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
-import { mailOf, secretsOf } from "./context";
+import { mailOf, secretsOf, type WorkerBindings } from "./context";
 
 export function backgroundContext(
-  env: Env,
+  env: WorkerBindings,
   sellerId: string,
   waitUntil: (p: Promise<unknown>) => void,
 ): OpContext {
@@ -23,5 +23,6 @@ export function backgroundContext(
     clientIp: null,
     rateLimit: async () => true,
     ...mailOf(env),
+    vapidPrivateKey: env.VAPID_PRIVATE_KEY,
   };
 }

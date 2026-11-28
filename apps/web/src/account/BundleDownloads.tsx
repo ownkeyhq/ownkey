@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import type { BundleDownload } from "./api.ts";
 
 export function BundleDownloads({
@@ -45,9 +46,12 @@ export function BundleDownloads({
                       className="btn btn-small purchase-download"
                       aria-label={`Download ${label}`}
                       disabled={disabled}
+                      aria-busy={busy === file.product_id || undefined}
                       onClick={() => onDownload(file.product_id)}
                     >
-                      {busy === file.product_id ? "Preparing…" : "Download"}
+                      <BusySwap busy={busy === file.product_id} label="Preparing…">
+                        Download
+                      </BusySwap>
                     </button>
                   </div>
                   {feedback?.(file.product_id)}

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { api } from "../src/account/api.ts";
+import { renewalReturn } from "../src/account/context.ts";
 import {
   activationUsage,
   licenseState,
@@ -121,9 +123,81 @@ test("manual renewal guidance appears in Billing while disabled guidance stays b
 });
 
 test("compact prices distinguish dollars and retain fractional minor units", () => {
-  assert.equal(formatMoney(4900, "USD"), "$49");
+  assert.equal(formatMoney(4900, "USD"), "$49.00");
   assert.equal(formatMoney(4930, "USD"), "$49.30");
-  assert.equal(formatMoney(4900, "CAD"), "CA$49");
+  assert.equal(formatMoney(4900, "CAD"), "CA$49.00");
   assert.equal(formatMoney(1005, "BHD"), "BHD\u00a01.005");
   assert.equal(formatMoney(9007199254740991, "USD"), "$90,071,992,547,409.91");
+});
+
+test("a paused subscription that resumes on payment offers Renew with the charge-now notice", () => {
+  const license = {
+    status: "expired",
+    paid_until: "2020-01-01T00:00:00.000Z",
+    renewable: false,
+    renew_blocked_by: "subscription_paused",
+    product: { name: "Synthetic Plugin" },
+    latest_release: null,
+    bundle_downloads: null,
+    subscription: { status: "paused", renew_page: "update_payment", manageable: true },
+  };
+  const expired = licenseState(license);
+  assert.equal(expired.resumePage, "update_payment");
+  assert.equal(expired.renewPrimary, true);
+  assert.equal(
+    expired.notice,
+    "Ended on Jan 1, 2020. Renewing charges the card on file at once and resumes the paused subscription.",
+  );
+
+  const valid = licenseState({
+    ...license,
+    status: "valid",
+    paid_until: "2099-12-31T00:00:00.000Z",
+  });
+  assert.equal(valid.billing, "Paused.");
+  assert.equal(
+    valid.billingNotice,
+    "Renewing charges the card on file at once and resumes the paused subscription.",
+  );
+  assert.equal(valid.renewPrimary, false);
+
+  const plain = licenseState({
+    ...license,
+    subscription: { ...license.subscription, renew_page: null },
+  });
+  assert.equal(plain.resumePage, null);
+  assert.equal(plain.renewPrimary, false);
+});
+
+test("a renewal return names one license and one well-formed checkout reference", () => {
+  const account = "https://www.ghostkit.io/account/";
+  assert.deepEqual(
+    renewalReturn(`${account}?license=lic_abc123&checkout=chk_0123456789abcdefghjk`),
+    {
+      license: "lic_abc123",
+      reference: "chk_0123456789abcdefghjk",
+    },
+  );
+  for (const href of [
+    `${account}?license=lic_abc123`,
+    `${account}?checkout=chk_0123456789abcdefghjk`,
+    `${account}?license=lic_abc123&checkout=chk_0123456789abcdefghij`,
+    `${account}?license=../x&checkout=chk_0123456789abcdefghjk`,
+    "not a url",
+    null,
+  ]) {
+    assert.equal(renewalReturn(href), null);
+  }
+});
+
+test("a checkout status carries a well-formed license id only once paid", async (t) => {
+  const reply = (body) => () => Promise.resolve(new Response(JSON.stringify(body)));
+  const status = async (body) => {
+    t.mock.method(globalThis, "fetch", reply(body));
+    return (await api.checkoutStatus("ghostkit", "chk_0123456789abcdefghjk", false)).license;
+  };
+  assert.equal(await status({ state: "paid", license_id: "lic_abc123" }), "lic_abc123");
+  assert.equal(await status({ state: "paid" }), null);
+  assert.equal(await status({ state: "paid", license_id: "../x" }), null);
+  assert.equal(await status({ state: "processing", license_id: "lic_abc123" }), null);
 });

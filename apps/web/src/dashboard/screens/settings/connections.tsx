@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate } from "../../../shared/format.ts";
@@ -46,7 +46,7 @@ type Brand = Output<"brands.list">["brands"][number];
 type ConnectionNotice = { message: string } | { deleteRefused: true };
 
 export function Connections() {
-  const { id } = useSearch({ from: "/settings/connections" });
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate({ from: "/settings/connections" });
   const { selected: sidebarBrand } = useBrandSelection();
   const [adding, setAdding] = useState(false);
@@ -67,7 +67,9 @@ export function Connections() {
   const error = (!brands.data && brands.error) || (!connections.data && connections.error);
 
   function open(next: string | undefined) {
-    void navigate({ search: (previous) => ({ ...previous, id: next }) });
+    void (next
+      ? navigate({ to: "/settings/connections/$id", params: { id: next }, search: true })
+      : navigate({ to: "/settings/connections", search: true }));
   }
 
   const loading = error ? (
@@ -393,7 +395,7 @@ function ConnectionDetails({
           </p>
           {checkout ? (
             <span className="ok-text-links">
-              <Link to="/settings/brands" search={{ id: checkout.id }}>
+              <Link to="/settings/brands/$id" params={{ id: checkout.id }}>
                 Change checkout
               </Link>
             </span>

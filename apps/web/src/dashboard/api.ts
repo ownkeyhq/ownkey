@@ -46,7 +46,58 @@ type CustomerSummary = Output<"customers.list">["customers"][number] & {
   license_key: string | null;
 };
 
+export type Notification = {
+  id: string;
+  kind: "sale" | "renewal" | "refund" | "chargeback" | "subscription_canceled" | "renewal_failed";
+  title: string;
+  body: string;
+  url: string;
+  amount: number | null;
+  currency: string | null;
+  created_at: string;
+  read_at: string | null;
+};
+export type NotificationEvents = {
+  sales: boolean;
+  renewals: boolean;
+  refunds: boolean;
+  subscriptions: boolean;
+};
+export type PushDevice = {
+  id: string;
+  endpoint: string;
+  user_agent: string | null;
+  created_at: string;
+};
+export type NotificationSettings = {
+  events: NotificationEvents;
+  devices: PushDevice[];
+  push_key: string | null;
+};
+
 interface DashboardOps {
+  "notifications.list": {
+    input: { before?: string; limit?: number };
+    output: { notifications: Notification[]; unread: number };
+  };
+  "notifications.markRead": {
+    input: { notification?: string };
+    output: { unread: number };
+  };
+  "notifications.getSettings": { input: Record<string, never>; output: NotificationSettings };
+  "notifications.updateSettings": {
+    input: Partial<NotificationEvents>;
+    output: NotificationSettings;
+  };
+  "notifications.registerDevice": {
+    input: { endpoint: string; p256dh: string; auth: string; user_agent?: string };
+    output: PushDevice;
+  };
+  "notifications.removeDevice": { input: { device: string }; output: { removed: true } };
+  "notifications.testDevice": {
+    input: { device: string };
+    output: { result: "delivered" | "removed" | "failed"; status: number };
+  };
   "matchQueue.listForDashboard": {
     input: Input<"matchQueue.list"> & { brand?: string; connection?: string; sort?: "oldest" };
     output: Output<"matchQueue.list">;
@@ -72,30 +123,84 @@ interface DashboardOps {
     };
   };
   "payments.listDashboard": {
-    input: Input<"payments.list"> & { product?: string; sort?: "newest" | "oldest" };
-    output: { payments: (Output<"payments.get"> & { products: { id: string; name: string }[] })[] };
+    input: Input<"payments.list"> & {
+      q?: string;
+      product?: string;
+      products?: string[];
+      providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+      types?: ("new" | "renewal" | "upgrade" | "refunded")[];
+      sort?: "newest" | "oldest" | "amount";
+      currency?: string;
+    };
+    output: {
+      payments: (Output<"payments.get"> & { products: PaymentProduct[] })[];
+      currencies: string[];
+    };
   };
   "providerEvents.listForDashboard": {
     input: Input<"providerEvents.list"> & { brand?: string; sort?: "newest" | "oldest" };
     output: Output<"providerEvents.list">;
   };
   "licenses.listForDashboard": {
-    input: Input<"licenses.list"> & { sort?: "newest" | "oldest" | "expires" };
-    output: Output<"licenses.list">;
+    input: Input<"licenses.list"> & {
+      q?: string;
+      products?: string[];
+      statuses?: Output<"licenses.list">["licenses"][number]["state"][];
+      sort?: "newest" | "oldest" | "expires" | "sites";
+      before_sites?: number;
+    };
+    output: Omit<Output<"licenses.list">, "licenses"> & {
+      licenses: (Output<"licenses.list">["licenses"][number] & {
+        product_logo_url: string | null;
+        sites: { production: number; staging: number; local: number };
+      })[];
+      query_has_key_match: boolean;
+    };
   };
   "connections.listPriceWarnings": {
     input: Record<string, never>;
     output: { connection_ids: string[] };
   };
+  "overview.chart": {
+    input: Input<"overview.summary"> & { currency?: string };
+    output: OverviewChart;
+  };
   "overview.validLicenseHistory": {
-    input: { from: string; to: string };
+    input: { from: string; to: string; brand?: string };
     output: { daily: { date: string; count: number }[] };
+  };
+  "overview.productionSiteHistory": {
+    input: { from: string; to: string; brand?: string };
+    output: { daily: { date: string; count: number }[] };
+  };
+  "products.statsForDashboard": {
+    input: { brand?: string };
+    output: {
+      from: string;
+      to: string;
+      currency: string | null;
+      products: {
+        id: string;
+        revenue: number;
+        new_licenses: number;
+        valid_licenses: number;
+        daily: { date: string; revenue: number; valid: number }[];
+      }[];
+    };
+  };
+  "licenses.statusHistory": {
+    input: { brand?: string; products?: string[] };
+    output: {
+      from: string;
+      to: string;
+      daily: { date: string; valid: number; expiring: number; disabled: number }[];
+    };
   };
   "payments.listByCustomerWithMoney": {
     input: { customer: string };
     output: {
       payments: (Output<"payments.listByCustomer">["payments"][number] &
-        PaymentMoney & { products: { id: string; name: string }[] })[];
+        PaymentMoney & { products: PaymentProduct[] })[];
     };
   };
 }
@@ -111,6 +216,40 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
   : N extends OpName
     ? Output<N>
     : never;
+
+type PaymentProduct = { id: string; name: string; logo_url: string | null };
+
+type AmountCount = { amount: number; count: number };
+export type OverviewChart = {
+  period: Output<"overview.summary">["period"];
+  from: string;
+  to: string;
+  bucket: "day" | "week";
+  currencies: string[];
+  currency: string | null;
+  amount: number;
+  previous_amount: number;
+  products: {
+    id: string;
+    name: string;
+    logo_url: string | null;
+    amount: number;
+    count: number;
+    new_licenses: number;
+  }[];
+  other: { products: number; amount: number; count: number; new_licenses: number };
+  buckets: {
+    date: string;
+    days: number;
+    new: AmountCount;
+    renewal: AmountCount;
+    upgrade: AmountCount;
+    refunds: AmountCount;
+    products: AmountCount[];
+    product_refunds?: number[];
+    other: AmountCount;
+  }[];
+};
 
 interface PaymentMoney {
   tax_amount: number | null;

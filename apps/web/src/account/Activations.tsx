@@ -1,5 +1,6 @@
 import { Unplug } from "lucide-react";
 import { useRef, useState } from "react";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { HoldButton } from "../shared/HoldButton.tsx";
 import { Menu } from "../shared/Menu.tsx";
 import { SiteRow } from "../shared/SiteRow.tsx";
@@ -161,6 +162,7 @@ export function Activations({
                                 type="button"
                                 className="btn btn-small btn-primary"
                                 aria-disabled={busy}
+                                aria-busy={busy || undefined}
                                 onClick={async (event) => {
                                   if (busy || confirming.current) return;
                                   const panel = event.currentTarget.closest('[role="dialog"]');
@@ -177,7 +179,9 @@ export function Activations({
                                   }
                                 }}
                               >
-                                {busy ? "Deactivating…" : "Deactivate site"}
+                                <BusySwap busy={busy} label="Deactivating…">
+                                  Deactivate site
+                                </BusySwap>
                               </button>
                             </div>
                           </div>

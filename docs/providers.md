@@ -18,8 +18,8 @@ lives in `packages/core/src/providers/<provider>/adapter.ts` and is added to the
 
 Every capability is optional. A provider that cannot do something leaves the member out, and the
 type makes each caller handle its absence. Never branch on `connection.provider` where a capability is called.
-A provider string with no adapter, such as the `edd` import source, gets an adapter with no
-capability.
+A provider string with no adapter gets an adapter with no capability. The `edd` import source
+has only `dashboardLinks.order`.
 
 | Member | What it does | Called by |
 |---|---|---|
@@ -33,13 +33,48 @@ capability.
 | `cancelAtPeriodEnd` | Stops a subscription's future charges: an active, past-due or paused one | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
 | `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
 | `manage.pages`, `manage.link` | The provider pages the account offers for a subscription (`portal`, `update_payment`, `cancel`; none hides Manage), and the URL of one | `account.get`, `account.manageSubscription` |
+| `manage.resumePage` | The page whose payment resumes a paused subscription; the account's Renew opens it instead of a checkout | `account.get` (`subscription.renew_page`) |
 | `receipt.available`, `receipt.fetch` | Whether a payment without a stored receipt URL can get one, and the request that gets it | `account.get`, `account.receiptLink` |
+| `dashboardLinks` | `order`, `subscription` and `customer`: the provider's seller dashboard address of one record, or null | `dashboardUrls` in `packages/core/src/providers/dashboard-links.ts` |
 | `priceKey` | Which `provider_prices` column maps a plan: `product` (`external_product_id`) or `price` (`external_price_id`) | checkout offers, plan mappings, dashboard |
+| `sharedAcrossBrands` | One provider account serves every brand of the seller, so any brand's plan maps to it | `plans.mapProviderPrice` and the other mapping operations |
 | `subscriptionRules` | Provider quirks renewability must know: a hold after cancellation, past-due ending at the connection's close | `packages/core/src/billing/checkouts.ts` |
 
 The dashboard reads `capabilities` from `connections.list`: `new_payments` and `renewals` come
 from `checkout.kinds`, `price_mapping` from `priceKey`. They are derived, so they cannot disagree
 with what the server does.
+
+### Dashboard links
+
+`payments.get`, `payments.list`, the customer payment lists, `customers.get` and `licenses.get`
+return `order_dashboard_url`, `subscription_dashboard_url` or `dashboard_url`. The dashboard shows
+each as "Open in <provider>" beside the external ID. `dashboardUrls` builds them through
+`adapterFor(connection).dashboardLinks` with the connection's mode, its stored dashboard identifier
+(`connections.external_store_slug`). Every ID is URL-encoded.
+
+| Provider | Order | Subscription | Customer |
+|---|---|---|---|
+| Polar (`polar.sh`, sandbox `sandbox.polar.sh`) | `/dashboard/{slug}/sales/{order_id}` | `/dashboard/{slug}/sales/subscriptions/{subscription_id}` | `/dashboard/{slug}/customers/{customer_id}` |
+| Paddle Classic (`vendors.paddle.com`, sandbox `sandbox-vendors.paddle.com`) | `/orders/detail/{order_id}` | `/subscriptions/customers/manage/{subscription_id}` | none |
+| EDD (imported payments) | `https://{store host}/wp-admin/edit.php?post_type=download&page=edd-payment-history&view=view-order-details&id={order_id}`, only when the EDD connection has a host | none | none |
+| Lemon Squeezy | none | none | none |
+
+Polar's slug is read from `GET /v1/organizations/{id}` when the connection is created and each
+time it is tested, so a renamed organization is picked up by a test. A Polar connection made
+before the column existed gets it on the first read that needs it (`dashboardLinks.needsStoreSlug`),
+retried at most every 10 minutes per Worker isolate. Without a slug there is no Polar link and the
+read still succeeds. In the payment drawer the Provider value links to the order.
+
+Use `connections.setEddDashboardHost` with a connection ID and a hostname to set the
+EDD store host. An imported EDD payment with a Paddle Classic order reference uses
+Paddle Classic as its provider and links to that order. Its payment detail identifies
+EDD as the import source and retains the imported identifiers.
+
+To add links for a provider, open one record of each kind in its seller dashboard, confirm the
+address holds only the record's ID and values the connection already stores, and add the
+`dashboardLinks` members with a unit test that asserts one literal URL per template, sandbox
+included. Leave a member out when the provider has no stable address for that record. Never
+guess a template.
 
 ## 1. Connection inputs and their verification
 
@@ -121,7 +156,28 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 
 ### Paddle Classic
 
+Paddle no longer opens Classic accounts, so Ownkey supports Classic for the subscriptions an
+existing store already has. A Classic connection takes renewals of licenses it already billed and
+manages their subscriptions. It takes no new purchases, and a brand cannot choose it as its
+checkout connection.
+
 Classic has no buyer portal. It gives each subscription its own update-payment and cancel pages.
+
+Use the Classic Transactions report and verified subscription payment to import missing EDD
+history with `connections.importPaddleClassicPayment`. The operation records Total minus Tax and
+the reported Tax in minor units. It creates no paid period. Use
+`connections.fillPaddleClassicPaymentTax` when the exact report order matches the EDD payment's
+license and currency within two days and the payment has no tax recorded. Supply Total minus
+Tax as the amount. If the payment stores Total and Tax is positive, the operation corrects the
+stored amount to Total minus Tax. It returns `refunds_exceed_corrected_amount` if live refunds
+and archived adjustments together exceed the corrected amount.
+The order evidence retains the original gross amount for exact EDD import replays.
+Archive verified refunds and chargebacks with `connections.importPaddleClassicAdjustment`.
+Supply the EDD order ID for EDD payments and the exact Classic order ID for both payment sources.
+The Refunds and Disputes reports name an adjustment of a subscription's first payment by the bare
+checkout order number, while the Transactions report names the same order `<number>-<payment id>`.
+Match such an adjustment to the transaction with that prefix and the same order date.
+Skip refunds that only return the order tax. The archive leaves license access unchanged.
 
 - `manage.link` posts `vendor_id`, `vendor_auth_code` and `subscription_id` to
   `/api/2.0/subscription/users` and returns the row's `update_url` or `cancel_url`. Without a
@@ -133,9 +189,36 @@ Classic has no buyer portal. It gives each subscription its own update-payment a
   end of the paid period, which Ownkey stores as `current_period_end`. When the call fails, a
   subscription that `subscription/users` lists with `state=deleted` counts as canceled.
 - Updating the card on a subscription paused after failed payments makes Paddle charge it at
-  once and reactivate it.
+  once and reactivate it. `manage.resumePage` is `update_payment`, so Renew on a paused
+  subscription opens that page and no pay link is offered.
+- `checkout.create` (renewals only) posts `product_id` (the Classic subscription plan id from the
+  plan's `external_price_id`), `prices[0]` and `recurring_prices[0]` as `USD:17.00`,
+  `trial_days=0`, `quantity_variable=0`, `discountable=0`, `customer_email`, `passthrough`
+  `{"ownkey_checkout_id":"chk_…"}`, `return_url` and `expires` (`YYYY-MM-DD`, two days ahead) to
+  `/api/2.0/product/generate_pay_link`. The answer is `{ success: true, response: { url } }`;
+  Classic returns no checkout id, so `checkouts.external_checkout_id` stays null and the expiry
+  is midnight UTC of the `expires` date.
+- The `subscription_created` and initial `subscription_payment_succeeded` alerts carry
+  `passthrough`; the stored event keeps only the validated checkout id. A payment alert for a
+  renewal checkout records the payment under its `order_id`, locks the checkout's price, and runs
+  `afterOrder`, which cancels the license's other subscriptions and calls `moveNextCharge`.
+- `moveNextCharge` lists the next unpaid payment with `/api/2.0/subscription/payments`
+  (`is_paid=0`, rows carry `id` and `payout_date`) and moves it with
+  `/api/2.0/subscription/payments_reschedule` (`payment_id`, `date`). Classic dates have no time,
+  so the charge lands on the `paid_until` date. A `success: false` answer is logged and the move
+  skipped; no answer, or no unpaid payment listed yet, retries.
+- One vendor account serves every brand of the seller (`sharedAcrossBrands`).
+- Tax. Ownkey stores Classic amounts before tax: `sale_gross` minus `payment_tax` from the alert,
+  and EDD's order total minus its tax for imported history. The pay-link price follows the vendor
+  account's sales tax setting (Paddle's "Do you support tax inclusive/exclusive pricing?" help
+  article): with tax added on top, the buyer pays the price plus tax and the amount before tax
+  equals the price; with tax included, tax comes out of the price. Ownkey locks the checkout's
+  price, not the recorded amount, so an inclusive account does not lower the price at every
+  renewal. Ownkey cannot read the setting through the API, so check it in the Classic dashboard
+  before the first live renewal.
 
-Sources: the Classic Subscription API reference (List Users, Cancel User), the
+Sources: the Classic Subscription API reference (List Users, Cancel User, List Payments,
+Reschedule Payment), the Product API reference (Generate Pay Link), the
 `subscription_cancelled` alert reference and the payment failures guide on classic.paddle.com.
 
 ## 4. Idempotency keys
@@ -157,6 +240,10 @@ Amounts are integers in minor units with an ISO currency code (`minorUnits` and 
 `packages/core/src/providers/money.ts`). Convert a provider's decimal strings at the boundary and
 refuse amounts that do not convert exactly. Record the payment's gross amount, tax and fee when
 the provider reports them. A license's locked renewal price is the amount before tax.
+
+A change that rewrites a stored payment amount can turn a partial refund into a full one, which
+voids the payment's period and can disable the license. Test both orders of writing the refund
+and the amount change, and the payment becoming fully refunded.
 
 Record whether the connection's prices include tax. When they do, warn the seller where the
 checkout price can lose tax, as Polar does through `connections.listPriceWarnings`.
@@ -183,5 +270,58 @@ worker test in `apps/worker/test` that fakes the provider API through `ctx.fetch
 7. Replay. Deliver every event of steps 3 to 6 again and in a different order, and check that
    nothing changes.
 
+Before the first live connection, answer these questions about the provider from its docs and
+the sandbox, and record each answer in the provider's subsection under section 3:
+
+- Does a refund cancel the subscription, or does the subscription keep charging until it is
+  canceled on its own? Lemon Squeezy keeps it.
+- Does a cancellation end the subscription at once or at the end of the paid period, and can
+  the API choose? Paddle Classic deletes it at once.
+- Can a canceled subscription be restarted, or does the buyer need a new checkout?
+- Does updating the card on a paused or past-due subscription charge it at once?
+- Is there a buyer portal, or only per-subscription pages?
+- Are prices tax-inclusive or is tax added on top, and can the API read that setting?
+- Which events arrive for each of these, and in which order?
+
+Then run one live renewal in production for a small amount on a test license, refund it and
+cancel the new subscription. Check the payment, the added period, the refund voiding it, and
+the subscription's final state. Watch what the buyer sees when the checkout returns before the
+webhook has landed.
+
 Then add the provider to SPEC.md section 10, both its capability table row and its own heading,
 and run `pnpm ci:local`.
+
+## 7. Migrating a store onto Ownkey
+
+A seller who switches to Ownkey brings licenses, payments and live subscriptions from another
+system, such as Easy Digital Downloads with Paddle Classic. The import is not done until the
+provider's own records agree with Ownkey.
+
+1. Reconcile with the provider, not only with the old store. List every subscription in every
+   state and every paid payment through the provider's API or its reports, and compare them
+   with Ownkey per license: matched, amount differs, missing in Ownkey, present only in Ownkey.
+   An importer that keeps only the payments it can verify from the old store's records drops
+   real payments silently.
+2. Map provider subscriptions to licenses through the old store's order and subscription
+   references, not by email. Buyers change emails between the store and the provider, and one
+   buyer can hold several licenses of the same product. Hold every ambiguous match.
+3. Keep one amount rule across every path that writes a payment: live webhooks, the importer,
+   and any backfill. Ownkey stores the amount before tax and the tax beside it. Check what each
+   source reports (gross, subtotal, total minus tax) and test that the renewal price taken from
+   an imported payment equals what the buyer agreed to pay before tax.
+4. Store at import what later decisions need. A renewal-routing rule that asks which provider
+   took the last payment fails when the importer read the gateway and dropped it.
+5. Map every renewable plan to the provider's plan or price before renewals open. Read the
+   provider's ids from its API or dashboard; old stores often created one provider plan per
+   price, so pick one per Ownkey plan and override the price at checkout.
+6. Before opening Renew on imported licenses, list the provider's subscriptions that can still
+   charge (active, past due, paused) and have no Ownkey subscription row. Renewing such a
+   license elsewhere charges the buyer twice.
+7. Show the imported license's real subscription state in the account from the start, and order
+   any import hold after the subscription checks, so a hold never hides a subscription that will
+   renew by itself.
+8. Read provider reports with care: check each report's default date range, and how it names an
+   order in different reports (see the Paddle Classic subsection).
+9. Write backfills as admin operations with exact provider evidence, idempotent on the
+   provider's ids, with a dry run and a one-buyer canary before the full run, and rerun the
+   reconciliation afterwards.

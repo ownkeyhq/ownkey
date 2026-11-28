@@ -16,7 +16,8 @@ import {
   issueSession,
   signInCodeMs,
 } from "../auth/sessions";
-import { createRenewalCheckout, renewability } from "../billing/checkouts";
+import { createRenewalCheckout, renewability, renewalPrice } from "../billing/checkouts";
+import { eddLicenseBinding } from "../billing/import-bindings";
 import {
   activations,
   brands,
@@ -24,6 +25,7 @@ import {
   connections,
   customers,
   type emails,
+  externalRefs,
   historicalPaddleAdjustments,
   licenses,
   payments,
@@ -39,6 +41,7 @@ import { siteActivation, siteColumns } from "../licenses/activations";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
 import { log } from "../log";
 import { adapterFor, managePages, type ReceiptPayment } from "../providers/adapter";
+import { importedPaddleOrder, paymentProvider } from "../providers/payment-provider";
 import { receiptUrl } from "../providers/receipt-url";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -132,6 +135,12 @@ const accountLicenseOut = z.object({
         .describe(
           "provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel",
         ),
+      renew_page: z
+        .enum(managePages)
+        .nullable()
+        .describe(
+          "the provider page that renews the license by resuming its paused subscription; the provider charges at once",
+        ),
     })
     .nullable(),
   latest_release: accountReleaseOut.nullable(),
@@ -199,6 +208,11 @@ function managePagesOf(live: NonNullable<Awaited<ReturnType<typeof liveSubscript
   return adapterFor(live).manage?.pages(live.sub, live) ?? [];
 }
 
+function renewPageOf(live: NonNullable<Awaited<ReturnType<typeof liveSubscription>>>) {
+  const page = adapterFor(live).manage?.resumePage;
+  return live.sub.status === "paused" && page && managePagesOf(live).includes(page) ? page : null;
+}
+
 const machineActivation = eq(activations.kind, "machine");
 
 function receiptOf(
@@ -232,8 +246,9 @@ function customerPayments(
       kind: payments.kind,
       amount: payments.amount,
       currency: payments.currency,
-      provider: connections.provider,
+      provider: paymentProvider,
       receiptData: {
+        provider: connections.provider,
         url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
         state: connections.state,
         externalPaymentId: payments.externalPaymentId,
@@ -253,6 +268,7 @@ function customerPayments(
       connections,
       and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
     )
+    .leftJoin(externalRefs, importedPaddleOrder)
     .where(
       and(
         eq(payments.sellerId, ctx.auth.sellerId),
@@ -393,6 +409,7 @@ export const accountOps = [
           .select({
             license: licenses,
             plan: plans,
+            eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
             historyAvailable: sql<boolean>`exists (
               SELECT 1 FROM sqlite_master
               WHERE type = 'table' AND name = ${getTableName(historicalPaddleAdjustments)}
@@ -458,22 +475,21 @@ export const accountOps = [
       const now = ctx.now();
       const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
       const out = [];
-      for (const { license, plan, product } of rows) {
+      for (const { license, plan, product, eddBound } of rows) {
         const state = {
           ...license,
           freeSites: 0,
           downloads: plan.downloads,
         };
         const status = stateOf(state, now);
-        const [r, live, latest] = await Promise.all([
+        const [r, live, latest, renewal] = await Promise.all([
           renewability(ctx, license.id),
           liveSubscription(ctx, license.id),
           plan.kind === "single" && mayDownload(state, now)
             ? latestFor(ctx, license.productId, license.planId)
             : Promise.resolve(null),
+          renewalPrice(ctx, license, plan, Boolean(eddBound)),
         ]);
-        const renewalAmount = license.lockedRenewalAmount ?? plan.renewalAmount;
-        const renewalCurrency = license.lockedRenewalCurrency ?? plan.currency;
         out.push({
           id: license.id,
           key: license.key,
@@ -517,7 +533,6 @@ export const accountOps = [
               const receipt = receiptOf({
                 ...receiptData,
                 kind: payment.kind,
-                provider: payment.provider,
               });
               return {
                 ...payment,
@@ -531,10 +546,7 @@ export const accountOps = [
               };
             }),
           disabled_reason: license.disabledReason,
-          renewal_price:
-            renewalAmount === null || renewalCurrency === null
-              ? null
-              : { amount: renewalAmount, currency: renewalCurrency },
+          renewal_price: renewal,
           renewable: r.renewable,
           renew_blocked_by: r.reason === "edd_billing_unverified" ? null : r.reason,
           subscription: live
@@ -547,6 +559,7 @@ export const accountOps = [
                 current_period_end: live.sub.currentPeriodEnd,
                 manageable: managePagesOf(live).length > 0,
                 manage_pages: [...managePagesOf(live)],
+                renew_page: r.reason === "subscription_paused" ? renewPageOf(live) : null,
               }
             : null,
           latest_release:

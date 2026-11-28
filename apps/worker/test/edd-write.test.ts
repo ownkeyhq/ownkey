@@ -1556,7 +1556,7 @@ describe("EDD historical sales writer", () => {
     }
   });
 
-  it("leaves the paid window, access and both renewal holds intact through later ledger settlement and import replay", async () => {
+  it("leaves the paid window and access intact through later ledger settlement and import replay, and renews at the last renewal price", async () => {
     const polar = await seedPolarWorld();
     const world = await seed(polar);
     const providers = fakeProviders();
@@ -1646,22 +1646,22 @@ describe("EDD historical sales writer", () => {
       "POST",
       `/v1/customers/${world.customerId}/sessions`,
     );
-    for (const [token, path] of [
-      [world.seller.admin, `/v1/licenses/${license.id}/renewal-checkout`],
-      [String(session.body.token), `/v1/account/licenses/${license.id}/renew`],
-    ] as const) {
-      expect(await api(token, "POST", path)).toMatchObject({
-        status: 409,
-        body: { error: { code: "not_renewable" } },
-      });
-    }
-    expect(providers.calls).toEqual([]);
+    const opened = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/licenses/${license.id}/renewal-checkout`,
+    );
+    expect(opened).toMatchObject({ status: 200, body: { amount: 3000, currency: "USD" } });
+    expect(
+      await api(String(session.body.token), "POST", `/v1/account/licenses/${license.id}/renew`),
+    ).toMatchObject({ status: 200, body: { url: opened.body.url } });
+    expect(providers.calls.filter(({ path }) => path.endsWith("/v1/checkouts/"))).toHaveLength(1);
     expect(
       await db
-        .select()
+        .select({ connectionId: checkouts.connectionId, amount: checkouts.amount })
         .from(checkouts)
         .where(and(eq(checkouts.sellerId, world.sellerId), eq(checkouts.licenseId, license.id))),
-    ).toEqual([]);
+    ).toEqual([{ connectionId: polar.connection, amount: 3000 }]);
   });
 });
 

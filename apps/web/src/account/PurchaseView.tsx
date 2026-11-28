@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
 import { type AccountAccess, api, type PurchaseLicense, type PurchaseLink } from "./api.ts";
@@ -107,7 +108,7 @@ export function PurchaseView({
 
   if (load.kind === "loading") {
     return (
-      <p role="status" className="muted">
+      <p role="status" className="muted" data-pending>
         Loading your purchase…
       </p>
     );
@@ -159,9 +160,9 @@ export function PurchaseView({
     <section className="account-view">
       <div className="section-stack">
         <p className="muted small">Thank you for your purchase</p>
-        <div className="product-identity">
+        <h1 className="wrap product-identity">
           <ProductLogo url={product.logo_url} />
-          <h1 className="wrap">
+          <span>
             {available ? (
               <>
                 {product.name} is ready. <span className="muted">Here is how to set it up.</span>
@@ -171,8 +172,8 @@ export function PurchaseView({
                 Your purchase. <span className="muted">{product.name}.</span>
               </>
             )}
-          </h1>
-        </div>
+          </span>
+        </h1>
       </div>
       <ol className="list-card">
         <li className="list-row step-row">
@@ -196,9 +197,12 @@ export function PurchaseView({
                     type="button"
                     className="btn btn-primary btn-large purchase-download"
                     disabled={busy !== null}
+                    aria-busy={busy !== null || undefined}
                     onClick={() => download()}
                   >
-                    {busy ? "Preparing download…" : `Download ${product.name}`}
+                    <BusySwap busy={busy !== null} label="Preparing download…">
+                      {`Download ${product.name}`}
+                    </BusySwap>
                   </button>
                   {version && (
                     <span className="small muted">

@@ -528,6 +528,79 @@ function fixtures() {
       current_period_end,
     });
   }
+  owned("licenses", "lic_verifyaccounteddrenew", {
+    customer_id: accountCustomer,
+    product_id: blocks,
+    plan_id: blocksPlan,
+    key: "VERIFY-ACCOUNT-EDD-RENEW",
+    key_normalized: "VERIFY-ACCOUNT-EDD-RENEW",
+    paid_until: day(-10),
+    activation_limit: 3,
+    source: "edd",
+    external_license_id: "993",
+  });
+  owned("external_refs", "xrf_verifyaccounteddrenew", {
+    connection_id: edd,
+    kind: "edd-license",
+    external_id: "993",
+    target_id: "lic_verifyaccounteddrenew",
+  });
+  owned("subscriptions", "sub_verifyaccounteddrenew", {
+    license_id: "lic_verifyaccounteddrenew",
+    connection_id: paddle,
+    external_subscription_id: "2993",
+    status: "canceled",
+    cancel_at_period_end: 1,
+    amount: 1500,
+    currency: "EUR",
+    current_period_end: day(-10),
+  });
+  owned("payments", "pay_verifyaccounteddrenew", {
+    customer_id: accountCustomer,
+    license_id: "lic_verifyaccounteddrenew",
+    connection_id: edd,
+    kind: "new",
+    amount: 1500,
+    currency: "EUR",
+    paid_at: day(-375),
+    imported_at: day(-30),
+    external_payment_id: "edd-order:993",
+    external_order_id: "993",
+  });
+  owned("licenses", "lic_verifyaccounteddonly", {
+    customer_id: accountCustomer,
+    product_id: product,
+    plan_id: bundlePlan,
+    key: "VERIFY-ACCOUNT-EDD-ONLY",
+    key_normalized: "VERIFY-ACCOUNT-EDD-ONLY",
+    paid_until: day(-5),
+    activation_limit: 50,
+    source: "edd",
+    external_license_id: "994",
+  });
+  owned("external_refs", "xrf_verifyaccounteddonly", {
+    connection_id: edd,
+    kind: "edd-license",
+    external_id: "994",
+    target_id: "lic_verifyaccounteddonly",
+  });
+  for (const [suffix, kind, amount, paid_at, order] of [
+    ["new", "new", 12900, day(-735), "994"],
+    ["renewal", "renewal", 7900, day(-370), "995"],
+  ]) {
+    owned("payments", `pay_verifyaccounteddonly${suffix}`, {
+      customer_id: accountCustomer,
+      license_id: "lic_verifyaccounteddonly",
+      connection_id: edd,
+      kind,
+      amount,
+      currency: "USD",
+      paid_at,
+      imported_at: day(-30),
+      external_payment_id: `edd-order:${order}`,
+      external_order_id: order,
+    });
+  }
   for (const [name, product_id, site] of [
     ["editorial", product, "network.example.test/editorial"],
     ["shop", product, "network.example.test/shop"],
@@ -572,6 +645,20 @@ function fixtures() {
       first_seen_at: day(-60),
       last_seen_at: day(-i),
       deactivated_at: null,
+    });
+  }
+  for (let i = 1; i <= 8; i += 1) {
+    const site = `retired-${i}.example.test`;
+    owned("activations", `act_verifyretired${i}`, {
+      license_id: license,
+      product_id: product,
+      instance_id: `verify-retired-${i}`,
+      site_url: `https://${site}`,
+      site_url_normalized: site,
+      kind: "production",
+      first_seen_at: day(i - 24),
+      last_seen_at: day(i - 12),
+      deactivated_at: day(i - 12),
     });
   }
   owned("activations", "act_verifylocal", {
@@ -1140,6 +1227,7 @@ export const readOps = [
   ["payments.get", { payment: "pay_verifychargeback" }],
   ["overview.summary", { period: "30d" }],
   ["overview.validLicenseHistory", { from: "2026-11-01", to: "2026-11-30" }],
+  ["overview.productionSiteHistory", { from: "2026-11-01", to: "2026-11-30" }],
   ["overview.attention", {}],
   ["connections.listPriceWarnings", {}],
 ];

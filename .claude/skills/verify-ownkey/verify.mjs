@@ -42,7 +42,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   doctor
   seed
   signin --seller full|empty --role owner|support
-  shot --path </path?query> [--click <selector>]... --out <file.png>
+  shot --path </path?query> [--click <selector>]... [--hover <selector>] [--eval <js>] [--press <key>]... --out <file.png>
   list [--affected <base>]
   check <id>...|--all [--out <dir>] [--block <url glob>]
   buyer-instructions --out <dir>
@@ -64,6 +64,9 @@ const {
     path: { type: "string" },
     out: { type: "string" },
     click: { type: "string", multiple: true, default: [] },
+    hover: { type: "string" },
+    eval: { type: "string" },
+    press: { type: "string", multiple: true, default: [] },
     affected: { type: "string" },
     block: { type: "string" },
     all: { type: "boolean" },
@@ -173,6 +176,7 @@ async function prepareBrowser(config) {
 }
 
 async function applySteps(page, steps, file) {
+  const routes = [];
   for (const step of steps) {
     const width = page.viewportSize()?.width ?? Infinity;
     if ((step.minWidth && width < step.minWidth) || (step.maxWidth && width > step.maxWidth))
@@ -180,13 +184,21 @@ async function applySteps(page, steps, file) {
     if (step.respond) {
       if (!step.with?.length) throw new Error(`No responses for ${step.respond}`);
       let index = 0;
+      const routed = { glob: step.respond, hits: 0 };
+      routes.push(routed);
       await page.route(step.respond, async (route) => {
+        routed.hits += 1;
         const response = step.with[Math.min(index++, step.with.length - 1)];
         if (response.after) await page.locator(response.after).waitFor({ state: "visible" });
         if (response.passthrough) return route.continue();
-        if (!response.hold) return route.fulfill({ status: response.status, json: response.body });
+        const body = response.file
+          ? JSON.parse(readFileSync(new URL(response.file, import.meta.url), "utf8"))
+          : response.body;
+        if (!response.hold) return route.fulfill({ status: response.status, json: body });
       });
     } else if (step.click) await page.locator(step.click).click();
+    else if (step.hover) await page.locator(step.hover).hover();
+    else if (step.tap) await page.locator(step.tap).tap();
     else if (step.outline) await checkOutline(page, step.outline);
     else if (step.separate) {
       const { left, right } = step.separate;
@@ -246,6 +258,7 @@ async function applySteps(page, steps, file) {
     else if (step.select) await page.locator(step.select).selectOption(step.value);
     else throw new Error(`Unknown feature step: ${JSON.stringify(step)}`);
   }
+  return routes;
 }
 
 async function checkFeature(browser, config, options, feature, file) {
@@ -255,6 +268,7 @@ async function checkFeature(browser, config, options, feature, file) {
     opened = await openPage(browser, config, {
       ...options,
       forcedColors: feature.forcedColors,
+      hasTouch: feature.touch,
       width: feature.fitViewport?.width ?? options.width,
       session: !buyer && feature.session !== false,
       seller: feature.seller ?? options.seller,
@@ -268,13 +282,15 @@ async function checkFeature(browser, config, options, feature, file) {
       );
       if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
     } else await openPath(page, config, feature.path);
-    await applySteps(page, feature.steps ?? [], file);
+    const routes = await applySteps(page, feature.steps ?? [], file);
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
     );
     for (const selector of [feature.proof].flat()) {
       await page.locator(selector).waitFor({ state: "visible" });
     }
+    const missed = routes.filter((routed) => routed.hits === 0).map((routed) => routed.glob);
+    if (missed.length) throw new Error(`No request matched respond ${missed.join(", ")}`);
     await settle(page, { pending: feature.pending });
     await screenshot(page, file);
     if (opened.failures.length) throw new Error(opened.failures.join("; "));
@@ -365,6 +381,9 @@ async function shot(config) {
         values.click.map((click) => ({ click })),
       );
       await settle(page);
+      if (values.hover) await page.locator(values.hover).first().hover();
+      if (values.eval) print(JSON.stringify(await page.evaluate(values.eval)));
+      for (const key of values.press) await page.keyboard.press(key);
       const file = resolve(values.out);
       await screenshot(page, file);
       if (failures.length) throw new Error(failures.join("; "));

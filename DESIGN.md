@@ -9,11 +9,21 @@ without Tailwind (`apps/worker/test/web-assets.test.ts`).
 
 ## Direction
 
-- Neutral system UI, minimal, light first, with a dark theme from `prefers-color-scheme`.
+- Neutral system UI, minimal, light first, with a dark theme from the system or the seller's
+  choice (theme button).
   In the spirit of polar.sh (quiet surfaces, strong type, one dark primary action), not a copy
   of it: no brand marks, illustrations or color of theirs.
 - Content leads. A screen shows the fewest elements that finish its task; no decoration,
   no icon tiles, no gradients. Shadows distinguish raised surfaces.
+- Logos, avatars and other images carry no border. Where an edge is needed, such as a tile
+  with no image or a logo preview on a light or dark plate, it is an inset 0.5px `--ring`
+  outline drawn over the content, never a 1px `--border`.
+- An avatar, logo or icon beside text centers on the text's first line, whatever the size of
+  that line: a list row, a drawer header or a page title.
+- A busy button shows a 16px spinner left of its busy label (`shared/BusySwap.tsx`). The new
+  label fades in and the button's width eases to fit over 200ms. The busy button keeps full
+  opacity and `aria-busy`, while the controls it blocks look disabled. With reduced motion only
+  the fade remains and the spinner stands still.
 - The account page belongs to the brand: its logo and `brands.colors.primary` replace the
   Ownkey accent. Nothing else of the brand is themed, so every brand stays readable.
 - The dashboard and account share the tokens, Geist type, two-tone headings and pill buttons
@@ -48,7 +58,13 @@ The dashboard maps them into Tailwind with `@theme inline` (`bg-bg`, `text-muted
 | `--warn` | `#9a5b00` | `#fbbf24` | expiring, past due, pending, missing setup |
 | `--danger` | `#c4232d` | `#ff6b6b` | destructive actions, failed, disabled, chargeback |
 | `--scrim` | `rgb(11 11 12 / 0.16)` | `rgb(0 0 0 / 0.5)` | behind a drawer, palette or dialog |
-| `--chart` | `#2f6fed` | `#6b9bff` | the bars of the overview chart |
+| `--chart` | `#2f6fed` | `#6b9bff` | stat sparklines, the brand color's fallback |
+| `--series-new` | `#269364` | `#0e9a3f` | overview chart: new purchases, green like the New badge |
+| `--series-renewal` | `#1b97e2` | `#1180b5` | overview chart: renewals, blue like the Renewal badge |
+| `--series-upgrade` | `#6a4ce2` | `#9887ef` | overview chart: upgrades |
+| `--series-refund` | `#ec4647` | `#eb6263` | overview chart: refunds and chargebacks |
+| `--series-1` to `--series-5` | `#2f6fed` `#f47230` `#00b894` `#f2a600` `#ee7fac` | `#6496fd` `#e76624` `#00a888` `#d28e05` `#e24d8b` | overview chart: top products by revenue |
+| `--series-other` | `#a1a1aa` | `#6b6b73` | overview chart: the rest of the products |
 
 Layout tokens: `--page-pad` 40px (16px below 760px), `--page-top` 40px, `--gap-section` 32px,
 `--row-pad` 12px, `--title-size` 30px, `--stat-size` 30px.
@@ -81,8 +97,8 @@ uses the kit and adds no parallel component.
   ignores a second click while busy, and keeps the user's input with the error beside the
   control when it fails. `WriteButton` is disabled for the support role with the tooltip "View
   only. Ask an owner or admin to make changes."
-- Status pairs a word with a 6px dot in a lightly tinted pill. Healthy states are silent in
-  lists where the default state is already clear. A list row names a blocking problem with a
+- Status pairs a word with a 6px dot in a lightly tinted pill. Pill text is 12px at weight 500.
+  Healthy states are silent in lists where the default state is already clear. A list row names a blocking problem with a
   warn status after its name and the full reason in the shared tooltip. Unknown data shows no
   status. Detail views can confirm that a payment is
   paid or a license is valid.
@@ -90,8 +106,9 @@ uses the kit and adds no parallel component.
   a rounded hover that extends past those edges, and a chevron when the row opens a drawer.
   Top-align cells and center an avatar or logomark against its row's first line. Long values
   truncate with the full value in the shared tooltip. Keys and emails wrap mid-token only with
-  `overflow-wrap: anywhere`. Show compact currency symbols with full fractional precision
-  for nonwhole amounts. A labelled drawer section can visually hide redundant column headings.
+  `overflow-wrap: anywhere`. Show compact currency symbols with the currency's full
+  fractional precision, whole amounts included ($39.00). A labelled drawer section can visually hide
+  redundant column headings.
   Adjacent drawer sections use a single separator.
   Show one row per payment. Use a blue amount badge for renewals and a red badge for refunds
   and chargebacks. Put the type or adverse status in the amount tooltip. Keep the provider and
@@ -102,6 +119,13 @@ uses the kit and adds no parallel component.
   row action, such as Replay, sits immediately left of the relative date, does not open the
   drawer, and keeps its busy label and error inside the row. Below 360px it becomes a 30px
   icon button with the same accessible name.
+- A list toolbar puts search first, then one pill button per filter, and the sort at the right.
+  Search starts at 3 characters, 250ms after the last keystroke. A filter that takes several
+  values reads "All" when empty, the option's name for one, and its label with a count for
+  several ("Product · 2"). Its menu holds checkbox items with their logo or provider mark,
+  toggles without closing, and ends with a Clear item once something is selected. Below 760px
+  search takes its own row and the buttons wrap under it.
+- License and payment rows show the product's 14px logo before the product line.
 - In customer lists, country flags match the avatar diameter and overlap its right side by 25%,
   with a 1.25px cutout. Reserve the flag space so customer names line up even without a flag.
   In a detail header, keep the avatar separate and put the flag beside the country name.
@@ -117,10 +141,26 @@ uses the kit and adds no parallel component.
   Pair positive and negative changes with an up or down arrow and the corresponding foreground
   tone. Neutral hints use `--muted`. A hint wraps to a second line only when it does not fit,
   then clamps. Sparklines align to the bottom of their stat.
-- Charts show daily values in UTC with a line, muted axes, and a keyboard-readable data
-  summary. Draw the selected period's data in summary sparklines. Show a count when history
-  is unavailable. The primary series uses `--chart`, or the selected brand's primary color
-  when it has a 3:1 contrast with `--bg` in the current scheme.
+- Sparklines show daily values in UTC with a monotone curve through the points, which never
+  rises above the highest value or dips below the lowest, muted axes, and a keyboard-readable
+  data summary. The overview chart stacks revenue per day (per week at 12 months) as bars at most
+  8px wide, each segment fully rounded with a 2px gap, refunds below a zero line, a muted dot
+  on an empty day, and Y labels on the right inside the content column. Its series use the
+  `--series-*` tokens, and a share table under it dims the other series on hover. Draw the
+  selected period's data in summary sparklines. Show a count when history is unavailable. A
+  group of stat sparklines shares one selected day: hovering, dragging across, or arrowing over
+  one sparkline shows a popover with that day's date and value above every sparkline of the
+  group. The Licenses stat cards form such a group over the last 30 days; a stat without stored
+  history (Past due) shows its count only. A product row (Products, Top products) may carry a
+  static sparkline: no hover, popover or focus. In Top products it sits left of its number in
+  the cell and hides below 760px. The Products table shows one line per product (name and
+  readiness, no slug) where the Name column holds both; where it does not, the readiness badge wraps under the name instead of truncating it. It draws one revenue sparkline per row in its own fixed-width column, narrower
+  below 1150px, so the line never moves with the width of a number. A product with no revenue
+  draws a flat `--border` line there. Revenue, New, Valid licenses and Plans are right-aligned
+  columns of fixed width, Valid licenses sized to content below 1100px, and the Revenue header wraps after its comma when the table is too narrow for it; Valid licenses carries its 30-day change beside the count (+55 green,
+  −2 red, 0 muted). New and Plans hide below 1045px, so the table fits beside the sidebar, and Valid licenses hides below 480px. Below 760px the Name column may take 176px, so a short name and its badge fit; from 760px to 1045px it is capped at the room the other columns leave with amounts up to five digits, so a long name truncates instead of pushing the table sideways. A product row's revenue sparkline draws the trailing
+  7-day average of daily values; weekly buckets at 12 months draw as they are. A sparkline uses `--chart`, or the selected brand's
+  primary color when it has a 3:1 contrast with `--bg` in the current scheme.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
   thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.
@@ -136,7 +176,11 @@ uses the kit and adds no parallel component.
 
 ### Layout
 
-- A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user.
+- A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user. The
+  theme button sits at the right end of the logo row: a ghost icon button showing the scheme it
+  switches to (moon in light, sun in dark), named "Switch to dark" or "Switch to light". A click
+  flips the scheme; landing on the system scheme forgets the choice. The account page follows the
+  system only.
   Active navigation uses `--well`. The desktop header to the right of the sidebar holds the
   seller name and brand switcher. On narrow screens the menu sheet holds those controls.
   Search shows the platform key shortcut in the interface font without a border.
@@ -144,8 +188,8 @@ uses the kit and adds no parallel component.
 - Detail and edits open in a right drawer, 560px wide and full width below 640px, over a scrim.
   A form replaces the drawer's view with Back; drawers never stack. Esc closes the innermost
   layer (palette, then dialog, then form, then drawer) and focus returns to its opener.
-- Below 760px the sidebar becomes a top bar with the logo and a Menu button that opens the
-  same sidebar as a sheet.
+- Below 760px the sidebar becomes a top bar with the logo, the theme button and a Menu button
+  that opens the same sidebar as a sheet.
 - The logo is the Ownkey mark and wordmark lockup (`dashboard/kit/ownkey-logo.tsx`), 20px tall
   in `currentColor`, with the accessible name "Ownkey". The sidebar, the top bar and the
   sign-in page show it. The favicon is the mark alone in `--fg`, light and dark, and the
@@ -188,8 +232,13 @@ and keys and versions use monospace.
 
 - Keep one column up to 760px wide, with 16px side gutters and 40px top padding. Leave 56px
   between sections, or 40px below 640px. Sign-in content is 440px wide with 72px top padding.
-  The hosted view shows the brand mark. The embed reserves its 480px baseline while the account
-  shows a static loading skeleton, then grows with content as needed.
+  The hosted view shows the brand mark. The embed fills from its top to the bottom of the viewport, at least
+  480px, and grows with content. Embedded account views start
+  `--section-gap` (56px) below the frame's top, and the first skeleton line sits where the
+  title's letters start. Until the account is ready the embed shows a skeleton in its place,
+  then fades the account in. Account skeletons are thin lines in a light tint of the text color
+  that pulse slowly, and stay still under reduced motion. Storefronts give the embed the full page
+  width between their navigation and footer, with no title of their own.
 - Key and download cards are raised with 28px padding, or 20px below 640px. Keep lists in
   plain bordered cards with 6px vertical and 22px horizontal padding. Rows use 14px vertical
   padding and extend 16px past the content edge. Inset dividers align with text and disappear
@@ -218,6 +267,11 @@ and keys and versions use monospace.
 - Open installation steps and versions in sibling cards beneath the key and download card.
   Keep one panel open. Escape closes it and returns focus to the trigger. Use inline
   feedback and disclosure in the iframe, with no fixed overlays or modal dialogs.
+- The payment success moment is one centered status with no card: a 48px accent ring mark, a
+  26px title, one muted line, then at most one primary action. While confirming, an arc spins
+  on the ring. On payment it closes into the ring (about 380ms), the check draws, and side
+  bursts of confetti fire once over the whole page, drawn by `embed.js` when embedded. With
+  reduced motion the arc stands still, the success mark fades in and no confetti falls.
 - Reduce motion by removing button scale and menu motion. Copy transitions use opacity
   alone, and the hold keeps an immediate visual cue while its timer runs.
 
@@ -229,8 +283,8 @@ and keys and versions use monospace.
 | Canceled, more than 30 days | | Renewable licenses explain when to renew. Download is primary. |
 | Renewable, ends within 30 days | Ends in N days | Renew is primary. |
 | Past due | Payment failed | Update payment method is primary when available. |
-| Paused | | Billing shows the pause. Download is primary. |
-| Expired | Expired | Show the end date. Renew is primary when available. Plans with lifetime download rights retain the latest download. |
+| Paused | | Billing shows the pause. Download is primary. When paying resumes the subscription, Billing offers Renew and says the card is charged at once. |
+| Expired | Expired | Show the end date. Renew is primary when available, and says the card is charged at once when it resumes a paused subscription. Plans with lifetime download rights retain the latest download. |
 | Disabled | Disabled | Explain the known cause and provide support guidance. |
 | Lifetime | | Billing identifies the one-time purchase. Download is primary. |
 
@@ -238,5 +292,6 @@ A visible status has a 6px dot and a text label. The status, one sentence about 
 primary action share one bordered state bar under the license title. Below 640px the action
 spans the bar. Billing keeps the facts and any other action, never a second copy of the bar's
 action. Routine manual-renewal guidance belongs in Billing when no bar shows. The account
-avatar sits at the right of the brand row. License expiry copy explains renewal without promising
+avatar sits at the right of the brand row. The embed has no brand row, so there the avatar sits
+at the right of the page title. License expiry copy explains renewal without promising
 what the product does after expiry.

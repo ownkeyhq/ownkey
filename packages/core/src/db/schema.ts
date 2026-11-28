@@ -64,6 +64,10 @@ export const sellerUsers = sqliteTable("seller_users", {
     .notNull()
     .references(() => users.id),
   role: text("role", { enum: ["owner", "admin", "support"] }).notNull(),
+  notifySales: integer("notify_sales", { mode: "boolean" }).notNull().default(true),
+  notifyRenewals: integer("notify_renewals", { mode: "boolean" }).notNull().default(true),
+  notifyRefunds: integer("notify_refunds", { mode: "boolean" }).notNull().default(true),
+  notifySubscriptions: integer("notify_subscriptions", { mode: "boolean" }).notNull().default(true),
 });
 
 export const sellerSignupLinks = sqliteTable(
@@ -129,16 +133,23 @@ export const connections = sqliteTable(
     webhookSecret: text("webhook_secret"),
     externalStoreId: text("external_store_id"),
     taxBehavior: text("tax_behavior", { enum: connectionTaxBehaviors }),
+    externalStoreSlug: text("external_store_slug"),
   },
   (t) => [
     uniqueIndex("connections_store_unique").on(t.sellerId, t.provider, t.mode, t.externalStoreId),
   ],
 );
 
-// Existing connection queries also run before the tax behavior migration.
-export const { taxBehavior: _connectionTaxBehavior, ...connectionColumns } =
-  getTableColumns(connections);
-export type ConnectionRow = Omit<typeof connections.$inferSelect, "taxBehavior">;
+// Existing connection queries also run before the tax behavior and store slug migrations.
+export const {
+  taxBehavior: _connectionTaxBehavior,
+  externalStoreSlug: _connectionExternalStoreSlug,
+  ...connectionColumns
+} = getTableColumns(connections);
+export type ConnectionRow = Omit<
+  typeof connections.$inferSelect,
+  "taxBehavior" | "externalStoreSlug"
+>;
 
 export const products = sqliteTable(
   "products",
@@ -680,6 +691,55 @@ export const emails = sqliteTable(
   ],
 );
 
+export const notificationKinds = [
+  "sale",
+  "renewal",
+  "refund",
+  "chargeback",
+  "subscription_canceled",
+  "renewal_failed",
+] as const;
+
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    ...owned("ntf"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind", { enum: notificationKinds }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    amount: integer("amount"),
+    currency: text("currency"),
+    dedupeKey: text("dedupe_key").notNull(),
+    readAt: text("read_at"),
+    pushedAt: text("pushed_at"),
+  },
+  (t) => [
+    uniqueIndex("notifications_user_dedupe_unique").on(t.userId, t.dedupeKey),
+    index("notifications_seller_user_created_idx").on(t.sellerId, t.userId, t.createdAt, t.id),
+    index("notifications_pushed_created_idx").on(t.pushedAt, t.createdAt),
+  ],
+);
+
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    ...owned("psb"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_seller_endpoint_unique").on(t.sellerId, t.endpoint),
+    index("push_subscriptions_seller_user_idx").on(t.sellerId, t.userId),
+  ],
+);
+
 export const apiKeys = sqliteTable(
   "api_keys",
   {
@@ -775,6 +835,7 @@ export const externalRefs = sqliteTable(
     note: text("note"),
   },
   (t) => [
+    index("external_refs_target_seller_kind_idx").on(t.targetId, t.sellerId, t.kind),
     uniqueIndex("external_refs_connection_kind_external_unique").on(
       t.connectionId,
       t.kind,

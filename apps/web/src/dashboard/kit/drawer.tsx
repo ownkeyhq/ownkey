@@ -227,7 +227,9 @@ export function DrawerPanel({
               headerStatus && "max-[420px]:row-span-2",
             )}
           >
-            {identity}
+            {identity ? (
+              <span className="flex h-[29.5px] shrink-0 items-center pt-0.5">{identity}</span>
+            ) : null}
             <div className="min-w-0">
               <SheetTitle className="min-w-0 pt-0.5 text-[22px] leading-[1.25] font-normal tracking-[-0.022em] text-pretty wrap-anywhere">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

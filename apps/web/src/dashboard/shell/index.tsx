@@ -6,9 +6,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Me } from "../api.ts";
 import { SheetContent, SheetTitle } from "../components/ui/sheet.tsx";
 import { READ_ONLY, RoleContext } from "../kit/index.ts";
+import { queryClient } from "../query.ts";
 import { useBrandSelection } from "./brand.ts";
 import { Palette } from "./palette.tsx";
-import { OrganizationScope, Sidebar, Wordmark } from "./sidebar.tsx";
+import { OrganizationScope, Sidebar, ThemeButton, Wordmark } from "./sidebar.tsx";
 
 const narrowViewport = "(width < 760px)";
 const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
@@ -23,7 +24,9 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   const pendingSearch = useRef<(() => void) | null>(null);
   const focusMobileSearch = useRef(false);
   const scroll = useRef<HTMLElement>(null);
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const section = useRouterState({
+    select: (state) => state.matches.at(-1)?.routeId.replace(/\/\$id$/, ""),
+  });
   const { requested, brands, selected } = useBrandSelection();
   const navigate = useNavigate();
   const canWrite = user.role !== "support";
@@ -40,8 +43,21 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   }, [brands, requested, selected, navigate]);
 
   useEffect(() => {
-    if (pathname) scroll.current?.scrollTo({ top: 0 });
-  }, [pathname]);
+    if (section) scroll.current?.scrollTo({ top: 0 });
+  }, [section]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const refresh = (event: MessageEvent) => {
+      if (event.data?.type !== "ownkey/notification") return;
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey: [key] }) =>
+          typeof key === "string" && key.startsWith("notifications."),
+      });
+    };
+    navigator.serviceWorker.addEventListener("message", refresh);
+    return () => navigator.serviceWorker.removeEventListener("message", refresh);
+  }, []);
 
   useEffect(() => {
     const media = matchMedia(narrowViewport);
@@ -86,8 +102,11 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
           <Sidebar user={user} onSearch={openPalette} />
         </aside>
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-          <header className="sb-topbar items-center justify-between border-b border-border px-4 py-2.5">
-            <Wordmark />
+          <header className="sb-topbar items-center gap-2 border-b border-border px-4 py-2.5">
+            <span className="mr-auto">
+              <Wordmark />
+            </span>
+            <ThemeButton />
             <Dialog.Trigger asChild>
               <button
                 type="button"

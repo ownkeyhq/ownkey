@@ -286,6 +286,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection}/edd-dashboard-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the hostname used for links to a WordPress store's imported EDD orders. */
+        put: operations["connections.setEddDashboardHost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection}/credentials": {
         parameters: {
             query?: never;
@@ -365,6 +382,40 @@ export interface paths {
         get: operations["lemonReconciliation.list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/paddle-classic/historical-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a verified Paddle Classic subscription payment as history on an EDD license. */
+        post: operations["connections.importPaddleClassicPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/paddle-classic/historical-payment-tax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fill missing tax on an EDD payment from its verified Paddle Classic order. */
+        post: operations["connections.fillPaddleClassicPaymentTax"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1349,7 +1400,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the seller's payments, newest first, with money amounts and refunds. */
+        /** List the seller's payments with optional search, filters and sorting. Defaults to newest first. */
         get: operations["payments.list"];
         put?: never;
         post?: never;
@@ -3342,6 +3393,50 @@ export interface operations {
             };
         };
     };
+    "connections.setEddDashboardHost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    host: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        host: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "connections.setCredentials": {
         parameters: {
             query?: never;
@@ -3606,6 +3701,114 @@ export interface operations {
             };
         };
     };
+    "connections.importPaddleClassicPayment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    order_id: string;
+                    amount: number;
+                    tax_amount: number;
+                    currency: string;
+                    /** Format: date-time */
+                    paid_at: string;
+                    subscription_id: string;
+                    subscription_payment_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "connections.fillPaddleClassicPaymentTax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description license id */
+                    license: string;
+                    order_id: string;
+                    amount: number;
+                    tax_amount: number;
+                    currency: string;
+                    /** Format: date-time */
+                    paid_at: string;
+                    /** @description payment id */
+                    payment: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description payment id */
+                        payment: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     "connections.importPaddleClassicAdjustment": {
         parameters: {
             query?: never;
@@ -3620,7 +3823,7 @@ export interface operations {
                 "application/json": {
                     /** @description payment id */
                     payment: string;
-                    edd_order_id: string;
+                    edd_order_id?: string;
                     order_id: string;
                     adjustment_id: string;
                     /** @enum {string} */
@@ -3848,7 +4051,7 @@ export interface operations {
                         committed_bytes: number;
                         reserved_bytes: number;
                         /** @enum {string} */
-                        tier: "operator_managed" | "trial" | "start" | "grow" | "pro" | "scale" | "inactive";
+                        tier: "operator_managed" | "trial" | "start" | "indie" | "grow" | "studio" | "pro" | "business" | "scale" | "scale_100k" | "inactive";
                         file_limit_bytes: number | null;
                         storage_limit_bytes: number | null;
                         available_bytes: number | null;
@@ -6136,6 +6339,11 @@ export interface operations {
                 brand?: string;
                 before?: string;
                 limit?: number;
+                q?: string;
+                products?: string[];
+                statuses?: ("valid" | "expiring" | "past_due" | "expired" | "disabled")[];
+                sort?: "newest" | "oldest" | "expires" | "sites";
+                before_sites?: number;
             };
             header?: never;
             path?: never;
@@ -6340,6 +6548,7 @@ export interface operations {
                             id: string;
                             connection_id: string;
                             external_subscription_id: string;
+                            dashboard_url: string | null;
                             /** @enum {string} */
                             status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
@@ -6525,6 +6734,7 @@ export interface operations {
                             id: string;
                             connection_id: string;
                             external_subscription_id: string;
+                            dashboard_url: string | null;
                             /** @enum {string} */
                             status: "active" | "past_due" | "canceled" | "ended" | "paused";
                             cancel_at_period_end: boolean;
@@ -7091,6 +7301,7 @@ export interface operations {
                         accounts: {
                             connection_id: string;
                             external_customer_id: string;
+                            dashboard_url: string | null;
                         }[];
                     };
                 };
@@ -7120,6 +7331,13 @@ export interface operations {
                 to?: string;
                 before?: string;
                 limit?: number;
+                q?: string;
+                product?: string;
+                products?: string[];
+                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+                types?: ("new" | "renewal" | "upgrade" | "refunded")[];
+                sort?: "newest" | "oldest" | "amount";
+                currency?: string;
             };
             header?: never;
             path?: never;
@@ -7139,9 +7357,12 @@ export interface operations {
                             customer_id: string | null;
                             license_id: string | null;
                             connection_id: string;
+                            provider: string;
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;
+                            order_dashboard_url: string | null;
+                            subscription_dashboard_url: string | null;
                             /** @enum {string} */
                             kind: "new" | "renewal" | "upgrade";
                             /** @description before tax, in minor units */
@@ -7167,7 +7388,6 @@ export interface operations {
                             tax_amount: number | null;
                             fee_amount: number | null;
                             net_amount: number | null;
-                            provider: string;
                             customer_email: string | null;
                             customer_name: string | null;
                         }[];
@@ -7212,9 +7432,12 @@ export interface operations {
                         customer_id: string | null;
                         license_id: string | null;
                         connection_id: string;
+                        provider: string;
                         external_payment_id: string;
                         external_subscription_id: string | null;
                         external_order_id: string | null;
+                        order_dashboard_url: string | null;
+                        subscription_dashboard_url: string | null;
                         /** @enum {string} */
                         kind: "new" | "renewal" | "upgrade";
                         /** @description before tax, in minor units */
@@ -7240,9 +7463,10 @@ export interface operations {
                         tax_amount: number | null;
                         fee_amount: number | null;
                         net_amount: number | null;
-                        provider: string;
                         customer_email: string | null;
                         customer_name: string | null;
+                        import_provider: "edd" | null;
+                        dashboard_order_id: string | null;
                     };
                 };
             };
@@ -7285,9 +7509,12 @@ export interface operations {
                             customer_id: string | null;
                             license_id: string | null;
                             connection_id: string;
+                            provider: string;
                             external_payment_id: string;
                             external_subscription_id: string | null;
                             external_order_id: string | null;
+                            order_dashboard_url: string | null;
+                            subscription_dashboard_url: string | null;
                             /** @enum {string} */
                             kind: "new" | "renewal" | "upgrade";
                             /** @description before tax, in minor units */
@@ -7539,7 +7766,7 @@ export interface operations {
                             at_period_start: number | null;
                             seller_count: number;
                             /** @enum {string} */
-                            tier: "start" | "grow" | "pro" | "scale" | "above_scale";
+                            tier: "start" | "indie" | "grow" | "studio" | "pro" | "business" | "scale" | "scale_100k" | "custom";
                         };
                         production_sites: number;
                         top_products: {
@@ -8046,6 +8273,8 @@ export interface operations {
                                 manageable: boolean;
                                 /** @description provider pages account.manageSubscription opens, first is the default: portal, update_payment, cancel */
                                 manage_pages: ("portal" | "update_payment" | "cancel")[];
+                                /** @description the provider page that renews the license by resuming its paused subscription; the provider charges at once */
+                                renew_page: ("portal" | "update_payment" | "cancel") | null;
                             } | null;
                             latest_release: {
                                 version: string;

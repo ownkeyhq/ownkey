@@ -3,11 +3,13 @@ import {
   accountTarget,
   allowedParent,
   arrivedWithLink,
+  frameMinHeight,
   frameSrc,
   prepareCheckoutReturn,
   readFrameMessage,
   readParentMessage,
   takeAccountFragment,
+  withLicense,
 } from "../src/messages.ts";
 
 const ownkey = "https://api.ownkey.dev";
@@ -55,6 +57,41 @@ describe("rule-15: embed.js accepts messages only from its own iframe", () => {
       readFrameMessage({ origin: ownkey, source: otherWindow, data }, ownkey, frameWindow),
     ).toBeNull();
     expect(readFrameMessage({ origin: ownkey, source: null, data }, ownkey, null)).toBeNull();
+  });
+
+  it("accepts the ready signal only from the account frame on the Ownkey origin", () => {
+    const data = { type: "ownkey:ready", handoffs: 2 };
+    expect(
+      readFrameMessage({ origin: ownkey, source: frameWindow, data }, ownkey, frameWindow),
+    ).toEqual({ type: "ready", handoffs: 2 });
+    expect(
+      readFrameMessage(
+        { origin: ownkey, source: frameWindow, data: { type: "ownkey:ready", handoffs: "2" } },
+        ownkey,
+        frameWindow,
+      ),
+    ).toEqual({ type: "ready", handoffs: 0 });
+    expect(
+      readFrameMessage({ origin: site, source: frameWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+  });
+
+  it("fills the frame to the bottom of the viewport and keeps the 480px baseline", () => {
+    expect(frameMinHeight(160.4)).toBe("max(480px, calc(100svh - 160px))");
+    expect(frameMinHeight(-20)).toBe("max(480px, calc(100svh - 0px))");
+  });
+
+  it("accepts a celebration only from the account frame on the Ownkey origin", () => {
+    const data = { type: "ownkey:celebrate" };
+    expect(
+      readFrameMessage({ origin: ownkey, source: frameWindow, data }, ownkey, frameWindow),
+    ).toEqual({ type: "celebrate" });
+    expect(
+      readFrameMessage({ origin: site, source: frameWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
+    expect(
+      readFrameMessage({ origin: ownkey, source: otherWindow, data }, ownkey, frameWindow),
+    ).toBeNull();
   });
 
   it("allows buyer session calls only from the account frame and only for named operations", () => {
@@ -311,5 +348,60 @@ describe("checkout return without a reference", () => {
     expect(accountTarget("javascript:alert(1)", purchasePage)).toBeNull();
     expect(accountTarget(`${site}/purchase/?from=frame`, purchasePage)).toBeNull();
     expect(accountTarget("not a url", purchasePage)).toBeNull();
+  });
+});
+
+describe("rule-15: the open license travels between the frame and the page address", () => {
+  const fromFrame = (data: unknown, source: unknown = frameWindow, origin = ownkey) =>
+    readFrameMessage({ origin, source, data }, ownkey, frameWindow);
+  const fromParent = (data: unknown, source: unknown = otherWindow, origin = site) =>
+    readParentMessage({ origin, source, data }, site, otherWindow);
+
+  it("accepts a navigation only from the frame, with a license id or null", () => {
+    expect(fromFrame({ type: "ownkey:navigate", license: "lic_abc123" })).toEqual({
+      type: "navigate",
+      license: "lic_abc123",
+    });
+    expect(fromFrame({ type: "ownkey:navigate", license: null })).toEqual({
+      type: "navigate",
+      license: null,
+    });
+    for (const license of ["pay_abc", "lic_ABC", "lic_../x", "", 7, undefined]) {
+      expect(fromFrame({ type: "ownkey:navigate", license })).toBeNull();
+    }
+    expect(fromFrame({ type: "ownkey:navigate", license: "lic_abc" }, otherWindow)).toBeNull();
+    expect(
+      fromFrame({ type: "ownkey:navigate", license: "lic_abc" }, frameWindow, site),
+    ).toBeNull();
+  });
+
+  it("accepts the page's license only from the registered parent", () => {
+    expect(fromParent({ type: "ownkey:license", license: "lic_abc123" })).toEqual({
+      type: "license",
+      license: "lic_abc123",
+    });
+    expect(fromParent({ type: "ownkey:license", license: "lic_x?y" })).toBeNull();
+    expect(fromParent({ type: "ownkey:license", license: "lic_abc" }, frameWindow)).toBeNull();
+    expect(
+      fromParent({ type: "ownkey:license", license: "lic_abc" }, otherWindow, ownkey),
+    ).toBeNull();
+  });
+
+  it("changes only the license parameter of the page address and drops a renewal checkout", () => {
+    const page = `${site}/account/?ref=a%20b+c&checkout=chk_0123456789abcdefghjk#faq`;
+    expect(withLicense(page, "lic_abc")).toBe(`${site}/account/?ref=a%20b+c&license=lic_abc#faq`);
+    expect(withLicense(`${site}/account/?license=lic_old&ref=1`, "lic_new")).toBe(
+      `${site}/account/?ref=1&license=lic_new`,
+    );
+    expect(withLicense(`${site}/account/?license=lic_old`, null)).toBe(`${site}/account/`);
+  });
+
+  it("asks the frame to follow the page only when embed.js says it does", () => {
+    const src = (navigation: boolean) =>
+      new URL(
+        frameSrc(ownkey, "lazy-blocks", site, `${site}/account`, false, false, false, navigation),
+      );
+    expect(src(true).searchParams.get("nav")).toBe("1");
+    expect(src(false).searchParams.has("nav")).toBe(false);
   });
 });

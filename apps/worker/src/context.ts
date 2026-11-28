@@ -15,12 +15,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 
-type WorkerBindings = Env & {
+export type WorkerBindings = Env & {
   TRUSTED_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_ENABLED?: string;
   BRAND_EMAIL_SENDERS?: string;
   R2_DIRECT_UPLOAD_SIGNER?: string;
+  VAPID_PRIVATE_KEY?: string;
 };
 
 export type AppEnv = {
@@ -102,6 +103,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     clientIp: c.req.header("cf-connecting-ip") ?? null,
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
     ...mailOf(c.env),
+    vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
   };
 }
 

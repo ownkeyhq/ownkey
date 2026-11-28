@@ -2,10 +2,13 @@ import {
   CreditCardIcon,
   DashboardSquare01Icon,
   Key01Icon,
+  Moon02Icon,
+  Notification03Icon,
   PackageIcon,
   Pulse01Icon,
   Search01Icon,
   Settings01Icon,
+  Sun03Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -20,6 +23,7 @@ import { count, Truncate } from "../kit/index.ts";
 import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
+import { flipTheme, useScheme } from "../theme.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
 
@@ -30,6 +34,7 @@ const nav = [
   { to: "/payments", label: "Payments", icon: CreditCardIcon },
   { to: "/products", label: "Products", icon: PackageIcon },
   { to: "/events", label: "Activity", icon: Pulse01Icon },
+  { to: "/notifications", label: "Notifications", icon: Notification03Icon },
   { to: "/settings", label: "Settings", icon: Settings01Icon },
 ] as const;
 
@@ -39,7 +44,30 @@ const settingsNav = [
   ["/settings/imports", "Imports"],
   ["/settings/api-keys", "API keys"],
   ["/settings/usage", "Usage"],
+  ["/settings/notifications", "Notifications"],
 ] as const;
+
+export function ThemeButton({ className = "" }: { className?: string }) {
+  const scheme = useScheme();
+  const label = scheme === "dark" ? "Switch to light" : "Switch to dark";
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        className={`grid size-9 shrink-0 cursor-pointer place-items-center rounded-input text-muted hover:bg-hover hover:text-fg ${className}`}
+        onClick={flipTheme}
+      >
+        <HugeiconsIcon
+          icon={scheme === "dark" ? Sun03Icon : Moon02Icon}
+          size={16}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </button>
+    </Tooltip>
+  );
+}
 
 const roleLabel = { owner: "Owner", admin: "Admin", support: "Support" };
 const listLimit = 200;
@@ -122,6 +150,21 @@ function ActivityCount() {
   );
 }
 
+function NotificationCount() {
+  const unread =
+    useOp("notifications.list", { limit: 1 }, { refetchInterval: 60_000 }).data?.unread ?? 0;
+  if (unread === 0) return null;
+  const title = count(unread, "unread notification");
+  return (
+    <Tooltip content={title}>
+      <span className="rounded-full bg-plate px-1.5 text-xs tabular-nums text-muted">
+        <span className="sr-only">{title}: </span>
+        {unread}
+      </span>
+    </Tooltip>
+  );
+}
+
 type MobileMenu = {
   field: RefObject<HTMLInputElement | null>;
   panel: HTMLElement | null;
@@ -149,7 +192,7 @@ export function Sidebar({
     <>
       <div className="flex items-center justify-between gap-2 px-2">
         <Wordmark onClick={onNavigate} />
-        {mobile ? <CloseButton onClick={mobile.onClose} /> : null}
+        {mobile ? <CloseButton onClick={mobile.onClose} /> : <ThemeButton className="-my-1.5" />}
       </div>
       {mobile ? (
         <SellerSearch
@@ -178,11 +221,11 @@ export function Sidebar({
             <Link
               to={to}
               className="sb-nav-item"
-              activeOptions={{ exact: true, includeSearch: false }}
+              activeOptions={{ exact: to === "/settings", includeSearch: false }}
               onClick={onNavigate}
               aria-current={
                 (to === "/settings" && inSettings) ||
-                (to === "/events" && pathname === "/match-queue")
+                (to === "/events" && /^\/match-queue(\/|$)/.test(pathname))
                   ? "true"
                   : undefined
               }
@@ -196,6 +239,7 @@ export function Sidebar({
               />
               <span className="min-w-0 flex-1">{label}</span>
               {to === "/events" ? <ActivityCount /> : null}
+              {to === "/notifications" ? <NotificationCount /> : null}
             </Link>
             {to === "/settings" && inSettings ? (
               <div className="mt-px mb-1 grid gap-px">
@@ -204,7 +248,7 @@ export function Sidebar({
                     key={section}
                     to={section}
                     className="sb-nav-item sb-nav-sub"
-                    activeOptions={{ exact: true, includeSearch: false }}
+                    activeOptions={{ includeSearch: false }}
                     onClick={onNavigate}
                   >
                     {text}

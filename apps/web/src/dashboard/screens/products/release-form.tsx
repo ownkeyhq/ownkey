@@ -218,13 +218,7 @@ export function ReleaseForm({
   const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
   useBlocker({
     shouldBlockFn: useCallback(({ current, next }) => {
-      if (
-        next.pathname === current.pathname &&
-        ("id" in next.search ? next.search.id : undefined) ===
-          ("id" in current.search ? current.search.id : undefined)
-      ) {
-        return false;
-      }
+      if (next.pathname === current.pathname) return false;
       if (!window.confirm("Files are still uploading. Leave and stop the upload?")) return true;
       active.current?.abort();
       return false;

@@ -7,8 +7,10 @@ export function ProviderLabel({ provider, suffix = "" }: { provider: string; suf
   const label = providerName(provider) + suffix;
   const fullName = providerName(provider, "full") + suffix;
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-      <ProviderMark provider={provider} fallback={false} />
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+      <span className="grid w-5 shrink-0 place-items-center">
+        <ProviderMark provider={provider} fallback={false} />
+      </span>
       <Truncate title={label}>
         {label === fullName ? (
           label

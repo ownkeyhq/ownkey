@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { accountUrlOf, buyerStorefront } from "../account/brand";
 import {
   brands,
@@ -10,6 +10,7 @@ import {
   customers,
   licenses,
   plans,
+  products,
   providerPrices,
   subscriptions,
 } from "../db/schema";
@@ -19,6 +20,7 @@ import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
 import { isUniqueViolation } from "../ops/shared";
 import { adapterFor, type CheckoutKind, type ProviderAdapter } from "../providers/adapter";
+import { eddBillingProvider } from "../providers/edd/gateways";
 import { currencyCode, minorUnits } from "../providers/money";
 import { hasCheckoutOffers } from "./checkout-offers";
 import { eddLicenseBinding } from "./import-bindings";
@@ -149,6 +151,16 @@ async function renewabilityFor(
   licenseId: string,
   license: RenewalLicense,
 ): Promise<Renewability> {
+  const held = await subscriptionRenewabilityFor(ctx, licenseId, license);
+  if (held.reason !== "edd_billing_unverified") return held;
+  return (await eddRenewalRoute(ctx, licenseId)) ? { renewable: true, reason: null } : held;
+}
+
+async function subscriptionRenewabilityFor(
+  ctx: OpContext,
+  licenseId: string,
+  license: RenewalLicense,
+): Promise<Renewability> {
   if (license.disabledAt !== null || license.interval === null) {
     return licenseRenewability(license, [], ctx.now());
   }
@@ -180,16 +192,17 @@ const reasonText: Record<Exclude<Renewability["reason"], null>, string> = {
     "The provider is still retrying this license's payment; update the payment method instead",
 };
 
-async function checkoutConnection(ctx: OpContext, brandId: string, kind: CheckoutKind) {
+async function brandRow(ctx: OpContext, brandId: string) {
   const [brand] = await ctx.db
     .select()
     .from(brands)
     .where(and(eq(brands.sellerId, ctx.auth.sellerId), eq(brands.id, brandId)))
     .limit(1);
   if (!brand) throw new Refusal("not_found", "No such brand", 404);
-  if (brand.checkoutConnectionId === null) {
-    throw new Refusal("no_checkout_connection", "This brand has no checkout connection yet", 409);
-  }
+  return brand;
+}
+
+async function connectionRow(ctx: OpContext, where: SQL) {
   const [connection] = await ctx.db
     .select({
       ...connectionColumns,
@@ -198,27 +211,43 @@ async function checkoutConnection(ctx: OpContext, brandId: string, kind: Checkou
         : sql<null>`null`,
     })
     .from(connections)
-    .where(
-      and(
-        eq(connections.id, brand.checkoutConnectionId),
-        eq(connections.sellerId, ctx.auth.sellerId),
-        eq(connections.brandId, brandId),
-      ),
-    )
+    .where(and(eq(connections.sellerId, ctx.auth.sellerId), where))
     .limit(1);
+  return connection;
+}
+
+type CheckoutConnectionRow = NonNullable<Awaited<ReturnType<typeof connectionRow>>>;
+
+function checkoutOf(connection: CheckoutConnectionRow | undefined, kind: CheckoutKind) {
   const adapter = connection ? adapterFor(connection) : undefined;
   const checkout = adapter?.checkout;
   if (connection?.state !== "active" || !adapter || !checkout?.kinds.includes(kind)) {
+    return null;
+  }
+  return { connection, checkout, priceKey: adapter.priceKey };
+}
+
+async function checkoutConnection(ctx: OpContext, brandId: string, kind: CheckoutKind) {
+  const brand = await brandRow(ctx, brandId);
+  if (brand.checkoutConnectionId === null) {
+    throw new Refusal("no_checkout_connection", "This brand has no checkout connection yet", 409);
+  }
+  const connection = await connectionRow(
+    ctx,
+    and(eq(connections.id, brand.checkoutConnectionId), eq(connections.brandId, brandId)) as SQL,
+  );
+  const usable = checkoutOf(connection, kind);
+  if (!usable) {
     throw new Refusal(
       "no_checkout_connection",
       "The brand's checkout connection is not an active Polar connection",
       409,
     );
   }
-  return { brand, connection, checkout, priceKey: adapter.priceKey };
+  return { brand, ...usable };
 }
 
-async function productMapping(
+async function mappedProduct(
   ctx: OpContext,
   connectionId: string,
   planId: string,
@@ -236,14 +265,149 @@ async function productMapping(
     )
     .limit(1);
   const productId = price ? mappedId(price, priceKey) : null;
-  if (!price || !productId) {
+  return price && productId ? { productId, amount: price.amount, currency: price.currency } : null;
+}
+
+async function productMapping(
+  ctx: OpContext,
+  connectionId: string,
+  planId: string,
+  priceKey: PriceKey,
+) {
+  const mapping = await mappedProduct(ctx, connectionId, planId, priceKey);
+  if (!mapping) {
     throw new Refusal(
       "plan_not_mapped",
       "The plan has no product on the brand's checkout connection",
       409,
     );
   }
-  return { productId, amount: price.amount, currency: price.currency };
+  return mapping;
+}
+
+type Price = { amount: number; currency: string };
+
+async function agreedPrice(ctx: OpContext, licenseId: string): Promise<Price | null> {
+  const { sellerId } = ctx.auth;
+  const row = await ctx.d1
+    .prepare(
+      `SELECT amount, currency FROM (
+         SELECT 0 AS rank, s.amount, s.currency, coalesce(s.provider_updated_at, s.created_at) AS at
+           FROM subscriptions s
+           WHERE s.seller_id = ?1 AND s.license_id = ?2 AND s.amount IS NOT NULL AND s.currency IS NOT NULL
+         UNION ALL
+         SELECT CASE p.kind WHEN 'renewal' THEN 1 ELSE 2 END, p.amount, p.currency, p.paid_at
+           FROM payments p
+           WHERE p.seller_id = ?1 AND p.license_id = ?2 AND p.kind IN ('renewal', 'new'))
+       ORDER BY rank, at DESC LIMIT 1`,
+    )
+    .bind(sellerId, licenseId)
+    .first<Price>();
+  return row ?? null;
+}
+
+async function lastBillingConnection(ctx: OpContext, licenseId: string) {
+  const row = await ctx.d1
+    .prepare(
+      `WITH last AS (
+         SELECT p.id, p.connection_id FROM payments p
+         WHERE p.seller_id = ?1 AND p.license_id = ?2 AND p.kind IN ('new', 'renewal', 'upgrade')
+         ORDER BY p.paid_at DESC, p.id DESC LIMIT 1)
+       SELECT CASE WHEN c.provider <> 'edd' THEN c.id ELSE coalesce(
+           (SELECT r.connection_id FROM external_refs r JOIN connections rc ON rc.id = r.connection_id
+             WHERE r.seller_id = ?1 AND r.target_id = last.id AND rc.provider <> 'edd'
+             ORDER BY r.created_at DESC LIMIT 1),
+           (SELECT s.connection_id FROM subscriptions s JOIN connections sc ON sc.id = s.connection_id
+             WHERE s.seller_id = ?1 AND s.license_id = ?2 AND sc.provider <> 'edd'
+             ORDER BY s.created_at DESC LIMIT 1)) END AS id
+       FROM last JOIN connections c ON c.id = last.connection_id AND c.seller_id = ?1`,
+    )
+    .bind(ctx.auth.sellerId, licenseId)
+    .first<{ id: string | null }>();
+  return row?.id ?? null;
+}
+
+async function eddBillingConnection(ctx: OpContext, licenseId: string) {
+  const row = await ctx.d1
+    .prepare(
+      `SELECT CASE WHEN count(*) = 1 THEN min(c.id) END AS id FROM connections c
+       WHERE c.seller_id = ?1 AND c.provider = ?3 AND c.mode = 'live'
+         AND EXISTS (SELECT 1 FROM payments p WHERE p.seller_id = ?1 AND p.license_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM payments p JOIN connections pc ON pc.id = p.connection_id
+           WHERE p.seller_id = ?1 AND p.license_id = ?2
+             AND (pc.provider <> 'edd' OR p.imported_at IS NULL))`,
+    )
+    .bind(ctx.auth.sellerId, licenseId, eddBillingProvider)
+    .first<{ id: string | null }>();
+  return row?.id ?? null;
+}
+
+async function renewalConnection(ctx: OpContext, where: SQL) {
+  const connection = await connectionRow(ctx, where);
+  const usable = checkoutOf(connection, "renewal");
+  const closing =
+    usable?.connection.closesAt != null &&
+    Date.parse(usable.connection.closesAt) <= ctx.now().getTime();
+  return usable && !closing ? usable : null;
+}
+
+const eddRoutes = new WeakMap<OpContext, Map<string, ReturnType<typeof findEddRenewalRoute>>>();
+
+function eddRenewalRoute(ctx: OpContext, licenseId: string) {
+  const routes = eddRoutes.get(ctx) ?? new Map();
+  eddRoutes.set(ctx, routes);
+  const route = routes.get(licenseId) ?? findEddRenewalRoute(ctx, licenseId);
+  routes.set(licenseId, route);
+  return route;
+}
+
+async function findEddRenewalRoute(ctx: OpContext, licenseId: string) {
+  const [row] = await ctx.db
+    .select({ license: licenses, brandId: products.brandId })
+    .from(licenses)
+    .innerJoin(products, eq(products.id, licenses.productId))
+    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+    .limit(1);
+  if (!row) return null;
+  const { license } = row;
+  if (license.paidUntil === null) return null;
+  const price =
+    license.lockedRenewalAmount !== null && license.lockedRenewalCurrency !== null
+      ? { amount: license.lockedRenewalAmount, currency: license.lockedRenewalCurrency }
+      : await agreedPrice(ctx, licenseId);
+  const billing =
+    (await lastBillingConnection(ctx, licenseId)) ?? (await eddBillingConnection(ctx, licenseId));
+  if (price === null || billing === null) return null;
+  const brand = await brandRow(ctx, row.brandId);
+  const route =
+    (await renewalConnection(ctx, eq(connections.id, billing))) ??
+    (brand.checkoutConnectionId === null
+      ? null
+      : await renewalConnection(
+          ctx,
+          and(
+            eq(connections.id, brand.checkoutConnectionId),
+            eq(connections.brandId, brand.id),
+          ) as SQL,
+        ));
+  if (!route) return null;
+  const mapping = await mappedProduct(ctx, route.connection.id, license.planId, route.priceKey);
+  return mapping ? { brand, ...route, mapping, price } : null;
+}
+
+export async function renewalPrice(
+  ctx: OpContext,
+  license: Pick<
+    typeof licenses.$inferSelect,
+    "id" | "lockedRenewalAmount" | "lockedRenewalCurrency"
+  >,
+  plan: Pick<typeof plans.$inferSelect, "renewalAmount" | "currency">,
+  eddBound: boolean,
+): Promise<Price | null> {
+  if (eddBound) return (await eddRenewalRoute(ctx, license.id))?.price ?? null;
+  const amount = license.lockedRenewalAmount ?? plan.renewalAmount;
+  const currency = license.lockedRenewalCurrency ?? plan.currency;
+  return amount === null || currency === null ? null : { amount, currency };
 }
 
 async function openCheckout(ctx: OpContext, licenseId: string): Promise<CheckoutRow | null> {
@@ -267,6 +431,18 @@ function successUrl(ctx: OpContext, brand: typeof brands.$inferSelect, id: strin
   const storefront = buyerStorefront(brand);
   if (storefront === null) return accountUrlOf(ctx, brand);
   const url = new URL(storefront.purchaseUrl);
+  url.searchParams.set("checkout", id);
+  return url.href;
+}
+
+async function renewalSuccessUrl(
+  ctx: OpContext,
+  brand: typeof brands.$inferSelect,
+  licenseId: string,
+  id: string,
+) {
+  const url = new URL(buyerStorefront(brand)?.accountUrl ?? (await accountUrlOf(ctx, brand)));
+  url.searchParams.set("license", licenseId);
   url.searchParams.set("checkout", id);
   return url.href;
 }
@@ -298,18 +474,18 @@ export async function createRenewalCheckout(
     eddBound: row.eddBound,
   });
   if (!r.renewable) throw new Refusal("not_renewable", reasonText[r.reason], 409);
-  const amount = row.license.lockedRenewalAmount ?? row.plan.renewalAmount;
-  const currency = row.license.lockedRenewalCurrency ?? row.plan.currency;
-  if (amount === null || currency === null) {
-    throw new Refusal("no_price", "The license has no renewal price", 409);
+  const route = row.eddBound ? await eddRenewalRoute(ctx, licenseId) : null;
+  if (row.eddBound && !route) {
+    throw new Refusal("not_renewable", reasonText.edd_billing_unverified, 409);
   }
-  const brandId = await brandOfProduct(ctx, row.license.productId);
-  const { brand, connection, checkout, priceKey } = await checkoutConnection(
-    ctx,
-    brandId,
-    "renewal",
-  );
-  const mapping = await productMapping(ctx, connection.id, row.license.planId, priceKey);
+  const price = route?.price ?? (await renewalPrice(ctx, row.license, row.plan, false));
+  if (price === null) throw new Refusal("no_price", "The license has no renewal price", 409);
+  const { amount, currency } = price;
+  const { brand, connection, checkout, priceKey } =
+    route ??
+    (await checkoutConnection(ctx, await brandOfProduct(ctx, row.license.productId), "renewal"));
+  const mapping =
+    route?.mapping ?? (await productMapping(ctx, connection.id, row.license.planId, priceKey));
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
@@ -334,7 +510,7 @@ export async function createRenewalCheckout(
     offers: [{ productId: mapping.productId, ...checkout.price(amount, currency, connection) }],
     customer: row.customer,
     ownkeyCheckoutId: id,
-    successUrl: await successUrl(ctx, brand, id),
+    successUrl: await renewalSuccessUrl(ctx, brand, licenseId, id),
   });
   try {
     await ctx.db.insert(checkouts).values({
@@ -375,7 +551,7 @@ async function offersForPlans(
   ctx: OpContext,
   productId: string,
   planIds: string[],
-  connection: typeof connections.$inferSelect,
+  connection: CheckoutConnectionRow,
   checkout: Checkout,
   priceKey: PriceKey,
 ): Promise<CheckoutOffer[]> {
@@ -442,7 +618,7 @@ async function offersForPlans(
 function offerPrice(
   plan: typeof plans.$inferSelect,
   mapping: Pick<typeof providerPrices.$inferSelect, "amount" | "currency">,
-  connection: typeof connections.$inferSelect,
+  connection: CheckoutConnectionRow,
   checkout: Checkout,
 ) {
   // Polar uses the inline price as the recurring base price, including after a coupon expires.

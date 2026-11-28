@@ -1,21 +1,17 @@
+import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { Stats, Truncate } from "../../kit/index.ts";
+import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
-import { Sparkline } from "./sparkline.tsx";
 
 type Summary = Output<"overview.summary">;
 type Trend = { text: string; delta?: number; suffix?: string };
 
-const tiers = {
-  start: { name: "Start", limit: "500" },
-  grow: { name: "Grow", limit: "2,500" },
-  pro: { name: "Pro", limit: "10,000" },
-  scale: { name: "Scale", limit: "40,000" },
-};
+type Tier = Summary["valid_licenses"]["tier"];
 
 const signedCount = new Intl.NumberFormat("en", { signDisplay: "always" });
 const shortDate = new Intl.DateTimeFormat("en-GB", {
@@ -69,37 +65,42 @@ export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]
   return amount !== 0 || daily.some((day) => day.amount !== 0);
 }
 
-function tierHint(tier: Summary["valid_licenses"]["tier"], hasBrand: boolean) {
-  if (tier === "above_scale")
-    return hasBrand ? "Account above the Scale tier" : "Above the Scale tier";
-  const { name, limit } = tiers[tier];
-  return hasBrand ? `Account on the ${name} tier` : `${name} tier ≤${limit}`;
+function tierHint(tier: Tier, hasBrand: boolean) {
+  if (tier === "custom") {
+    const top = Math.max(...Object.values(hostedTiers).map((t) => t.licenses)).toLocaleString("en");
+    return hasBrand ? "Account on the Custom tier" : `Custom tier >${top}`;
+  }
+  const { name, licenses } = hostedTiers[tier];
+  return hasBrand
+    ? `Account on the ${name} tier`
+    : `${name} tier ≤${licenses.toLocaleString("en")}`;
 }
 
 export function OverviewStats({
   summary,
-  hasBrand,
+  brand,
   hasProvider,
   color,
 }: {
   summary: Summary;
-  hasBrand: boolean;
+  brand: string | undefined;
   hasProvider: boolean;
   color: string;
 }) {
-  const history = useOp(
-    "overview.validLicenseHistory",
-    { from: summary.from.slice(0, 10), to: summary.to.slice(0, 10) },
-    { enabled: !hasBrand },
-  );
-  const validHistory = hasBrand ? undefined : history.data?.daily;
+  const range = {
+    from: summary.from.slice(0, 10),
+    to: summary.to.slice(0, 10),
+    ...(brand && { brand }),
+  };
+  const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
+  const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
   const [main, ...others] = summary.revenue;
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
   const scope = hasProvider ? "All providers" : undefined;
-  const validDelta =
-    licenses.at_period_start === null ? undefined : licenses.count - licenses.at_period_start;
+  const atStart = validHistory?.[0]?.count;
+  const validDelta = atStart === undefined ? undefined : licenses.count - atStart;
   const validChange =
     validDelta === undefined
       ? undefined
@@ -108,6 +109,7 @@ export function OverviewStats({
           text: `${validDelta === 0 ? "0 " : ""}since ${formatShortDate(summary.from)}`,
         };
   const sparkline = { from: summary.from, to: summary.to, color };
+  const count = (noun: string) => (value: number) => `${value.toLocaleString("en")} ${noun}`;
   const items = [
     {
       label: "Revenue",
@@ -119,10 +121,11 @@ export function OverviewStats({
           .map(({ amount, currency }) => formatMoney(amount, currency)),
       ),
       trend: main && (
-        <Sparkline
+        <LinkedSparkline
           {...sparkline}
           label={`Daily revenue in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
+          format={(value) => formatMoney(value, main.currency)}
         />
       ),
     },
@@ -131,10 +134,11 @@ export function OverviewStats({
       value: newLicenses.count.toLocaleString("en"),
       hint: statHint(change(newLicenses.count, newLicenses.previous_count)),
       trend: (
-        <Sparkline
+        <LinkedSparkline
           {...sparkline}
           label="Daily new license counts"
           points={newLicenses.daily.map(({ date, count }) => ({ date, value: count }))}
+          format={count("new licenses")}
         />
       ),
     },
@@ -150,12 +154,13 @@ export function OverviewStats({
           {valid}
         </Link>
       ),
-      hint: statHint(validChange, [tierHint(licenses.tier, hasBrand)], scope),
-      trend: validHistory && validHistory.length > 1 && (
-        <Sparkline
+      hint: statHint(validChange, [tierHint(licenses.tier, brand !== undefined)], scope),
+      trend: validHistory && (
+        <LinkedSparkline
           {...sparkline}
-          label="Recorded daily valid license counts across all brands and providers"
+          label="Daily valid license counts"
           points={validHistory.map(({ date, count }) => ({ date, value: count }))}
+          format={count("valid")}
         />
       ),
     },
@@ -163,8 +168,20 @@ export function OverviewStats({
       label: "Production sites",
       value: summary.production_sites.toLocaleString("en"),
       hint: scope,
+      trend: siteHistory && (
+        <LinkedSparkline
+          {...sparkline}
+          label="Daily production site counts"
+          points={siteHistory.map(({ date, count }) => ({ date, value: count }))}
+          format={count("production sites")}
+        />
+      ),
     },
   ] as const;
 
-  return <Stats items={items} />;
+  return (
+    <SparklineGroup>
+      <Stats items={items} />
+    </SparklineGroup>
+  );
 }

@@ -44,23 +44,28 @@ function purchasedProducts() {
   );
 }
 
-export function paymentProductFilter(product: string) {
+export function paymentProductFilter(productIds: string[]) {
   return sql`EXISTS (SELECT 1 FROM ${products}
-    WHERE ${and(eq(products.id, product), purchasedProducts())})`;
+    WHERE ${and(inArray(products.id, productIds), purchasedProducts())})`;
 }
 
 export async function readPaymentProducts(ctx: OpContext, ids: string[]) {
   const pages = await Promise.all(
     chunks(ids, 1).map((page) =>
       ctx.db
-        .select({ payment: payments.id, id: products.id, name: products.name })
+        .select({
+          payment: payments.id,
+          id: products.id,
+          name: products.name,
+          logo_url: products.logoUrl,
+        })
         .from(payments)
         .innerJoin(products, purchasedProducts())
         .where(and(eq(payments.sellerId, ctx.auth.sellerId), inArray(payments.id, page)))
         .orderBy(asc(products.name), asc(products.id)),
     ),
   );
-  const result = new Map<string, { id: string; name: string }[]>();
+  const result = new Map<string, { id: string; name: string; logo_url: string | null }[]>();
   for (const { payment, ...product } of pages.flat()) {
     const list = result.get(payment);
     if (list) list.push(product);

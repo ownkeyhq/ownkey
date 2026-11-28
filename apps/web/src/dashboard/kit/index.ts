@@ -11,6 +11,7 @@ export { Tabs } from "./navigation.tsx";
 export { Heading, Page, PageHead, type Stat, Stats } from "./page.tsx";
 export { ProviderIcon, ProviderLabel, providerFilterOption } from "./provider-label.tsx";
 export { READ_ONLY, RoleContext } from "./role.tsx";
+export { Segmented } from "./segmented.tsx";
 export { Select } from "./select.tsx";
 export { ShowMore, Table, type TableColumn, type TableRow } from "./table.tsx";
 export { useBusyAction } from "./use-busy-action.ts";

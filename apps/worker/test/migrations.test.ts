@@ -19,7 +19,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(39);
+    expect(schemaTables).toHaveLength(41);
   });
 
   it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
@@ -45,11 +45,13 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX lemon_reconciliation_runs_scan ON lemon_reconciliation_runs (connection_id,started_on)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
       "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
+      "CREATE UNIQUE INDEX notifications_user_dedupe_unique ON notifications (user_id,dedupe_key)",
       "CREATE UNIQUE INDEX payments_connection_external_unique ON payments (connection_id,external_payment_id)",
       "CREATE UNIQUE INDEX plan_grants_plan_product_unique ON plan_grants (plan_id,product_id)",
       "CREATE UNIQUE INDEX products_seller_slug_unique ON products (seller_id,slug)",
       "CREATE UNIQUE INDEX provider_events_connection_external_unique ON provider_events (connection_id,external_event_id)",
       "CREATE UNIQUE INDEX provider_prices_connection_kind_price_unique ON provider_prices (connection_id,kind,external_price_id)",
+      "CREATE UNIQUE INDEX push_subscriptions_seller_endpoint_unique ON push_subscriptions (seller_id,endpoint)",
       "CREATE UNIQUE INDEX refunds_connection_external_unique ON refunds (connection_id,external_refund_id)",
       "CREATE UNIQUE INDEX release_asset_removals_pending_product ON release_asset_removals (product_id) WHERE release_asset_removals.completed_at IS NULL",
       "CREATE UNIQUE INDEX release_assets_r2_key_unique ON release_assets (r2_key)",

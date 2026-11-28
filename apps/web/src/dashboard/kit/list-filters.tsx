@@ -6,6 +6,8 @@ export const dateSortOptions = [
   { value: "oldest", label: "Oldest first" },
 ] as const;
 
+export const wrapSearch = "max-[760px]:[&>label]:flex-[1_1_100%]";
+
 export function ListFilters({
   children,
   sort,

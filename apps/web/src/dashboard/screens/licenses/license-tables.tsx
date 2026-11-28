@@ -19,6 +19,7 @@ import {
   Truncate,
   WriteButton,
 } from "../../kit/index.ts";
+import { ProviderLabel } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOpMutation } from "../../query.ts";
 import { ConnectionLabel, type Connections, type Payment } from "../customers/customer-tabs.tsx";
@@ -162,11 +163,9 @@ const periodOrigins: Record<License["periods"][number]["origin"], string> = {
 export function PeriodsTable({
   periods,
   payments,
-  connections,
 }: {
   periods: License["periods"];
   payments: ReadonlyMap<string, Payment>;
-  connections: Connections;
 }) {
   const navigate = useNavigate();
   if (periods.length === 0) return <Empty title="No periods" />;
@@ -185,7 +184,7 @@ export function PeriodsTable({
         return {
           key: period.id,
           ...(paymentId
-            ? { onOpen: () => void navigate({ to: "/payments", search: { id: paymentId } }) }
+            ? { onOpen: () => void navigate({ to: "/payments/$id", params: { id: paymentId } }) }
             : {}),
           cells: [
             <div key="period" className="whitespace-normal">
@@ -204,7 +203,7 @@ export function PeriodsTable({
             </div>,
             payment ? (
               <>
-                <ConnectionLabel connection={connections.get(payment.connection_id)} />
+                <ProviderLabel provider={payment.provider} />
                 <span className="block text-[13px] text-muted">
                   {formatMoney(payment.amount, payment.currency)}
                 </span>
@@ -284,8 +283,8 @@ export function SubscriptionsList({
                         <Link
                           key="payment"
                           className="underline decoration-border underline-offset-4 hover:decoration-current"
-                          to="/payments"
-                          search={{ id: latestPayment.id }}
+                          to="/payments/$id"
+                          params={{ id: latestPayment.id }}
                         >
                           Open latest payment
                         </Link>,

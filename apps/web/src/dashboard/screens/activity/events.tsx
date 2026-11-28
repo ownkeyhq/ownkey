@@ -2,7 +2,7 @@ import { RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { redactText } from "@ownkey/core/log";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 import { ApiError, errorText } from "../../../shared/errors.ts";
 import { type DashboardInput, type Output, op } from "../../api.ts";
@@ -43,7 +43,8 @@ const statusOptions = [
 const pageSize = 50;
 
 export function Events() {
-  const { connection, id, status, sort } = useSearch({ from: "/events" });
+  const { id } = useParams({ strict: false });
+  const { connection, status, sort } = useSearch({ from: "/events" });
   const navigate = useNavigate({ from: "/events" });
   const { filter: brand, filterReady } = useBrandSelection();
   const filters: DashboardInput<"providerEvents.listForDashboard"> = {
@@ -85,7 +86,6 @@ export function Events() {
                 search: (previous) => ({
                   ...previous,
                   sort: value === "oldest" ? value : undefined,
-                  id: undefined,
                 }),
               })
             }
@@ -101,7 +101,7 @@ export function Events() {
               value === "failed" || value === "pending" || value === "processed"
                 ? value
                 : undefined;
-            void navigate({ search: (previous) => ({ ...previous, status, id: undefined }) });
+            void navigate({ search: (previous) => ({ ...previous, status }) });
           }}
         />
         <div className="min-w-0 max-[760px]:basis-full">
@@ -122,7 +122,6 @@ export function Events() {
                 search: (previous) => ({
                   ...previous,
                   connection: value === "all" ? undefined : value,
-                  id: undefined,
                 }),
               });
             }}
@@ -157,7 +156,7 @@ export function Events() {
             events={rows}
             connections={connections.data}
             onOpen={(event) => {
-              void navigate({ search: (previous) => ({ ...previous, id: event.id }) });
+              void navigate({ to: "/events/$id", params: { id: event.id }, search: true });
             }}
             onReplayed={setReplayed}
           />
@@ -187,7 +186,7 @@ export function Events() {
           initialData={rows?.find((event) => event.id === id)}
           initialDataUpdatedAt={events.dataUpdatedAt}
           connections={connections.data}
-          onClose={() => void navigate({ search: (previous) => ({ ...previous, id: undefined }) })}
+          onClose={() => void navigate({ to: "/events", search: true })}
         />
       ) : null}
     </Page>
@@ -413,12 +412,7 @@ function EventDrawer({
         <Empty
           title="This event was not found"
           action={
-            <Link
-              from="/events"
-              to="/events"
-              search={(previous) => ({ ...previous, id: undefined })}
-              replace
-            >
+            <Link from="/events" to="/events" search={true} replace>
               Back to events
             </Link>
           }

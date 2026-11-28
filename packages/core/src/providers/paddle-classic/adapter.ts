@@ -1,16 +1,22 @@
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { ConnectionRow } from "../../db/schema";
+import { afterOrder } from "../../billing/follow-up";
+import { type ConnectionRow, subscriptions } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
+import { log } from "../../log";
 import { connectionCredentials, paddleClassicReceiptFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { Refusal } from "../../ops/registry";
-import type { ProviderAdapter, ReceiptPayment } from "../adapter";
+import type { CheckoutRequest, DashboardLink, ProviderAdapter, ReceiptPayment } from "../adapter";
+import { decimalAmount } from "../edd/values";
 import { PermanentError } from "../plan-changes";
 import { optionalReceiptUrl } from "../receipt-url";
 import {
   applyPaddleClassicAlert,
+  classicPassthrough,
   classicSubscriptionId,
+  dateAtMidnight,
   isUnrelatedPaddleClassicAlert,
   parsePaddleClassicAlert,
   savePaddleClassicOneOffReceipt,
@@ -79,7 +85,12 @@ export async function classicPaymentReceipt(
 async function vendorCall(
   ctx: OpContext,
   connection: ConnectionRow,
-  path: "subscription/users" | "subscription/users_cancel",
+  path:
+    | "subscription/users"
+    | "subscription/users_cancel"
+    | "subscription/payments"
+    | "subscription/payments_reschedule"
+    | "product/generate_pay_link",
   fields: Record<string, string>,
 ): Promise<unknown> {
   if (!connection.externalStoreId) return null;
@@ -134,6 +145,99 @@ async function subscriptionUser(
 
 const noSubscription = () => new Refusal("not_found", "No subscription to manage", 404);
 
+const succeeded = z.object({ success: z.literal(true) });
+const payLink = z.object({
+  success: z.literal(true),
+  response: z.object({
+    url: z.url({ protocol: /^https$/, hostname: /^([a-z0-9-]+\.)*paddle\.com$/ }),
+  }),
+});
+const upcomingPayments = z.object({
+  success: z.literal(true),
+  response: z.array(
+    z.object({
+      id: paymentId,
+      subscription_id: paymentId,
+      is_paid: z.union([z.boolean(), z.literal(0), z.literal(1)]),
+      payout_date: z.string().regex(/^\d{4}-\d\d-\d\d$/),
+    }),
+  ),
+});
+const payLinkDays = 2;
+
+async function createPayLink(ctx: OpContext, connection: ConnectionRow, request: CheckoutRequest) {
+  const [offer, ...rest] = request.offers;
+  const price = offer ? decimalAmount(offer.amount, offer.currency) : null;
+  if (!offer || rest.length > 0 || price === null) {
+    throw new Refusal("no_price", "Paddle Classic renews one plan at a fixed price", 409);
+  }
+  const expires = new Date(ctx.now().getTime() + payLinkDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const link = payLink.safeParse(
+    await vendorCall(ctx, connection, "product/generate_pay_link", {
+      product_id: offer.productId,
+      "prices[0]": `${offer.currency}:${price}`,
+      "recurring_prices[0]": `${offer.currency}:${price}`,
+      trial_days: "0",
+      quantity_variable: "0",
+      discountable: "0",
+      passthrough: classicPassthrough(request.ownkeyCheckoutId),
+      expires,
+      ...(request.customer ? { customer_email: request.customer.email } : {}),
+      ...(request.successUrl ? { return_url: request.successUrl } : {}),
+    }),
+  );
+  if (!link.success) {
+    throw new Refusal("provider_error", "Paddle could not open the checkout. Try again.", 502);
+  }
+  return { id: null, url: link.data.response.url, expiresAt: dateAtMidnight(expires) };
+}
+
+// Classic has no field for the next charge date: it moves the subscription's next unpaid payment.
+async function moveNextPayment(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  subscription: string,
+  at: string,
+) {
+  const date = at.slice(0, 10);
+  const listed = upcomingPayments.safeParse(
+    await vendorCall(ctx, connection, "subscription/payments", {
+      subscription_id: subscription,
+      is_paid: "0",
+    }),
+  );
+  if (!listed.success) throw new Error("Paddle Classic did not list the next payment");
+  const [next] = listed.data.response
+    .filter((row) => !row.is_paid && row.subscription_id === subscription)
+    .sort((a, b) => a.payout_date.localeCompare(b.payout_date));
+  if (!next) throw new Error("Paddle Classic has not scheduled the next payment yet");
+  if (next.payout_date !== date) {
+    const moved = await vendorCall(ctx, connection, "subscription/payments_reschedule", {
+      payment_id: next.id,
+      date,
+    });
+    if (moved === null) throw new Error("Paddle Classic did not answer the payment move");
+    if (!succeeded.safeParse(moved).success) {
+      log("warn", "Paddle Classic refused to move the next payment", {
+        connectionId: connection.id,
+        subscriptionId: subscription,
+      });
+      return;
+    }
+  }
+  await ctx.db
+    .update(subscriptions)
+    .set({ currentPeriodEnd: dateAtMidnight(date), updatedAt: ctx.now().toISOString() })
+    .where(
+      and(
+        eq(subscriptions.connectionId, connection.id),
+        eq(subscriptions.externalSubscriptionId, subscription),
+      ),
+    );
+}
+
 function renewalReceipt(payment: ReceiptPayment) {
   if (payment.kind !== "renewal") return null;
   const subscription = classicSubscriptionId.safeParse(payment.externalSubscriptionId);
@@ -141,6 +245,11 @@ function renewalReceipt(payment: ReceiptPayment) {
   return subscription.success && renewal.success
     ? { subscription: subscription.data, payment: renewal.data }
     : null;
+}
+
+function dashboardLink(section: string): DashboardLink {
+  return ({ mode }, id) =>
+    `https://${mode === "sandbox" ? "sandbox-vendors.paddle.com" : "vendors.paddle.com"}/${section}/${encodeURIComponent(id)}`;
 }
 
 export const paddleClassicAdapter: ProviderAdapter = {
@@ -183,11 +292,14 @@ export const paddleClassicAdapter: ProviderAdapter = {
     apply: async (ctx, connection, body, marks) => {
       const event = parsePaddleClassicAlert(JSON.parse(body ?? "null"));
       if (!event) throw new PermanentError("the stored body is not a Paddle Classic alert");
-      const { statements, renewalPersisted, adjustmentAllowed } = await applyPaddleClassicAlert(
-        ctx,
-        connection,
-        event,
-      );
+      const { statements, renewalPersisted, adjustmentAllowed, followUp } =
+        await applyPaddleClassicAlert(ctx, connection, event);
+      if (followUp) {
+        await ctx.d1.batch(statements);
+        await afterOrder(ctx, connection, followUp);
+        await marks.processed().run();
+        return;
+      }
       const completed = adjustmentAllowed ?? renewalPersisted;
       const results = await ctx.d1.batch<NoticeInsertRow>([
         ...statements,
@@ -202,16 +314,31 @@ export const paddleClassicAdapter: ProviderAdapter = {
       }
     },
   },
+  checkout: {
+    kinds: ["renewal"],
+    price: (amount, currency, connection) => {
+      if (connection.taxBehavior === "inclusive") {
+        log("warn", "Paddle Classic takes tax out of an inclusive checkout price", {
+          connectionId: connection.id,
+        });
+      }
+      return { amount, currency };
+    },
+    create: createPayLink,
+  },
   cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
     const cancel = await vendorCall(ctx, connection, "subscription/users_cancel", {
       subscription_id: externalSubscriptionId,
     });
-    if (z.object({ success: z.literal(true) }).safeParse(cancel).success) return;
+    if (succeeded.safeParse(cancel).success) return;
     const listed = await subscriptionUser(ctx, connection, externalSubscriptionId, "deleted");
     if (listed?.state === "deleted") return;
     throw new Error("Paddle Classic did not cancel the subscription");
   },
+  moveNextCharge: (ctx, connection, { externalSubscriptionId, at }) =>
+    moveNextPayment(ctx, connection, externalSubscriptionId, at),
   manage: {
+    resumePage: "update_payment",
     pages: (sub, connection) =>
       connection.state === "closed"
         ? []
@@ -246,6 +373,11 @@ export const paddleClassicAdapter: ProviderAdapter = {
       return link;
     },
   },
-  priceKey: null,
+  dashboardLinks: {
+    order: dashboardLink("orders/detail"),
+    subscription: dashboardLink("subscriptions/customers/manage"),
+  },
+  priceKey: "price",
+  sharedAcrossBrands: true,
   subscriptionRules: { cancelHoldMs: 0, pastDueEndsAtClose: false },
 };

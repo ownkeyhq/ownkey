@@ -267,12 +267,14 @@ it("returns from Polar to the registered purchase page and reports only applied 
     .run();
   expect((await status(checkout)).body).toEqual({ state: "unavailable" });
   await deliverPolar(world.connection, paid);
+  const license = await licenseOfOrder(world.seller.sellerId, "ord_checkout_return");
   const applied = await status(checkout);
   expect(applied.status).toBe(200);
-  expect(applied.body).toEqual({ state: "paid" });
+  expect(applied.body).toEqual({ state: "paid", license_id: license.id });
   expect((await status(checkout, world.brand.id, true)).body).toEqual({
     state: "paid",
     purchase_completed: true,
+    license_id: license.id,
   });
   expect(queued).toHaveLength(1);
   await consumeEmails(queued);
@@ -284,7 +286,6 @@ it("returns from Polar to the registered purchase page and reports only applied 
   });
   expect((await inspect(checkout)).body).toEqual({ purchase: null });
 
-  const license = await licenseOfOrder(world.seller.sellerId, "ord_checkout_return");
   const renewal = await api(
     world.seller.admin,
     "POST",
@@ -294,7 +295,7 @@ it("returns from Polar to the registered purchase page and reports only applied 
   expect(
     checkoutCalls.findLast((call) => call.path.endsWith("/v1/checkouts/"))?.body,
   ).toMatchObject({
-    success_url: `${purchase}?checkout=${renewal.body.id}`,
+    success_url: `${storefront}/account/?license=${license.id}&checkout=${renewal.body.id}`,
     metadata: { ownkey_checkout_id: renewal.body.id },
   });
   expect((await status(renewal.body.id)).body).toEqual({ state: "processing" });
@@ -307,7 +308,10 @@ it("returns from Polar to the registered purchase page and reports only applied 
     }),
   );
   await deliverPolar(world.connection, renewalOrder);
-  expect((await status(renewal.body.id, world.brand.id, true)).body).toEqual({ state: "paid" });
+  expect((await status(renewal.body.id, world.brand.id, true)).body).toEqual({
+    state: "paid",
+    license_id: license.id,
+  });
 });
 
 it("delivers the scoped email once from a signed Polar purchase and serves the exact ZIP on demand", async () => {

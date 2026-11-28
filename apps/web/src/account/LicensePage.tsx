@@ -1,5 +1,7 @@
+import { withLicense } from "@ownkey/embed";
 import { ArrowUpRight, Ellipsis, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { CopyButton } from "../shared/CopyButton.tsx";
 import { ApiError } from "../shared/errors.ts";
 import { formatDate, formatMoney } from "../shared/format.ts";
@@ -13,6 +15,7 @@ import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
 import { licenseState } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
+import type { RenewalPhase } from "./renewal-confirm.ts";
 
 type Action =
   | "download"
@@ -39,15 +42,21 @@ export function LicensePage({
   license,
   access,
   page,
+  renewal,
   back,
+  titleAside,
   onActivationRemoved,
+  onRenewed,
   onError,
 }: {
   license: License;
   access: AccountAccess;
   page: Page;
+  renewal: RenewalPhase | null;
   back: ReactNode;
+  titleAside: ReactNode;
   onActivationRemoved: (id: string) => void;
+  onRenewed: () => void;
   onError: (error: unknown) => string;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
@@ -96,6 +105,13 @@ export function LicensePage({
   }
 
   const state = licenseState(license);
+  const licenseReturn =
+    page.returnUrl !== null && URL.canParse(page.returnUrl)
+      ? withLicense(page.returnUrl, license.id)
+      : null;
+  const manageReturn =
+    licenseReturn !== null && licenseReturn.length <= 1000 ? licenseReturn : null;
+  const canRenew = state.canRenew && renewal !== "confirming" && renewal !== "late";
   const bundle = license.bundle_downloads;
   const release = license.latest_release;
   const instructionSteps = [
@@ -199,34 +215,43 @@ export function LicensePage({
   const statePrimary =
     state.status === null
       ? null
-      : license.renewable && state.renewPrimary
+      : canRenew && state.renewPrimary
         ? "renew"
         : paymentPrimary
           ? "manage"
           : null;
 
   function renewButton(primary: boolean) {
+    const resume = state.resumePage;
     return (
       <button
         type="button"
         className={`btn${primary ? " btn-primary" : ""}`}
         disabled={busy !== null}
+        aria-busy={busy === "renew" || undefined}
         onClick={() =>
           void run("renew", async () => {
+            if (resume !== null) {
+              const { url } = await api.manage(access, license.id, manageReturn, resume);
+              openTab(url, "Open the payment method page", "renew");
+              return;
+            }
             const { url } = await api.renew(access, license.id);
             if (page.embedded) openTab(url, "Open the checkout", "renew");
             else if (alive.current) location.assign(url);
           })
         }
       >
-        {busy === "renew" ? "Opening…" : renewLabel}
+        <BusySwap busy={busy === "renew"} label="Opening…">
+          {resume !== null ? `Renew in ${provider}` : renewLabel}
+        </BusySwap>
       </button>
     );
   }
 
   function openManage(target: ManagePage) {
     void run("manage", async () => {
-      const { url } = await api.manage(access, license.id, page.returnUrl, target);
+      const { url } = await api.manage(access, license.id, manageReturn, target);
       openTab(
         url,
         target === "cancel"
@@ -259,10 +284,10 @@ export function LicensePage({
           triggerClassName={className}
           disabled={busy !== null}
           trigger={
-            <>
+            <BusySwap busy={busy === "manage"} label="Opening…">
               <ProviderMark provider={subscription.provider} className="provider-mark" />
-              {busy === "manage" ? "Opening…" : manageLabel}
-            </>
+              {manageLabel}
+            </BusySwap>
           }
           items={pages.map((target) => ({
             label: labels[target],
@@ -276,30 +301,69 @@ export function LicensePage({
         type="button"
         className={className}
         disabled={busy !== null}
+        aria-busy={busy === "manage" || undefined}
         onClick={() => openManage(first)}
       >
-        <ProviderMark provider={subscription.provider} className="provider-mark" />
-        {busy === "manage"
-          ? "Opening…"
-          : state.updatePayment || first === "update_payment"
+        <BusySwap busy={busy === "manage"} label="Opening…">
+          <ProviderMark provider={subscription.provider} className="provider-mark" />
+          {state.updatePayment || first === "update_payment"
             ? "Update payment method"
             : manageLabel}
-        <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+          <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+        </BusySwap>
       </button>
     );
   }
 
-  const stateBlock = state.status !== null && (
-    <div className="license-state">
-      <div className="license-state-text">
-        <Status tone={state.status.tone}>{state.status.label}</Status>
-        {state.notice && <p className="wrap">{state.notice}</p>}
+  const renewalStatus =
+    renewal === "paid" && state.status?.tone === "danger"
+      ? null
+      : renewal === "paid"
+        ? {
+            tone: "ok" as const,
+            label: "Renewed",
+            text:
+              license.paid_until === null
+                ? "Renewed."
+                : `Renewed until ${formatDate(license.paid_until)}.`,
+          }
+        : renewal === "late"
+          ? {
+              tone: "info" as const,
+              label: "Processing",
+              text: "Payment received. Your license will update within a few minutes.",
+            }
+          : renewal === "confirming"
+            ? { tone: "info" as const, label: "Confirming", text: "Payment received, confirming…" }
+            : null;
+  const renewed = renewal === "paid" && renewalStatus !== null;
+  useEffect(() => {
+    if (renewed) onRenewed();
+  }, [renewed, onRenewed]);
+
+  const stateBlock =
+    renewalStatus !== null ? (
+      <div className="license-state">
+        <div className="license-state-text">
+          <Status tone={renewalStatus.tone}>{renewalStatus.label}</Status>
+          <p className="wrap" role="status">
+            {renewalStatus.text}
+          </p>
+        </div>
       </div>
-      {statePrimary === "renew" && renewButton(true)}
-      {statePrimary === "manage" && manageButton(true)}
-      {statePrimary !== null && actionFeedback(statePrimary)}
-    </div>
-  );
+    ) : (
+      state.status !== null && (
+        <div className="license-state">
+          <div className="license-state-text">
+            <Status tone={state.status.tone}>{state.status.label}</Status>
+            {state.notice && <p className="wrap">{state.notice}</p>}
+          </div>
+          {statePrimary === "renew" && renewButton(true)}
+          {statePrimary === "manage" && manageButton(true)}
+          {statePrimary !== null && actionFeedback(statePrimary)}
+        </div>
+      )
+    );
 
   const menuItems = [
     ...(showDownload && license.status === "valid"
@@ -331,6 +395,7 @@ export function LicensePage({
               </span>
             </h1>
           </div>
+          {titleAside}
         </div>
         {stateBlock}
       </div>
@@ -363,9 +428,12 @@ export function LicensePage({
                         type="button"
                         className={`btn btn-large purchase-download${billingPrimary ? "" : " btn-primary"}`}
                         disabled={busy !== null}
+                        aria-busy={busy === "download" || undefined}
                         onClick={() => download("download")}
                       >
-                        {busy === "download" ? "Preparing…" : `Download ${release.version}`}
+                        <BusySwap busy={busy === "download"} label="Preparing…">
+                          {`Download ${release.version}`}
+                        </BusySwap>
                       </button>
                     )}
                     <div className="row download-extras">
@@ -467,9 +535,12 @@ export function LicensePage({
                         className="btn btn-small"
                         aria-label={`Download ${item.version}`}
                         disabled={busy !== null}
+                        aria-busy={busy === `version:${item.version}` || undefined}
                         onClick={() => download(`version:${item.version}`, undefined, item.version)}
                       >
-                        {busy === `version:${item.version}` ? "Preparing…" : "Download"}
+                        <BusySwap busy={busy === `version:${item.version}`} label="Preparing…">
+                          Download
+                        </BusySwap>
                       </button>
                     </div>
                     {actionFeedback(`version:${item.version}`)}
@@ -521,7 +592,7 @@ export function LicensePage({
       <section className="section-stack billing">
         <h2>Billing</h2>
         <p className="wrap">{state.billing}</p>
-        {state.billingNotice && statePrimary !== "renew" && (
+        {state.billingNotice && statePrimary !== "renew" && renewal === null && (
           <p className="billing-note small muted wrap">{state.billingNotice}</p>
         )}
         {(subscription || license.support_until) && (
@@ -540,10 +611,9 @@ export function LicensePage({
             )}
           </div>
         )}
-        {((license.renewable && statePrimary !== "renew") ||
-          (showManage && statePrimary !== "manage")) && (
+        {((canRenew && statePrimary !== "renew") || (showManage && statePrimary !== "manage")) && (
           <div className="row">
-            {license.renewable && statePrimary !== "renew" && renewButton(state.renewPrimary)}
+            {canRenew && statePrimary !== "renew" && renewButton(state.renewPrimary)}
             {showManage && statePrimary !== "manage" && manageButton(Boolean(paymentPrimary))}
           </div>
         )}
@@ -562,9 +632,11 @@ export function LicensePage({
             const receiptLabel = `Receipt for ${paymentKinds[payment.kind].toLowerCase()} on ${paid}`;
             const receiptContent = (
               <>
-                <ProviderMark className="provider-mark" provider={payment.provider} />
-                {busy === source ? "Opening…" : "Receipt"}
-                <ArrowUpRight size={14} aria-hidden="true" />
+                <BusySwap busy={busy === source} label="Opening…">
+                  <ProviderMark className="provider-mark" provider={payment.provider} />
+                  Receipt
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </BusySwap>
               </>
             );
             return (

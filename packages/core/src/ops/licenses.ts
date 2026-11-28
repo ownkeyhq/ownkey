@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Renewability, renewability } from "../billing/checkouts";
 import {
@@ -15,11 +15,14 @@ import { newId } from "../ids";
 import { normalizeKey } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
+import { historyTotal, licenseHistory } from "../licenses/history";
 import { settle, statement } from "../licenses/ledger";
+import { dashboardUrls } from "../providers/dashboard-links";
 import type { OpContext } from "./context";
+import { containsText, customerQuery, customerSearchTerms } from "./customer-summary";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal } from "./registry";
-import { currency, id, isoTime, money, nowIso, timestamps } from "./shared";
+import { chunks, currency, id, isoTime, money, nowIso, timestamps } from "./shared";
 
 const interval = z.enum(["month", "year"]);
 
@@ -80,6 +83,7 @@ const subscriptionOut = z.object({
   id: z.string(),
   connection_id: z.string(),
   external_subscription_id: z.string(),
+  dashboard_url: z.string().nullable(),
   status: z.enum(subscriptions.status.enumValues),
   cancel_at_period_end: z.boolean(),
   amount: z.int().nullable(),
@@ -131,9 +135,8 @@ const licenseListOut = z.object({
 
 type LicenseRow = typeof licenses.$inferSelect;
 
-export function licenseStateAt(now: string) {
-  const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
-  const retrying = sql`EXISTS (
+export function pastDueAt(now: string) {
+  return sql`EXISTS (
     SELECT 1 FROM ${subscriptions}
     JOIN ${connections} ON ${connections.id} = ${subscriptions.connectionId}
     WHERE ${subscriptions.licenseId} = ${licenses.id}
@@ -148,9 +151,13 @@ export function licenseStateAt(now: string) {
         AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
       )
   )`;
+}
+
+export function licenseStateAt(now: string) {
+  const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
   return sql<z.output<typeof licenseState>>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
-    WHEN ${retrying} THEN 'past_due'
+    WHEN ${pastDueAt(now)} THEN 'past_due'
     WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
     WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
     ELSE 'valid'
@@ -262,6 +269,10 @@ async function licenseDetail(
       .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id)),
     renewability(ctx, row.id),
   ]);
+  const dashboardUrl = await dashboardUrls(
+    ctx,
+    subscriptionRows.map((s) => s.connectionId),
+  );
   return {
     ...toLicense(row),
     state,
@@ -285,6 +296,7 @@ async function licenseDetail(
       id: s.id,
       connection_id: s.connectionId,
       external_subscription_id: s.externalSubscriptionId,
+      dashboard_url: dashboardUrl("subscription", s.connectionId, s.externalSubscriptionId),
       status: s.status,
       cancel_at_period_end: s.cancelAtPeriodEnd,
       amount: s.amount,
@@ -320,45 +332,86 @@ const licenseListInput = z.object({
   brand: id("brand").optional(),
   before: id("license").optional(),
   limit: z.int().min(1).max(200).default(50),
-});
-const dashboardLicenseListInput = licenseListInput.extend({
-  sort: z.enum(["newest", "oldest", "expires"]).optional(),
+  q: customerQuery.optional(),
+  products: z.array(id("product")).max(50).optional(),
+  statuses: z.array(licenseState).max(licenseState.options.length).optional(),
+  sort: z.enum(["newest", "oldest", "expires", "sites"]).optional(),
+  before_sites: z
+    .int()
+    .min(0)
+    .optional()
+    .describe("The production site count `before` had on the previous page, for the sites sort"),
 });
 
-async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLicenseListInput>) {
+const siteCounts = z.object({ production: z.int(), staging: z.int(), local: z.int() });
+const dashboardLicenseListOut = licenseListOut.extend({
+  licenses: z.array(
+    licenseListOut.shape.licenses.element.extend({
+      product_logo_url: z.string().nullable(),
+      sites: siteCounts,
+    }),
+  ),
+  query_has_key_match: z.boolean(),
+});
+
+function activeSites(license: SQL, kind: "production" | "staging" | "local") {
+  return sql<number>`(SELECT count(*) FROM ${activations}
+    WHERE ${activations.licenseId} = ${license} AND ${activations.kind} = ${kind}
+      AND ${activations.deactivatedAt} IS NULL)`;
+}
+
+async function listLicenses(ctx: OpContext, input: z.output<typeof licenseListInput>) {
   const {
     db,
     auth: { sellerId },
   } = ctx;
   const sort = input.sort ?? "newest";
   const expiration = sql`coalesce(${licenses.paidUntil}, '9999-12-31')`;
+  const productionSites = activeSites(sql`${licenses.id}`, "production");
   const cursor =
-    sort === "expires"
-      ? sql`(${expiration}, ${licenses.id}) > (SELECT coalesce(l.paid_until, '9999-12-31'), l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
-      : sort === "oldest"
-        ? sql`(${licenses.createdAt}, ${licenses.id}) > (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
-        : sql`(${licenses.createdAt}, ${licenses.id}) < (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`;
+    sort === "sites"
+      ? sql`(${productionSites}, ${licenses.createdAt}, ${licenses.id}) < (SELECT ${input.before_sites ?? activeSites(sql`l.id`, "production")}, l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before}) AND ${licenses.id} <> ${input.before}`
+      : sort === "expires"
+        ? sql`(${expiration}, ${licenses.id}) > (SELECT coalesce(l.paid_until, '9999-12-31'), l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
+        : sort === "oldest"
+          ? sql`(${licenses.createdAt}, ${licenses.id}) > (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`
+          : sql`(${licenses.createdAt}, ${licenses.id}) < (SELECT l.created_at, l.id FROM licenses l WHERE l.seller_id = ${sellerId} AND l.id = ${input.before})`;
   const ordering =
-    sort === "expires"
-      ? [asc(expiration), asc(licenses.id)]
-      : sort === "oldest"
-        ? [asc(licenses.createdAt), asc(licenses.id)]
-        : [desc(licenses.createdAt), desc(licenses.id)];
+    sort === "sites"
+      ? [desc(productionSites), desc(licenses.createdAt), desc(licenses.id)]
+      : sort === "expires"
+        ? [asc(expiration), asc(licenses.id)]
+        : sort === "oldest"
+          ? [asc(licenses.createdAt), asc(licenses.id)]
+          : [desc(licenses.createdAt), desc(licenses.id)];
   const now = nowIso(ctx);
   const state = licenseStateAt(now);
   const validatesNow = sql`${licenses.disabledAt} IS NULL AND
     (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
+  const productIds = [...(input.product ? [input.product] : []), ...(input.products ?? [])];
   const catalog = and(
     eq(licenses.sellerId, sellerId),
-    input.product === undefined ? undefined : eq(licenses.productId, input.product),
+    productIds.length ? inArray(licenses.productId, productIds) : undefined,
     input.brand === undefined ? undefined : eq(products.brandId, input.brand),
   );
-  const status =
-    input.status === "valid"
-      ? validatesNow
-      : input.status === undefined
-        ? undefined
-        : eq(state, input.status);
+  const statuses = [...(input.status ? [input.status] : []), ...(input.statuses ?? [])];
+  const otherStatuses = statuses.filter((value) => value !== "valid");
+  const status = statuses.length
+    ? or(
+        statuses.includes("valid") ? validatesNow : undefined,
+        otherStatuses.length ? inArray(state, otherStatuses) : undefined,
+      )
+    : undefined;
+  const terms = input.q === undefined ? undefined : customerSearchTerms(input.q);
+  const search =
+    terms &&
+    or(
+      terms.email,
+      terms.name,
+      terms.normalizedKey.length >= 3
+        ? containsText(licenses.keyNormalized, terms.normalizedKey)
+        : undefined,
+    );
   const [[counts], rows] = await db.batch([
     db
       .select({
@@ -377,6 +430,7 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
       .select({
         license: licenses,
         state,
+        sortedSites: sort === "sites" ? productionSites : sql<null>`NULL`,
         customer_email: sql<string>`${customers.email}`.as("customer_email"),
         customer_name: sql<string | null>`${customers.name}`.as("customer_name"),
         product_name: sql<string>`${products.name}`.as("product_name"),
@@ -392,25 +446,154 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof dashboardLice
         customers,
         and(eq(customers.id, licenses.customerId), eq(customers.sellerId, licenses.sellerId)),
       )
-      .where(and(catalog, status, input.before === undefined ? undefined : cursor))
+      .where(and(catalog, status, search, input.before === undefined ? undefined : cursor))
       .orderBy(...ordering)
       .limit(input.limit),
   ]);
   return {
-    licenses: rows.map(({ license, ...details }) => ({ ...toLicense(license), ...details })),
+    licenses: rows.map(({ license, sortedSites: _sortedSites, ...details }) => ({
+      ...toLicense(license),
+      ...details,
+    })),
     counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
+    sortedSites: new Map(rows.map(({ license, sortedSites }) => [license.id, sortedSites])),
+  };
+}
+
+async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof licenseListInput>) {
+  const key = input.q === undefined ? "" : normalizeKey(input.q);
+  const [list, keyMatch] = await Promise.all([
+    listLicenses(ctx, input),
+    key.length >= 3 && input.before === undefined
+      ? ctx.db
+          .select({ id: licenses.id })
+          .from(licenses)
+          .innerJoin(
+            products,
+            and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+          )
+          .where(
+            and(
+              eq(licenses.sellerId, ctx.auth.sellerId),
+              input.brand === undefined ? undefined : eq(products.brandId, input.brand),
+              containsText(licenses.keyNormalized, key),
+            ),
+          )
+          .limit(1)
+      : [],
+  ]);
+  const ids = list.licenses.map(({ id }) => id);
+  const productIds = [...new Set(list.licenses.map(({ product_id }) => product_id))];
+  const [sites, logos] = await Promise.all([
+    Promise.all(
+      chunks(ids, 1).map((page) =>
+        ctx.db
+          .select({
+            license: activations.licenseId,
+            kind: activations.kind,
+            count: sql<number>`count(*)`,
+          })
+          .from(activations)
+          .where(
+            and(
+              eq(activations.sellerId, ctx.auth.sellerId),
+              inArray(activations.licenseId, page),
+              siteActivation,
+              isNull(activations.deactivatedAt),
+            ),
+          )
+          .groupBy(activations.licenseId, activations.kind),
+      ),
+    ).then((pages) => pages.flat()),
+    Promise.all(
+      chunks(productIds, 1).map((page) =>
+        ctx.db
+          .select({ id: products.id, logo: products.logoUrl })
+          .from(products)
+          .where(and(eq(products.sellerId, ctx.auth.sellerId), inArray(products.id, page))),
+      ),
+    ).then((pages) => pages.flat()),
+  ]);
+  const logoOf = new Map(logos.map(({ id, logo }) => [id, logo]));
+  const sitesOf = new Map(ids.map((id) => [id, { production: 0, staging: 0, local: 0 }]));
+  for (const { license, kind, count } of sites) {
+    const counts = sitesOf.get(license);
+    if (counts && kind !== "machine") counts[kind] = count;
+  }
+  return {
+    counts: list.counts,
+    licenses: list.licenses.map((license) => {
+      const sites = sitesOf.get(license.id) ?? { production: 0, staging: 0, local: 0 };
+      const sorted = list.sortedSites.get(license.id);
+      return {
+        ...license,
+        product_logo_url: logoOf.get(license.product_id) ?? null,
+        sites: sorted == null ? sites : { ...sites, production: sorted },
+      };
+    }),
+    query_has_key_match: keyMatch.length > 0,
+  };
+}
+
+const statusHistoryInput = z.object({
+  brand: id("brand").optional(),
+  products: z.array(id("product")).min(1).max(50).optional(),
+});
+const statusHistoryOutput = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  daily: z.array(
+    z.object({ date: z.iso.date(), valid: z.int(), expiring: z.int(), disabled: z.int() }),
+  ),
+});
+
+async function statusHistory(
+  ctx: OpContext,
+  { brand, products }: z.output<typeof statusHistoryInput>,
+): Promise<z.output<typeof statusHistoryOutput>> {
+  const now = nowIso(ctx);
+  const to = now.slice(0, 10);
+  const from = new Date(Date.parse(to) - 29 * 86_400_000).toISOString().slice(0, 10);
+  const history = await licenseHistory(
+    ctx.db,
+    { sellerId: ctx.auth.sellerId, brand, products, from, to, now },
+    { series: ["valid", "expiring", "disabled"], pastDue: pastDueAt(now) },
+  );
+  const [valid, expiring, disabled] = (["valid", "expiring", "disabled"] as const).map((series) =>
+    historyTotal(history, series),
+  );
+  return {
+    from,
+    to,
+    daily: history.days.map((date, index) => ({
+      date,
+      valid: valid?.[index] ?? 0,
+      expiring: expiring?.[index] ?? 0,
+      disabled: disabled?.[index] ?? 0,
+    })),
   };
 }
 
 export const dashboardLicenseOps = [
   defineOp({
-    name: "licenses.listForDashboard",
-    summary: "List licenses with a selected sort order.",
+    name: "licenses.statusHistory",
+    summary:
+      "Count the seller's valid, expiring and disabled licenses on each of the last 30 days.",
     scope: "read",
-    input: dashboardLicenseListInput,
-    output: licenseListOut,
+    input: statusHistoryInput,
+    output: statusHistoryOutput,
+    http: { method: "POST", path: "/app/ops/licenses.statusHistory" },
+    handler: statusHistory,
+  }),
+  defineOp({
+    name: "licenses.listForDashboard",
+    summary:
+      "List licenses by search, statuses and products, with a selected sort order and active site counts.",
+    scope: "read",
+    input: licenseListInput,
+    output: dashboardLicenseListOut,
     http: { method: "POST", path: "/app/ops/licenses.listForDashboard" },
-    handler: listLicenses,
+    handler: listDashboardLicenses,
   }),
 ];
 
@@ -423,7 +606,10 @@ export const licenseOps = [
     input: licenseListInput,
     output: licenseListOut,
     http: { method: "GET", path: "/v1/licenses" },
-    handler: listLicenses,
+    handler: async (ctx, input) => {
+      const { licenses, counts } = await listLicenses(ctx, input);
+      return { licenses, counts };
+    },
   }),
   defineOp({
     name: "licenses.find",

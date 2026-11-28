@@ -34,47 +34,46 @@ export async function afterOrder(
   if (!row) return;
   const now = ctx.now();
 
-  let keep: string | null = null;
-  if (followUp.subscriptionId !== null) {
-    const [sub] = await ctx.db
-      .select()
-      .from(subscriptions)
-      .where(
-        and(
-          eq(subscriptions.connectionId, connection.id),
-          eq(subscriptions.externalSubscriptionId, followUp.subscriptionId),
-        ),
-      )
-      .limit(1);
-    if (sub && sub.status !== "ended") {
-      keep = sub.id;
-      const due = row.paidUntil;
-      const move = adapterFor(connection).moveNextCharge;
-      if (
-        move &&
-        sub.status === "active" &&
-        !sub.cancelAtPeriodEnd &&
-        due !== null &&
-        Date.parse(due) - now.getTime() > sameMomentMs &&
-        (sub.currentPeriodEnd === null ||
-          Math.abs(Date.parse(sub.currentPeriodEnd) - Date.parse(due)) > sameMomentMs)
-      ) {
-        await move(ctx, connection, {
-          externalSubscriptionId: followUp.subscriptionId,
-          at: due,
-          licenseId: row.licenseId,
-        });
-        log("info", "moved the next charge to paid_until", {
-          connectionId: connection.id,
-          subscriptionId: followUp.subscriptionId,
-          paidUntil: due,
-        });
-      }
-    }
+  if (followUp.subscriptionId === null) {
+    await enqueueEmails(ctx, await queuedEmailsOfLicense(ctx, row.licenseId));
+    return;
   }
-
-  if (keep !== null && !(await replacedLater(ctx, row.licenseId, keep))) {
-    await cancelOtherSubscriptions(ctx, row.licenseId, keep);
+  const [sub] = await ctx.db
+    .select()
+    .from(subscriptions)
+    .where(
+      and(
+        eq(subscriptions.connectionId, connection.id),
+        eq(subscriptions.externalSubscriptionId, followUp.subscriptionId),
+      ),
+    )
+    .limit(1);
+  if (sub && sub.status !== "ended") {
+    if (!(await replacedLater(ctx, row.licenseId, sub.id))) {
+      await cancelOtherSubscriptions(ctx, row.licenseId, sub.id);
+    }
+    const due = row.paidUntil;
+    const move = adapterFor(connection).moveNextCharge;
+    if (
+      move &&
+      sub.status === "active" &&
+      !sub.cancelAtPeriodEnd &&
+      due !== null &&
+      Date.parse(due) - now.getTime() > sameMomentMs &&
+      (sub.currentPeriodEnd === null ||
+        Math.abs(Date.parse(sub.currentPeriodEnd) - Date.parse(due)) > sameMomentMs)
+    ) {
+      await move(ctx, connection, {
+        externalSubscriptionId: followUp.subscriptionId,
+        at: due,
+        licenseId: row.licenseId,
+      });
+      log("info", "moved the next charge to paid_until", {
+        connectionId: connection.id,
+        subscriptionId: followUp.subscriptionId,
+        paidUntil: due,
+      });
+    }
   }
   await enqueueEmails(ctx, await queuedEmailsOfLicense(ctx, row.licenseId));
 }

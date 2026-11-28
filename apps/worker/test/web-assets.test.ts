@@ -84,6 +84,62 @@ it("loads both Geist faces from the account origin without dashboard Tailwind", 
   expect(dashboard.some(({ css }) => css.includes("Geist"))).toBe(true);
 });
 
+it("applies the stored dashboard theme from a same-origin script before any style or module", async () => {
+  const page = await SELF.fetch(`${env.APP_ORIGIN}/`);
+  const head = /<head>([\s\S]*)<\/head>/.exec(await page.text())?.[1] ?? "";
+  const boot = head.indexOf('<script src="/theme.js"></script>');
+  expect(boot).toBeGreaterThan(-1);
+  for (const later of ['rel="stylesheet"', 'type="module"', 'rel="modulepreload"']) {
+    expect(head.indexOf(later), later).toBeGreaterThan(boot);
+  }
+
+  const script = await SELF.fetch(`${env.APP_ORIGIN}/theme.js`);
+  expect(script.status).toBe(200);
+  expect(script.headers.get("content-type")).toContain("text/javascript");
+  expect(await script.text()).toContain('localStorage.getItem("ownkey-theme")');
+});
+
+it("gives the dashboard's chosen dark theme every token of the system dark theme", async () => {
+  const css = (await stylesheets(`${env.APP_ORIGIN}/`)).map(({ css }) => css).join("\n");
+  const rules = (block: string) =>
+    Array.from(block.matchAll(/([^{}]+)\{([^{}]*)\}/g), ([, selector = "", body = ""]) => ({
+      selector: selector.trim(),
+      declarations: body
+        .split(";")
+        .map((declaration) => declaration.trim())
+        .filter(Boolean),
+    }));
+  const systemDark: string[] = [];
+  for (const media of css.matchAll(/@media \(prefers-color-scheme: ?dark\) ?\{/g)) {
+    const from = media.index + media[0].length;
+    let depth = 1;
+    let to = from;
+    while (depth > 0) {
+      const char = css[to++];
+      if (char === "{") depth++;
+      if (char === "}") depth--;
+    }
+    for (const { selector, declarations } of rules(css.slice(from, to - 1))) {
+      const tokens = declarations.filter(
+        (declaration) => !declaration.startsWith("--lightningcss-"),
+      );
+      if (tokens.length === 0) continue;
+      expect(selector).toBe(":root:not([data-theme=light])");
+      systemDark.push(...tokens);
+    }
+  }
+  const chosen = (theme: string) =>
+    rules(css)
+      .filter(({ selector }) => selector.endsWith(`:root[data-theme=${theme}]`))
+      .flatMap(({ declarations }) => declarations);
+
+  expect(systemDark).toContain("--bg:#0a0a0b");
+  expect(systemDark).toContain("--chart:#6b9bff");
+  for (const token of systemDark) expect(chosen("dark")).toContain(token);
+  expect(chosen("dark")).toContain("color-scheme:dark");
+  expect(chosen("light")).toContain("color-scheme:light");
+});
+
 it("never requests an icon for an internal site, staging site, IP, or URL path", async () => {
   for (const origin of [env.APP_ORIGIN, env.API_ORIGIN]) {
     for (const value of ["site.local", "staging.example.com", "127.0.0.1", "example.com/secret"]) {
@@ -153,5 +209,34 @@ it("serves a public site's icon from the fixed image source and rejects other co
     expect((await siteIcon("shop.example.com")).status).toBe(404);
   } finally {
     fetchIcon.mockRestore();
+  }
+});
+
+it("gives every chart series token a light value and a dark value for both dark selectors", async () => {
+  const css = (await stylesheets(`${env.APP_ORIGIN}/`)).map(({ css }) => css).join("\n");
+  const tokens = {
+    new: ["#269364", "#0e9a3f"],
+    renewal: ["#1b97e2", "#1180b5"],
+    upgrade: ["#6a4ce2", "#9887ef"],
+    refund: ["#ec4647", "#eb6263"],
+    "1": ["#2f6fed", "#6496fd"],
+    "2": ["#f47230", "#e76624"],
+    "3": ["#00b894", "#00a888"],
+    "4": ["#f2a600", "#d28e05"],
+    "5": ["#ee7fac", "#e24d8b"],
+    other: ["#a1a1aa", "#6b6b73"],
+  };
+  const block = (selector: RegExp) => {
+    const start = css.search(selector);
+    expect(start, String(selector)).toBeGreaterThanOrEqual(0);
+    return css.slice(start, css.indexOf("}", start));
+  };
+  const light = block(/:root\{[^}]*--series-new/);
+  const systemDark = block(/:root:not\(\[data-theme=["']?light["']?\]\)\{[^}]*--series-new/);
+  const chosenDark = block(/:root\[data-theme=["']?dark["']?\]\{[^}]*--series-new/);
+  for (const [name, [lightValue, darkValue]] of Object.entries(tokens)) {
+    expect(light).toContain(`--series-${name}:${lightValue}`);
+    expect(systemDark).toContain(`--series-${name}:${darkValue}`);
+    expect(chosenDark).toContain(`--series-${name}:${darkValue}`);
   }
 });

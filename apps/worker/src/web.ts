@@ -181,6 +181,26 @@ export function mountWeb(app: Hono<AppEnv>): void {
   });
 
   app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  for (const [path, type] of [
+    ["/sw.js", "text/javascript; charset=utf-8"],
+    ["/theme.js", "text/javascript; charset=utf-8"],
+    ["/manifest.webmanifest", "application/manifest+json"],
+    ["/icons/icon-192.png", "image/png"],
+    ["/icons/icon-512.png", "image/png"],
+  ] as const) {
+    app.get(path, async (c) => {
+      if (!onApp(c)) return notFound(c);
+      const asset = await c.env.ASSETS.fetch(new URL(path, c.req.url));
+      if (!asset.ok) return notFound(c);
+      return new Response(asset.body, {
+        headers: {
+          "Content-Type": type,
+          "Cache-Control": path === "/sw.js" ? "no-cache" : "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    });
+  }
   app.get("/app/site-icon/:domain", async (c) => {
     if (!onApp(c) && !onApi(c)) return notFound(c);
     if (!(await rateLimit(c.env, "ip", `site-icon:${connectionIp(c) ?? "unknown"}`))) {

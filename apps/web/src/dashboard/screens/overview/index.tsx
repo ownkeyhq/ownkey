@@ -1,8 +1,11 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { formatMoney } from "../../../shared/format.ts";
-import type { Output } from "../../api.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
+import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import { Sparkline } from "../../kit/sparkline.tsx";
+import { trailingAverage } from "../../kit/sparkline-math.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
@@ -14,7 +17,7 @@ import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, provider, chart, currency } = useSearch({ from: "/overview" });
+  const { period, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
@@ -26,10 +29,18 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const summary = useOp(
-    "overview.summary",
-    { ...scope, period: period ?? "30d", ...(provider && { provider }) },
-    { enabled: filterReady },
+  const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) };
+  const summary = useOp("overview.summary", filters, { enabled: filterReady });
+  const chart = useOp(
+    "overview.chart",
+    { ...filters, ...(currency && { currency }) },
+    {
+      enabled: filterReady,
+      placeholderData: (previous, previousQuery) => {
+        const { currency: _, ...previousFilters } = previousQuery?.queryKey[1] ?? {};
+        return JSON.stringify(previousFilters) === JSON.stringify(filters) ? previous : undefined;
+      },
+    },
   );
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   const labeledConnections =
@@ -96,27 +107,32 @@ export function Overview() {
             <>
               <OverviewStats
                 summary={summary.data}
-                hasBrand={brand !== undefined}
+                brand={brand}
                 hasProvider={provider !== undefined}
                 color={chartColor}
               />
-              <OverviewChart
-                summary={summary.data}
-                mode={chart ?? "revenue"}
-                currency={currency}
-                color={chartColor}
-                onMode={(mode) =>
-                  void navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      chart: mode === "licenses" ? mode : undefined,
-                    }),
-                  })
-                }
-                onCurrency={(value) =>
-                  void navigate({ search: (previous) => ({ ...previous, currency: value }) })
-                }
-              />
+              {chart.isError && !chart.data ? (
+                <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
+              ) : !chart.data ? (
+                <div className="h-[377px]" aria-hidden="true" />
+              ) : (
+                <OverviewChart
+                  key={JSON.stringify(filters)}
+                  chart={chart.data}
+                  breakdown={by ?? "kind"}
+                  onBreakdown={(breakdown) =>
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        by: breakdown === "product" ? breakdown : undefined,
+                      }),
+                    })
+                  }
+                  onCurrency={(value) =>
+                    void navigate({ search: (previous) => ({ ...previous, currency: value }) })
+                  }
+                />
+              )}
             </>
           ) : (
             <div className="mb-(--gap-section) h-24 max-[760px]:h-40" aria-hidden="true" />
@@ -129,7 +145,14 @@ export function Overview() {
             <Attention items={items} />
           ) : null}
           {summary.data?.top_products.length ? (
-            <TopProducts products={summary.data.top_products} />
+            <TopProducts
+              products={summary.data.top_products}
+              chart={chart.data}
+              color={chartColor}
+              logos={
+                new Map(products.data?.products.map((product) => [product.id, product.logo_url]))
+              }
+            />
           ) : null}
         </>
       )}
@@ -137,9 +160,39 @@ export function Overview() {
   );
 }
 
-function TopProducts({ products }: { products: Output<"overview.summary">["top_products"] }) {
+function TopProducts({
+  products,
+  chart,
+  color,
+  logos,
+}: {
+  products: Output<"overview.summary">["top_products"];
+  chart: DashboardOutput<"overview.chart"> | undefined;
+  color: string;
+  logos: Map<string, string | null>;
+}) {
   const navigate = useNavigate({ from: "/overview" });
   const currency = products[0]?.currency;
+  const charted = chart && currency && chart.currency === currency ? chart : undefined;
+  const trend = (productId: string) => {
+    const index = charted?.products.findIndex(({ id }) => id === productId) ?? -1;
+    if (!charted || index === -1) return null;
+    const points = charted.buckets.map((bucket) => ({
+      date: bucket.date,
+      value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
+    }));
+    const weekly = charted.bucket === "week";
+    return (
+      <Sparkline
+        points={weekly ? points : trailingAverage(points)}
+        from={charted.from}
+        to={charted.to}
+        stepDays={weekly ? 7 : 1}
+        color={color}
+        className="max-[760px]:hidden"
+      />
+    );
+  };
   return (
     <Section title="Top products" aside={currency ? `By revenue in ${currency}` : undefined}>
       <Table
@@ -151,10 +204,19 @@ function TopProducts({ products }: { products: Output<"overview.summary">["top_p
         ]}
         rows={products.map((product) => ({
           key: product.product_id,
-          onOpen: () => void navigate({ to: "/products", search: { id: product.product_id } }),
+          onOpen: () => void navigate({ to: "/products/$id", params: { id: product.product_id } }),
           cells: [
-            <Truncate key="name">{product.name}</Truncate>,
-            product.currency ? formatMoney(product.amount, product.currency) : "0",
+            <span key="name" className="flex min-w-0 items-start gap-2">
+              <BrandLogoTile
+                brand={{ name: product.name, logo_url: logos.get(product.product_id) ?? null }}
+                className="mt-px"
+              />
+              <Truncate>{product.name}</Truncate>
+            </span>,
+            <span key="revenue" className="flex items-center justify-end gap-3">
+              {trend(product.product_id)}
+              <span>{product.currency ? formatMoney(product.amount, product.currency) : "0"}</span>
+            </span>,
             product.new_licenses.toLocaleString("en"),
           ],
         }))}

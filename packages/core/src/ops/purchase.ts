@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { buyerStorefront, publicBrand, purchaseAccountUrl } from "../account/brand";
+import { publicBrand, purchaseAccountUrl } from "../account/brand";
 import { bundleDownloadOut, bundleDownloads, downloadUrl, latestZip } from "../account/downloads";
 import { findPurchase, validatePurchaseScope } from "../account/purchase";
-import { checkouts, connections } from "../db/schema";
+import { checkouts } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { buyerInstructions, buyerInstructionsOut } from "./buyer-instructions";
 import type { OpContext } from "./context";
@@ -20,6 +20,7 @@ const linkState = z.enum(["ready", "expired", "unavailable"]);
 const checkoutStatus = z.object({
   state: z.enum(["processing", "paid", "unavailable"]),
   purchase_completed: z.literal(true).optional(),
+  license_id: z.string().optional(),
 });
 
 async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>, now: Date) {
@@ -32,7 +33,7 @@ async function resolveScope(ctx: OpContext, input: z.infer<typeof purchaseInput>
 export const purchaseRegistry = createRegistry([
   defineOp({
     name: "purchase.checkoutStatus",
-    summary: "Read the public payment status of a branded Polar checkout.",
+    summary: "Read the public payment status of a branded checkout.",
     scope: "public",
     input: z.object({
       brand: ref("brand"),
@@ -50,24 +51,29 @@ export const purchaseRegistry = createRegistry([
         return { state: "unavailable" };
       }
       const brand = await publicBrand(ctx, input.brand);
-      if (brand === null || buyerStorefront(brand) === null) return { state: "unavailable" };
+      if (brand === null) return { state: "unavailable" };
       const [checkout] = await ctx.db
-        .select({ status: checkouts.status, expiresAt: checkouts.expiresAt, kind: checkouts.kind })
+        .select({
+          status: checkouts.status,
+          expiresAt: checkouts.expiresAt,
+          kind: checkouts.kind,
+          licenseId: checkouts.licenseId,
+        })
         .from(checkouts)
-        .innerJoin(connections, eq(checkouts.connectionId, connections.id))
         .where(
           and(
             eq(checkouts.id, id),
             eq(checkouts.brandId, brand.id),
             eq(checkouts.sellerId, brand.sellerId),
-            eq(connections.provider, "polar"),
           ),
         )
         .limit(1);
       if (checkout?.status === "paid") {
-        return input.signal && checkout.kind === "new"
-          ? { state: "paid", purchase_completed: true }
-          : { state: "paid" };
+        return {
+          state: "paid",
+          ...(input.signal && checkout.kind === "new" ? { purchase_completed: true } : {}),
+          ...(checkout.licenseId === null ? {} : { license_id: checkout.licenseId }),
+        };
       }
       return {
         state:

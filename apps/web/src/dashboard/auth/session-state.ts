@@ -2,7 +2,7 @@ import { takeCode } from "@ownkey/embed";
 import { useSyncExternalStore } from "react";
 import { readConfig } from "../../shared/config.ts";
 import { ApiError, errorText } from "../../shared/errors.ts";
-import { type Me, me, session } from "../api.ts";
+import { type Me, me, op, session } from "../api.ts";
 
 export const signupEnabled = !import.meta.env.SSR && readConfig().signup_enabled === true;
 const returnKey = "ownkey.return";
@@ -55,7 +55,22 @@ export function endExpiredSession() {
   return true;
 }
 
+async function stopPushOnThisDevice() {
+  if (!("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+  await subscription.unsubscribe();
+  const { devices } = await op("notifications.getSettings", {});
+  const device = devices.find((item) => item.endpoint === subscription.endpoint);
+  if (device) await op("notifications.removeDevice", { device: device.id });
+}
+
 export async function signOut(clearCache: () => void) {
+  await Promise.race([
+    stopPushOnThisDevice().catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
   await session.end().catch(() => undefined);
   try {
     localStorage.removeItem(returnKey);

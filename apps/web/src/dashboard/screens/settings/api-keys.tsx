@@ -1,4 +1,4 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ApiError } from "../../../shared/errors.ts";
@@ -53,7 +53,7 @@ function formatLastUsed(iso: string, now: number): string {
 }
 
 export function ApiKeys() {
-  const { id } = useSearch({ from: "/settings/api-keys" });
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate({ from: "/settings/api-keys" });
   const { canWrite } = useContext(RoleContext);
   const list = useOp("apiKeys.list", {}, { enabled: canWrite });
@@ -68,7 +68,9 @@ export function ApiKeys() {
   const now = Date.now();
 
   function open(next: string | undefined) {
-    void navigate({ search: (previous) => ({ ...previous, id: next }) });
+    void (next
+      ? navigate({ to: "/settings/api-keys/$id", params: { id: next }, search: true })
+      : navigate({ to: "/settings/api-keys", search: true }));
   }
 
   const loading = list.error ? (

@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { ProviderMark, providerName } from "../../../shared/provider-mark.tsx";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { DrawerPanel, DrawerSection } from "../../kit/drawer.tsx";
@@ -12,7 +13,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
-import { paymentBreakdown } from "../customers/customer-tabs.tsx";
+import { ExternalId, paymentBreakdown } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
@@ -46,12 +47,7 @@ export function PaymentDrawer({
       <div className="ok-text-links grid gap-4 justify-items-start text-muted">
         <p>It may have been removed, or the link is from another account.</p>
         {onClose ? (
-          <Link
-            from="/payments"
-            to="/payments"
-            search={(previous) => ({ ...previous, id: undefined })}
-            replace
-          >
+          <Link from="/payments" to="/payments" search={true} replace>
             Payments
           </Link>
         ) : null}
@@ -65,6 +61,23 @@ export function PaymentDrawer({
     ),
   };
   return onClose ? <Drawer {...content} onClose={onClose} /> : <DrawerPanel {...content} nested />;
+}
+
+function ProviderOrderLink({ provider, href }: { provider: string; href: string }) {
+  const name = providerName(provider);
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${name}, open the order`}
+      className="inline-flex max-w-full items-center gap-1.5 underline decoration-border underline-offset-4 hover:decoration-current"
+    >
+      <ProviderMark provider={provider} />
+      <span className="min-w-0 wrap-anywhere">{name}</span>
+      <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+    </a>
+  );
 }
 
 function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCustomer: boolean }) {
@@ -84,7 +97,18 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
         <Facts
           items={[
             ...(showCustomer ? [["Payment type", paymentKind[payment.kind]] as const] : []),
-            ["Provider", <ProviderIcon key="provider" provider={payment.provider} />],
+            [
+              "Provider",
+              payment.order_dashboard_url ? (
+                <ProviderOrderLink
+                  key="provider"
+                  provider={payment.provider}
+                  href={payment.order_dashboard_url}
+                />
+              ) : (
+                <ProviderIcon key="provider" provider={payment.provider} />
+              ),
+            ],
             ["Paid", <RelativeDate key="paid" value={payment.paid_at} />],
           ]}
         />
@@ -138,15 +162,33 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
         <DetailSection title="Details" collapsible>
           <Facts
             items={[
-              ...[
-                ["Payment ID", payment.id],
-                ["External payment ID", payment.external_payment_id],
-                ["External order ID", payment.external_order_id],
-                ["External subscription ID", payment.external_subscription_id],
-                ["License ID", payment.license_id],
-                ["Connection ID", payment.connection_id],
-              ].flatMap(([label, value]) =>
-                label && value ? [[label, <Mono key={label}>{value}</Mono>] as const] : [],
+              ...(
+                [
+                  ["Payment ID", payment.id, null],
+                  ["External payment ID", payment.external_payment_id, null],
+                  ["External order ID", payment.dashboard_order_id, payment.order_dashboard_url],
+                  [
+                    "Imported order ID",
+                    payment.import_provider ? payment.external_order_id : null,
+                    null,
+                  ],
+                  [
+                    "External subscription ID",
+                    payment.external_subscription_id,
+                    payment.subscription_dashboard_url,
+                  ],
+                  ["License ID", payment.license_id, null],
+                  ["Connection ID", payment.connection_id, null],
+                ] as const
+              ).flatMap(([label, value, url]) =>
+                value
+                  ? [
+                      [
+                        label,
+                        <ExternalId key={label} id={value} url={url} provider={payment.provider} />,
+                      ] as const,
+                    ]
+                  : [],
               ),
               ...payment.refunds.map(
                 (refund, index) =>
@@ -157,6 +199,9 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
                     <Mono key={refund.id}>{refund.external_refund_id}</Mono>,
                   ] as const,
               ),
+              ...(payment.import_provider
+                ? ([["Import source", providerName(payment.import_provider)]] as const)
+                : []),
               ...(payment.imported_at
                 ? ([
                     ["Imported on", <RelativeDate key="imported" value={payment.imported_at} />],
@@ -183,13 +228,19 @@ function RelatedRecord({
     <ul className="ok-action-list" data-no-last-divider>
       <li className="ok-action-row">
         <Link
-          to={kind === "license" ? "/licenses" : "/customers"}
-          search={kind === "license" ? { id } : { id, tab: "payments" }}
-          className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-(--radius-row) py-2.5 text-left"
+          to={kind === "license" ? "/licenses/$id" : "/customers/$id"}
+          params={{ id }}
+          search={kind === "license" ? {} : { tab: "payments" }}
+          className="ok-record-row grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-(--radius-row) py-2.5 text-left"
         >
           <span className="sr-only">Open {kind}</span>
           <span className="min-w-0">{children}</span>
-          <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" className="text-muted" />
+          <ChevronRight
+            size={14}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="mt-1 text-muted"
+          />
         </Link>
       </li>
     </ul>

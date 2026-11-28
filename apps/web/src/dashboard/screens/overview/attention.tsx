@@ -15,8 +15,9 @@ type AttentionItem = {
   link:
     | { to: "/events"; search: { status: "failed" | "pending" } }
     | { to: "/match-queue" }
-    | { to: "/settings/connections"; search?: { id: string } }
-    | { to: "/settings/brands"; search: { id: string } };
+    | { to: "/settings/connections" }
+    | { to: "/settings/connections/$id"; params: { id: string } }
+    | { to: "/settings/brands/$id"; params: { id: string } };
 };
 
 const fullDate = new Intl.DateTimeFormat("en-GB", {
@@ -71,7 +72,7 @@ export function attentionItems(
         id,
         text: `${connections?.get(id)?.label ?? providerName(provider)} stops processing on ${fullDate.format(new Date(closes_at))}.`,
         action: "Open connection",
-        link: { to: "/settings/connections", search: { id } },
+        link: { to: "/settings/connections/$id", params: { id } },
       });
     } else {
       const providers = [...new Set(closing.map(({ provider }) => providerName(provider)))];
@@ -100,7 +101,7 @@ export function attentionItems(
       id: `legacy-${connection.id}`,
       text: `${connection.label} needs to be switched to legacy mode by ${lemonLegacyDate}.`,
       action: "Open connection",
-      link: { to: "/settings/connections", search: { id: connection.id } },
+      link: { to: "/settings/connections/$id", params: { id: connection.id } },
     });
   }
 
@@ -109,7 +110,7 @@ export function attentionItems(
       id,
       text: `${name} has no active checkout connection, so it cannot take new purchases.`,
       action: "Set checkout",
-      link: { to: "/settings/brands", search: { id } },
+      link: { to: "/settings/brands/$id", params: { id } },
     });
   }
 
@@ -119,7 +120,7 @@ export function attentionItems(
       id: `secret-${id}`,
       text: `${connections?.get(id)?.label ?? providerName(provider)} has no ${secret}, so its events cannot be verified.`,
       action: "Add secret",
-      link: { to: "/settings/connections", search: { id } },
+      link: { to: "/settings/connections/$id", params: { id } },
     });
   }
 
@@ -137,7 +138,7 @@ export function Attention({ items }: { items: AttentionItem[] }) {
           >
             <span
               className={cn(
-                "min-w-0 flex-[1_1_340px] wrap-anywhere before:mr-2.5 before:mb-px before:inline-block before:size-1.5 before:rounded-full max-[760px]:flex-auto",
+                "min-w-0 flex-[1_1_340px] -indent-4 pl-4 wrap-anywhere before:mr-2.5 before:mb-px before:inline-block before:size-1.5 before:rounded-full max-[760px]:flex-auto",
                 id === "failed" ? "before:bg-danger" : "before:bg-warn",
               )}
             >

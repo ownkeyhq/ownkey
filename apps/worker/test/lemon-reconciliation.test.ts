@@ -123,6 +123,24 @@ it("counts consecutive clean days and records one difference for a changed expir
   expect((await api(outsider.read, "GET", path)).status).toBe(404);
 });
 
+it("completes a scan with requests accepted by the Workers runtime", async () => {
+  const { world, path, key } = await fixture();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    return Response.json({
+      data: new URL(request.url).pathname === "/v1/license-keys" ? [key] : [],
+    });
+  });
+
+  await tick(today);
+
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    completed_on: today,
+    clean_days: 1,
+    in_progress: false,
+  });
+});
+
 it("resumes at a rate-limited page and reports an activation created in Lemon Squeezy", async () => {
   const { world, license, path, key } = await fixture();
   const next = "https://api.lemonsqueezy.com/v1/license-keys?page%5Bnumber%5D=2";

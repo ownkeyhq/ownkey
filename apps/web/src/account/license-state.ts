@@ -11,6 +11,10 @@ export function licenseState(license: License) {
   const renews = license.renew_blocked_by === "subscription_active";
   const pastDue = license.renew_blocked_by === "past_due";
   const paused = subscription?.status === "paused";
+  const resumePage = paused ? (subscription?.renew_page ?? null) : null;
+  const canRenew = license.renewable || resumePage !== null;
+  const resumeNotice =
+    "Renewing charges the card on file at once and resumes the paused subscription.";
   const periodEnd = subscription?.current_period_end;
   const price =
     subscription?.amount != null && subscription.currency
@@ -42,12 +46,14 @@ export function licenseState(license: License) {
       license.latest_release !== null || (license.bundle_downloads?.length ?? 0) > 0;
     notice = `Ended on ${end}.`;
     if (hasDownload) notice += ` You can still download ${license.product.name}.`;
-    else if (license.renewable) {
+    if (resumePage !== null) notice += ` ${resumeNotice}`;
+    else if (!hasDownload && license.renewable) {
       notice += ` Renew to keep using ${license.product.name} with updates and support. The key stays the same.`;
     }
     billing = `Ended on ${end}.`;
   } else if (paused) {
     billing = "Paused.";
+    if (resumePage !== null) billingNotice = resumeNotice;
   } else if (renews && renewal !== null) {
     billing = `Renews on ${renewal}${price === null ? "" : ` for ${price}`}.`;
   } else if (end !== null) {
@@ -81,7 +87,9 @@ export function licenseState(license: License) {
           : end === null
             ? "Lifetime updates"
             : `Paid until ${end}`,
-    renewPrimary: license.renewable && (license.status === "expired" || days <= 30),
+    renewPrimary: canRenew && (license.status === "expired" || days <= 30),
+    canRenew,
+    resumePage,
     updatePayment: subscription?.status === "past_due",
   };
 }

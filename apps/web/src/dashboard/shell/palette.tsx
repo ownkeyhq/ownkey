@@ -99,7 +99,7 @@ export function SellerSearch({
         id: license_id,
         label: formatMaskedKey(license_key),
         detail: customer.email,
-        open: () => void navigate({ to: "/licenses", search: { id: license_id } }),
+        open: () => void navigate({ to: "/licenses/$id", params: { id: license_id } }),
       });
     }
     if (matched === "email" || matched === "name") {
@@ -111,8 +111,9 @@ export function SellerSearch({
         ...(customer.name && { detail: customer.email }),
         open: () =>
           void navigate({
-            to: "/customers",
-            search: (previous) => ({ q: previous.q, id: customer.id }),
+            to: "/customers/$id",
+            params: { id: customer.id },
+            search: (previous) => ({ q: previous.q }),
           }),
       });
     }
@@ -131,7 +132,7 @@ export function SellerSearch({
         id: product.id,
         label: product.name,
         detail: product.slug,
-        open: () => void navigate({ to: "/products", search: { id: product.id } }),
+        open: () => void navigate({ to: "/products/$id", params: { id: product.id } }),
       });
     }
   }

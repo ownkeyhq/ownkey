@@ -1,16 +1,18 @@
 import { takeAccountFragment } from "@ownkey/embed";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "../shared/Avatar.tsx";
+import { BusySwap } from "../shared/BusySwap.tsx";
 import { ApiError, errorText } from "../shared/errors.ts";
 import { Menu } from "../shared/Menu.tsx";
 import { type Account, type AccountAccess, api } from "./api.ts";
-import { CheckoutView } from "./CheckoutView.tsx";
-import { type Brand, onParentMessage, type Page } from "./context.ts";
+import { CheckoutView, celebratePayment } from "./CheckoutView.tsx";
+import { type Brand, onParentMessage, type Page, pageLicenseEvent } from "./context.ts";
 import { LicensePage } from "./LicensePage.tsx";
 import { activationUsage, licenseState, usageText } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
 import { PurchaseView } from "./PurchaseView.tsx";
+import { useRenewalConfirm } from "./renewal-confirm.ts";
 import { reportSignInFailure } from "./sign-in-diagnostics.ts";
 
 type Notice = "expired" | "ended" | "failed" | "unavailable" | null;
@@ -195,7 +197,7 @@ export function App({ page }: { page: Page }) {
             if (intent.current === null) restore(message.hideAccount);
             else restorePending.current = message.hideAccount || restorePending.current === true;
           }
-        } else {
+        } else if (message.type === "session") {
           generation.current++;
           intent.current = null;
           restorePending.current = null;
@@ -273,7 +275,7 @@ export function App({ page }: { page: Page }) {
   if (page.purchaseUrl !== null && (purchase !== null || page.waitingForPurchase)) {
     const purchaseUrl = page.purchaseUrl;
     return (
-      <main className="account">
+      <main className={`account${inlineAccount ? " inline-account" : ""}`}>
         <header className="row account-header">
           {!inlineAccount && <BrandMark brand={page.brand} />}
           <div className="row buyer-links">
@@ -302,7 +304,7 @@ export function App({ page }: { page: Page }) {
             accountUrl={page.accountUrl}
             signIn={(reference) =>
               session.kind === "exchanging" ? (
-                <p className="muted" aria-live="polite">
+                <p className="muted" aria-live="polite" data-pending>
                   Signing you in…
                 </p>
               ) : (
@@ -332,6 +334,7 @@ export function App({ page }: { page: Page }) {
           reference={page.checkout.reference}
           openingAccount={openAccount}
           conversionOrigin={page.checkout.conversionOrigin}
+          parentOrigin={page.parentOrigin}
           accountUrl={page.accountUrl}
           supportUrl={page.supportUrl}
         />
@@ -375,8 +378,9 @@ export function App({ page }: { page: Page }) {
 
 function AccountLoading({ label }: { label: string }) {
   return (
-    <div className="account-skeleton" role="status">
+    <div className="account-skeleton" role="status" data-pending>
       <span className="visually-hidden">{label}</span>
+      <span aria-hidden="true" />
       <span aria-hidden="true" />
       <span aria-hidden="true" />
       <span aria-hidden="true" />
@@ -465,9 +469,12 @@ function SignInForm({
               type="button"
               className="btn"
               aria-disabled={state === "resending"}
+              aria-busy={state === "resending" || undefined}
               onClick={() => send(true)}
             >
-              {state === "resending" ? "Sending…" : "Send again"}
+              <BusySwap busy={state === "resending"} label="Sending…">
+                Send again
+              </BusySwap>
             </button>
             <button
               type="button"
@@ -532,18 +539,23 @@ function SignInForm({
             disabled={sendingNow}
             aria-label={sendingNow ? "Sending…" : "Email me a sign-in link"}
           >
-            {sendingNow ? (
-              <LoaderCircle size={16} strokeWidth={1.75} className="spinner" aria-hidden="true" />
-            ) : (
+            <BusySwap busy={sendingNow} label={null}>
               <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-            )}
+            </BusySwap>
           </button>
         </div>
       ) : (
         <>
           {input}
-          <button type="submit" className="btn btn-primary btn-large" disabled={sendingNow}>
-            {sendingNow ? "Sending…" : "Email me a sign-in link"}
+          <button
+            type="submit"
+            className="btn btn-primary btn-large"
+            disabled={sendingNow}
+            aria-busy={sendingNow || undefined}
+          >
+            <BusySwap busy={sendingNow} label="Sending…">
+              Email me a sign-in link
+            </BusySwap>
           </button>
           <p className="small muted sign-in-hint">
             No password. The link works once, for 15 minutes.
@@ -615,11 +627,32 @@ function SignedIn({
   useEffect(() => {
     const restoreLicense = () => setSelected(new URLSearchParams(location.search).get("license"));
     window.addEventListener("popstate", restoreLicense);
-    return () => window.removeEventListener("popstate", restoreLicense);
+    window.addEventListener(pageLicenseEvent, restoreLicense);
+    return () => {
+      window.removeEventListener("popstate", restoreLicense);
+      window.removeEventListener(pageLicenseEvent, restoreLicense);
+    };
   }, []);
+
+  const reloadAccount = useCallback(async () => {
+    const revision = ++activationRefresh.current;
+    const account = await api.get(access, page.brand.id).catch((error: unknown) => {
+      fail(error);
+      throw error;
+    });
+    if (revision === activationRefresh.current) setLoad({ kind: "ok", account });
+  }, [access, page.brand.id, fail]);
+  const renewal = useRenewalConfirm(page, load.kind === "ok", reloadAccount);
+  const celebrated = useRef(false);
+  const celebrateRenewal = useCallback(() => {
+    if (celebrated.current) return;
+    celebrated.current = true;
+    celebratePayment(page.parentOrigin);
+  }, [page.parentOrigin]);
 
   function licenseHref(id: string | null) {
     const url = new URL(location.href);
+    url.searchParams.delete("checkout");
     if (id === null) url.searchParams.delete("license");
     else url.searchParams.set("license", id);
     return url.href;
@@ -629,7 +662,10 @@ function SignedIn({
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
     event.preventDefault();
-    history.pushState(history.state, "", licenseHref(id));
+    if (page.navigation && page.parentOrigin !== null) {
+      history.replaceState(history.state, "", licenseHref(id));
+      window.parent.postMessage({ type: "ownkey:navigate", license: id }, page.parentOrigin);
+    } else history.pushState(history.state, "", licenseHref(id));
     setSelected(id);
     window.scrollTo(0, 0);
   }
@@ -689,13 +725,15 @@ function SignedIn({
     </div>
   );
 
+  const titleAside = showBrand ? null : avatar;
+
   return (
     <>
-      {(showBrand || account === null || avatar) && (
+      {(showBrand || load.kind === "error") && (
         <header className="row account-header">
           {showBrand && <BrandMark brand={page.brand} />}
-          {account === null && <SignOutButton logout={logout} onSignOut={onSignOut} />}
-          {avatar}
+          {load.kind === "error" && <SignOutButton logout={logout} onSignOut={onSignOut} />}
+          {showBrand && avatar}
         </header>
       )}
       {logout === "failed" && account === null && <SignOutError />}
@@ -730,6 +768,7 @@ function SignedIn({
               <h1>
                 No purchases. <span className="muted">Not with this email.</span>
               </h1>
+              {titleAside}
             </div>
             <p className="muted">
               If you bought with a different email address, sign in with that address.
@@ -756,6 +795,8 @@ function SignedIn({
             license={license}
             access={access}
             page={page}
+            titleAside={titleAside}
+            renewal={page.renewal?.license === license.id ? renewal : null}
             back={
               single ? null : (
                 <a
@@ -768,12 +809,14 @@ function SignedIn({
               )
             }
             onActivationRemoved={removeActivation}
+            onRenewed={celebrateRenewal}
             onError={fail}
           />
         ) : (
           <section className="account-view">
             <div className="spread title-row">
               <h1>Purchases.</h1>
+              {titleAside}
             </div>
             <ul className="list-card">
               {licenses.map((item) => {
@@ -783,7 +826,7 @@ function SignedIn({
                 return (
                   <li className="list-row" key={item.id}>
                     <a
-                      className="list-row list-link"
+                      className="list-link"
                       href={licenseHref(item.id)}
                       onClick={(event) => navigate(event, item.id)}
                     >
@@ -825,9 +868,12 @@ function SignOutButton({ logout, onSignOut }: { logout: Logout; onSignOut: () =>
       type="button"
       className="btn btn-small btn-soft"
       disabled={logout === "pending"}
+      aria-busy={logout === "pending" || undefined}
       onClick={onSignOut}
     >
-      {logout === "pending" ? "Signing out…" : "Sign out"}
+      <BusySwap busy={logout === "pending"} label="Signing out…">
+        Sign out
+      </BusySwap>
     </button>
   );
 }

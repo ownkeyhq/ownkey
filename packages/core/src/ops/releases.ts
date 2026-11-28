@@ -1,5 +1,6 @@
 import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { hostedTierIds } from "../billing/tiers";
 import { planGrants, plans, releaseAssets, releases } from "../db/schema";
 import { checkDownload } from "../downloads/access";
 import { downloadLinkSeconds, signDownload } from "../downloads/token";
@@ -415,7 +416,7 @@ export const releaseOps = [
     scope: "read",
     input: z.strictObject({}),
     output: byteTotals.extend({
-      tier: z.enum(["operator_managed", "trial", "start", "grow", "pro", "scale", "inactive"]),
+      tier: z.enum(["operator_managed", "trial", ...hostedTierIds, "inactive"]),
       file_limit_bytes: usageBytes.nullable(),
       storage_limit_bytes: usageBytes.nullable(),
       available_bytes: usageBytes.nullable(),

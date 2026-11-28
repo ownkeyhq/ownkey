@@ -34,7 +34,6 @@ export function formatMoney(
     style: "currency",
     currency,
     currencyDisplay,
-    trailingZeroDisplay: currencyDisplay === "symbol" ? "stripIfInteger" : "auto",
   });
   const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   const decimal = `${amount}e-${digits}` as Intl.StringNumericLiteral;

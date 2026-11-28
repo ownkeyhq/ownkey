@@ -1,5 +1,6 @@
 import {
   allowedParent,
+  licenseId,
   type ParentMessage,
   readParentMessage,
   takeAccountFragment,
@@ -24,12 +25,23 @@ export interface Page {
   purchaseUrl: string | null;
   waitingForPurchase: boolean;
   checkout: { reference: string | null; conversionOrigin: string | null } | null;
+  renewal: { license: string; reference: string } | null;
+  navigation: boolean;
   accountUrl: string | null;
   supportUrl: string | null;
 }
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+export function renewalReturn(href: string | null): Page["renewal"] {
+  const search = href === null ? null : URL.parse(href)?.searchParams;
+  const license = licenseId(search?.get("license"));
+  const reference = search?.get("checkout") ?? "";
+  return license !== null && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(reference)
+    ? { license, reference }
+    : null;
 }
 
 export function readPage(): Page {
@@ -65,6 +77,22 @@ export function readPage(): Page {
     : [];
   const [reference] = checkoutReferences;
   const returnUrl = back !== null && back !== "" && back.length <= 1000 ? back : null;
+  const renewal = checkoutPage || (embedded && parentOrigin === null) ? null : renewalReturn(back);
+  const navigation =
+    embedded &&
+    parentOrigin !== null &&
+    search.get("nav") === "1" &&
+    !checkoutPage &&
+    !(purchaseAllowed && search.get("purchase") === "1");
+  const pageLicense = navigation
+    ? licenseId(URL.parse(back ?? "")?.searchParams.get("license"))
+    : null;
+  const initialLicense = pageLicense ?? renewal?.license ?? null;
+  if (initialLicense !== null && search.get("license") === null) {
+    const own = new URL(location.href);
+    own.searchParams.set("license", initialLicense);
+    history.replaceState(history.state, "", own.href);
+  }
   return {
     brand: {
       id: text(brand.id),
@@ -90,10 +118,14 @@ export function readPage(): Page {
           conversionOrigin: search.get("purchase_events") === "1" ? parentOrigin : null,
         }
       : null,
+    renewal,
+    navigation,
     accountUrl: text(config.buyer_account_url) || null,
     supportUrl: text(config.buyer_support_url) || null,
   };
 }
+
+export const pageLicenseEvent = "ownkey:page-license";
 
 const inbox: ParentMessage[] = [];
 let deliver: ((message: ParentMessage) => void) | null = null;
@@ -103,6 +135,15 @@ export function listenToParent(page: Page): void {
   window.addEventListener("message", (event) => {
     const message = readParentMessage(event, page.parentOrigin, window.parent);
     if (message === null || (message.type === "purchase" && page.purchaseUrl === null)) return;
+    if (message.type === "license") {
+      if (!page.navigation) return;
+      const own = new URL(location.href);
+      if (message.license === null) own.searchParams.delete("license");
+      else own.searchParams.set("license", message.license);
+      history.replaceState(history.state, "", own.href);
+      window.dispatchEvent(new Event(pageLicenseEvent));
+      return;
+    }
     if (deliver === null) inbox.push(message);
     else deliver(message);
   });
@@ -117,6 +158,35 @@ export function onParentMessage(handler: (message: ParentMessage) => void): () =
   return () => {
     deliver = null;
   };
+}
+
+const handOffTypes = new Set(["ownkey:code", "ownkey:session", "ownkey:purchase"]);
+
+export function reportReady(parentOrigin: string): void {
+  let timer = 0;
+  let posted = false;
+  let handoffs = 0;
+  const check = () => {
+    window.clearTimeout(timer);
+    const root = document.getElementById("root");
+    if (root?.firstElementChild == null || document.querySelector("[data-pending]") !== null) {
+      posted = false;
+      return;
+    }
+    if (posted) return;
+    timer = window.setTimeout(() => {
+      posted = true;
+      window.parent.postMessage({ type: "ownkey:ready", handoffs }, parentOrigin);
+    }, 120);
+  };
+  window.addEventListener("message", (event) => {
+    if (event.origin !== parentOrigin || event.source !== window.parent) return;
+    if (!handOffTypes.has((event.data as { type?: unknown } | null)?.type as string)) return;
+    handoffs += 1;
+    posted = false;
+    check();
+  });
+  new MutationObserver(check).observe(document.body, { childList: true, subtree: true });
 }
 
 export function reportHeight(parentOrigin: string): void {

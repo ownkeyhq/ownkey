@@ -2,6 +2,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { selectionText, toggleValue } from "./filter-values.ts";
 import { Tooltip } from "./tooltip.tsx";
 
 export type FilterOption = {
@@ -16,20 +17,31 @@ const gap = 6;
 const gutter = 16;
 const itemHeight = 36;
 const menuChrome = 10;
+const itemClass =
+  "flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted";
+
+type Selection =
+  | { value: string; onChange: (value: string) => void; values?: never; onValuesChange?: never }
+  | {
+      values: readonly string[];
+      onValuesChange: (values: string[]) => void;
+      value?: never;
+      onChange?: never;
+    };
 
 export function FilterMenu({
   label,
   options,
   value,
   onChange,
+  values,
+  onValuesChange,
   showLabel = true,
   portal,
   ...props
-}: {
+}: Selection & {
   label: string;
   options: readonly FilterOption[];
-  value: string;
-  onChange: (value: string) => void;
   showLabel?: boolean;
   portal?: HTMLElement | null | undefined;
   id?: string | undefined;
@@ -44,7 +56,10 @@ export function FilterMenu({
     side: "bottom",
     height: 0,
   });
-  const selected = options.find((option) => option.value === value);
+  const chosen = values ?? (value === undefined ? [] : [value]);
+  const selected =
+    chosen.length === 1 ? options.find((option) => option.value === chosen[0]) : undefined;
+  const iconSlots = options.some((option) => option.icon);
 
   useLayoutEffect(() => {
     const anchor = trigger.current;
@@ -90,7 +105,20 @@ export function FilterMenu({
           "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
           showLabel ? "min-[760px]:max-w-[240px]" : "max-w-[min(240px,calc(100%-36px))] shrink-0",
         )}
-        aria-label={selected ? `${label}: ${selected.accessibleLabel ?? selected.label}` : label}
+        aria-label={
+          values
+            ? `${label}: ${
+                values.length
+                  ? options
+                      .filter((option) => values.includes(option.value))
+                      .map((option) => option.accessibleLabel ?? option.label)
+                      .join(", ")
+                  : "All"
+              }`
+            : selected
+              ? `${label}: ${selected.accessibleLabel ?? selected.label}`
+              : label
+        }
         onPointerDown={(event) => {
           if (event.button === 0) event.preventDefault();
         }}
@@ -110,14 +138,16 @@ export function FilterMenu({
       >
         {showLabel ? <span className="shrink-0 text-muted">{label}</span> : null}
         {selected?.icon}
-        <Tooltip content={open ? undefined : selected?.label}>
-          <span className="truncate">{selected?.label}</span>
+        <Tooltip content={open ? undefined : selected?.label} overflowOnly>
+          <span className="truncate">
+            {values ? selectionText(options, values) : selected?.label}
+          </span>
         </Tooltip>
         <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>
         <DropdownMenu.Content
-          className="ok-filter-menu z-50 overflow-y-auto rounded-(--radius-row) border border-border bg-frame p-1 shadow-(--shadow-lg)"
+          className="ok-filter-menu z-50 overflow-y-auto rounded-frame bg-frame p-1 shadow-raised-md"
           style={{ maxHeight: placement.height, outline: "var(--raised-outline, none)" }}
           side={placement.side}
           align="start"
@@ -131,7 +161,9 @@ export function FilterMenu({
             focusInitial.current = false;
             const menu = event.currentTarget;
             const items = Array.from(
-              menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not([data-disabled])'),
+              menu.querySelectorAll<HTMLElement>(
+                '[role="menuitemradio"]:not([data-disabled]),[role="menuitemcheckbox"]:not([data-disabled])',
+              ),
             );
             const item = startAtEnd.current
               ? items.at(-1)
@@ -170,31 +202,80 @@ export function FilterMenu({
             setOpen(false);
           }}
         >
-          <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
-            {options.map((option) => (
-              <DropdownMenu.RadioItem
-                key={option.value}
-                value={option.value}
-                textValue={option.label}
-                aria-label={option.accessibleLabel ?? option.label}
-                disabled={option.disabled}
-                onSelect={() => {
-                  restoreFocus.current = true;
-                }}
-                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted"
-              >
-                {option.icon}
-                <Tooltip content={option.label}>
-                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                </Tooltip>
-                <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
-                  <DropdownMenu.ItemIndicator>
-                    <Check size={14} strokeWidth={1.5} />
-                  </DropdownMenu.ItemIndicator>
-                </span>
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
+          {values ? (
+            <>
+              {options.map((option) => (
+                <DropdownMenu.CheckboxItem
+                  key={option.value}
+                  checked={values.includes(option.value)}
+                  textValue={option.label}
+                  aria-label={option.accessibleLabel ?? option.label}
+                  disabled={option.disabled}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={() => onValuesChange(toggleValue(values, option.value))}
+                  className={itemClass}
+                >
+                  <span
+                    aria-hidden="true"
+                    data-on={values.includes(option.value)}
+                    className="grid size-4 shrink-0 place-items-center rounded-[4px] border border-border data-[on=true]:border-fg data-[on=true]:bg-fg data-[on=true]:text-bg"
+                  >
+                    <DropdownMenu.ItemIndicator>
+                      <Check size={12} strokeWidth={2.25} />
+                    </DropdownMenu.ItemIndicator>
+                  </span>
+                  {iconSlots ? (
+                    <span className="grid w-5 shrink-0 place-items-center">{option.icon}</span>
+                  ) : null}
+                  <Tooltip content={option.label} overflowOnly>
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  </Tooltip>
+                </DropdownMenu.CheckboxItem>
+              ))}
+              {values.length ? (
+                <>
+                  <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />
+                  <DropdownMenu.Item
+                    className={cn(itemClass, "text-muted")}
+                    onSelect={() => {
+                      restoreFocus.current = true;
+                      onValuesChange([]);
+                    }}
+                  >
+                    Clear {label.toLowerCase()}
+                  </DropdownMenu.Item>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+              {options.map((option) => (
+                <DropdownMenu.RadioItem
+                  key={option.value}
+                  value={option.value}
+                  textValue={option.label}
+                  aria-label={option.accessibleLabel ?? option.label}
+                  disabled={option.disabled}
+                  onSelect={() => {
+                    restoreFocus.current = true;
+                  }}
+                  className={itemClass}
+                >
+                  {iconSlots ? (
+                    <span className="grid w-5 shrink-0 place-items-center">{option.icon}</span>
+                  ) : null}
+                  <Tooltip content={option.label} overflowOnly>
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  </Tooltip>
+                  <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
+                    <DropdownMenu.ItemIndicator>
+                      <Check size={14} strokeWidth={1.5} />
+                    </DropdownMenu.ItemIndicator>
+                  </span>
+                </DropdownMenu.RadioItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

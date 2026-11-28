@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { open, seal } from "../crypto/secretbox";
 import {
@@ -8,6 +8,7 @@ import {
   connectionTaxBehaviors,
 } from "../db/schema";
 import { newId } from "../ids";
+import { log } from "../log";
 import { capabilitiesOf } from "../providers/adapter";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
@@ -18,6 +19,7 @@ import { defineOp, Refusal } from "./registry";
 import {
   findBrand,
   findPaymentConnection,
+  hostname,
   id,
   isForeignKeyViolation,
   isoTime,
@@ -142,6 +144,7 @@ const polarOrganization = z.object({
   id: z.string(),
   name: z.string(),
   website: storeDetails.shape.url,
+  slug: z.string().min(1).nullish().catch(null),
   default_tax_behavior: taxBehavior.nullish().catch(null),
 });
 const lemonSqueezyStore = z.object({
@@ -159,6 +162,7 @@ async function readProviderStore(
 ): Promise<{
   store: z.output<typeof storeOut>;
   taxBehavior: z.output<typeof taxBehavior> | null;
+  slug: string | null;
 }> {
   const unavailable = () =>
     new Refusal("provider_error", "Could not verify the provider account", 502);
@@ -177,6 +181,7 @@ async function readProviderStore(
       return {
         store: { id: org.data.id, name: org.data.name, url: org.data.website ?? null },
         taxBehavior: org.data.default_tax_behavior ?? null,
+        slug: org.data.slug ?? null,
       };
     }
     const result = lemonSqueezyStore.safeParse(
@@ -184,7 +189,11 @@ async function readProviderStore(
     );
     if (!result.success || Number(result.data.data.id) !== Number(storeId)) throw unavailable();
     const { id, attributes } = result.data.data;
-    return { store: { id, name: attributes.name, url: attributes.url ?? null }, taxBehavior: null };
+    return {
+      store: { id, name: attributes.name, url: attributes.url ?? null },
+      taxBehavior: null,
+      slug: null,
+    };
   } catch (error) {
     if (
       error instanceof Refusal &&
@@ -196,11 +205,46 @@ async function readProviderStore(
   }
 }
 
-export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+async function connectionColumnNames(ctx: OpContext): Promise<string[]> {
   const { results } = await ctx.d1
     .prepare("PRAGMA table_info(connections)")
     .all<{ name: string }>();
-  return results.some(({ name }) => name === "tax_behavior");
+  return results.map(({ name }) => name);
+}
+
+export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+  return (await connectionColumnNames(ctx)).includes("tax_behavior");
+}
+
+export async function hasConnectionStoreSlug(ctx: OpContext): Promise<boolean> {
+  return (await connectionColumnNames(ctx)).includes("external_store_slug");
+}
+
+export async function fillStoreSlug(ctx: OpContext, row: ConnectionRow): Promise<string | null> {
+  if (row.provider !== "polar") return null;
+  try {
+    const { slug } = await readProviderStore(
+      await polarFor(ctx, row),
+      row.externalStoreId,
+      AbortSignal.timeout(2000),
+    );
+    if (slug !== null) {
+      await ctx.db
+        .update(connections)
+        .set({ externalStoreSlug: slug })
+        .where(
+          and(
+            eq(connections.sellerId, row.sellerId),
+            eq(connections.id, row.id),
+            isNull(connections.externalStoreSlug),
+          ),
+        );
+    }
+    return slug;
+  } catch (error) {
+    log("warn", "Polar organization slug unavailable", { connectionId: row.id, error });
+    return null;
+  }
 }
 
 export const dashboardConnectionOps = [
@@ -299,9 +343,11 @@ export const connectionOps = [
         .limit(1);
       if (existing) throw new Refusal("conflict", duplicate, 409);
 
-      const hasTaxBehavior = await hasConnectionTaxBehavior(ctx);
+      const columns = await connectionColumnNames(ctx);
+      const hasTaxBehavior = columns.includes("tax_behavior");
+      const hasStoreSlug = columns.includes("external_store_slug");
       const checked =
-        hasTaxBehavior && input.provider === "polar"
+        (hasTaxBehavior || hasStoreSlug) && input.provider === "polar"
           ? await readProviderStore(
               new Polar(input.api_key, input.mode, ctx.fetch),
               input.store_id,
@@ -324,16 +370,41 @@ export const connectionOps = [
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
       const policyValue = hasTaxBehavior ? sql`, ${checked?.taxBehavior ?? null}` : sql``;
+      const slugColumn = hasStoreSlug ? sql`, external_store_slug` : sql``;
+      const slugValue = hasStoreSlug ? sql`, ${checked?.slug ?? null}` : sql``;
       await unique(
         ctx.db.run(sql`
           INSERT INTO connections
-            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn})
+            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn}${slugColumn})
           VALUES (${row.id}, ${row.sellerId}, ${brand.id}, ${input.provider}, ${input.mode},
-                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue})
+                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue}${slugValue})
         `),
         duplicate,
       );
       return toConnection(await findPaymentConnection(ctx, row.id));
+    },
+  }),
+  defineOp({
+    name: "connections.setEddDashboardHost",
+    summary: "Set the hostname used for links to a WordPress store's imported EDD orders.",
+    scope: "admin",
+    input: z.object({ connection: id("connection"), host: hostname }),
+    output: z.object({ host: hostname }),
+    http: { method: "PUT", path: "/v1/connections/{connection}/edd-dashboard-host" },
+    handler: async (ctx, { connection, host }) => {
+      const [updated] = await ctx.db
+        .update(connections)
+        .set({ externalStoreSlug: host, updatedAt: nowIso(ctx) })
+        .where(
+          and(
+            eq(connections.id, connection),
+            eq(connections.sellerId, ctx.auth.sellerId),
+            eq(connections.provider, "edd"),
+          ),
+        )
+        .returning({ host: connections.externalStoreSlug });
+      if (!updated) throw new Refusal("not_found", `No EDD connection "${connection}"`, 404);
+      return { host };
     },
   }),
   defineOp({
@@ -462,6 +533,18 @@ export const connectionOps = [
               eq(connections.id, row.id),
               eq(connections.credentials, row.credentials),
               sql`${connections.taxBehavior} IS NOT ${checked.taxBehavior}`,
+            ),
+          );
+      }
+      if (checked.slug !== null && (await hasConnectionStoreSlug(ctx))) {
+        await ctx.db
+          .update(connections)
+          .set({ externalStoreSlug: checked.slug })
+          .where(
+            and(
+              eq(connections.sellerId, row.sellerId),
+              eq(connections.id, row.id),
+              sql`${connections.externalStoreSlug} IS NOT ${checked.slug}`,
             ),
           );
       }

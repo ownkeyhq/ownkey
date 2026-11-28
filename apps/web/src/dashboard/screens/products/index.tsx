@@ -1,20 +1,31 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import type { Output } from "../../api.ts";
+import { formatMoney } from "../../../shared/format.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { Sparkline } from "../../kit/sparkline.tsx";
+import { trailingAverage } from "../../kit/sparkline-math.ts";
 import type { TableRow } from "../../kit/table.tsx";
+import { cn } from "../../lib/utils.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { useChartColor } from "../overview/chart.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
+import { productSorts } from "./search.ts";
+
+type ProductStats = DashboardOutput<"products.statsForDashboard">;
+
+const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
-  const { id, tab, sort } = useSearch({ from: "/products" });
+  const { id } = useParams({ strict: false });
+  const { tab, sort } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
@@ -27,6 +38,11 @@ export function Products() {
   const hasProducts = Boolean(list.data?.products.length);
   const plans = useOp("plans.list", {}, { enabled: hasProducts });
   const readiness = useCheckoutReadiness(hasProducts);
+  const stats = useOp("products.statsForDashboard", brand === undefined ? {} : { brand }, {
+    enabled: filterReady && hasProducts,
+  });
+  const statsById = new Map(stats.data?.products.map((row) => [row.id, row]));
+  const color = useChartColor(selected?.colors?.primary);
 
   const planCounts = new Map<string, number>();
   for (const { product_id } of plans.data?.plans ?? []) {
@@ -37,21 +53,23 @@ export function Products() {
       key: product.id,
       onOpen: () =>
         void navigate({
-          search: (previous) => ({ ...previous, id: product.id, tab: undefined }),
+          to: "/products/$id",
+          params: { id: product.id },
+          search: (previous) => ({ ...previous, tab: undefined }),
         }),
       cells: [
         <span key="product" className="flex min-w-0 items-start gap-2">
-          {product.logo_url ? <BrandLogoTile brand={product} /> : null}
-          <span className="min-w-0">
-            <span className="flex min-w-0 items-center gap-2">
-              <Truncate>{product.name}</Truncate>
-              <ReadinessBadge readiness={readiness(product)} />
-            </span>
-            <span className="text-[13px] font-normal text-muted">
-              <Truncate>{product.slug}</Truncate>
-            </span>
+          {product.logo_url ? (
+            <BrandLogoTile brand={product} />
+          ) : (
+            <span className="size-5 shrink-0" />
+          )}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <Truncate>{product.name}</Truncate>
+            <ReadinessBadge readiness={readiness(product)} />
           </span>
         </span>,
+        ...productStatCells(stats.data, statsById.get(product.id), color),
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };
@@ -60,6 +78,15 @@ export function Products() {
   const rowsByBrand = new Map<string, TableRow[]>();
   const productRows = (list.data?.products ?? [])
     .toSorted((a, b) => {
+      const left = statsById.get(a.id);
+      const right = statsById.get(b.id);
+      const most =
+        sort === "revenue"
+          ? (right?.revenue ?? 0) - (left?.revenue ?? 0)
+          : sort === "valid"
+            ? (right?.valid_licenses ?? 0) - (left?.valid_licenses ?? 0)
+            : 0;
+      if (most) return most;
       if (sort === "newest")
         return b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
       if (sort === "oldest")
@@ -120,13 +147,18 @@ export function Products() {
           sort={
             <Select
               label="Sort"
-              options={[{ value: "name", label: "Name A–Z" }, ...dateSortOptions]}
+              options={[
+                { value: "name", label: "Name A–Z" },
+                { value: "revenue", label: "Most revenue" },
+                { value: "valid", label: "Most valid licenses" },
+                ...dateSortOptions,
+              ]}
               value={sort ?? "name"}
               onChange={(value) =>
                 void navigate({
                   search: (previous) => ({
                     ...previous,
-                    sort: value === "oldest" || value === "newest" ? value : undefined,
+                    sort: productSorts.find((option) => option === value),
                   }),
                 })
               }
@@ -169,11 +201,47 @@ export function Products() {
               <LoadFailure error={plans.error} retry={() => void plans.refetch()} />
             </div>
           ) : null}
+          {stats.error && !stats.data ? (
+            <div className="mb-4">
+              <LoadFailure error={stats.error} retry={() => void stats.refetch()} />
+            </div>
+          ) : null}
           <Table
             chevron
             head={[
-              { key: "name", label: "Name", wide: true },
-              { key: "plans", label: "Plans", className: "w-[1%] text-right tabular-nums" },
+              {
+                key: "name",
+                label: "Name",
+                wide: true,
+                className:
+                  "max-[760px]:max-w-[176px] min-[760px]:max-[1045px]:max-w-[min(320px,calc(100vw_-_588px))]",
+              },
+              {
+                key: "trend",
+                label: <span className="sr-only">Revenue trend, 30 days</span>,
+                className: "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3",
+              },
+              {
+                key: "revenue",
+                label: <span className="whitespace-normal">{"Revenue, 30\u00a0days"}</span>,
+                className: "w-[120px] text-right tabular-nums",
+              },
+              {
+                key: "new",
+                label: "New",
+                className: "w-16 text-right tabular-nums max-[1045px]:hidden",
+              },
+              {
+                key: "valid",
+                label: "Valid licenses",
+                className:
+                  "w-[120px] text-right tabular-nums max-[1100px]:w-auto max-[480px]:hidden",
+              },
+              {
+                key: "plans",
+                label: "Plans",
+                className: "w-14 text-right tabular-nums max-[1045px]:hidden",
+              },
             ]}
             {...tableRows}
           />
@@ -187,7 +255,9 @@ export function Products() {
           onCreated={(productId) => {
             setCreating(false);
             void navigate({
-              search: (previous) => ({ ...previous, id: productId, tab: "plans" }),
+              to: "/products/$id",
+              params: { id: productId },
+              search: (previous) => ({ ...previous, tab: "plans" }),
             });
           }}
         />
@@ -198,11 +268,46 @@ export function Products() {
           tab={tab ?? "overview"}
           onClose={() =>
             void navigate({
-              search: (previous) => ({ ...previous, id: undefined, tab: undefined }),
+              to: "/products",
+              search: (previous) => ({ ...previous, tab: undefined }),
             })
           }
         />
       ) : null}
     </Page>
   );
+}
+
+function productStatCells(
+  stats: ProductStats | undefined,
+  row: ProductStats["products"][number] | undefined,
+  color: string,
+) {
+  if (!stats || !row) return [null, "—", "—", "—"];
+  const change = row.valid_licenses - (row.daily[0]?.valid ?? row.valid_licenses);
+  return [
+    <Sparkline
+      key="trend"
+      points={trailingAverage(row.daily.map(({ date, revenue }) => ({ date, value: revenue })))}
+      from={stats.from}
+      to={stats.to}
+      color={color}
+      flat
+      className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
+    />,
+    stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
+    row.new_licenses.toLocaleString("en"),
+    <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">
+      {row.valid_licenses.toLocaleString("en")}
+      <span
+        className={cn(
+          "min-w-[2.75em] text-right text-[12px]",
+          change > 0 ? "text-ok" : change < 0 ? "text-danger" : "text-muted",
+        )}
+      >
+        <span className="sr-only">Change, 30 days: </span>
+        {signedCount.format(change).replace("-", "−")}
+      </span>
+    </span>,
+  ];
 }

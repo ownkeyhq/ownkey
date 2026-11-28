@@ -6,6 +6,7 @@ test("quota sizes use decimal units and keep small remainders visible", () => {
   assert.equal(formatBytes(25_000_000_000, 1000), "25 GB");
   assert.equal(formatBytes(999, 1000), "999 B");
   assert.equal(formatBytes(0, 1000), "0 B");
+  assert.equal(formatBytes(999_999_991_800, 1000), "1 TB");
 });
 
 test("release details show the published large-file limit and keep existing small file sizes", () => {
