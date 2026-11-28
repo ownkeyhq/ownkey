@@ -891,3 +891,26 @@ export const lemonReconciliationMismatches = sqliteTable(
     ),
   ],
 );
+
+export const lemonReconciliationExplanations = sqliteTable(
+  "lemon_reconciliation_explanations",
+  {
+    ...owned("lre"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    resource: text("resource", { enum: lemonReconciliationResources }).notNull(),
+    externalId: text("external_id").notNull(),
+    field: text("field").notNull(),
+    ownkey: text("ownkey").notNull(),
+    lemonSqueezy: text("lemon_squeezy").notNull(),
+  },
+  (t) => [
+    uniqueIndex("lemon_reconciliation_explanations_record").on(
+      t.connectionId,
+      t.resource,
+      t.externalId,
+      t.field,
+    ),
+  ],
+);

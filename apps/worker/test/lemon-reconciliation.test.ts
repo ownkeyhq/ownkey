@@ -141,6 +141,149 @@ it("completes a scan with requests accepted by the Workers runtime", async () =>
   });
 });
 
+it.each(["active", "inactive", "expired", "disabled"])(
+  "explains the refunded key status and paid date when Lemon reports %s",
+  async (status) => {
+    const { world, license, path, key } = await fixture();
+    const paymentId = `pay_${license.id}`;
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO payments (id,seller_id,license_id,connection_id,external_payment_id,kind,amount,currency,paid_at) VALUES (?,?,?,?,'100','new',4900,'USD',?)",
+      ).bind(paymentId, world.seller.sellerId, license.id, world.connection, previous),
+      env.DB.prepare(
+        "INSERT INTO refunds (id,seller_id,payment_id,connection_id,external_refund_id,kind,amount,currency,refunded_at) VALUES (?,?,?,?,'100','refund',4900,'USD',?)",
+      ).bind(`ref_${license.id}`, world.seller.sellerId, paymentId, world.connection, previous),
+      env.DB.prepare(
+        "UPDATE licenses SET disabled_at = ?, disabled_reason = 'refund', paid_until = ? WHERE id = ?",
+      ).bind(previous, changed, license.id),
+    ]);
+    key.attributes = { ...key.attributes, status, activation_limit: 2 };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      Response.json({
+        data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+      }),
+    );
+
+    await tick(today);
+
+    expect((await api(world.seller.read, "GET", path)).body.mismatches).toEqual([
+      {
+        resource: "license-keys",
+        external_id: "123",
+        field: "activation_limit",
+        ownkey: 1,
+        lemon_squeezy: 2,
+      },
+    ]);
+  },
+);
+
+it("reports a refund disable when there is no matching refund in the ledger", async () => {
+  const { world, license, path, key } = await fixture();
+  await env.DB.prepare(
+    "UPDATE licenses SET disabled_at = ?, disabled_reason = 'refund' WHERE id = ?",
+  )
+    .bind(previous, license.id)
+    .run();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+
+  await tick(today);
+
+  expect((await api(world.seller.read, "GET", path)).body.mismatches).toEqual([
+    {
+      resource: "license-keys",
+      external_id: "123",
+      field: "status",
+      ownkey: "disabled",
+      lemon_squeezy: "valid",
+    },
+  ]);
+});
+
+it("counts an explained mismatch as clean and reports either value changing", async () => {
+  const { world, license, path, key } = await fixture();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?").bind(changed, license.id),
+    env.DB.prepare(
+      "INSERT INTO lemon_reconciliation_explanations (id, seller_id, connection_id, resource, external_id, field, ownkey, lemon_squeezy) VALUES (?, ?, ?, 'license-keys', '123', 'paid_until', ?, ?)",
+    ).bind(
+      `lre_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      JSON.stringify(changed),
+      JSON.stringify(expiry),
+    ),
+  ]);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+
+  await tick(previous);
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    clean_days: 1,
+    mismatches: [],
+  });
+
+  const newDate = "2027-03-01T00:00:00.000Z";
+  await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+    .bind(newDate, license.id)
+    .run();
+  await tick(today);
+  const expected = { resource: "license-keys", external_id: "123", field: "paid_until" };
+  expect((await api(world.seller.read, "GET", path)).body.mismatches).toEqual([
+    { ...expected, ownkey: newDate, lemon_squeezy: expiry },
+  ]);
+
+  await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
+    .bind(changed, license.id)
+    .run();
+  key.attributes = { ...key.attributes, expires_at: newDate };
+  await tick("2026-11-27");
+  expect((await api(world.seller.read, "GET", path)).body.mismatches).toEqual([
+    { ...expected, ownkey: changed, lemon_squeezy: newDate },
+  ]);
+});
+
+it("explains provider expiry and a null source date as separate values", async () => {
+  const { world, license, path, key } = await fixture();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE plans SET interval = NULL WHERE id = ?").bind(world.personal.id),
+    env.DB.prepare(`
+      INSERT INTO lemon_reconciliation_explanations
+        (id, seller_id, connection_id, resource, external_id, field, ownkey, lemon_squeezy)
+      VALUES (?, ?, ?, 'license-keys', '123', 'status', '"valid"', '"expired"'),
+        (?, ?, ?, 'license-keys', '123', 'paid_until', ?, 'null')
+    `).bind(
+      `lre_status_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      `lre_date_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      JSON.stringify(expiry),
+    ),
+  ]);
+  key.attributes = { ...key.attributes, status: "expired", expires_at: null };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json({
+      data: new URL(String(input)).pathname === "/v1/license-keys" ? [key] : [],
+    }),
+  );
+
+  await tick(today);
+
+  expect((await api(world.seller.read, "GET", path)).body).toMatchObject({
+    clean_days: 1,
+    mismatches: [],
+  });
+});
+
 it("resumes at a rate-limited page and reports an activation created in Lemon Squeezy", async () => {
   const { world, license, path, key } = await fixture();
   const next = "https://api.lemonsqueezy.com/v1/license-keys?page%5Bnumber%5D=2";

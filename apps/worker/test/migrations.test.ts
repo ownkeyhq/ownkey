@@ -19,7 +19,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(41);
+    expect(schemaTables).toHaveLength(42);
   });
 
   it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
@@ -41,6 +41,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX external_refs_connection_kind_external_unique ON external_refs (connection_id,kind,external_id)",
       "CREATE UNIQUE INDEX historical_paddle_adjustments_external_unique ON historical_paddle_adjustments (connection_id,kind,external_refund_id)",
       "CREATE UNIQUE INDEX lemon_instance_ids_license_instance_unique ON lemon_instance_ids (license_id,instance_id)",
+      "CREATE UNIQUE INDEX lemon_reconciliation_explanations_record ON lemon_reconciliation_explanations (connection_id,resource,external_id,field)",
       "CREATE UNIQUE INDEX lemon_reconciliation_mismatches_record ON lemon_reconciliation_mismatches (connection_id,started_on,resource,external_id,field)",
       "CREATE UNIQUE INDEX lemon_reconciliation_runs_scan ON lemon_reconciliation_runs (connection_id,started_on)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",

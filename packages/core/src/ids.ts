@@ -36,6 +36,7 @@ const idPrefixes = [
   "xrf",
   "lrr",
   "lrm",
+  "lre",
   "ntf",
   "psb",
 ] as const;
