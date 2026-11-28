@@ -177,8 +177,8 @@ uses the kit and adds no parallel component.
 ### Layout
 
 - A 240px sidebar on `--plate` holds the logo, Search, navigation and signed-in user. The
-  theme button sits at the right end of the logo row: a ghost icon button showing the scheme it
-  switches to (moon in light, sun in dark), named "Switch to dark" or "Switch to light". A click
+  theme button sits at the right end of the logo row: a ghost icon button showing the active
+  scheme (sun in light, moon in dark), named "Switch to dark" or "Switch to light". A click
   flips the scheme; landing on the system scheme forgets the choice. The account page follows the
   system only.
   Active navigation uses `--well`. The desktop header to the right of the sidebar holds the

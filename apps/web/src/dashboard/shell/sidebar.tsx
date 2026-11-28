@@ -59,7 +59,7 @@ export function ThemeButton({ className = "" }: { className?: string }) {
         onClick={flipTheme}
       >
         <HugeiconsIcon
-          icon={scheme === "dark" ? Sun03Icon : Moon02Icon}
+          icon={scheme === "dark" ? Moon02Icon : Sun03Icon}
           size={16}
           strokeWidth={1.5}
           aria-hidden="true"
