@@ -3,7 +3,6 @@ import {
   type AnySQLiteColumn,
   index,
   integer,
-  primaryKey,
   type SQLiteColumnBuilderBase,
   sqliteTable,
   text,
@@ -896,6 +895,7 @@ export const lemonReconciliationMismatches = sqliteTable(
 export const lemonReconciliationExplanations = sqliteTable(
   "lemon_reconciliation_explanations",
   {
+    ...owned("lre"),
     connectionId: text("connection_id")
       .notNull()
       .references(() => connections.id, { onDelete: "cascade" }),
@@ -905,5 +905,12 @@ export const lemonReconciliationExplanations = sqliteTable(
     ownkey: text("ownkey").notNull(),
     lemonSqueezy: text("lemon_squeezy").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.connectionId, t.resource, t.externalId, t.field] })],
+  (t) => [
+    uniqueIndex("lemon_reconciliation_explanations_record").on(
+      t.connectionId,
+      t.resource,
+      t.externalId,
+      t.field,
+    ),
+  ],
 );

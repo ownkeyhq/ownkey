@@ -209,8 +209,14 @@ it("counts an explained mismatch as clean and reports either value changing", as
   await env.DB.batch([
     env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?").bind(changed, license.id),
     env.DB.prepare(
-      "INSERT INTO lemon_reconciliation_explanations (connection_id, resource, external_id, field, ownkey, lemon_squeezy) VALUES (?, 'license-keys', '123', 'paid_until', ?, ?)",
-    ).bind(world.connection, JSON.stringify(changed), JSON.stringify(expiry)),
+      "INSERT INTO lemon_reconciliation_explanations (id, seller_id, connection_id, resource, external_id, field, ownkey, lemon_squeezy) VALUES (?, ?, ?, 'license-keys', '123', 'paid_until', ?, ?)",
+    ).bind(
+      `lre_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      JSON.stringify(changed),
+      JSON.stringify(expiry),
+    ),
   ]);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
     Response.json({
@@ -245,15 +251,23 @@ it("counts an explained mismatch as clean and reports either value changing", as
 });
 
 it("explains provider expiry and a null source date as separate values", async () => {
-  const { world, path, key } = await fixture();
+  const { world, license, path, key } = await fixture();
   await env.DB.batch([
     env.DB.prepare("UPDATE plans SET interval = NULL WHERE id = ?").bind(world.personal.id),
     env.DB.prepare(`
       INSERT INTO lemon_reconciliation_explanations
-        (connection_id, resource, external_id, field, ownkey, lemon_squeezy)
-      VALUES (?, 'license-keys', '123', 'status', '"valid"', '"expired"'),
-        (?, 'license-keys', '123', 'paid_until', ?, 'null')
-    `).bind(world.connection, world.connection, JSON.stringify(expiry)),
+        (id, seller_id, connection_id, resource, external_id, field, ownkey, lemon_squeezy)
+      VALUES (?, ?, ?, 'license-keys', '123', 'status', '"valid"', '"expired"'),
+        (?, ?, ?, 'license-keys', '123', 'paid_until', ?, 'null')
+    `).bind(
+      `lre_status_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      `lre_date_${license.id}`,
+      world.seller.sellerId,
+      world.connection,
+      JSON.stringify(expiry),
+    ),
   ]);
   key.attributes = { ...key.attributes, status: "expired", expires_at: null };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>

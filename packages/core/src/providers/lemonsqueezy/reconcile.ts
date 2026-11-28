@@ -383,7 +383,8 @@ function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Differen
       run.hasExplanations
         ? sql`AND NOT EXISTS (
           SELECT 1 FROM lemon_reconciliation_explanations e
-          WHERE e.connection_id = ${run.connectionId} AND e.resource = ${run.resource}
+          WHERE e.connection_id = ${run.connectionId} AND e.seller_id = ${run.sellerId}
+            AND e.resource = ${run.resource}
             AND e.external_id = json_extract(diff.value, '$.externalId')
             AND e.field = json_extract(diff.value, '$.field') AND e.field <> 'observed'
             AND e.ownkey = diff.value -> '$.ownkey'

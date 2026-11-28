@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "76dc19b2-0dcb-4ffc-8b49-a422607b0ff8",
+  "id": "3c29182a-b45c-497a-aa9a-0f8ceb220869",
   "prevId": "8c42c155-ca0f-42ba-a9e9-dce3c88ba73d",
   "tables": {
     "licenses": {
@@ -2106,6 +2106,36 @@
     "lemon_reconciliation_explanations": {
       "name": "lemon_reconciliation_explanations",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seller_id": {
+          "name": "seller_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        },
         "connection_id": {
           "name": "connection_id",
           "type": "text",
@@ -2149,8 +2179,32 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "lemon_reconciliation_explanations_record": {
+          "name": "lemon_reconciliation_explanations_record",
+          "columns": [
+            "connection_id",
+            "resource",
+            "external_id",
+            "field"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {
+        "lemon_reconciliation_explanations_seller_id_sellers_id_fk": {
+          "name": "lemon_reconciliation_explanations_seller_id_sellers_id_fk",
+          "tableFrom": "lemon_reconciliation_explanations",
+          "tableTo": "sellers",
+          "columnsFrom": [
+            "seller_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "lemon_reconciliation_explanations_connection_id_connections_id_fk": {
           "name": "lemon_reconciliation_explanations_connection_id_connections_id_fk",
           "tableFrom": "lemon_reconciliation_explanations",
@@ -2165,17 +2219,7 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "lemon_reconciliation_explanations_connection_id_resource_external_id_field_pk": {
-          "columns": [
-            "connection_id",
-            "resource",
-            "external_id",
-            "field"
-          ],
-          "name": "lemon_reconciliation_explanations_connection_id_resource_external_id_field_pk"
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
