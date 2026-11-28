@@ -5,7 +5,7 @@ import { newId } from "../ids";
 import { normalizeSiteUrl, type SiteKind, siteKind } from "../sites/patterns";
 import { type LicenseForProduct, mayDownload, stateOf } from "./access";
 import { statement } from "./ledger";
-import { lemonInstanceIdsAvailable } from "./lemon-instance-ids";
+import { lemonInstanceIdsAvailable, recordLemonInstanceIds } from "./lemon-instance-ids";
 
 const dayMs = 24 * 60 * 60 * 1000;
 export const siteActivation = sql`${activations.kind} <> 'machine'`;
@@ -240,22 +240,36 @@ export async function deactivate(
   return result.meta.changes > 0;
 }
 
-async function deactivateLemonInstance(
+export async function deactivateLemonInstance(
   d1: D1Database,
   license: LicenseForProduct,
   productId: string,
   instanceId: string,
   at: string,
+  mode: "public" | "mirror" = "public",
 ): Promise<boolean> {
   const scope = sql`license_id = ${license.id} AND product_id = ${productId} AND ${siteActivation}`;
   const key = instanceIdEntry(license.id, instanceId);
   const releaseId = crypto.randomUUID();
-  const [released, ended] = await d1.batch([
+  const mirrored = mode === "mirror";
+  const legacy = mirrored
+    ? [
+        recordLemonInstanceIds(
+          d1,
+          sql`SELECT ${newId("lai")}, seller_id, license_id, instance_id, id,
+            CASE WHEN deactivated_at IS NOT NULL THEN ${releaseId} END
+            FROM activations WHERE ${scope} AND instance_id = ${instanceId}`,
+        ),
+      ]
+    : [];
+  const results = await d1.batch([
+    ...legacy,
     statement(
       d1,
       sql`UPDATE lemon_instance_ids SET release_id = ${releaseId}, updated_at = ${at}
         WHERE ${key} AND release_id IS NULL
-          AND activation_id IN (SELECT id FROM activations WHERE ${scope} AND deactivated_at IS NULL)`,
+          AND activation_id IN (SELECT id FROM activations WHERE ${scope}
+            ${mirrored ? sql`` : sql`AND deactivated_at IS NULL`})`,
     ),
     statement(
       d1,
@@ -271,7 +285,18 @@ async function deactivateLemonInstance(
           )
         )`,
     ),
+    ...(mirrored
+      ? [
+          statement(
+            d1,
+            sql`SELECT 1 FROM activations WHERE ${scope}
+              AND id = (SELECT activation_id FROM lemon_instance_ids WHERE ${key})`,
+          ),
+        ]
+      : []),
   ]);
+  if (mirrored) return Boolean(results.at(-1)?.results.length);
+  const [released, ended] = results;
   return (ended?.meta.changes ?? 0) + (released?.meta.changes ?? 0) > 0;
 }
 
