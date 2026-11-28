@@ -52,6 +52,7 @@ async function releaseFixture(suffix: string) {
   expect([release.status, asset.status, variant.status]).toEqual([200, 200, 200]);
   return {
     seller,
+    product: product.id as string,
     plan: plan.id as string,
     asset: asset.body.id as string,
     variant: variant.body.id as string,
@@ -69,6 +70,7 @@ async function sellerRequest(
     method = "GET",
     body,
     forwarded,
+    background = false,
     limits = limiters(),
     db = env.DB,
     originHeader,
@@ -77,6 +79,7 @@ async function sellerRequest(
     method?: string;
     body?: string;
     forwarded?: string | undefined;
+    background?: boolean;
     limits?: ReturnType<typeof limiters>;
     db?: D1Database;
     originHeader?: string;
@@ -91,6 +94,7 @@ async function sellerRequest(
         "CF-Connecting-IP": connectionIp,
         ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
         ...(forwarded === undefined ? {} : { "X-Ownkey-Client-IP": forwarded }),
+        ...(background ? { "X-Ownkey-Traffic": "background" } : {}),
         ...(originHeader === undefined ? {} : { Origin: originHeader }),
       },
       ...(body === undefined ? {} : { body }),
@@ -268,6 +272,115 @@ describe("registered proxy seller operations", () => {
       Array(3).fill(ipLimits.PUBLIC_IP_LIMIT.limit.mock.calls[2]),
     );
     expect(ipLimits.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("registered proxy background quota", () => {
+  it.each(["ip", "key", "proxy"] as const)(
+    "keeps archive delivery and foreground validation available after background %s exhaustion",
+    async (bucket) => {
+      const fixture = await releaseFixture(`-background-${bucket}`);
+      const { key } = await issueProxy(fixture.seller.admin);
+      const limits = limiters();
+      const counts = new Map<string, number>();
+      const limit = async ({ key }: { key: string }) => {
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return { success: count <= 2 };
+      };
+      const binding = {
+        ip: limits.PUBLIC_IP_LIMIT,
+        key: limits.PUBLIC_KEY_LIMIT,
+        proxy: limits.PUBLIC_PROXY_LIMIT,
+      }[bucket];
+      binding.limit.mockImplementation(limit);
+
+      const options = { forwarded: client, limits };
+      const background = { ...options, background: true, method: "POST" };
+      const validate = `/v1/products/${fixture.product}/licenses/validate`;
+      const shadowUpdate = () =>
+        sellerRequest(`/wp/v1/${fixture.product}/update`, key, key, {
+          ...background,
+          body: JSON.stringify({ license }),
+        });
+      const validation = { method: "POST", body: JSON.stringify({ key: license }) };
+      expect((await shadowUpdate()).status).toBe(200);
+      expect(
+        (await sellerRequest(validate, key, key, { ...validation, ...background })).status,
+      ).toBe(200);
+      const denied = await shadowUpdate();
+      expect(denied.status).toBe(429);
+      expect(await denied.json()).toMatchObject({ success: false });
+      const deniedValidate = await sellerRequest(validate, key, key, {
+        ...validation,
+        ...background,
+      });
+      expect(deniedValidate.status).toBe(429);
+      expect(await deniedValidate.json()).toMatchObject({ error: { code: "rate_limited" } });
+
+      if (bucket !== "key") {
+        const mirror = await sellerRequest(
+          `/v1/products/${fixture.product}/licenses/lemon-activation-mirror`,
+          key,
+          key,
+          {
+            ...options,
+            method: "POST",
+            body: JSON.stringify({ action: "deactivate", key: license, instance_id: "synthetic" }),
+          },
+        );
+        expect(mirror.status).toBe(429);
+        expect(await mirror.json()).toMatchObject({ error: { code: "rate_limited" } });
+      }
+
+      expect((await sellerRequest(fixture.latest, key, key, options)).status).toBe(200);
+      const link = await sellerRequest(fixture.link, key, key, { ...options, method: "POST" });
+      expect(link.status).toBe(200);
+      const { url } = await link.json<{ url: string }>();
+      expect(await (await SELF.fetch(url)).text()).toBe("synthetic archive");
+
+      if (bucket === "key") {
+        expect(
+          (await sellerRequest(validate, key, key, { ...options, ...validation })).status,
+        ).toBe(200);
+      } else {
+        expect(
+          (await sellerRequest(fixture.latest, key, key, { ...options, background: true })).status,
+        ).toBe(429);
+      }
+    },
+  );
+
+  it("keeps marked public requests on the ordinary quota without a registered proxy bearer", async () => {
+    const seller = await seedSeller();
+    const registered = await issueProxy(seller.admin);
+    const unregistered = await issueProxy(seller.admin);
+    const revoked = await issueProxy(seller.admin);
+    expect((await api(seller.admin, "POST", `/v1/api-keys/${revoked.id}/revoke`)).status).toBe(200);
+    const limits = limiters();
+    const counts = new Set<string>();
+    limits.PUBLIC_IP_LIMIT.limit.mockImplementation(async ({ key }) => {
+      const success = !counts.has(key);
+      counts.add(key);
+      return { success };
+    });
+    const path = "/v1/products/prd_unknown/licenses/validate";
+    const options = { method: "POST", body: JSON.stringify({ key: license }), limits };
+    expect((await sellerRequest(path, null, registered.key, options)).status).toBe(200);
+    for (const [bearer, trusted] of [
+      [null, registered.key],
+      [unregistered.key, registered.key],
+      [seller.admin, seller.admin],
+      [revoked.key, revoked.key],
+    ] as const) {
+      const response = await sellerRequest(path, bearer, trusted, {
+        ...options,
+        background: true,
+        forwarded: client,
+      });
+      expect(response.status).toBe(429);
+      expect(await response.json()).toMatchObject({ error: { code: "rate_limited" } });
+    }
   });
 });
 

@@ -91,7 +91,7 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const ctx = publicOpContext(c);
+  const ctx = publicOpContext(c, action === "update");
   const dialect = dialectOf(request.license);
   const now = ctx.now();
   try {
