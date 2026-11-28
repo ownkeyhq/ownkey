@@ -558,7 +558,7 @@ shows whether the license exempts local and staging sites and describes bundle l
 granted product.
 Sites and machine activations have separate deactivation operations. A device label uses a short
 suffix of its stored fingerprint hash when no name is recorded. Customer operations are available
-through REST, the SDK and the first-party browser gateway. The seller MCP transport omits them.
+through REST, the SDK and the first-party browser gateway. The purchase-page recovery operations are app routes and are not part of the SDK. The seller MCP transport omits customer operations.
 
 ### First-party buyer sessions
 
@@ -595,9 +595,10 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | Operation | Input |
 |---|---|
 | `browserSession.exchange` | `{code}`, the code from the email fragment |
-| `browserSession.status`, `account.get` | `{}` |
+| `browserSession.status` | `{}` |
+| `account.get` | `{buyer_view?}`, with `buyer_view: true` to use product key delivery |
 | `browserSession.logout` | `{session_id}` from exchange or status |
-| `purchase.recover` | `{scope}`, the purchase reference or existing signed purchase proof |
+| `purchase.recover` | `{scope, buyer_view?}`, with the purchase reference or signed purchase proof and `buyer_view: true` to use product key delivery |
 | `account.deactivateSite` | `{activation}` |
 | `account.deactivateDevice` | `{activation}` |
 | `account.releases` | `{license}` |
