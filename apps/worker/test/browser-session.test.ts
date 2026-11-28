@@ -307,7 +307,7 @@ it("lets a cached storefront bridge opt in using the existing account operation 
   ).toBe(200);
   const old = await operation("account.get", {}, cookie);
   expect(old.status).toBe(200);
-  expect((await old.json<{ licenses: { key: string }[] }>()).licenses[0].key).toBe("SYNTHETIC-0");
+  expect((await old.json<{ licenses: { key: string }[] }>()).licenses[0]?.key).toBe("SYNTHETIC-0");
   const buyer = await operation("account.get", { buyer_view: true }, cookie);
   expect(buyer.status).toBe(200);
   const payload = await buyer.json<{ licenses: object[] }>();
