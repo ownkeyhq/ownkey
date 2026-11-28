@@ -7247,7 +7247,7 @@
     },
     {
       "id": "theme-switch",
-      "title": "Switch the dashboard away from the system color scheme",
+      "title": "Switch the dashboard theme and show the active scheme icon",
       "path": "/overview",
       "route": "/overview",
       "url": "^/overview$",
@@ -7255,7 +7255,7 @@
         { "click": "role=button[name=/^Switch to (dark|light)$/]" },
         { "wait": "html[data-theme]" }
       ],
-      "proof": "html[data-theme=\"dark\"] button[aria-label=\"Switch to light\"]:visible, html[data-theme=\"light\"] button[aria-label=\"Switch to dark\"]:visible",
+      "proof": "html[data-theme=\"dark\"] button[aria-label=\"Switch to light\"]:visible svg path[d^=\"M21.5 14.0784\"], html[data-theme=\"light\"] button[aria-label=\"Switch to dark\"]:visible svg path[d^=\"M12 2V3.5\"]",
       "code": [
         "apps/web/src/dashboard/theme.ts",
         "apps/web/public/theme.js",
