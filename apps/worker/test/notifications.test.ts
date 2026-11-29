@@ -257,12 +257,12 @@ describe("seller notifications", () => {
     expect(list.body.notifications[0]).toMatchObject({
       kind: "sale",
       title: "New sale · $41.18",
-      body: expect.stringContaining(`buyer${seq}@example.com`),
+      body: `Lazy Blocks Pro - Personal · buyer${seq}@example.com`,
       url: expect.stringMatching(/^\/payments\/pay_/),
     });
     expect(await readPush(sent.body)).toEqual({
       title: "$41.18 · New sale",
-      body: "Lazy Blocks Pro · A Buyer",
+      body: "Lazy Blocks Pro - Personal · A Buyer",
       url: list.body.notifications[0].url,
       tag: ownerNotice?.id,
     });
@@ -349,10 +349,19 @@ describe("seller notifications", () => {
     );
     await consumePushes(subscriptionPushes.map(({ id }) => ({ notificationId: id })));
     const payloads = await Promise.all(pushes.map(({ body }) => readPush(body)));
-    expect(payloads.map(({ title }) => title).sort()).toEqual([
-      "Renewal failed",
-      "Subscription canceled",
-    ]);
+    expect(payloads).toHaveLength(2);
+    expect(payloads).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "Renewal failed",
+          body: "Lazy Blocks Pro - Personal · A Buyer",
+        }),
+        expect.objectContaining({
+          title: "Subscription canceled",
+          body: "Lazy Blocks Pro - Personal · A Buyer",
+        }),
+      ]),
+    );
   });
 
   it("notifies a Polar subscription canceled at once, not only at period end", async () => {
@@ -445,10 +454,14 @@ describe("seller notifications", () => {
       expect.arrayContaining([
         expect.objectContaining({
           title: "$41.18 · Renewal",
-          body: "Lazy Blocks Pro · unnamed@example.test",
+          body: "Lazy Blocks Pro - Personal · unnamed@example.test",
           tag: renewalNotice.id,
         }),
-        expect.objectContaining({ title: "Refund · $12.00", tag: refundNotice.id }),
+        expect.objectContaining({
+          title: "Refund · $12.00",
+          body: "Lazy Blocks Pro - Personal · unnamed@example.test",
+          tag: refundNotice.id,
+        }),
       ]),
     );
   });
