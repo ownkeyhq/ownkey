@@ -67,6 +67,7 @@ interface ViewRow {
   customer_email: string | null;
   customer_name: string | null;
   product_name: string | null;
+  plan_name: string | null;
 }
 
 function formatAmount(amount: number | null, currency: string | null): string | null {
@@ -90,6 +91,7 @@ function viewOf(row: ViewRow, surface: "dashboard" | "push"): NotificationView {
   const customer = forPush
     ? row.customer_name?.trim() || row.customer_email
     : (row.customer_email ?? row.customer_name);
+  const product = [row.product_name, row.plan_name].filter(Boolean).join(" - ");
   const url = row.payment_id
     ? `/payments/${row.payment_id}`
     : row.license_id
@@ -101,7 +103,7 @@ function viewOf(row: ViewRow, surface: "dashboard" | "push"): NotificationView {
     id: row.id,
     kind: row.kind,
     title,
-    body: [row.product_name, customer].filter(Boolean).join(" · "),
+    body: [product, customer].filter(Boolean).join(" · "),
     url,
     amount: row.amount,
     currency: row.currency,
@@ -132,7 +134,7 @@ export async function notificationViews(
     d1,
     sql`SELECT n.id, n.kind, n.amount, n.currency, n.created_at, n.read_at,
         p.id AS payment_id, l.id AS license_id, c.id AS customer_id,
-        c.email AS customer_email, c.name AS customer_name, pr.name AS product_name
+        c.email AS customer_email, c.name AS customer_name, pr.name AS product_name, pl.name AS plan_name
       FROM notifications n
       LEFT JOIN refunds r ON r.id = n.subject_id AND r.seller_id = n.seller_id
       LEFT JOIN subscriptions sub ON sub.id = n.subject_id AND sub.seller_id = n.seller_id
@@ -140,6 +142,7 @@ export async function notificationViews(
       LEFT JOIN licenses l ON l.id = coalesce(p.license_id, sub.license_id) AND l.seller_id = n.seller_id
       LEFT JOIN customers c ON c.id = coalesce(p.customer_id, l.customer_id) AND c.seller_id = n.seller_id
       LEFT JOIN products pr ON pr.id = l.product_id AND pr.seller_id = n.seller_id
+      LEFT JOIN plans pl ON pl.id = l.plan_id AND pl.product_id = pr.id AND pl.seller_id = n.seller_id
       WHERE n.seller_id = ${where.sellerId} AND n.user_id = ${where.userId} AND ${cursor} AND ${only}
       ORDER BY n.created_at DESC, n.id DESC
       LIMIT ${limit}`,
