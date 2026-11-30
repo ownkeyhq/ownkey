@@ -1,6 +1,6 @@
 import { log } from "@ownkey/core";
 import { checkouts, connections, payments, providerEvents, refunds } from "@ownkey/core/db/schema";
-import { and, count, eq, gte, isNull, lt, notExists, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 import { type BackupEnv, backupEnabled, backupId } from "./backup";
@@ -70,6 +70,7 @@ const checkpoint = z.object({
   sentThrough: z.int().nonnegative(),
   leaseUntil: z.int().nonnegative(),
   incidentOpen: z.boolean().optional(),
+  lastOpenedAt: z.int().nonnegative().optional(),
 });
 type Checkpoint = z.infer<typeof checkpoint>;
 
@@ -268,6 +269,10 @@ async function paidCheckoutWithoutAccess(
   tick: number,
 ): Promise<string | null> {
   const orm = drizzle(db);
+  const mode = environment === "production" ? "live" : "sandbox";
+  const before = new Date(tick - paidAccessGrace).toISOString();
+  const text =
+    "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events.";
   const fullyRefunded = orm
     .select({ payment: refunds.paymentId })
     .from(refunds)
@@ -282,21 +287,64 @@ async function paidCheckoutWithoutAccess(
     .innerJoin(connections, eq(payments.connectionId, connections.id))
     .where(
       and(
-        eq(connections.mode, environment === "production" ? "live" : "sandbox"),
+        eq(connections.mode, mode),
         eq(connections.provider, "polar"),
         eq(payments.kind, "new"),
         eq(checkouts.kind, "new"),
         eq(checkouts.status, "paid"),
         isNull(payments.licenseId),
         isNull(checkouts.licenseId),
-        lt(payments.createdAt, new Date(tick - paidAccessGrace).toISOString()),
+        lt(payments.createdAt, before),
         notExists(fullyRefunded),
       ),
     )
     .limit(1);
-  return missing
-    ? "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events."
-    : null;
+  if (missing) return text;
+
+  const body = sql`case when json_valid(${providerEvents.body}) then ${providerEvents.body} end`;
+  const localId = sql<string | null>`json_extract(${body}, '$.data.metadata.ownkey_checkout_id')`;
+  const providerId = sql<string | null>`json_extract(${body}, '$.data.checkout_id')`;
+  const orderId = sql<string | null>`json_extract(${body}, '$.data.id')`;
+  const recordedPayment = orm
+    .select({ found: sql<number>`1` })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.connectionId, providerEvents.connectionId),
+        eq(payments.externalPaymentId, orderId),
+      ),
+    );
+  const [unprocessed] = await orm
+    .select({ found: sql<number>`1` })
+    .from(providerEvents)
+    .innerJoin(connections, eq(providerEvents.connectionId, connections.id))
+    .innerJoin(
+      checkouts,
+      and(
+        eq(checkouts.connectionId, providerEvents.connectionId),
+        eq(checkouts.sellerId, providerEvents.sellerId),
+        sql`(${localId} is not null or ${providerId} is not null)`,
+        sql`(${localId} is null or ${checkouts.id} = ${localId})`,
+        sql`(${providerId} is null or ${checkouts.externalCheckoutId} = ${providerId})`,
+      ),
+    )
+    .where(
+      and(
+        eq(connections.mode, mode),
+        eq(connections.provider, "polar"),
+        eq(providerEvents.type, "order.paid"),
+        inArray(providerEvents.status, ["pending", "failed"]),
+        lt(providerEvents.receivedAt, before),
+        eq(checkouts.kind, "new"),
+        isNull(checkouts.licenseId),
+        sql`json_type(${body}, '$.data.paid') = 'true'`,
+        sql`json_extract(${body}, '$.data.billing_reason') in ('purchase', 'subscription_create')`,
+        sql`json_type(${body}, '$.data.id') = 'text' and length(${orderId}) > 0`,
+        notExists(recordedPayment),
+      ),
+    )
+    .limit(1);
+  return unprocessed ? text : null;
 }
 
 async function alert(
@@ -320,6 +368,14 @@ async function alert(
 
     const text = await sample(Math.max(state.sentThrough, tick - lookback));
     const incidentOpen = text !== null;
+    if (
+      recoveryMessage &&
+      incidentOpen &&
+      state.lastOpenedAt &&
+      tick < state.lastOpenedAt + cooldown
+    ) {
+      return;
+    }
     const message = recoveryMessage && !incidentOpen && state.incidentOpen ? recoveryMessage : text;
     if (!message || (recoveryMessage && incidentOpen === Boolean(state.incidentOpen))) return;
     // Cron invocations have a 15-minute wall time limit, shorter than the lease.
@@ -351,6 +407,7 @@ async function alert(
         sentThrough: tick,
         leaseUntil: 0,
         incidentOpen: recoveryMessage ? incidentOpen : undefined,
+        lastOpenedAt: recoveryMessage && incidentOpen ? tick : state.lastOpenedAt,
       },
       claim.etag,
     );

@@ -120,7 +120,7 @@ async function seedPaidCheckout(createdAt: number) {
     ).bind(payment, seller, connection, checkout, privateData, created, created),
   ]);
 
-  return async (amount: number) => {
+  const refund = async (amount: number) => {
     const id = `ref_${crypto.randomUUID()}`;
     await env.DB.prepare(
       "INSERT INTO refunds (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency, refunded_at) VALUES (?, ?, ?, ?, ?, 'refund', ?, 'USD', ?)",
@@ -128,6 +128,7 @@ async function seedPaidCheckout(createdAt: number) {
       .bind(id, seller, payment, connection, id, amount, created)
       .run();
   };
+  return { refund, checkout, connection, seller, payment };
 }
 
 describe("operational alert job", () => {
@@ -148,7 +149,7 @@ describe("operational alert job", () => {
 
   it("emails once for a paid checkout past the grace period and once when it clears", async () => {
     const tick = Date.UTC(2026, 11, 1, 13);
-    const refund = await seedPaidCheckout(tick - 10 * minute);
+    const { refund } = await seedPaidCheckout(tick - 10 * minute);
     const send = sender();
     const testEnv = bindings(send);
     await run(testEnv, tick);
@@ -176,6 +177,53 @@ describe("operational alert job", () => {
       text: "No confirmed Ownkey checkouts are waiting for a license past the grace period.",
     });
     expect(JSON.stringify(send.mock.calls)).not.toContain(secret);
+  });
+
+  it("includes a signed paid event that could not record the payment and keeps the opening cooldown", async () => {
+    const tick = Date.UTC(2026, 11, 2, 13);
+    const { checkout, connection, seller, payment } = await seedPaidCheckout(tick - 30 * minute);
+    const event = `evt_paid_${crypto.randomUUID()}`;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(payment),
+      env.DB.prepare("UPDATE checkouts SET status = 'open' WHERE id = ?").bind(checkout),
+      env.DB.prepare(
+        "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, status, type, received_at, body) VALUES (?, ?, ?, ?, 'pending', 'order.paid', ?, ?)",
+      ).bind(
+        event,
+        seller,
+        connection,
+        event,
+        new Date(tick - 30 * minute).toISOString(),
+        JSON.stringify({
+          type: "order.paid",
+          data: {
+            id: "synthetic-paid-transaction",
+            paid: true,
+            billing_reason: "purchase",
+            metadata: { ownkey_checkout_id: checkout },
+          },
+        }),
+      ),
+    ]);
+
+    const send = sender();
+    const testEnv = bindings(send);
+    await run(testEnv, tick);
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      text: "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events.",
+    });
+    await env.DB.prepare("DELETE FROM provider_events WHERE id = ?").bind(event).run();
+    await run(testEnv, tick + 10 * minute);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    const { refund } = await seedPaidCheckout(tick);
+    await run(testEnv, tick + 20 * minute);
+    expect(send).toHaveBeenCalledTimes(2);
+    await run(testEnv, tick + 60 * minute);
+    expect(send).toHaveBeenCalledTimes(3);
+    await refund(100);
+    await run(testEnv, tick + 70 * minute);
+    expect(send).toHaveBeenCalledTimes(4);
   });
 
   it("emails a delivery threshold alert without including seller data", async () => {
