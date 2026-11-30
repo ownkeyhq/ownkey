@@ -12,6 +12,7 @@ export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-acco
 unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
 unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
 unset D1_BACKUP_API_TOKEN R2_DIRECT_UPLOAD_SIGNER
+unset SENTRY_AUTH_TOKEN SENTRY_DSN SENTRY_WEB_DSN
 export EDD_LEGACY_PROXY_KEY="$(printf 'ok_live_%032d' 0)"
 export EDD_LEGACY_PRODUCTS='{"101":"prd_exampleone","102":"prd_exampletwo","103":"prd_examplethree"}'
 
@@ -33,7 +34,10 @@ case "${0##*/} $*" in
     echo subdomain >> "$TRACE"
     printf '{"success":true,"result":{"enabled":%s,"previews_enabled":%s}}\n' "${WORKERS_DEV:-false}" "${PREVIEWS:-false}"
     ;;
-  'curl '*'/health') printf '{"commit":"%s","env":"%s"}\n' "$GITHUB_SHA" "$DEPLOY_ENV" ;;
+  'curl '*'/health')
+    if [ "${EXPECT_SENTRY_MAPS:-}" = true ]; then echo health >> "$TRACE"; fi
+    printf '{"commit":"%s","env":"%s"}\n' "$GITHUB_SHA" "$DEPLOY_ENV"
+    ;;
   'pnpm exec wrangler versions upload '*)
     echo upload >> "$TRACE"
     [ "$5 $6 $7" = '--config wrangler.edd-legacy.jsonc --secrets-file' ]
@@ -106,7 +110,21 @@ case "${0##*/} $*" in
         jq -e 'keys | all(startswith("ALERTS_") | not)' "$secrets_file" >/dev/null
       fi
     fi
-    [ "$*" = "$expected${EXPECTED_FLAG:+ --var EDD_LEGACY_ENABLED:$EXPECTED_FLAG}" ]
+    expected+="${EXPECTED_FLAG:+ --var EDD_LEGACY_ENABLED:$EXPECTED_FLAG}"
+    if [ "${EXPECT_SENTRY_MAPS:-}" = true ]; then
+      [ "${*: -3:1}" = --outdir ] && [ "${*: -1}" = --upload-source-maps ]
+      [ -d "${*: -2:1}" ]
+      expected+=" --outdir ${*: -2:1} --upload-source-maps"
+    fi
+    [ "$*" = "$expected" ]
+    ;;
+  'pnpm exec sentry-cli sourcemaps upload '*)
+    echo sourcemaps >> "$TRACE"
+    [ "$5 $6 $7 $8 $9 ${10}" = "--org devoice --project ownkey-worker --release $GITHUB_SHA" ]
+    if [ "${SENTRY_UPLOAD_FAIL:-}" = true ]; then
+      echo 'synthetic private diagnostic' >&2
+      exit 1
+    fi
     ;;
   *) echo "Unexpected deployment command." >&2; exit 1 ;;
 esac
@@ -199,3 +217,7 @@ check 'API rejects the staging upload signer for production' 1 '' env \
   R2_DIRECT_UPLOAD_SIGNER="$staging_signer" scripts/deploy.sh production
 check 'API ignores an empty upload signer' 0 'build migrate deploy' env \
   EXPECTED_FLAG=false R2_DIRECT_UPLOAD_SIGNER=' ' scripts/deploy.sh production
+
+check 'API verifies health when Worker source maps fail to upload' 0 'build migrate deploy sourcemaps health' \
+  env EXPECTED_FLAG=false EXPECT_SENTRY_MAPS=true SENTRY_AUTH_TOKEN=synthetic-sentry-token \
+  SENTRY_UPLOAD_FAIL=true scripts/deploy.sh production

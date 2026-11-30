@@ -61,6 +61,18 @@ function directUploadHost(env: AppEnv["Bindings"]) {
   return signer ? `https://${signer.account}.r2.cloudflarestorage.com` : null;
 }
 
+function sentryIngestOrigin(dsn: string): string | null {
+  if (!dsn) return null;
+  try {
+    const url = new URL(dsn);
+    return /^https:\/\/o[0-9]+\.ingest(?:\.[a-z]+)?\.sentry\.io$/.test(url.origin)
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function page(
   c: Context<AppEnv>,
   file: "/account.html" | "/dashboard.html",
@@ -90,7 +102,12 @@ async function page(
         ]
           .filter(Boolean)
           .join(" "),
-        ["connect-src", "'self'", file === "/dashboard.html" ? directUploadHost(c.env) : null]
+        [
+          "connect-src",
+          "'self'",
+          sentryIngestOrigin(c.env.SENTRY_WEB_DSN),
+          file === "/dashboard.html" ? directUploadHost(c.env) : null,
+        ]
           .filter(Boolean)
           .join(" "),
         "base-uri 'none'",
