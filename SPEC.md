@@ -103,7 +103,14 @@ A license is **valid** when `disabled_at` is null and `paid_until` is null or in
 
 Connection creation records the tax behavior when Polar supplies a recognized setting. A failed read or an unknown setting leaves the policy null. `connections.test` verifies the provider account and refreshes the policy after a successful read. Lemon Squeezy does not expose a store tax policy through its API.
 
-Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax behavior are nullable and use evidence for the specific payment. Refund evidence fields are reserved for individual refunds. Cumulative provider snapshots still inform entitlement changes. Addresses, tax identifiers, cards and invoices stay with the provider.
+Payment tax, fee and net amounts use the payment currency. Tax, fee, net and tax behavior are
+nullable and use evidence for the specific payment. Refund evidence fields are reserved for
+individual refunds. Cumulative provider snapshots still inform entitlement changes. Addresses,
+tax identifiers, cards and invoices stay with the provider.
+
+The ten-minute schedule revisits Polar payments with missing proceeds, including historical
+records. It fills the amounts from the paid order when the order, pre-tax amount and currency
+match and the fee has settled.
 
 ## 4. Keys
 
@@ -668,7 +675,8 @@ First version: an overview of revenue, new licenses, valid licenses, production 
 Seller dashboard revenue sums verified transaction proceeds by currency. Sales use the amount
 after transaction tax, fees and other provider deductions. Refunds and chargebacks subtract the
 reported net debit on the adjustment date. Brand and provider filters group adjustments with the
-original sale. The dashboard marks incomplete totals with the number
+original sale. An aggregate with missing amounts and no confirmed amounts displays as unavailable.
+The dashboard marks incomplete totals with the number
 of sales or adjustments that lack a verified amount. It keeps those sales in the payment lists and
 shows their net proceeds as unavailable. Payment details also show the amount before tax, tax and
 fee. Comparisons with the prior period require complete evidence for both periods. Payment sorting

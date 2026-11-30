@@ -8,6 +8,7 @@
   "amount": 342300,
   "previous_amount": 337300,
   "missing_count": 0,
+  "known_count": 208,
   "previous_missing_count": 0,
   "products": [
     {

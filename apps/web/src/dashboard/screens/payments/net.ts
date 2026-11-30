@@ -9,3 +9,7 @@ export function missingRevenue(count: number) {
     ? `Incomplete · ${count.toLocaleString("en")} ${count === 1 ? "amount" : "amounts"} missing`
     : undefined;
 }
+
+export function formatRevenue(amount: number, currency: string, known: number, missing: number) {
+  return formatNetAmount(known === 0 && missing > 0 ? null : amount, currency);
+}

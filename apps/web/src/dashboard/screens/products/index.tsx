@@ -1,6 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
@@ -14,7 +13,7 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart.tsx";
-import { missingRevenue } from "../payments/net.ts";
+import { formatRevenue, missingRevenue } from "../payments/net.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -299,7 +298,9 @@ function productStatCells(
     />,
     <span key="revenue">
       <span className="whitespace-nowrap">
-        {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
+        {stats.currency
+          ? formatRevenue(row.revenue, stats.currency, row.known_count, row.missing_count)
+          : "—"}
       </span>
       {row.missing_count > 0 ? (
         <span className="block text-[12px] text-muted">{missingRevenue(row.missing_count)}</span>

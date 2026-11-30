@@ -186,7 +186,7 @@ it("counts recorded payments and licenses independently and keeps fully refunded
       license_count: 3,
       revenue: [
         { currency: "EUR", amount: 360, missing_count: 0 },
-        { currency: "JPY", amount: 0, missing_count: 1 },
+        { currency: "JPY", amount: 0, missing_count: 1, known_count: 1 },
         { currency: "USD", amount: 1570, missing_count: 1 },
       ],
     },
@@ -208,7 +208,7 @@ it("filters on brand and product before limiting and keeps lifetime totals acros
       license_count: 2,
       revenue: [
         { currency: "EUR", amount: 360, missing_count: 0 },
-        { currency: "JPY", amount: 0, missing_count: 1 },
+        { currency: "JPY", amount: 0, missing_count: 1, known_count: 1 },
         { currency: "USD", amount: 1070, missing_count: 1 },
       ],
     },

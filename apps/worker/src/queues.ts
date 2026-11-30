@@ -13,6 +13,7 @@ import {
   pruneSignupLinks,
   queuePendingPushes,
   reconcileLemonSqueezy,
+  reconcilePolarPaymentMoney,
   requeueStaleEmails,
   sendDueLicenseNotices,
   statement,
@@ -363,6 +364,9 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    Promise.resolve().then(() =>
+      reconcilePolarPaymentMoney(backgroundContext(env, "", (p) => ctx?.waitUntil(p))),
+    ),
     sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
   ]);

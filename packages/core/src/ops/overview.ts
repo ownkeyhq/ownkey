@@ -69,11 +69,13 @@ const dashboardSummaryOutput = summaryOutput.extend({
   revenue: z.array(
     summaryOutput.shape.revenue.element.extend({
       missing_count: z.int(),
+      known_count: z.int(),
       previous_missing_count: z.int(),
       has_transactions: z.boolean(),
       daily: z.array(
         summaryOutput.shape.revenue.element.shape.daily.element.extend({
           missing_count: z.int(),
+          known_count: z.int(),
         }),
       ),
     }),
@@ -81,6 +83,7 @@ const dashboardSummaryOutput = summaryOutput.extend({
   top_products: z.array(
     summaryOutput.shape.top_products.element.extend({
       missing_count: z.int(),
+      known_count: z.int(),
     }),
   ),
 });
@@ -112,6 +115,7 @@ const chartOutput = z.object({
   amount: z.int(),
   previous_amount: z.int(),
   missing_count: z.int(),
+  known_count: z.int(),
   previous_missing_count: z.int(),
   products: z.array(
     z.object({
@@ -334,21 +338,23 @@ async function summarize(
       amount: number;
       previousAmount: number;
       missing: number;
+      known: number;
       previousMissing: number;
-      daily: Map<string, { amount: number; missing_count: number }>;
+      daily: Map<string, { amount: number; missing_count: number; known_count: number }>;
     }
   >();
   for (const [previous, rows] of [
     [false, [...currentPayments, ...currentRefunds]],
     [true, [...previousPayments, ...previousRefunds]],
   ] as const) {
-    for (const { currency, date, amount, missing } of rows) {
+    for (const { currency, date, amount, missing, known } of rows) {
       const totals = money.get(currency) ?? {
         amount: 0,
         previousAmount: 0,
         missing: 0,
+        known: 0,
         previousMissing: 0,
-        daily: new Map<string, { amount: number; missing_count: number }>(),
+        daily: new Map<string, { amount: number; missing_count: number; known_count: number }>(),
       };
       if (previous) {
         totals.previousAmount += amount;
@@ -356,9 +362,11 @@ async function summarize(
       } else {
         totals.amount += amount;
         totals.missing += missing;
-        const day = totals.daily.get(date) ?? { amount: 0, missing_count: 0 };
+        totals.known += known;
+        const day = totals.daily.get(date) ?? { amount: 0, missing_count: 0, known_count: 0 };
         day.amount += amount;
         day.missing_count += missing;
+        day.known_count += known;
         totals.daily.set(date, day);
       }
       money.set(currency, totals);
@@ -374,16 +382,26 @@ async function summarize(
     }))
     .sort(moneyOrder)
     .map(
-      ({ currency, amount, previousAmount, missing, previousMissing, daily, hasTransactions }) => ({
+      ({
+        currency,
+        amount,
+        previousAmount,
+        missing,
+        known,
+        previousMissing,
+        daily,
+        hasTransactions,
+      }) => ({
         currency,
         amount,
         previous_amount: previousAmount,
         missing_count: missing,
+        known_count: known,
         previous_missing_count: previousMissing,
         has_transactions: hasTransactions,
         daily: dates.map((date) => ({
           date,
-          ...(daily.get(date) ?? { amount: 0, missing_count: 0 }),
+          ...(daily.get(date) ?? { amount: 0, missing_count: 0, known_count: 0 }),
         })),
       }),
     );
@@ -405,11 +423,13 @@ async function summarize(
       currency,
       amount: 0,
       missing_count: 0,
+      known_count: 0,
       new_licenses: 0,
     };
     if (row.currency === currency) {
       product.amount += row.amount;
       product.missing_count += row.missing;
+      product.known_count += row.known;
     }
     product.new_licenses += row.newLicenses;
     byProduct.set(row.productId, product);
@@ -665,6 +685,7 @@ async function chart(
       amount: number;
       previousAmount: number;
       missing: number;
+      known: number;
       previousMissing: number;
       daily: Map<string, number>;
     }
@@ -675,6 +696,7 @@ async function chart(
       amount: 0,
       previousAmount: 0,
       missing: 0,
+      known: 0,
       previousMissing: 0,
       daily: new Map(),
     };
@@ -685,6 +707,7 @@ async function chart(
     const entry = totals(row.currency);
     entry.amount += row.amount;
     entry.missing += row.missing;
+    entry.known += row.known;
     entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
   }
   for (const row of [...previousPayments, ...previousRefunds]) {
@@ -868,6 +891,7 @@ async function chart(
     amount: chosen?.amount ?? 0,
     previous_amount: chosen?.previousAmount ?? 0,
     missing_count: chosen?.missing ?? 0,
+    known_count: chosen?.known ?? 0,
     previous_missing_count: chosen?.previousMissing ?? 0,
     products: top.map((product) => ({
       id: product.id,

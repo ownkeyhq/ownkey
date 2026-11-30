@@ -82,7 +82,7 @@ async function purchase(at = "2026-11-18T10:00:00Z") {
 }
 
 it("recovers recorded Polar proceeds after the paid event arrives before the fee", async () => {
-  const buyer = ids();
+  const buyer = { order: "ord_fee_pending", email: "pending-fee@example.test" };
   const paid = {
     ...order(buyer.order, { email: buyer.email, customerId: "pcus_fee_pending", net: 3900 }),
     tax_amount: 623,
@@ -123,6 +123,10 @@ it("recovers recorded Polar proceeds after the paid event arrives before the fee
 
   const settled = { ...paid, platform_fee_amount: 175, platform_fee_currency: "usd" };
   providers.orderDetails.set(buyer.order, settled);
+  await env.FILES.put("ops/polar-payment-money-cursor", "z");
+  await tick();
+  expect(await payment()).toEqual(original);
+
   await tick();
   const recovered = { ...original, fee_amount: 175, net_amount: 3725 };
   expect(await payment()).toEqual(recovered);

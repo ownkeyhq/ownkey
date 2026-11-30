@@ -1,14 +1,14 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
-import { formatMoney, fractionDigits } from "../../../shared/format.ts";
+import { fractionDigits } from "../../../shared/format.ts";
 import type { OverviewChart as ChartData } from "../../api.ts";
 import { ChartContainer, ChartTooltip } from "../../components/ui/chart.tsx";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { subscribeToTheme } from "../../theme.ts";
-import { missingRevenue } from "../payments/net.ts";
+import { formatRevenue, missingRevenue } from "../payments/net.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -191,7 +191,9 @@ export function OverviewChart({
     (sum, entry) => (entry.key === "refund" ? sum : sum + Math.max(0, entry.amount)),
     0,
   );
-  const format = (value: number) => minus(formatMoney(value, currency));
+  const show = (amount: number, known: number, missing: number) =>
+    minus(formatRevenue(amount, currency, known, missing));
+  const total = show(chart.amount, chart.known_count, chart.missing_count);
   const digits = fractionDigits(currency);
   const change = ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100;
   const delta =
@@ -232,16 +234,21 @@ export function OverviewChart({
       <div className="rounded-frame border border-border p-5 max-[760px]:p-4">
         <figure className="m-0">
           <figcaption id={captionId} className="sr-only">
-            Net revenue in {currency} by {breakdown}, last {period}: {format(chart.amount)} in
-            total. {missingRevenue(chart.missing_count)}{" "}
-            {legend.map((entry) => `${entry.name} ${format(entry.amount)}`).join(", ")}.
-            {empty ? "" : " Use the left and right arrow keys to read each day's values."}
+            Net revenue in {currency} by {breakdown}, last {period}: {total} in total.{" "}
+            {missingRevenue(chart.missing_count)}{" "}
+            {legend
+              .map(
+                (entry) =>
+                  `${entry.name} ${show(entry.amount, entry.count - entry.missing_count, entry.missing_count)}`,
+              )
+              .join(", ")}
+            .{empty ? "" : " Use the left and right arrow keys to read each day's values."}
           </figcaption>
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
               <p className="text-[13px] text-muted">Net revenue in {currency}</p>
               <p className="mt-0.5 text-[26px] leading-[1.15] tracking-[-0.03em] tabular-nums">
-                {format(chart.amount)}
+                {total}
               </p>
               <p className="mt-1 text-[13px] text-muted">
                 Last {period}
@@ -342,6 +349,14 @@ export function OverviewChart({
                         (entry) => Number(row[entry.key]) || Number(row[`${entry.key}Count`]),
                       );
                       const net = visible.reduce((sum, entry) => sum + Number(row[entry.key]), 0);
+                      const operations = visible.reduce(
+                        (sum, entry) => sum + Number(row[`${entry.key}Count`]),
+                        0,
+                      );
+                      const missing = visible.reduce(
+                        (sum, entry) => sum + Number(row[`${entry.key}Missing`]),
+                        0,
+                      );
                       return (
                         <div
                           role="status"
@@ -360,23 +375,25 @@ export function OverviewChart({
                                   {paymentCount(entry.key, Number(row[`${entry.key}Count`]))}
                                 </span>
                                 <span className="whitespace-nowrap tabular-nums">
-                                  {format(Number(row[entry.key]))}
+                                  {show(
+                                    Number(row[entry.key]),
+                                    Number(row[`${entry.key}Count`]) -
+                                      Number(row[`${entry.key}Missing`]),
+                                    Number(row[`${entry.key}Missing`]),
+                                  )}
                                 </span>
                               </span>
                             ))
                           ) : (
                             <span className="text-muted">No payments</span>
                           )}
-                          {missingRevenue(
-                            visible.reduce(
-                              (sum, entry) => sum + Number(row[`${entry.key}Missing`]),
-                              0,
-                            ),
-                          )}
+                          {missingRevenue(missing)}
                           {visible.length > 1 ? (
                             <span className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
                               <span className="text-muted">Net</span>
-                              <span className="tabular-nums">{format(net)}</span>
+                              <span className="tabular-nums">
+                                {show(net, operations - missing, missing)}
+                              </span>
                             </span>
                           ) : null}
                         </div>
@@ -428,7 +445,7 @@ export function OverviewChart({
             ),
             share:
               entry.key === "refund" || entry.amount <= 0 ? undefined : entry.amount / positive,
-            value: format(entry.amount),
+            value: show(entry.amount, entry.count - entry.missing_count, entry.missing_count),
             missing: missingRevenue(entry.missing_count),
             extra:
               breakdown === "product" && entry.key !== "refund"
@@ -546,7 +563,9 @@ function ShareTable({
               <td className={`${cell} text-right tabular-nums`}>
                 <span className="whitespace-nowrap">{row.value}</span>
                 {row.missing ? (
-                  <span className="block text-[12px] text-muted">{row.missing}</span>
+                  <span className="block text-[12px] text-muted sm:whitespace-nowrap">
+                    {row.missing}
+                  </span>
                 ) : null}
               </td>
             </tr>

@@ -7,6 +7,7 @@ import type { OpContext } from "./context";
 function rollup(value: SQL) {
   return {
     amount: sql<number>`coalesce(sum(${value}), 0)`,
+    known: sql<number>`count(${value})`,
     missing: sql<number>`count(*) - count(${value})`,
   };
 }

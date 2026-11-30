@@ -64,7 +64,9 @@ const summary = customerOut.extend({
   activity_at: z.string(),
   payment_count: z.int().nonnegative(),
   license_count: z.int().nonnegative(),
-  revenue: z.array(z.object({ currency, amount: z.int(), missing_count: z.int() })),
+  revenue: z.array(
+    z.object({ currency, amount: z.int(), missing_count: z.int(), known_count: z.int() }),
+  ),
   matched: customerMatch.nullable(),
   license_id: z.string().nullable(),
   license_key: z.string().nullable(),
@@ -148,7 +150,8 @@ export async function readCustomerSummaries(
       net_payments AS NOT MATERIALIZED (
         SELECT payments.customer_id, payments.currency,
           coalesce(${paymentAmount}, 0) - coalesce((SELECT sum(debit) ${paymentDebits}), 0) AS net_amount,
-          (${paymentAmount} IS NULL) + (SELECT count(*) - count(debit) ${paymentDebits}) AS missing_count
+          (${paymentAmount} IS NULL) + (SELECT count(*) - count(debit) ${paymentDebits}) AS missing_count,
+          (${paymentAmount} IS NOT NULL) + (SELECT count(debit) ${paymentDebits}) AS known_count
         FROM payments INDEXED BY payments_customer_idx ${paymentScope}
       ),
       eligible AS NOT MATERIALIZED (
@@ -200,9 +203,9 @@ export async function readCustomerSummaries(
         ORDER BY sort_value DESC, id DESC LIMIT ${limit + 1}
       )
       SELECT page.*, (SELECT json_group_array(json_object(
-          'currency', currency, 'amount', amount, 'missing_count', missing_count))
+          'currency', currency, 'amount', amount, 'missing_count', missing_count, 'known_count', known_count))
         FROM (SELECT p.currency, coalesce(sum(p.net_amount), 0) AS amount,
-          sum(p.missing_count) AS missing_count FROM net_payments p
+          sum(p.missing_count) AS missing_count, sum(p.known_count) AS known_count FROM net_payments p
           WHERE p.customer_id = page.id GROUP BY p.currency ORDER BY p.currency)
       ) AS revenue_json
       FROM page ORDER BY sort_value DESC, id DESC`),

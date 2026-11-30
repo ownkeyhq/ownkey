@@ -1,5 +1,4 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
@@ -11,7 +10,7 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
-import { missingRevenue } from "../payments/net.ts";
+import { formatRevenue, missingRevenue } from "../payments/net.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
@@ -226,7 +225,14 @@ function TopProducts({
               {trend(product.product_id)}
               <span>
                 <span className="whitespace-nowrap">
-                  {product.currency ? formatMoney(product.amount, product.currency) : "0"}
+                  {product.currency
+                    ? formatRevenue(
+                        product.amount,
+                        product.currency,
+                        product.known_count,
+                        product.missing_count,
+                      )
+                    : "0"}
                 </span>
                 {product.missing_count > 0 ? (
                   <span className="block text-[12px] text-muted">
