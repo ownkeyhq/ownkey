@@ -264,7 +264,7 @@ describe("operational alert job", () => {
     for (const [offset, amount, deliveries] of [
       [10, 40, 1],
       [20, 100, 2],
-    ]) {
+    ] as const) {
       const refund = `evt_ref_${crypto.randomUUID()}`;
       const received = new Date(tick + offset * minute).toISOString();
       await env.DB.prepare(
