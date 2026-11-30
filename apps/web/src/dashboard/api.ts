@@ -75,7 +75,7 @@ export type NotificationSettings = {
   push_key: string | null;
 };
 
-export type ReportBasis = "sales" | "net";
+type ReportBasis = "sales" | "net" | "revenue";
 type ReportInput = { basis?: ReportBasis; currency?: string };
 
 interface DashboardOps {

@@ -5,14 +5,14 @@ import { hasPaymentMoneyColumns } from "../licenses/ledger";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import type { OpContext } from "./context";
 
-export const reportBasis = z.enum(["sales", "net"]);
+export const reportBasis = z.enum(["sales", "net", "revenue"]);
 export type ReportBasis = z.infer<typeof reportBasis>;
 
-function rollup(value: SQL) {
+function rollup(value: SQL, confirmed: SQL = value) {
   return {
     amount: sql<number>`coalesce(sum(${value}), 0)`,
-    known: sql<number>`count(${value})`,
-    missing: sql<number>`count(*) - count(${value})`,
+    known: sql<number>`count(${confirmed})`,
+    missing: sql<number>`count(*) - count(${confirmed})`,
   };
 }
 
@@ -23,19 +23,24 @@ export async function revenueScope(
   basis: ReportBasis | "legacy" = "net",
 ) {
   const net = basis === "net";
+  const provisional = basis === "revenue";
   const [money, archived] = await Promise.all([
-    net && hasPaymentMoneyColumns(d1),
+    (net || provisional) && hasPaymentMoneyColumns(d1),
     basis !== "legacy" && hasHistoricalPaddleAdjustments(d1),
   ]);
   const noAmount = sql<number | null>`NULL`;
+  const recordedPayment = sql`${payments.amount}`;
+  const netPayment = money ? sql`${payments.netAmount}` : noAmount;
   const paymentAmount = net
-    ? money
-      ? sql`${payments.netAmount}`
-      : noAmount
-    : sql`${payments.amount}`;
+    ? netPayment
+    : provisional && money
+      ? sql`coalesce(${netPayment}, ${recordedPayment})`
+      : recordedPayment;
+  const paymentConfirmed = provisional ? netPayment : paymentAmount;
+  const netRefund = money ? sql`${refunds.netAmount}` : noAmount;
   let refundAmount = sql`${refunds.amount}`;
   if (net) {
-    refundAmount = money ? sql`${refunds.netAmount}` : noAmount;
+    refundAmount = netRefund;
   } else if (archived) {
     refundAmount = sql`coalesce((
       SELECT min(refunds.amount, max(0, p.amount - sum(h.amount) - coalesce((
@@ -50,6 +55,8 @@ export async function revenueScope(
       GROUP BY p.id
     ), refunds.amount)`;
   }
+  if (provisional && money) refundAmount = sql`coalesce(${netRefund}, ${refundAmount})`;
+  const archiveAmount = net ? noAmount : sql`${historicalPaddleAdjustments.amount}`;
   const adjustmentRows = (paymentId?: SQL) => {
     const live = db
       .select({
@@ -58,6 +65,7 @@ export async function revenueScope(
         currency: refunds.currency,
         refundedAt: refunds.refundedAt,
         debit: refundAmount.as("debit"),
+        confirmed: (provisional ? netRefund : refundAmount).as("confirmed"),
       })
       .from(refunds)
       .where(and(eq(refunds.sellerId, sellerId), paymentId && eq(refunds.paymentId, paymentId)));
@@ -69,7 +77,8 @@ export async function revenueScope(
           connectionId: historicalPaddleAdjustments.connectionId,
           currency: historicalPaddleAdjustments.currency,
           refundedAt: historicalPaddleAdjustments.refundedAt,
-          debit: (net ? noAmount : sql`${historicalPaddleAdjustments.amount}`).as("debit"),
+          debit: archiveAmount.as("debit"),
+          confirmed: (provisional ? noAmount : archiveAmount).as("confirmed"),
         })
         .from(historicalPaddleAdjustments)
         .where(
@@ -107,8 +116,9 @@ export async function revenueScope(
     adjustmentRows,
     adjustments,
     paymentAmount,
-    paymentTotals: rollup(paymentAmount),
-    refundTotals: rollup(sql`-${adjustments.debit}`),
+    paymentConfirmed,
+    paymentTotals: rollup(paymentAmount, paymentConfirmed),
+    refundTotals: rollup(sql`-${adjustments.debit}`, sql`${adjustments.confirmed}`),
     refundedDay: sql<string>`substr(${adjustments.refundedAt}, 1, 10)`,
     paymentConnection: and(
       eq(connections.id, payments.connectionId),

@@ -1,10 +1,9 @@
-import { currencySearch, reportBasisSearch } from "../overview/search.ts";
+import { currencySearch } from "../overview/search.ts";
 
 type ProductSearch = {
   tab?: "overview" | "plans" | "releases" | undefined;
   sort?: (typeof productSorts)[number] | undefined;
   currency?: string | undefined;
-  basis?: "net" | undefined;
 };
 
 export const productSorts = ["newest", "oldest", "revenue", "valid"] as const;
@@ -20,6 +19,5 @@ export function productSearch(search: Record<string, unknown>): ProductSearch {
     ...(tab && { tab }),
     sort,
     currency: currencySearch(search.currency),
-    basis: reportBasisSearch(search.basis),
   };
 }

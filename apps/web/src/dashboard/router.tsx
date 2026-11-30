@@ -29,7 +29,7 @@ import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { Notifications } from "./screens/notifications/index.tsx";
-import { currencySearch, overviewSearch, reportBasisSearch } from "./screens/overview/search.ts";
+import { currencySearch, overviewSearch } from "./screens/overview/search.ts";
 import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
 import { Products } from "./screens/products/index.tsx";
@@ -55,7 +55,6 @@ function brandSearch(search: Search): { brand?: string | undefined } {
 }
 
 type CustomerSearch = {
-  basis?: "net" | undefined;
   q?: string | undefined;
   license?: string | undefined;
   payment?: string | undefined;
@@ -79,7 +78,6 @@ function customerSearch(search: Search): CustomerSearch {
     currency ? ["payments", "licenses", "revenue"] : ["payments", "licenses"],
   );
   return {
-    basis: reportBasisSearch(search.basis),
     ...(q && { q }),
     ...(tab && { tab }),
     ...(license && { license }),

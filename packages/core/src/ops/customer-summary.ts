@@ -110,7 +110,12 @@ export async function readCustomerSummaries(
   } = ctx;
   const search = q === undefined ? undefined : customerSearchTerms(q);
   const key = search && search.normalizedKey.length >= 3 ? search.normalizedKey : undefined;
-  const { adjustmentRows, paymentAmount } = await revenueScope(ctx, undefined, undefined, basis);
+  const { adjustmentRows, paymentAmount, paymentConfirmed } = await revenueScope(
+    ctx,
+    undefined,
+    undefined,
+    basis,
+  );
   const paymentDebits = sql`FROM (${adjustmentRows(sql`${payments.id}`).getSQL()}) r
     WHERE r.currency = ${payments.currency}`;
   const paymentScope = sql`
@@ -152,8 +157,8 @@ export async function readCustomerSummaries(
       net_payments AS NOT MATERIALIZED (
         SELECT payments.customer_id, payments.currency,
           coalesce(${paymentAmount}, 0) - coalesce((SELECT sum(debit) ${paymentDebits}), 0) AS net_amount,
-          (${paymentAmount} IS NULL) + (SELECT count(*) - count(debit) ${paymentDebits}) AS missing_count,
-          (${paymentAmount} IS NOT NULL) + (SELECT count(debit) ${paymentDebits}) AS known_count
+          (${paymentConfirmed} IS NULL) + (SELECT count(*) - count(confirmed) ${paymentDebits}) AS missing_count,
+          (${paymentConfirmed} IS NOT NULL) + (SELECT count(confirmed) ${paymentDebits}) AS known_count
         FROM payments INDEXED BY payments_customer_idx ${paymentScope}
       ),
       eligible AS NOT MATERIALIZED (

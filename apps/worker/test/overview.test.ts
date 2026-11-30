@@ -1430,6 +1430,33 @@ describe("overview.chart", () => {
       { currency: "GBP", amount: 0 },
     ]);
 
+    const combined = { period: "7d", currency: "USD", basis: "revenue" } as const;
+    const combinedChart = await chartOf(combined);
+    expect(combinedChart).toMatchObject({ ...totals, previous_amount: 1000 });
+    expect(combinedChart.buckets[0]?.new).toEqual(pair(1650, 2, 1));
+    expect(combinedChart.buckets[3]?.new).toEqual(pair(300, 2));
+    expect(combinedChart.buckets[4]?.refunds).toEqual(pair(-100, 1, 1));
+    expect(combinedChart.buckets[6]?.refunds).toEqual(pair(-800, 1, 1));
+    const combinedSummary = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: combined,
+    });
+    expect(combinedSummary.status).toBe(200);
+    expect(await combinedSummary.json()).toMatchObject({
+      revenue: [{ ...totals, previous_amount: 1000 }, { currency: "EUR" }, { currency: "GBP" }],
+    });
+    const combinedProducts = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand: "brd_chart_a", currency: "USD", basis: "revenue" },
+    });
+    expect(combinedProducts.status).toBe(200);
+    expect(await combinedProducts.json()).toMatchObject({
+      products: expect.arrayContaining([
+        expect.objectContaining({ id: "prd_chart_p1", revenue: 820, missing_count: 1 }),
+        expect.objectContaining({ id: "prd_chart_p2", revenue: 1000, missing_count: 3 }),
+      ]),
+    });
+
     await db.update(refunds).set({ amount: 1000 }).where(eq(refunds.id, "ref_chart_refund"));
     const salesWithOverlap = await chartOf({ period: "7d", currency: "USD", basis: "sales" });
     expect(salesWithOverlap.buckets.find(({ date }) => date === "2026-11-29")?.refunds).toEqual(

@@ -202,6 +202,15 @@ it("includes sales and archived refunds before tax when verified proceeds are in
   ]);
 });
 
+it("combines confirmed proceeds and recorded debits without hiding estimated amounts", async () => {
+  const { customers } = await list({ customer: buyer, basis: "revenue" });
+  expect(customers[0]?.revenue).toEqual([
+    { currency: "EUR", amount: 360, known_count: 1, missing_count: 0 },
+    { currency: "JPY", amount: -200, known_count: 1, missing_count: 1 },
+    { currency: "USD", amount: 1320, known_count: 3, missing_count: 1 },
+  ]);
+});
+
 it("filters on brand and product before limiting and keeps lifetime totals across products", async () => {
   const { customers } = await list({
     brand: "brd_summary_main",
