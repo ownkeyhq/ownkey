@@ -1,3 +1,4 @@
+import { renderErrorOptions } from "./telemetry.ts";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "../shared/base.css";
@@ -5,7 +6,6 @@ import "./account.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { accentColors } from "../shared/color.ts";
-import { renderErrorOptions } from "../shared/telemetry.ts";
 import { App } from "./App.tsx";
 import { listenToParent, readPage, reportHeight, reportReady } from "./context.ts";
 

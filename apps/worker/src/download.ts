@@ -86,7 +86,7 @@ async function deliver(
       status = error.status;
       return refusal(c, error);
     }
-    captureException(error);
+    captureException(error, { tags: { operation: "download", stage: phase } });
     log("error", "download delivery failed", { phase, route });
     return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
   } finally {
