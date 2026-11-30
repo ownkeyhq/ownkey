@@ -193,6 +193,15 @@ it("counts recorded payments and licenses independently and keeps fully refunded
   ]);
 });
 
+it("includes sales and archived refunds before tax when verified proceeds are incomplete", async () => {
+  const { customers } = await list({ customer: buyer, basis: "sales" });
+  expect(customers[0]?.revenue).toEqual([
+    { currency: "EUR", amount: 400, known_count: 1, missing_count: 0 },
+    { currency: "JPY", amount: 0, known_count: 2, missing_count: 0 },
+    { currency: "USD", amount: 1700, known_count: 4, missing_count: 0 },
+  ]);
+});
+
 it("filters on brand and product before limiting and keeps lifetime totals across products", async () => {
   const { customers } = await list({
     brand: "brd_summary_main",

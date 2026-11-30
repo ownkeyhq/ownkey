@@ -10,7 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { errorText } from "../../../shared/errors.ts";
 import { formatMaskedKey } from "../../../shared/format.ts";
-import { type DashboardInput, op } from "../../api.ts";
+import { type DashboardInput, op, type ReportBasis } from "../../api.ts";
 import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import {
   Button,
@@ -27,6 +27,7 @@ import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
+import { ReportBasisSelect, reportLabels } from "../payments/report-basis.tsx";
 import { CustomerDrawer } from "./customer-drawer.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 
@@ -72,7 +73,17 @@ export function useCustomerSearch(query: string) {
 
 export function Customers() {
   const { id } = useParams({ strict: false });
-  const { q, tab, license, payment, product, status, sort, currency } = useSearch({
+  const {
+    q,
+    tab,
+    license,
+    payment,
+    product,
+    status,
+    sort,
+    currency,
+    basis = "sales",
+  } = useSearch({
     from: "/customers",
   });
   const { filter: brand, filterReady } = useBrandSelection();
@@ -98,6 +109,7 @@ export function Customers() {
   const queryTooLong = query.length > 320;
   const ready = filterReady && !queryTooLong && (!searching || settled === query);
   const filters: ListInput = {
+    basis,
     ...(brand && { brand }),
     ...(product && { product }),
     ...(status && { status }),
@@ -177,6 +189,7 @@ export function Customers() {
       search.status,
       search.sort,
       search.currency,
+      search.basis,
     ]);
   }
 
@@ -236,7 +249,7 @@ export function Customers() {
               { value: "licenses", label: "Most licenses" },
               ...[...currencies].sort().map((code) => ({
                 value: `revenue-${code}`,
-                label: `Net revenue (${code})`,
+                label: `${reportLabels[basis]} (${code})`,
               })),
             ]}
             onChange={(value) => {
@@ -253,6 +266,14 @@ export function Customers() {
           />
         }
       >
+        <ReportBasisSelect
+          basis={basis}
+          onChange={(value) =>
+            void navigate({
+              search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
+            })
+          }
+        />
         <Select
           label="Subscription status"
           value={status ?? "all"}
@@ -319,6 +340,7 @@ export function Customers() {
       ) : (
         <>
           <CustomerTable
+            basis={basis}
             rows={list.data?.pages.flatMap((page) => page.customers) ?? []}
             showActivity={!searching}
           />
@@ -343,6 +365,7 @@ export function Customers() {
       {id ? (
         <CustomerDrawer
           key={id}
+          basis={basis}
           id={id}
           tab={tab}
           licenseId={license}
@@ -370,9 +393,11 @@ export function Customers() {
 
 function CustomerTable({
   rows,
+  basis,
   showActivity = false,
 }: {
   rows: CustomerSummary[];
+  basis: ReportBasis;
   showActivity?: boolean;
 }) {
   const navigate = useNavigate({ from: "/customers" });
@@ -392,7 +417,7 @@ function CustomerTable({
           { key: "status", label: "Subscription", className: "w-[136px] max-[960px]:hidden" },
           {
             key: "revenue",
-            label: "Net revenue",
+            label: reportLabels[basis],
             wide: true,
             className: "w-[120px] text-right max-[960px]:w-auto",
           },

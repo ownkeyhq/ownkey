@@ -302,12 +302,7 @@ function PaymentsTable({
         },
         {
           key: "amount",
-          label: (
-            <>
-              <span className="max-[400px]:hidden">Net proceeds</span>
-              <span className="hidden max-[400px]:inline">Net</span>
-            </>
-          ),
+          label: "Amount",
           className: "w-[1%] tabular-nums max-[760px]:pr-2",
         },
         {

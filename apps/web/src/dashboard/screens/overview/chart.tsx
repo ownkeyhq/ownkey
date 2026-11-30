@@ -2,13 +2,14 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 import { fractionDigits } from "../../../shared/format.ts";
-import type { OverviewChart as ChartData } from "../../api.ts";
+import type { OverviewChart as ChartData, ReportBasis } from "../../api.ts";
 import { ChartContainer, ChartTooltip } from "../../components/ui/chart.tsx";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { subscribeToTheme } from "../../theme.ts";
 import { formatRevenue, missingRevenue } from "../payments/net.ts";
+import { reportLabels } from "../payments/report-basis.tsx";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -165,16 +166,21 @@ function tipLabel(row: Row, weekly: boolean, last: boolean) {
 
 export function OverviewChart({
   chart,
+  basis,
+  pendingCurrency,
   breakdown,
   onBreakdown,
   onCurrency,
 }: {
   chart: ChartData;
+  basis: ReportBasis;
+  pendingCurrency: string | undefined;
   breakdown: Breakdown;
   onBreakdown: (breakdown: Breakdown) => void;
   onCurrency: (currency: string) => void;
 }) {
   const captionId = useId();
+  const metric = reportLabels[basis];
   const narrow = useSyncExternalStore(subscribeToNarrow, () => matchMedia(narrowScreen).matches);
   const [focus, setFocus] = useState<string | null>(null);
   const currency = chart.currency ?? "USD";
@@ -234,7 +240,7 @@ export function OverviewChart({
       <div className="rounded-frame border border-border p-5 max-[760px]:p-4">
         <figure className="m-0">
           <figcaption id={captionId} className="sr-only">
-            Net revenue in {currency} by {breakdown}, last {period}: {total} in total.{" "}
+            {metric} in {currency} by {breakdown}, last {period}: {total} in total.{" "}
             {missingRevenue(chart.missing_count)}{" "}
             {legend
               .map(
@@ -246,7 +252,9 @@ export function OverviewChart({
           </figcaption>
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
-              <p className="text-[13px] text-muted">Net revenue in {currency}</p>
+              <p className="text-[13px] text-muted">
+                {metric} in {currency}
+              </p>
               <p className="mt-0.5 text-[26px] leading-[1.15] tracking-[-0.03em] tabular-nums">
                 {total}
               </p>
@@ -281,7 +289,11 @@ export function OverviewChart({
               {currencies.length > 1 ? (
                 <Select
                   label="Currency"
-                  value={currency}
+                  value={
+                    pendingCurrency && currencies.includes(pendingCurrency)
+                      ? pendingCurrency
+                      : currency
+                  }
                   options={currencies.map((value) => ({ value, label: value }))}
                   onChange={onCurrency}
                 />
@@ -310,7 +322,7 @@ export function OverviewChart({
                   stackOffset="sign"
                   barCategoryGap="25%"
                   margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
-                  aria-label={`Net revenue in ${currency}`}
+                  aria-label={`${metric} in ${currency}`}
                   aria-describedby={captionId}
                   accessibilityLayer
                 >
@@ -390,7 +402,7 @@ export function OverviewChart({
                           {missingRevenue(missing)}
                           {visible.length > 1 ? (
                             <span className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
-                              <span className="text-muted">Net</span>
+                              <span className="text-muted">Total</span>
                               <span className="tabular-nums">
                                 {show(net, operations - missing, missing)}
                               </span>
@@ -454,8 +466,8 @@ export function OverviewChart({
           }))}
           heads={
             breakdown === "product"
-              ? ["Product", "Share", "Net proceeds", "New licenses"]
-              : ["Kind", "Share", "Net proceeds"]
+              ? ["Product", "Share", metric, "New licenses"]
+              : ["Kind", "Share", metric]
           }
           focus={hovered}
           onFocus={setFocus}
@@ -533,7 +545,7 @@ function ShareTable({
                 {heads[3]}
               </th>
             ) : null}
-            <th className="w-[1%] border-b border-border pb-2 text-right font-normal">
+            <th className="w-[1%] border-b border-border pb-2 text-right font-normal sm:whitespace-nowrap">
               {heads[2]}
             </th>
           </tr>

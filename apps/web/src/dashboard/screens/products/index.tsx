@@ -14,6 +14,7 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart.tsx";
 import { formatRevenue, missingRevenue } from "../payments/net.ts";
+import { ReportBasisSelect, reportLabels } from "../payments/report-basis.tsx";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -25,7 +26,7 @@ const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
   const { id } = useParams({ strict: false });
-  const { tab, sort } = useSearch({ from: "/products" });
+  const { tab, sort, currency, basis = "sales" } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
@@ -38,10 +39,17 @@ export function Products() {
   const hasProducts = Boolean(list.data?.products.length);
   const plans = useOp("plans.list", {}, { enabled: hasProducts });
   const readiness = useCheckoutReadiness(hasProducts);
-  const stats = useOp("products.statsForDashboard", brand === undefined ? {} : { brand }, {
-    enabled: filterReady && hasProducts,
-  });
-  const statsById = new Map(stats.data?.products.map((row) => [row.id, row]));
+  const stats = useOp(
+    "products.statsForDashboard",
+    { basis, ...(brand && { brand }), ...(currency && { currency }) },
+    {
+      enabled: filterReady && hasProducts,
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[1].brand === brand ? previous : undefined,
+    },
+  );
+  const productStats = stats.isPlaceholderData ? undefined : stats.data;
+  const statsById = new Map(productStats?.products.map((row) => [row.id, row]));
   const color = useChartColor(selected?.colors?.primary);
 
   const planCounts = new Map<string, number>();
@@ -69,7 +77,7 @@ export function Products() {
             <ReadinessBadge readiness={readiness(product)} />
           </span>
         </span>,
-        ...productStatCells(stats.data, statsById.get(product.id), color),
+        ...productStatCells(productStats, statsById.get(product.id), color),
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };
@@ -149,7 +157,7 @@ export function Products() {
               label="Sort"
               options={[
                 { value: "name", label: "Name A–Z" },
-                { value: "revenue", label: "Most net revenue" },
+                { value: "revenue", label: basis === "net" ? "Most net revenue" : "Most sales" },
                 { value: "valid", label: "Most valid licenses" },
                 ...dateSortOptions,
               ]}
@@ -164,7 +172,30 @@ export function Products() {
               }
             />
           }
-        />
+        >
+          <ReportBasisSelect
+            basis={basis}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
+              })
+            }
+          />
+          {stats.data?.currency && stats.data.currencies.length > 1 ? (
+            <Select
+              label="Currency"
+              value={
+                stats.isPlaceholderData && currency && stats.data.currencies.includes(currency)
+                  ? currency
+                  : stats.data.currency
+              }
+              onChange={(value) =>
+                void navigate({ search: (previous) => ({ ...previous, currency: value }) })
+              }
+              options={stats.data.currencies.map((code) => ({ value: code, label: code }))}
+            />
+          ) : null}
+        </ListFilters>
       ) : null}
       {!list.data ? (
         list.error ? (
@@ -218,13 +249,15 @@ export function Products() {
               },
               {
                 key: "trend",
-                label: <span className="sr-only">Net revenue trend, 30 days</span>,
+                label: <span className="sr-only">{reportLabels[basis]} trend, 30 days</span>,
                 className:
                   "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
               },
               {
                 key: "revenue",
-                label: <span className="whitespace-normal">{"Net revenue, 30\u00a0days"}</span>,
+                label: (
+                  <span className="whitespace-normal">{`${reportLabels[basis]}, 30\u00a0days`}</span>
+                ),
                 className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
               },
               {

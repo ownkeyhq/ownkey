@@ -16,7 +16,7 @@ import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
-import { revenueScope } from "./seller-revenue";
+import { type ReportBasis, reportBasis, revenueScope } from "./seller-revenue";
 import { currency as currencyCode, id, isoTime, nowIso, withProductFields } from "./shared";
 
 const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
@@ -103,7 +103,10 @@ const attentionOutput = z.object({
   past_due_licenses: z.int(),
 });
 
-const chartInput = summaryInput.extend({ currency: currencyCode.optional() });
+const dashboardReportInput = summaryInput.extend({
+  basis: reportBasis.default("net"),
+  currency: currencyCode.optional(),
+});
 const amountCount = z.object({ amount: z.int(), count: z.int(), missing_count: z.int() });
 const chartOutput = z.object({
   period: summaryInput.shape.period.unwrap(),
@@ -186,7 +189,8 @@ export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
 async function summarize(
   ctx: OpContext,
   { period, brand, provider }: z.output<typeof summaryInput>,
-  net = false,
+  basis: ReportBasis | "legacy" = "legacy",
+  wanted?: string,
 ): Promise<z.output<typeof dashboardSummaryOutput>> {
   const {
     db,
@@ -208,7 +212,7 @@ async function summarize(
     refundConnection,
     paymentWindow,
     refundWindow,
-  } = await revenueScope(ctx, brand, provider, net);
+  } = await revenueScope(ctx, brand, provider, basis);
   const dailyPayments = (start: string, end: string) =>
     db
       .select({
@@ -378,9 +382,11 @@ async function summarize(
       ...totals,
       hasActivity:
         totals.amount !== 0 || [...totals.daily.values()].some((day) => day.amount !== 0),
-      hasTransactions: net && totals.daily.size > 0,
+      hasTransactions: basis !== "legacy" && totals.daily.size > 0,
     }))
-    .sort(moneyOrder)
+    .sort(
+      (a, b) => Number(b.currency === wanted) - Number(a.currency === wanted) || moneyOrder(a, b),
+    )
     .map(
       ({
         currency,
@@ -436,7 +442,9 @@ async function summarize(
   }
   const topProducts = [...byProduct.values()]
     .filter(
-      (product) => product.amount !== 0 || product.missing_count > 0 || product.new_licenses > 0,
+      (product) =>
+        (basis === "legacy" || product.known_count + product.missing_count > 0) &&
+        (product.amount !== 0 || product.missing_count > 0 || product.new_licenses > 0),
     )
     .sort(
       (a, b) =>
@@ -585,7 +593,7 @@ type ChartBucket = z.output<typeof chartOutput>["buckets"][number];
 
 async function chart(
   ctx: OpContext,
-  { period, brand, provider, currency: wanted }: z.output<typeof chartInput>,
+  { period, brand, provider, basis, currency: wanted }: z.output<typeof dashboardReportInput>,
 ): Promise<z.output<typeof chartOutput>> {
   const {
     db,
@@ -606,7 +614,7 @@ async function chart(
     refundConnection,
     paymentWindow,
     refundWindow,
-  } = await revenueScope(ctx, brand, provider);
+  } = await revenueScope(ctx, brand, provider, basis);
 
   const [kindRows, refundRows, productRows, previousPayments, previousRefunds] = await db.batch([
     db
@@ -941,10 +949,10 @@ export const dashboardOverviewOps = [
     name: "overview.summaryForDashboard",
     summary: "Summarize verified seller revenue, licenses, production sites, and top products.",
     scope: "read",
-    input: summaryInput,
+    input: dashboardReportInput,
     output: dashboardSummaryOutput,
     http: { method: "POST", path: "/app/ops/overview.summaryForDashboard" },
-    handler: (ctx, input) => summarize(ctx, input, true),
+    handler: (ctx, input) => summarize(ctx, input, input.basis, input.currency),
   }),
   defineOp({
     name: "overview.validLicenseHistory",
@@ -984,7 +992,7 @@ export const dashboardOverviewOps = [
     name: "overview.chart",
     summary: "Chart the seller's revenue per day or week by payment kind and by top product.",
     scope: "read",
-    input: chartInput,
+    input: dashboardReportInput,
     output: chartOutput,
     http: { method: "POST", path: "/app/ops/overview.chart" },
     handler: chart,

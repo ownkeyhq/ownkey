@@ -1429,6 +1429,15 @@ describe("overview.chart", () => {
       { currency: "EUR", amount: 900 },
       { currency: "GBP", amount: 0 },
     ]);
+
+    await db.update(refunds).set({ amount: 1000 }).where(eq(refunds.id, "ref_chart_refund"));
+    const salesWithOverlap = await chartOf({ period: "7d", currency: "USD", basis: "sales" });
+    expect(salesWithOverlap.buckets.find(({ date }) => date === "2026-11-29")?.refunds).toEqual(
+      pair(-100, 1),
+    );
+    expect(salesWithOverlap.buckets.find(({ date }) => date === "2026-11-30")?.refunds).toEqual(
+      pair(-900, 1),
+    );
   });
 
   it("opens on the currency of a verified zero sale over prior-only proceeds", async () => {
@@ -1468,10 +1477,10 @@ describe("overview.chart", () => {
     });
     const products = await dashboard("/app/ops/products.statsForDashboard", {
       cookie,
-      body: { brand },
+      body: { brand, currency: "CAD" },
     });
     expect(products.status).toBe(200);
-    expect(await products.json()).toMatchObject({ currency: "USD" });
+    expect(await products.json()).toMatchObject({ currency: "USD", currencies: ["USD"] });
 
     await db
       .update(payments)
@@ -1492,6 +1501,39 @@ describe("overview.chart", () => {
     expect(await partialProducts.json()).toMatchObject({
       currency: "ZAR",
       products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1, known_count: 0 }],
+    });
+
+    const fullSales = await chartOf({ period: "30d", brand, currency: "ZAR", basis: "sales" });
+    expect(fullSales).toMatchObject({
+      currency: "ZAR",
+      amount: 900,
+      missing_count: 0,
+      known_count: 1,
+    });
+
+    const [salesSummary, salesProducts] = await Promise.all([
+      dashboard("/app/ops/overview.summaryForDashboard", {
+        cookie,
+        body: { period: "30d", brand, currency: "ZAR", basis: "sales" },
+      }),
+      dashboard("/app/ops/products.statsForDashboard", {
+        cookie,
+        body: { brand, currency: "ZAR", basis: "sales" },
+      }),
+    ]);
+    expect(salesSummary.status).toBe(200);
+    expect(salesProducts.status).toBe(200);
+    const overview = await salesSummary.json<{ revenue: unknown[]; top_products: unknown[] }>();
+    expect(overview.revenue[0]).toMatchObject({ currency: "ZAR", amount: 900, missing_count: 0 });
+    expect(overview.top_products[0]).toMatchObject({
+      currency: "ZAR",
+      amount: 900,
+      product_id: "prd_chart_p7",
+    });
+    expect(await salesProducts.json()).toMatchObject({
+      currency: "ZAR",
+      currencies: ["ZAR", "USD"],
+      products: [{ id: "prd_chart_p7", revenue: 900, missing_count: 0 }],
     });
   });
 });

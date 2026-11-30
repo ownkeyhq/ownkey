@@ -15,16 +15,17 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { ExternalId } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { formatNetAmount } from "./net.ts";
+import { displayPayment } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
 
 type Payment = Output<"payments.get">;
 
 const paymentBreakdown = [
-  { key: "amount", label: "Before tax" },
+  { key: "amount", label: "Sale amount" },
   { key: "tax_amount", label: "Tax" },
   { key: "fee_amount", label: "Fee" },
+  { key: "net_amount", label: "Net proceeds" },
 ] as const;
 
 export function PaymentDrawer({
@@ -89,15 +90,16 @@ function ProviderOrderLink({ provider, href }: { provider: string; href: string 
 
 function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCustomer: boolean }) {
   const { label, tone } = paymentStatus(payment);
+  const amount = displayPayment(payment);
   return (
     <>
       <div className="mb-5 grid gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p className="grid gap-0.5 wrap-anywhere">
             <span className="text-[22px] leading-tight tracking-tight tabular-nums">
-              {formatNetAmount(payment.net_amount, payment.currency)}
+              {amount.value}
             </span>
-            <span className="text-[13px] text-muted">Net proceeds</span>
+            <span className="text-[13px] text-muted">{amount.label}</span>
           </p>
           <Status tone={tone}>{label}</Status>
         </div>
@@ -122,15 +124,17 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
       </div>
       <DrawerSection title="Amounts">
         <Facts
-          items={paymentBreakdown.map(
-            ({ key, label }) =>
-              [
-                label,
-                payment[key] === null
-                  ? "Not reported"
-                  : formatMoney(payment[key], payment.currency),
-              ] as const,
-          )}
+          items={paymentBreakdown
+            .filter(({ key }) => key !== (payment.net_amount === null ? "amount" : "net_amount"))
+            .map(
+              ({ key, label }) =>
+                [
+                  label,
+                  payment[key] === null
+                    ? "Not reported"
+                    : formatMoney(payment[key], payment.currency),
+                ] as const,
+            )}
         />
       </DrawerSection>
       {payment.refunds.length ? (

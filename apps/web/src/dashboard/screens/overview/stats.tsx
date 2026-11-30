@@ -1,12 +1,13 @@
 import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import type { OverviewSummary } from "../../api.ts";
+import type { OverviewSummary, ReportBasis } from "../../api.ts";
 import { Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 import { formatRevenue, missingRevenue } from "../payments/net.ts";
+import { reportLabels } from "../payments/report-basis.tsx";
 
 type Summary = OverviewSummary;
 type Trend = { text: string; delta?: number; suffix?: string };
@@ -74,11 +75,13 @@ function tierHint(tier: Tier, hasBrand: boolean) {
 
 export function OverviewStats({
   summary,
+  basis,
   brand,
   hasProvider,
   color,
 }: {
   summary: Summary;
+  basis: ReportBasis;
   brand: string | undefined;
   hasProvider: boolean;
   color: string;
@@ -115,7 +118,7 @@ export function OverviewStats({
   const count = (noun: string) => (value: number) => `${value.toLocaleString("en")} ${noun}`;
   const items = [
     {
-      label: "Net revenue",
+      label: reportLabels[basis],
       value: main
         ? formatRevenue(main.amount, main.currency, main.known_count, main.missing_count)
         : "0",
@@ -135,7 +138,7 @@ export function OverviewStats({
       trend: main && (
         <LinkedSparkline
           {...sparkline}
-          label={`Daily net revenue in ${main.currency}`}
+          label={`Daily ${reportLabels[basis].toLowerCase()} in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
           format={(value, date) => {
             const point = dailyCoverage.get(date);

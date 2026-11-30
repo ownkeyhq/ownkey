@@ -7,8 +7,9 @@ import { licenseHistory } from "../licenses/history";
 import type { OpContext } from "./context";
 import { moneyOrder, newLicenseCount, paidDay, shiftDays } from "./overview";
 import { defineOp, Refusal } from "./registry";
-import { revenueScope } from "./seller-revenue";
+import { reportBasis, revenueScope } from "./seller-revenue";
 import {
+  currency as currencyCode,
   definedOnly,
   findBrand,
   findProduct,
@@ -256,11 +257,16 @@ export const productOps = [
   }),
 ];
 
-const statsInput = z.object({ brand: id("brand").optional() });
+const statsInput = z.object({
+  brand: id("brand").optional(),
+  basis: reportBasis.default("net"),
+  currency: currencyCode.optional(),
+});
 const statsOutput = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   currency: z.string().nullable(),
+  currencies: z.array(z.string()),
   products: z.array(
     z.object({
       id: z.string(),
@@ -276,7 +282,7 @@ const statsOutput = z.object({
 
 async function productStats(
   ctx: OpContext,
-  { brand }: z.output<typeof statsInput>,
+  { brand, basis, currency: wanted }: z.output<typeof statsInput>,
 ): Promise<z.output<typeof statsOutput>> {
   const {
     db,
@@ -295,7 +301,7 @@ async function productStats(
     refundConnection,
     paymentWindow,
     refundWindow,
-  } = await revenueScope(ctx, brand);
+  } = await revenueScope(ctx, brand, undefined, basis);
   const licenseOfPayment = and(
     eq(licenses.id, payments.licenseId),
     eq(licenses.sellerId, sellerId),
@@ -408,14 +414,16 @@ async function productStats(
   for (const row of [...previous, ...previousRefunds]) {
     entry(row.currency).previousAmount += row.amount;
   }
+  const ranked = [...money.values()]
+    .map((found) => ({
+      ...found,
+      hasActivity: found.amount !== 0 || [...found.daily.values()].some((amount) => amount !== 0),
+      hasTransactions: found.daily.size > 0,
+    }))
+    .sort(moneyOrder);
+  const currencies = ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency);
   const currency =
-    [...money.values()]
-      .map((found) => ({
-        ...found,
-        hasActivity: found.amount !== 0 || [...found.daily.values()].some((amount) => amount !== 0),
-        hasTransactions: found.daily.size > 0,
-      }))
-      .sort(moneyOrder)[0]?.currency ?? null;
+    (wanted && currencies.includes(wanted) ? wanted : currencies[0]) ?? ranked[0]?.currency ?? null;
 
   const history = await licenseHistory(
     db,
@@ -447,6 +455,7 @@ async function productStats(
     from: history.days[0] ?? from.slice(0, 10),
     to: now.slice(0, 10),
     currency,
+    currencies,
     products: [...rows].map(([productId, { revenue, missing, known, newLicenses }]) => {
       const valid = history.byProduct.get(productId)?.valid ?? history.days.map(() => 0);
       return {

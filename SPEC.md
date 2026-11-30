@@ -672,16 +672,22 @@ valid purchase email link through All purchases.
 
 First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API. Per-day breakdowns that dashboard charts draw, namely `overview.chart`, `overview.validLicenseHistory`, `overview.productionSiteHistory` and the product and license stats the dashboard plots, are dashboard operations because their shape follows the chart design, while list search, filters and sorts stay in the public API.
 
-Seller dashboard revenue sums verified transaction proceeds by currency. Sales use the amount
-after transaction tax, fees and other provider deductions. Refunds and chargebacks subtract the
-reported net debit on the adjustment date. Brand and provider filters group adjustments with the
-original sale. An aggregate with missing amounts and no confirmed amounts displays as unavailable.
-The dashboard marks incomplete totals with the number
-of sales or adjustments that lack a verified amount. It keeps those sales in the payment lists and
-shows their net proceeds as unavailable. Payment details also show the amount before tax, tax and
-fee. Comparisons with the prior period require complete evidence for both periods. Payment sorting
-in the dashboard uses net proceeds, with unavailable amounts last. The public overview and payment
-sort keep their original accounting basis.
+The seller dashboard opens on Sales in Overview, Products and Customers. This measure uses the
+amounts in the payment ledger and subtracts recorded refunds and chargebacks, including archived
+adjustments. Payment amounts are normally recorded before tax. Historical imports can retain an
+amount with tax until provider evidence establishes the pre-tax amount. Live refunds use the
+remaining payment balance after archived adjustments. Net revenue is a separate measure of
+verified seller proceeds and net debits. The dashboard marks net totals with the number of payments or adjustments for
+which the provider did not report an amount. An aggregate with missing amounts and no confirmed
+amounts displays as unavailable. Both measures group by currency. Brand and provider filters
+group adjustments with the original sale. The Overview chart and Top products use the selected
+currency, and Products can show each available currency.
+
+Payment rows and payment details show verified net proceeds when available. If net proceeds are
+unavailable, the row and headline show the recorded amount labelled Sale amount. Payment
+details keep the tax, fee and net breakdown. The dashboard's largest-net sort ranks verified
+proceeds first and puts payments without them last. The public overview and payment sort keep
+their original accounting basis.
 
 A payment's order and subscription, a license's subscription and a customer's provider account link to the record in the provider's seller dashboard, opened in a new tab, wherever a verified template exists ([docs/providers.md](docs/providers.md), "Dashboard links"); elsewhere the external ID shows alone.
 An EDD payment with a Paddle Classic order reference shows Paddle Classic as its provider
