@@ -541,11 +541,11 @@
       "url": "^/overview$",
       "steps": [{ "wait": ".ok-stats >> dt:text-is(\"Production sites\")" }],
       "proof": [
-        ".ok-stats >> dt:text-is(\"Revenue\")",
+        ".ok-stats >> dt:text-is(\"Net revenue\")",
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",
         ".ok-stats >> dt:text-is(\"Production sites\")",
-        ".ok-stats >> role=group[name=/^Daily revenue in USD\\./]",
+        ".ok-stats >> role=group[name=/^Daily net revenue in USD\\./]",
         ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
         ".ok-stats >> role=group[name=/^Daily valid license counts\\./]",
         ".ok-stats >> role=group[name=/^Daily production site counts\\./]"
@@ -610,7 +610,7 @@
       ],
       "proof": [
         "role=radio[name=\"Product\"s][checked]",
-        "figure:has(figcaption:text-matches(\"^Revenue in USD by product, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
+        "figure:has(figcaption:text-matches(\"^Net revenue in USD by product, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -660,7 +660,7 @@
         }
       ],
       "proof": [
-        ".ok-stats >> dt:text-is(\"Revenue\")",
+        ".ok-stats >> dt:text-is(\"Net revenue\")",
         "role=alert",
         "role=button[name=\"Try again\"s]"
       ],
@@ -705,7 +705,7 @@
           "hidden": "figure >> role=status"
         }
       ],
-      "proof": "figure:has(figcaption:text-matches(\"^Revenue in USD by kind\")) >> .recharts-bar-rectangle path >> nth=0",
+      "proof": "figure:has(figcaption:text-matches(\"^Net revenue in USD by kind\")) >> .recharts-bar-rectangle path >> nth=0",
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
@@ -716,7 +716,7 @@
       "url": "^/overview\\?period=12m$",
       "steps": [
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         }
       ],
@@ -731,29 +731,29 @@
       "url": "^/overview\\?period=7d$",
       "steps": [
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=application[name=\"Net revenue in USD\"s]",
           "value": "ArrowRight"
         }
       ],
       "proof": [
         "figure >> role=status >> text=\"Refunds\"",
-        "figure >> role=status >> text=/^−\\$49\\.00$/"
+        "figure >> role=status >> text=\"Incomplete · 1 amount missing\""
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -779,7 +779,7 @@
       ],
       "proof": [
         "role=button[name=\"Currency: EUR\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in EUR by kind, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
+        "figure:has(figcaption:text-matches(\"^Net revenue in EUR by kind, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -790,8 +790,38 @@
       "route": "/overview",
       "url": "^/overview\\?(?=.*\\bperiod=7d\\b)(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bprovider=polar\\b)[^#]+$",
       "steps": [],
-      "proof": "figure >> text=\"No revenue in the last 7 days.\"",
+      "proof": "figure >> text=\"No payments or refunds in the last 7 days.\"",
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
+    },
+    {
+      "id": "overview-net-revenue-incomplete",
+      "title": "Show verified net revenue and count a missing amount",
+      "path": "/overview?brand=brd_verifyworkshop",
+      "route": "/overview",
+      "url": "^/overview[?]brand=brd_verifyworkshop$",
+      "steps": [],
+      "proof": [
+        "figure >> p:text-is(\"−€1.90\")",
+        "figure >> p:has-text(\"Incomplete · 1 amount missing\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "apps/web/src/dashboard/screens/payments/net.ts",
+        "packages/core/src/ops/seller-revenue.ts"
+      ]
+    },
+    {
+      "id": "overview-top-products-fit-320",
+      "title": "Fit net revenue inside Top products at 320px",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "proof": "section:has(h2:text-is(\"Top products\")) >> role=columnheader[name=\"Net revenue\"s]",
+      "fitViewport": {
+        "width": 320,
+        "selector": "section:has(h2:text-is(\"Top products\")) .ok-table"
+      },
+      "code": ["apps/web/src/dashboard/screens/overview/index.tsx"]
     },
     {
       "id": "overview-period",
@@ -815,7 +845,7 @@
       ],
       "proof": [
         "role=button[name=\"Period: Last 12 months\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in USD by kind, last 12 months\")) >> [data-slot=\"chart\"]"
+        "figure:has(figcaption:text-matches(\"^Net revenue in USD by kind, last 12 months\")) >> [data-slot=\"chart\"]"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -2524,7 +2554,7 @@
     },
     {
       "id": "payments-search-type-amount",
-      "title": "Search payments by order id, filter two types and sort by largest amount",
+      "title": "Search payments by order id, filter two types and sort by largest net proceeds",
       "path": "/payments",
       "route": "/payments",
       "url": "^/payments\\?(?=.*\\btype=new%2Crefunded\\b)(?=.*\\bsort=amount\\b)(?=.*\\bcurrency=EUR\\b)(?=.*\\bq=(%22)?993\\b).+$",
@@ -2534,7 +2564,7 @@
         { "click": "role=menuitemcheckbox[name=\"Refunded\"s]" },
         { "key": "Escape" },
         { "click": "role=button[name=\"Sort: Newest first\"s]" },
-        { "click": "role=menuitemradio[name=\"Largest amount (EUR)\"s]" },
+        { "click": "role=menuitemradio[name=\"Largest net (EUR)\"s]" },
         { "wait": "tr:has-text(\"overview1@example.test\") >> nth=0" },
         { "fill": "role=searchbox[name=\"Search payments\"s]", "value": "993" },
         { "hidden": "tr:has-text(\"overview1@example.test\") >> nth=0" },
@@ -2542,8 +2572,8 @@
       ],
       "proof": [
         "role=button[name=\"Type: New purchase, Refunded\"s]",
-        "role=button[name=\"Sort: Largest amount (EUR)\"s]",
-        "tr:has-text(\"Buyer 52\") >> :text(\"€15.00\")"
+        "role=button[name=\"Sort: Largest net (EUR)\"s]",
+        "tr:has-text(\"Buyer 52\") >> span:visible:text-matches(\"^(Not reported|Unknown)$\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2668,7 +2698,7 @@
           "click": "role=dialog >> summary:has-text(\"Periods\")"
         },
         {
-          "click": "role=dialog >> tr:has-text(\"$129\") >> role=button"
+          "click": "role=dialog >> tr:has-text(\"$122.80\") >> role=button"
         }
       ],
       "proof": [
@@ -2995,7 +3025,7 @@
       ],
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
-        "role=columnheader[name=\"Amount\"s]",
+        "role=columnheader[name=/^Net(?: proceeds)?$/]",
         "role=columnheader[name=\"Date\"s]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][data-row-tooltip]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button",
@@ -3223,7 +3253,7 @@
       "proof": [
         "role=dialog[name=/^Payment from Buyer 01/] >> dt:text-is(\"Payment ID\") + dd > :text-is(\"pay_verifychargeback\")",
         "role=dialog[name=/^Payment from Buyer 01/] >> text=\"Publisher Bundle · Publisher Annual\"",
-        "role=dialog[name=/^Payment from Buyer 01/] >> p:has-text(\"$49\") >> :text-is(\"Before tax\")"
+        "role=dialog[name=/^Payment from Buyer 01/] >> p:has-text(\"$47.00\") >> :text-is(\"Net proceeds\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -3291,7 +3321,8 @@
       ],
       "proof": [
         "role=dialog[name=\"Payment\"s] >> details[open] >> li:has-text(\"Refund\") >> text=\"−€2.00\"",
-        "role=dialog[name=\"Payment\"s] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")"
+        "role=dialog[name=\"Payment\"s] >> dt:text-is(\"Tax\") + dd:text-is(\"Not reported\")",
+        "role=dialog[name=\"Payment\"s] >> p:has-text(\"Net proceeds\") >> :text-is(\"Not reported\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -3421,7 +3452,7 @@
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
-      "steps": [{ "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" }],
+      "steps": [{ "wait": "role=columnheader[name=\"Net revenue, 30 days\"s]" }],
       "proof": [
         "tr:has-text(\"Publisher Bundle\") >> .status-warn:text-is(\"1 plan can't sell\")",
         "tr:has-text(\"Studio Themes\") >> .status-warn:text-is(\"No checkout\")"
@@ -3435,12 +3466,27 @@
       "seller": "full"
     },
     {
+      "id": "products-fit-320",
+      "title": "Fit net revenue inside the Products table at 320px",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "proof": [
+        "role=columnheader[name=\"Net revenue, 30 days\"s]",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,639.00\"",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"Incomplete · 1 amount missing\""
+      ],
+      "fitViewport": { "width": 320, "selector": ".ok-table" },
+      "code": ["apps/web/src/dashboard/screens/products/index.tsx"],
+      "seller": "full"
+    },
+    {
       "id": "products-fit-760",
       "title": "Fit the products table beside the sidebar at 760px",
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
-      "proof": "role=columnheader[name=\"Revenue, 30 days\"s]",
+      "proof": "role=columnheader[name=\"Net revenue, 30 days\"s]",
       "fitViewport": { "width": 760, "selector": ".ok-table" },
       "code": [
         ".claude/skills/verify-ownkey/features.json",
@@ -3455,7 +3501,7 @@
       "path": "/products",
       "route": "/products",
       "url": "^/products$",
-      "proof": "role=columnheader[name=\"Revenue, 30 days\"s]",
+      "proof": "role=columnheader[name=\"Net revenue, 30 days\"s]",
       "fitViewport": { "width": 1045, "selector": ".ok-table" },
       "code": [
         ".claude/skills/verify-ownkey/features.json",
@@ -3471,7 +3517,7 @@
       "route": "/products",
       "url": "^/products\\?sort=valid$",
       "steps": [
-        { "wait": "role=columnheader[name=\"Revenue, 30 days\"s]" },
+        { "wait": "role=columnheader[name=\"Net revenue, 30 days\"s]" },
         {
           "wait": "tr:has-text(\"Publisher Bundle\") >> text=/^Change, 30 days: \\+4$/",
           "minWidth": 480
@@ -3487,9 +3533,9 @@
       ],
       "proof": [
         "role=button[name=\"Sort: Most valid licenses\"s]",
-        "role=columnheader[name=\"Revenue trend, 30 days\"s]",
+        "role=columnheader[name=\"Net revenue trend, 30 days\"s]",
         "tr:has-text(\"Publisher Bundle\") >> svg[aria-hidden=\"true\"] >> nth=0",
-        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\"",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,639.00\"",
         "tr:has-text(\"Studio Themes\") >> svg:has(path[stroke$=\"var(--border))\"])"
       ],
       "code": [
@@ -6788,7 +6834,7 @@
         }
       ],
       "proof": [
-        "role=dialog[name=\"New purchase\"s] >> dt:text-is(\"Net\") + dd:text-is(\"$122.80\")",
+        "role=dialog[name=\"New purchase\"s] >> p:has-text(\"$122.80\") >> :text-is(\"Net proceeds\")",
         "role=dialog[name=\"New purchase\"s] >> li:has-text(\"Refund\") >> text=\"−$2.00\""
       ],
       "code": [

@@ -8,6 +8,7 @@ import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { subscribeToTheme } from "../../theme.ts";
+import { missingRevenue } from "../payments/net.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -19,6 +20,7 @@ type Series = {
   logo?: { name: string; logo_url: string | null };
   amount: number;
   count: number;
+  missing_count: number;
   newLicenses?: number;
 };
 type Row = { date: string; days: number } & Record<string, number | string>;
@@ -72,14 +74,15 @@ const minus = (text: string) => text.replace("-", "−");
 
 function seriesOf(chart: ChartData, breakdown: Breakdown): Series[] {
   const total = (
-    pick: (bucket: ChartData["buckets"][number]) => { amount: number; count: number },
+    pick: (bucket: ChartData["buckets"][number]) => ChartData["buckets"][number]["new"],
   ) =>
     chart.buckets.reduce(
       (sum, bucket) => ({
         amount: sum.amount + pick(bucket).amount,
         count: sum.count + pick(bucket).count,
+        missing_count: sum.missing_count + pick(bucket).missing_count,
       }),
-      { amount: 0, count: 0 },
+      { amount: 0, count: 0, missing_count: 0 },
     );
   const refunds = {
     key: "refund",
@@ -112,6 +115,7 @@ function seriesOf(chart: ChartData, breakdown: Breakdown): Series[] {
     logo: product,
     amount: product.amount,
     count: product.count,
+    missing_count: product.missing_count,
     newLicenses: product.new_licenses,
   }));
   if (chart.other.amount !== 0 || chart.other.count !== 0) {
@@ -121,6 +125,7 @@ function seriesOf(chart: ChartData, breakdown: Breakdown): Series[] {
       color: "var(--series-other)",
       amount: chart.other.amount,
       count: chart.other.count,
+      missing_count: chart.other.missing_count,
       newLicenses: chart.other.new_licenses,
     });
   }
@@ -130,9 +135,10 @@ function seriesOf(chart: ChartData, breakdown: Breakdown): Series[] {
 function rowsOf(chart: ChartData, breakdown: Breakdown): Row[] {
   return chart.buckets.map((bucket) => {
     const row: Row = { date: bucket.date, days: bucket.days };
-    const put = (key: string, value: { amount: number; count: number }) => {
+    const put = (key: string, value: ChartData["buckets"][number]["new"]) => {
       row[key] = value.amount;
       row[`${key}Count`] = value.count;
+      row[`${key}Missing`] = value.missing_count;
     };
     if (breakdown === "kind") {
       put("new", bucket.new);
@@ -181,25 +187,26 @@ export function OverviewChart({
   const series = seriesOf(chart, breakdown);
   const stack = series.map((entry) => entry.key);
   const rows = rowsOf(chart, breakdown);
-  const refunds = series.find((entry) => entry.key === "refund");
   const positive = series.reduce(
-    (sum, entry) => (entry.key === "refund" ? sum : sum + entry.amount),
+    (sum, entry) => (entry.key === "refund" ? sum : sum + Math.max(0, entry.amount)),
     0,
   );
   const format = (value: number) => minus(formatMoney(value, currency));
   const digits = fractionDigits(currency);
   const change = ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100;
   const delta =
-    chart.previous_amount === 0 ? undefined : Math.sign(change) * Math.round(Math.abs(change));
+    chart.previous_amount === 0 || chart.missing_count > 0 || chart.previous_missing_count > 0
+      ? undefined
+      : Math.sign(change) * Math.round(Math.abs(change));
 
   const stacked = rows.flatMap((row) => {
-    const up = stack.reduce(
-      (sum, key) => (key === "refund" ? sum : sum + Math.max(0, Number(row[key]) || 0)),
-      0,
-    );
-    return [up, Number(row.refund) || 0];
+    const amounts = stack.map((key) => Number(row[key]));
+    return [
+      amounts.reduce((sum, amount) => sum + Math.max(0, amount), 0),
+      amounts.reduce((sum, amount) => sum + Math.min(0, amount), 0),
+    ];
   });
-  const empty = stacked.every((value) => value === 0);
+  const empty = series.every(({ count }) => count === 0);
   const yTicks = valueTicks(stacked);
   const tickStep = ((yTicks[1] ?? 0) - (yTicks[0] ?? 0)) / 10 ** digits;
   const compact = new Intl.NumberFormat("en", {
@@ -217,7 +224,7 @@ export function OverviewChart({
   const config = Object.fromEntries(
     series.map((entry) => [entry.key, { label: entry.name, color: entry.color }]),
   );
-  const legend = series.filter((entry) => entry.key !== "refund" || entry.amount !== 0);
+  const legend = series.filter((entry) => entry.key !== "refund" || entry.count > 0);
   const hovered = legend.some((entry) => entry.key === focus) ? focus : null;
 
   return (
@@ -225,18 +232,20 @@ export function OverviewChart({
       <div className="rounded-frame border border-border p-5 max-[760px]:p-4">
         <figure className="m-0">
           <figcaption id={captionId} className="sr-only">
-            Revenue in {currency} by {breakdown}, last {period}: {format(chart.amount)} in total.{" "}
+            Net revenue in {currency} by {breakdown}, last {period}: {format(chart.amount)} in
+            total. {missingRevenue(chart.missing_count)}{" "}
             {legend.map((entry) => `${entry.name} ${format(entry.amount)}`).join(", ")}.
             {empty ? "" : " Use the left and right arrow keys to read each day's values."}
           </figcaption>
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
-              <p className="text-[13px] text-muted">Revenue in {currency}</p>
+              <p className="text-[13px] text-muted">Net revenue in {currency}</p>
               <p className="mt-0.5 text-[26px] leading-[1.15] tracking-[-0.03em] tabular-nums">
                 {format(chart.amount)}
               </p>
               <p className="mt-1 text-[13px] text-muted">
                 Last {period}
+                {chart.missing_count > 0 ? ` · ${missingRevenue(chart.missing_count)}` : null}
                 {delta ? (
                   <>
                     {" · "}
@@ -281,7 +290,7 @@ export function OverviewChart({
           <div className="mt-5">
             {empty ? (
               <div className={`${plotHeight} grid place-items-center text-muted`}>
-                No revenue in the last {period}.
+                No payments or refunds in the last {period}.
               </div>
             ) : (
               <ChartContainer
@@ -294,7 +303,7 @@ export function OverviewChart({
                   stackOffset="sign"
                   barCategoryGap="25%"
                   margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
-                  aria-label={`Revenue in ${currency}`}
+                  aria-label={`Net revenue in ${currency}`}
                   aria-describedby={captionId}
                   accessibilityLayer
                 >
@@ -358,6 +367,12 @@ export function OverviewChart({
                           ) : (
                             <span className="text-muted">No payments</span>
                           )}
+                          {missingRevenue(
+                            visible.reduce(
+                              (sum, entry) => sum + Number(row[`${entry.key}Missing`]),
+                              0,
+                            ),
+                          )}
                           {visible.length > 1 ? (
                             <span className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
                               <span className="text-muted">Net</span>
@@ -389,7 +404,7 @@ export function OverviewChart({
                       />
                     );
                   })}
-                  {refunds?.amount ? (
+                  {stacked.some((value) => value < 0) ? (
                     <ReferenceLine y={0} stroke="var(--muted)" strokeOpacity={0.5} />
                   ) : null}
                 </BarChart>
@@ -411,8 +426,10 @@ export function OverviewChart({
             ) : (
               <Truncate>{entry.name}</Truncate>
             ),
-            share: entry.key === "refund" || positive <= 0 ? undefined : entry.amount / positive,
+            share:
+              entry.key === "refund" || entry.amount <= 0 ? undefined : entry.amount / positive,
             value: format(entry.amount),
+            missing: missingRevenue(entry.missing_count),
             extra:
               breakdown === "product" && entry.key !== "refund"
                 ? (entry.newLicenses ?? 0).toLocaleString("en")
@@ -420,8 +437,8 @@ export function OverviewChart({
           }))}
           heads={
             breakdown === "product"
-              ? ["Product", "Share", "Revenue", "New licenses"]
-              : ["Kind", "Share", "Amount"]
+              ? ["Product", "Share", "Net proceeds", "New licenses"]
+              : ["Kind", "Share", "Net proceeds"]
           }
           focus={hovered}
           onFocus={setFocus}
@@ -469,6 +486,7 @@ type ShareRow = {
   name: ReactNode;
   share: number | undefined;
   value: string;
+  missing: string | undefined;
   extra: string | undefined;
 };
 
@@ -525,7 +543,12 @@ function ShareTable({
                   {row.extra}
                 </td>
               ) : null}
-              <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{row.value}</td>
+              <td className={`${cell} text-right tabular-nums`}>
+                <span className="whitespace-nowrap">{row.value}</span>
+                {row.missing ? (
+                  <span className="block text-[12px] text-muted">{row.missing}</span>
+                ) : null}
+              </td>
             </tr>
           ))}
         </tbody>

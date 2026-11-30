@@ -352,8 +352,8 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
       ).map(([id, connection, customer, license, kind, amount, currency, order, n]) =>
         env.DB.prepare(
           `INSERT INTO payments (id, seller_id, connection_id, customer_id, license_id,
-             external_payment_id, external_order_id, kind, amount, currency, paid_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             external_payment_id, external_order_id, kind, amount, currency, paid_at, net_amount)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           id,
           seller,
@@ -366,6 +366,7 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
           amount,
           currency,
           day(n),
+          n === 5 || n === 3 ? null : n === 4 ? -100 : 0,
         ),
       ),
       env.DB.prepare(
@@ -428,13 +429,23 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
     },
   );
 
-  it("sorts the largest amount first within one currency and pages across equal amounts", async () => {
+  it("sorts verified net amounts before unknown amounts and pages across equal known zeros", async () => {
     const first = await page({ sort: "amount", currency: "USD", limit: 2 });
-    expect(first.payments.map(({ id }) => id)).toEqual(["pay_tb_4", "pay_tb_5"]);
+    expect(first.payments.map(({ id, net_amount }) => [id, net_amount])).toEqual([
+      ["pay_tb_2", 0],
+      ["pay_tb_1", 0],
+    ]);
     expect(first.currencies).toEqual(["EUR", "USD"]);
-    const second = await page({ sort: "amount", currency: "USD", limit: 2, before: "pay_tb_5" });
-    expect(second.payments.map(({ id }) => id)).toEqual(["pay_tb_2", "pay_tb_1"]);
+    const second = await page({ sort: "amount", currency: "USD", limit: 1, before: "pay_tb_1" });
+    expect(second.payments.map(({ id, net_amount }) => [id, net_amount])).toEqual([
+      ["pay_tb_4", -100],
+    ]);
     expect(second.currencies).toEqual([]);
+    const last = await page({ sort: "amount", currency: "USD", before: "pay_tb_4" });
+    expect(last.payments.map(({ id, net_amount }) => [id, net_amount])).toEqual([
+      ["pay_tb_5", null],
+    ]);
+    expect(await ids({ sort: "amount", currency: "USD", before: "pay_tb_5" })).toEqual([]);
     expect(await ids({ sort: "amount", currency: "EUR" })).toEqual(["pay_tb_3"]);
     expect(await ids({ sort: "amount", currency: "JPY" })).toEqual([]);
   });

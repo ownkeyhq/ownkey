@@ -119,7 +119,7 @@ export function Sparkline({
 export function LinkedSparkline({
   format,
   ...shape
-}: Shape & { format: (value: number) => string }) {
+}: Shape & { format: (value: number, date: string) => string }) {
   const group = useContext(GroupContext);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -133,7 +133,8 @@ export function LinkedSparkline({
   const point = active === null ? undefined : points[active];
   const x = active === null ? 0 : (xs[active] ?? 0) / sparklineWidth;
   const y = active === null ? 0 : (ys[active] ?? 0) / sparklineHeight;
-  const reading = point ? `${dayLabel.format(new Date(point.date))}: ${format(point.value)}` : "";
+  const value = point ? format(point.value, point.date) : "";
+  const reading = point ? `${dayLabel.format(new Date(point.date))}: ${value}` : "";
 
   function pick(event: PointerEvent<HTMLDivElement>) {
     if (!event.currentTarget.contains(event.target as Node)) return;
@@ -213,7 +214,7 @@ export function LinkedSparkline({
             interactive={group.hover}
             date={dayLabel.format(new Date(point.date))}
           >
-            {format(point.value)}
+            {value}
           </Popover>
         </>
       ) : null}

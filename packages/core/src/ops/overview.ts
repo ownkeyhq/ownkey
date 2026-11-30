@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hostedTierIds, licenseTier } from "../billing/tiers";
 import {
@@ -10,13 +10,13 @@ import {
   payments,
   products,
   providerEvents,
-  refunds,
   usageDaily,
 } from "../db/schema";
 import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
+import { revenueScope } from "./seller-revenue";
 import { currency as currencyCode, id, isoTime, nowIso, withProductFields } from "./shared";
 
 const periods = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
@@ -65,6 +65,26 @@ const summaryOutput = z.object({
   ),
 });
 
+const dashboardSummaryOutput = summaryOutput.extend({
+  revenue: z.array(
+    summaryOutput.shape.revenue.element.extend({
+      missing_count: z.int(),
+      previous_missing_count: z.int(),
+      has_transactions: z.boolean(),
+      daily: z.array(
+        summaryOutput.shape.revenue.element.shape.daily.element.extend({
+          missing_count: z.int(),
+        }),
+      ),
+    }),
+  ),
+  top_products: z.array(
+    summaryOutput.shape.top_products.element.extend({
+      missing_count: z.int(),
+    }),
+  ),
+});
+
 const attentionConnection = z.object({
   id: z.string(),
   provider: z.string(),
@@ -81,7 +101,7 @@ const attentionOutput = z.object({
 });
 
 const chartInput = summaryInput.extend({ currency: currencyCode.optional() });
-const amountCount = z.object({ amount: z.int(), count: z.int() });
+const amountCount = z.object({ amount: z.int(), count: z.int(), missing_count: z.int() });
 const chartOutput = z.object({
   period: summaryInput.shape.period.unwrap(),
   from: isoTime,
@@ -91,6 +111,8 @@ const chartOutput = z.object({
   currency: z.string().nullable(),
   amount: z.int(),
   previous_amount: z.int(),
+  missing_count: z.int(),
+  previous_missing_count: z.int(),
   products: z.array(
     z.object({
       id: z.string(),
@@ -98,10 +120,11 @@ const chartOutput = z.object({
       logo_url: z.string().nullable(),
       amount: z.int(),
       count: z.int(),
+      missing_count: z.int(),
       new_licenses: z.int(),
     }),
   ),
-  other: z.object({ products: z.int(), amount: z.int(), count: z.int(), new_licenses: z.int() }),
+  other: amountCount.extend({ products: z.int(), new_licenses: z.int() }),
   buckets: z.array(
     z.object({
       date: z.iso.date(),
@@ -134,59 +157,33 @@ export function shiftDays(time: string, days: number): string {
 }
 
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
-export const refundedDay = sql<string>`substr(${refunds.refundedAt}, 1, 10)`;
 export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
 
-export function moneyOrder(
-  a: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
-  b: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
-) {
+type CurrencyTotals = {
+  hasActivity: boolean;
+  hasTransactions: boolean;
+  missing: number;
+  amount: number;
+  previousAmount: number;
+  currency: string;
+};
+
+export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
   return (
     Number(b.hasActivity) - Number(a.hasActivity) ||
+    (a.hasActivity ? 0 : Number(b.missing > 0) - Number(a.missing > 0)) ||
+    Number(b.hasTransactions) - Number(a.hasTransactions) ||
     b.amount - a.amount ||
     b.previousAmount - a.previousAmount ||
     a.currency.localeCompare(b.currency)
   );
 }
 
-export function revenueScope(
-  sellerId: string,
-  brand: string | undefined,
-  provider: z.output<typeof summaryInput>["provider"],
-) {
-  const paymentConnection = and(
-    eq(connections.id, payments.connectionId),
-    eq(connections.sellerId, sellerId),
-  );
-  const refundConnection = and(
-    eq(connections.id, refunds.connectionId),
-    eq(connections.sellerId, sellerId),
-  );
-  const connectionFilters = and(
-    brand === undefined ? undefined : eq(connections.brandId, brand),
-    provider === undefined ? undefined : eq(connections.provider, provider),
-  );
-  const paymentWindow = (start: string, end: string) =>
-    and(
-      eq(payments.sellerId, sellerId),
-      gte(payments.paidAt, start),
-      lte(payments.paidAt, end),
-      connectionFilters,
-    );
-  const refundWindow = (start: string, end: string) =>
-    and(
-      eq(refunds.sellerId, sellerId),
-      gte(refunds.refundedAt, start),
-      lte(refunds.refundedAt, end),
-      connectionFilters,
-    );
-  return { paymentConnection, refundConnection, paymentWindow, refundWindow };
-}
-
 async function summarize(
   ctx: OpContext,
   { period, brand, provider }: z.output<typeof summaryInput>,
-): Promise<z.output<typeof summaryOutput>> {
+  net = false,
+): Promise<z.output<typeof dashboardSummaryOutput>> {
   const {
     db,
     auth: { sellerId },
@@ -198,17 +195,22 @@ async function summarize(
   const previousTo = shiftDays(to, -days);
   const dates = Array.from({ length: days }, (_, day) => shiftDays(from, day).slice(0, 10));
 
-  const { paymentConnection, refundConnection, paymentWindow, refundWindow } = revenueScope(
-    sellerId,
-    brand,
-    provider,
-  );
+  const {
+    adjustments,
+    paymentTotals,
+    refundTotals,
+    refundedDay,
+    paymentConnection,
+    refundConnection,
+    paymentWindow,
+    refundWindow,
+  } = await revenueScope(ctx, brand, provider, net);
   const dailyPayments = (start: string, end: string) =>
     db
       .select({
         date: paidDay,
         currency: payments.currency,
-        amount: sql<number>`sum(${payments.amount})`,
+        ...paymentTotals,
         newLicenses: newLicenseCount,
       })
       .from(payments)
@@ -217,15 +219,16 @@ async function summarize(
       .groupBy(paidDay, payments.currency);
   const dailyRefunds = (start: string, end: string) =>
     db
+      .with(adjustments)
       .select({
         date: refundedDay,
-        currency: refunds.currency,
-        amount: sql<number>`-sum(${refunds.amount})`,
+        currency: adjustments.currency,
+        ...refundTotals,
       })
-      .from(refunds)
+      .from(adjustments)
       .innerJoin(connections, refundConnection)
       .where(refundWindow(start, end))
-      .groupBy(refundedDay, refunds.currency);
+      .groupBy(refundedDay, adjustments.currency);
 
   const productOfLicense = and(
     eq(products.id, licenses.productId),
@@ -294,7 +297,7 @@ async function summarize(
         productId: products.id,
         name: products.name,
         currency: payments.currency,
-        amount: sql<number>`sum(${payments.amount})`,
+        ...paymentTotals,
         newLicenses: newLicenseCount,
       })
       .from(payments)
@@ -304,42 +307,59 @@ async function summarize(
       .where(paymentWindow(from, to))
       .groupBy(products.id, payments.currency),
     db
+      .with(adjustments)
       .select({
         productId: products.id,
         name: products.name,
-        currency: refunds.currency,
-        amount: sql<number>`-sum(${refunds.amount})`,
+        currency: adjustments.currency,
+        ...refundTotals,
         newLicenses: sql<number>`0`.as("new_licenses"),
       })
-      .from(refunds)
+      .from(adjustments)
       .innerJoin(connections, refundConnection)
-      .innerJoin(payments, and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)))
+      .innerJoin(
+        payments,
+        and(eq(payments.id, adjustments.paymentId), eq(payments.sellerId, sellerId)),
+      )
       .innerJoin(licenses, licenseOfPayment)
       .innerJoin(products, productOfLicense)
       .where(refundWindow(from, to))
-      .groupBy(products.id, refunds.currency),
+      .groupBy(products.id, adjustments.currency),
     ...(brand === undefined ? ([usageAtStart] as const) : ([] as const)),
   ]);
 
   const money = new Map<
     string,
-    { amount: number; previousAmount: number; daily: Map<string, number> }
+    {
+      amount: number;
+      previousAmount: number;
+      missing: number;
+      previousMissing: number;
+      daily: Map<string, { amount: number; missing_count: number }>;
+    }
   >();
   for (const [previous, rows] of [
     [false, [...currentPayments, ...currentRefunds]],
     [true, [...previousPayments, ...previousRefunds]],
   ] as const) {
-    for (const { currency, date, amount } of rows) {
+    for (const { currency, date, amount, missing } of rows) {
       const totals = money.get(currency) ?? {
         amount: 0,
         previousAmount: 0,
-        daily: new Map<string, number>(),
+        missing: 0,
+        previousMissing: 0,
+        daily: new Map<string, { amount: number; missing_count: number }>(),
       };
       if (previous) {
         totals.previousAmount += amount;
+        totals.previousMissing += missing;
       } else {
         totals.amount += amount;
-        totals.daily.set(date, (totals.daily.get(date) ?? 0) + amount);
+        totals.missing += missing;
+        const day = totals.daily.get(date) ?? { amount: 0, missing_count: 0 };
+        day.amount += amount;
+        day.missing_count += missing;
+        totals.daily.set(date, day);
       }
       money.set(currency, totals);
     }
@@ -348,15 +368,25 @@ async function summarize(
     .map(([currency, totals]) => ({
       currency,
       ...totals,
-      hasActivity: totals.amount !== 0 || [...totals.daily.values()].some((amount) => amount !== 0),
+      hasActivity:
+        totals.amount !== 0 || [...totals.daily.values()].some((day) => day.amount !== 0),
+      hasTransactions: net && totals.daily.size > 0,
     }))
     .sort(moneyOrder)
-    .map(({ currency, amount, previousAmount, daily }) => ({
-      currency,
-      amount,
-      previous_amount: previousAmount,
-      daily: dates.map((date) => ({ date, amount: daily.get(date) ?? 0 })),
-    }));
+    .map(
+      ({ currency, amount, previousAmount, missing, previousMissing, daily, hasTransactions }) => ({
+        currency,
+        amount,
+        previous_amount: previousAmount,
+        missing_count: missing,
+        previous_missing_count: previousMissing,
+        has_transactions: hasTransactions,
+        daily: dates.map((date) => ({
+          date,
+          ...(daily.get(date) ?? { amount: 0, missing_count: 0 }),
+        })),
+      }),
+    );
 
   const newByDay = new Map<string, number>();
   for (const row of currentPayments) {
@@ -364,21 +394,30 @@ async function summarize(
   }
 
   const currency = revenue[0]?.currency ?? null;
-  const byProduct = new Map<string, z.output<typeof summaryOutput>["top_products"][number]>();
+  const byProduct = new Map<
+    string,
+    z.output<typeof dashboardSummaryOutput>["top_products"][number]
+  >();
   for (const row of [...productPayments, ...productRefunds]) {
     const product = byProduct.get(row.productId) ?? {
       product_id: row.productId,
       name: row.name,
       currency,
       amount: 0,
+      missing_count: 0,
       new_licenses: 0,
     };
-    if (row.currency === currency) product.amount += row.amount;
+    if (row.currency === currency) {
+      product.amount += row.amount;
+      product.missing_count += row.missing;
+    }
     product.new_licenses += row.newLicenses;
     byProduct.set(row.productId, product);
   }
   const topProducts = [...byProduct.values()]
-    .filter((product) => product.amount !== 0 || product.new_licenses > 0)
+    .filter(
+      (product) => product.amount !== 0 || product.missing_count > 0 || product.new_licenses > 0,
+    )
     .sort(
       (a, b) =>
         b.amount - a.amount || b.new_licenses - a.new_licenses || a.name.localeCompare(b.name),
@@ -538,11 +577,16 @@ async function chart(
   const previousFrom = shiftDays(from, -days);
   const previousTo = shiftDays(to, -days);
 
-  const { paymentConnection, refundConnection, paymentWindow, refundWindow } = revenueScope(
-    sellerId,
-    brand,
-    provider,
-  );
+  const {
+    adjustments,
+    paymentTotals,
+    refundTotals,
+    refundedDay,
+    paymentConnection,
+    refundConnection,
+    paymentWindow,
+    refundWindow,
+  } = await revenueScope(ctx, brand, provider);
 
   const [kindRows, refundRows, productRows, previousPayments, previousRefunds] = await db.batch([
     db
@@ -550,7 +594,7 @@ async function chart(
         date: paidDay,
         currency: payments.currency,
         kind: payments.kind,
-        amount: sql<number>`sum(${payments.amount})`,
+        ...paymentTotals,
         count: count(),
       })
       .from(payments)
@@ -558,28 +602,32 @@ async function chart(
       .where(paymentWindow(from, to))
       .groupBy(paidDay, payments.currency, payments.kind),
     db
+      .with(adjustments)
       .select({
         date: refundedDay,
-        currency: refunds.currency,
+        currency: adjustments.currency,
         productId: products.id,
         name: products.name,
-        amount: sql<number>`-sum(${refunds.amount})`,
+        ...refundTotals,
         count: count(),
       })
-      .from(refunds)
+      .from(adjustments)
       .innerJoin(connections, refundConnection)
-      .leftJoin(payments, and(eq(payments.id, refunds.paymentId), eq(payments.sellerId, sellerId)))
+      .leftJoin(
+        payments,
+        and(eq(payments.id, adjustments.paymentId), eq(payments.sellerId, sellerId)),
+      )
       .leftJoin(licenses, and(eq(licenses.id, payments.licenseId), eq(licenses.sellerId, sellerId)))
       .leftJoin(products, and(eq(products.id, licenses.productId), eq(products.sellerId, sellerId)))
       .where(refundWindow(from, to))
-      .groupBy(refundedDay, refunds.currency, products.id),
+      .groupBy(refundedDay, adjustments.currency, products.id),
     db
       .select({
         date: paidDay,
         currency: payments.currency,
         productId: products.id,
         name: products.name,
-        amount: sql<number>`sum(${payments.amount})`,
+        ...paymentTotals,
         count: count(),
         newLicenses: newLicenseCount,
       })
@@ -596,17 +644,18 @@ async function chart(
       .where(paymentWindow(from, to))
       .groupBy(paidDay, payments.currency, products.id),
     db
-      .select({ currency: payments.currency, amount: sql<number>`sum(${payments.amount})` })
+      .select({ currency: payments.currency, ...paymentTotals })
       .from(payments)
       .innerJoin(connections, paymentConnection)
       .where(paymentWindow(previousFrom, previousTo))
       .groupBy(payments.currency),
     db
-      .select({ currency: refunds.currency, amount: sql<number>`-sum(${refunds.amount})` })
-      .from(refunds)
+      .with(adjustments)
+      .select({ currency: adjustments.currency, ...refundTotals })
+      .from(adjustments)
       .innerJoin(connections, refundConnection)
       .where(refundWindow(previousFrom, previousTo))
-      .groupBy(refunds.currency),
+      .groupBy(adjustments.currency),
   ]);
 
   const money = new Map<
@@ -615,8 +664,9 @@ async function chart(
       currency: string;
       amount: number;
       previousAmount: number;
+      missing: number;
+      previousMissing: number;
       daily: Map<string, number>;
-      charted: boolean;
     }
   >();
   const totals = (code: string) => {
@@ -624,8 +674,9 @@ async function chart(
       currency: code,
       amount: 0,
       previousAmount: 0,
+      missing: 0,
+      previousMissing: 0,
       daily: new Map(),
-      charted: false,
     };
     money.set(code, entry);
     return entry;
@@ -633,16 +684,19 @@ async function chart(
   for (const row of [...kindRows, ...refundRows]) {
     const entry = totals(row.currency);
     entry.amount += row.amount;
+    entry.missing += row.missing;
     entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
-    entry.charted ||= row.amount !== 0;
   }
   for (const row of [...previousPayments, ...previousRefunds]) {
-    totals(row.currency).previousAmount += row.amount;
+    const entry = totals(row.currency);
+    entry.previousAmount += row.amount;
+    entry.previousMissing += row.missing;
   }
   const ranked = [...money.values()]
     .map((entry) => ({
       ...entry,
       hasActivity: entry.amount !== 0 || [...entry.daily.values()].some((amount) => amount !== 0),
+      hasTransactions: entry.daily.size > 0,
     }))
     .sort(moneyOrder);
   const chosen = ranked.find((entry) => entry.currency === wanted) ?? ranked[0];
@@ -656,8 +710,10 @@ async function chart(
       amount: number;
       net: number;
       count: number;
+      missing: number;
       newLicenses: number;
       allNewLicenses: number;
+      missingRefund: boolean;
       charted: boolean;
     }
   >();
@@ -668,8 +724,10 @@ async function chart(
       amount: 0,
       net: 0,
       count: 0,
+      missing: 0,
       newLicenses: 0,
       allNewLicenses: 0,
+      missingRefund: false,
       charted: false,
     };
     byProduct.set(id, product);
@@ -683,6 +741,7 @@ async function chart(
     product.amount += row.amount;
     product.net += row.amount;
     product.count += row.count;
+    product.missing += row.missing;
     product.newLicenses += row.newLicenses;
   }
   for (const row of refundRows) {
@@ -690,9 +749,17 @@ async function chart(
     const product = productOf(row.productId, row.name);
     product.charted = true;
     product.net += row.amount;
+    product.missingRefund ||= row.missing > 0;
   }
   const top = [...byProduct.values()]
-    .filter((product) => product.charted && (product.net !== 0 || product.allNewLicenses > 0))
+    .filter(
+      (product) =>
+        product.charted &&
+        (product.net !== 0 ||
+          product.missing > 0 ||
+          product.missingRefund ||
+          product.allNewLicenses > 0),
+    )
     .sort(
       (a, b) =>
         b.net - a.net || b.allNewLicenses - a.allNewLicenses || a.name.localeCompare(b.name),
@@ -724,7 +791,7 @@ async function chart(
     const day = Math.round((Date.parse(date) - startDay) / dayMs);
     return weekly ? Math.floor((day + offset) / 7) : day;
   };
-  const empty = (): AmountCount => ({ amount: 0, count: 0 });
+  const empty = (): AmountCount => ({ amount: 0, count: 0, missing_count: 0 });
   const buckets: ChartBucket[] = [];
   for (let day = 0; day < days; ) {
     const end = weekly ? Math.min(days, day + 7 - ((day + offset) % 7)) : day + 1;
@@ -741,21 +808,22 @@ async function chart(
     });
     day = end;
   }
-  const add = (target: AmountCount, amount: number, count: number) => {
+  const add = (target: AmountCount, amount: number, count: number, missing: number) => {
     target.amount += amount;
     target.count += count;
+    target.missing_count += missing;
   };
   for (const row of kindRows) {
     const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
     if (!bucket) continue;
-    add(bucket[row.kind], row.amount, row.count);
-    add(bucket.other, row.amount, row.count);
+    add(bucket[row.kind], row.amount, row.count, row.missing);
+    add(bucket.other, row.amount, row.count, row.missing);
   }
   const topIndex = new Map(top.map((product, index) => [product.id, index]));
   for (const row of refundRows) {
     const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
     if (!bucket) continue;
-    add(bucket.refunds, row.amount, row.count);
+    add(bucket.refunds, row.amount, row.count, row.missing);
     const index = row.productId === null ? undefined : topIndex.get(row.productId);
     if (index !== undefined)
       bucket.product_refunds[index] = (bucket.product_refunds[index] ?? 0) + row.amount;
@@ -765,8 +833,8 @@ async function chart(
     const bucket = row.currency === currency ? buckets[bucketOf(row.date)] : undefined;
     const slot = index === undefined ? undefined : bucket?.products[index];
     if (!bucket || !slot) continue;
-    add(slot, row.amount, row.count);
-    add(bucket.other, -row.amount, -row.count);
+    add(slot, row.amount, row.count, row.missing);
+    add(bucket.other, -row.amount, -row.count, -row.missing);
   }
 
   const kindTotal = kindRows
@@ -775,17 +843,19 @@ async function chart(
       (sum, row) => ({
         amount: sum.amount + row.amount,
         count: sum.count + row.count,
+        missing: sum.missing + row.missing,
         newLicenses: sum.newLicenses + (row.kind === "new" ? row.count : 0),
       }),
-      { amount: 0, count: 0, newLicenses: 0 },
+      { amount: 0, count: 0, missing: 0, newLicenses: 0 },
     );
   const topTotal = top.reduce(
     (sum, product) => ({
       amount: sum.amount + product.amount,
       count: sum.count + product.count,
+      missing: sum.missing + product.missing,
       newLicenses: sum.newLicenses + product.newLicenses,
     }),
-    { amount: 0, count: 0, newLicenses: 0 },
+    { amount: 0, count: 0, missing: 0, newLicenses: 0 },
   );
 
   return {
@@ -793,16 +863,19 @@ async function chart(
     from,
     to,
     bucket: weekly ? "week" : "day",
-    currencies: ranked.filter((entry) => entry.charted).map((entry) => entry.currency),
+    currencies: ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency),
     currency,
     amount: chosen?.amount ?? 0,
     previous_amount: chosen?.previousAmount ?? 0,
+    missing_count: chosen?.missing ?? 0,
+    previous_missing_count: chosen?.previousMissing ?? 0,
     products: top.map((product) => ({
       id: product.id,
       name: product.name,
       logo_url: logos.get(product.id) ?? null,
       amount: product.amount,
       count: product.count,
+      missing_count: product.missing,
       new_licenses: product.newLicenses,
     })),
     other: {
@@ -811,6 +884,7 @@ async function chart(
         top.filter((product) => product.count > 0).length,
       amount: kindTotal.amount - topTotal.amount,
       count: kindTotal.count - topTotal.count,
+      missing_count: kindTotal.missing - topTotal.missing,
       new_licenses: kindTotal.newLicenses - topTotal.newLicenses,
     },
     buckets,
@@ -825,7 +899,7 @@ export const overviewOps = [
     input: summaryInput,
     output: summaryOutput,
     http: { method: "GET", path: "/v1/overview" },
-    handler: summarize,
+    handler: (ctx, input) => summarize(ctx, input),
   }),
   defineOp({
     name: "overview.attention",
@@ -839,6 +913,15 @@ export const overviewOps = [
 ];
 
 export const dashboardOverviewOps = [
+  defineOp({
+    name: "overview.summaryForDashboard",
+    summary: "Summarize verified seller revenue, licenses, production sites, and top products.",
+    scope: "read",
+    input: summaryInput,
+    output: dashboardSummaryOutput,
+    http: { method: "POST", path: "/app/ops/overview.summaryForDashboard" },
+    handler: (ctx, input) => summarize(ctx, input, true),
+  }),
   defineOp({
     name: "overview.validLicenseHistory",
     summary: "List the seller's daily valid-license counts, from license periods.",

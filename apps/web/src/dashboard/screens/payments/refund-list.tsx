@@ -3,6 +3,7 @@ import type { Output } from "../../api.ts";
 import { Status, type Tone } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
+import { formatNetAmount } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
 
 type Refund = Output<"payments.get">["refunds"][number];
@@ -20,7 +21,7 @@ export function PaymentAmount({
   payment,
   focusable = true,
 }: {
-  payment: Payment & Pick<Output<"payments.get">, "kind">;
+  payment: Payment & Pick<Output<"payments.get">, "kind" | "net_amount">;
   focusable?: boolean;
 }) {
   const { label, tone } = paymentStatus(payment);
@@ -34,7 +35,14 @@ export function PaymentAmount({
         className="inline-flex rounded-full whitespace-nowrap tabular-nums"
       >
         <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
-          {formatMoney(payment.amount, payment.currency)}
+          {payment.net_amount === null ? (
+            <>
+              <span className="max-[400px]:hidden">Not reported</span>
+              <span className="hidden max-[400px]:inline">Unknown</span>
+            </>
+          ) : (
+            formatNetAmount(payment.net_amount, payment.currency)
+          )}
           <span className="sr-only">, {description}</span>
         </Status>
       </span>

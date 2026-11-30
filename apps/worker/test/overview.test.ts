@@ -4,6 +4,7 @@ import {
   brands,
   connections,
   customers,
+  historicalPaddleAdjustments,
   licenses,
   matchQueue,
   payments,
@@ -870,6 +871,7 @@ describe("overview.chart", () => {
           externalPaymentId: `chart_${id}`,
           kind,
           amount,
+          netAmount: amount,
           currency,
           paidAt,
         }),
@@ -883,6 +885,7 @@ describe("overview.chart", () => {
           externalRefundId: "chart_refund",
           kind: "refund",
           amount: 200,
+          netAmount: 200,
           currency: "USD",
           refundedAt: "2026-11-30T12:00:00.000Z",
         },
@@ -894,6 +897,7 @@ describe("overview.chart", () => {
           externalRefundId: "chart_gbp",
           kind: "refund",
           amount: 500,
+          netAmount: 500,
           currency: "GBP",
           refundedAt: "2026-11-28T18:00:00.000Z",
         },
@@ -905,6 +909,7 @@ describe("overview.chart", () => {
           externalRefundId: "chart_chargeback",
           kind: "chargeback",
           amount: 800,
+          netAmount: 800,
           currency: "USD",
           refundedAt: "2026-12-01T01:00:00.000Z",
         },
@@ -922,22 +927,34 @@ describe("overview.chart", () => {
       currency: string | null;
       amount: number;
       previous_amount: number;
+      missing_count: number;
+      previous_missing_count: number;
       products: { id: string; name: string; logo_url: string | null; amount: number }[];
-      other: { products: number; amount: number; count: number; new_licenses: number };
+      other: {
+        products: number;
+        amount: number;
+        count: number;
+        missing_count: number;
+        new_licenses: number;
+      };
       buckets: {
         date: string;
         days: number;
-        new: { amount: number; count: number };
-        renewal: { amount: number; count: number };
-        upgrade: { amount: number; count: number };
-        refunds: { amount: number; count: number };
-        products: { amount: number; count: number }[];
+        new: { amount: number; count: number; missing_count: number };
+        renewal: { amount: number; count: number; missing_count: number };
+        upgrade: { amount: number; count: number; missing_count: number };
+        refunds: { amount: number; count: number; missing_count: number };
+        products: { amount: number; count: number; missing_count: number }[];
         product_refunds: number[];
-        other: { amount: number; count: number };
+        other: { amount: number; count: number; missing_count: number };
       }[];
     }>();
   }
-  const pair = (amount: number, count: number) => ({ amount, count });
+  const pair = (amount: number, count: number, missing_count = 0) => ({
+    amount,
+    count,
+    missing_count,
+  });
   const zero = pair(0, 0);
 
   it("splits each day by kind with amounts and counts, refunds below zero", async () => {
@@ -982,7 +999,13 @@ describe("overview.chart", () => {
     expect(chart.products.map(({ id }) => id)).toEqual(
       (summary.top_products as { product_id: string }[]).map(({ product_id }) => product_id),
     );
-    expect(chart.other).toEqual({ products: 2, amount: 950, count: 3, new_licenses: 2 });
+    expect(chart.other).toEqual({
+      products: 2,
+      amount: 950,
+      count: 3,
+      missing_count: 0,
+      new_licenses: 2,
+    });
     expect(chart.buckets[0]?.products).toEqual([pair(1000, 1), zero, zero, zero, zero]);
     expect(chart.buckets[0]?.other).toEqual(pair(800, 1));
     expect(chart.buckets[3]?.products).toEqual([zero, zero, zero, pair(300, 1), pair(200, 1)]);
@@ -1036,7 +1059,13 @@ describe("overview.chart", () => {
     const eur = await chartOf({ period: "7d", currency: "EUR" });
     expect(eur.products.map(({ id }) => id)).toEqual(["prd_chart_p1"]);
     expect(eur.buckets[5]?.new).toEqual(pair(900, 1));
-    expect(eur.other).toEqual({ products: 0, amount: 0, count: 0, new_licenses: 0 });
+    expect(eur.other).toEqual({
+      products: 0,
+      amount: 0,
+      count: 0,
+      missing_count: 0,
+      new_licenses: 0,
+    });
     const refunded = await chartOf({ period: "7d", currency: "GBP" });
     expect(refunded.amount).toBe(0);
     expect(refunded.buckets[3]).toMatchObject({ new: pair(500, 1), refunds: pair(-500, 1) });
@@ -1141,6 +1170,7 @@ describe("overview.chart", () => {
           externalPaymentId: `ranked_${id}`,
           kind,
           amount,
+          netAmount: amount,
           currency,
           paidAt,
         })),
@@ -1154,13 +1184,27 @@ describe("overview.chart", () => {
           externalRefundId: `ranked_${id}`,
           kind: "refund" as const,
           amount: id === "netzero" ? 500 : 300,
+          netAmount: id === "netzero" ? 500 : null,
           currency: "USD",
           refundedAt: "2026-11-28T10:00:00.000Z",
         })),
       ),
     ]);
-    const summary = await get(summaryPath, other);
     const rankedCookie = await signIn({ sellerId, userId: "usr_chart_ranked" });
+    const summaryResponse = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie: rankedCookie,
+      body: { period: "7d" },
+    });
+    expect(summaryResponse.status).toBe(200);
+    const summary = await summaryResponse.json<{
+      top_products: { product_id: string; missing_count: number }[];
+    }>();
+    expect(summary.top_products).toContainEqual(
+      expect.objectContaining({
+        product_id: "prd_ranked_old",
+        missing_count: 1,
+      }),
+    );
     const response = await dashboard(path, { cookie: rankedCookie, body: { period: "7d" } });
     const chart = await response.json<Awaited<ReturnType<typeof chartOf>>>();
     const expected = ["lead", "zed", "yak", "old"].map((slug) => `prd_ranked_${slug}`);
@@ -1202,6 +1246,7 @@ describe("overview.chart", () => {
           externalPaymentId: "netted_old",
           kind: "new",
           amount: 300,
+          netAmount: 300,
           currency: "USD",
           paidAt: "2026-10-01T00:00:00.000Z",
         },
@@ -1212,6 +1257,7 @@ describe("overview.chart", () => {
           externalPaymentId: "netted_gbp",
           kind: "new",
           amount: 500,
+          netAmount: 500,
           currency: "GBP",
           paidAt: "2026-11-28T10:00:00.000Z",
         },
@@ -1225,6 +1271,7 @@ describe("overview.chart", () => {
           externalRefundId: "netted_usd",
           kind: "refund",
           amount: 100,
+          netAmount: 100,
           currency: "USD",
           refundedAt: "2026-11-27T10:00:00.000Z",
         },
@@ -1236,6 +1283,7 @@ describe("overview.chart", () => {
           externalRefundId: "netted_gbp",
           kind: "refund",
           amount: 500,
+          netAmount: 500,
           currency: "GBP",
           refundedAt: "2026-11-28T18:00:00.000Z",
         },
@@ -1268,5 +1316,171 @@ describe("overview.chart", () => {
     expect(chart.buckets.map(({ date, new: n, other }) => [date, n, other])).toEqual(
       dates.map((date) => [date, zero, zero]),
     );
+  });
+
+  it("totals verified proceeds and reports missing evidence across sales and adjustments", async () => {
+    await db.batch([
+      db.insert(connections).values({
+        id: "con_chart_refund_source",
+        sellerId: chartSeller.sellerId,
+        brandId: "brd_chart_b",
+        provider: "paddle_classic",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      }),
+      db.update(payments).set({ netAmount: 850 }).where(eq(payments.id, "pay_chart_p1_new")),
+      db.update(payments).set({ netAmount: -50 }).where(eq(payments.id, "pay_chart_p1_renewal")),
+      db.update(payments).set({ netAmount: 0 }).where(eq(payments.id, "pay_chart_p6_new")),
+      db
+        .update(payments)
+        .set({ netAmount: null })
+        .where(
+          inArray(payments.id, ["pay_chart_p2_new", "pay_chart_p7_new", "pay_chart_p2_previous"]),
+        ),
+      db.update(refunds).set({ netAmount: 180 }).where(eq(refunds.id, "ref_chart_refund")),
+      db.update(refunds).set({ netAmount: null }).where(eq(refunds.id, "ref_chart_chargeback")),
+      db.insert(historicalPaddleAdjustments).values({
+        id: "ref_chart_archived",
+        sellerId: chartSeller.sellerId,
+        paymentId: "pay_chart_p1_new",
+        connectionId: "con_chart_refund_source",
+        externalRefundId: "fixture-archived",
+        externalOrderId: "fixture-order",
+        kind: "refund",
+        amount: 100,
+        currency: "USD",
+        refundedAt: "2026-11-29T12:00:00.000Z",
+      }),
+    ]);
+    const chart = await chartOf({ period: "7d", currency: "USD" });
+    const totals = {
+      currency: "USD",
+      amount: 2270,
+      missing_count: 4,
+      previous_amount: 0,
+      previous_missing_count: 1,
+    };
+    expect(chart).toMatchObject(totals);
+    expect(chart.buckets[0]?.new).toEqual(pair(850, 2, 1));
+    expect(chart.buckets[1]?.renewal).toEqual(pair(-50, 1));
+    expect(chart.buckets[3]?.new).toEqual(pair(300, 2));
+    expect(chart.buckets[4]?.refunds).toEqual(pair(0, 1, 1));
+    expect(chart.buckets[5]?.refunds).toEqual(pair(-180, 1));
+    expect(chart.buckets[6]?.refunds).toEqual(pair(0, 1, 1));
+
+    const response = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: { period: "7d" },
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toMatchObject({
+      revenue: [
+        {
+          ...totals,
+          has_transactions: true,
+          daily: expect.arrayContaining([{ date: "2026-11-25", amount: 850, missing_count: 1 }]),
+        },
+        { currency: "EUR", amount: 900, missing_count: 0 },
+        { currency: "GBP", amount: 0, missing_count: 0 },
+      ],
+      top_products: expect.arrayContaining([
+        {
+          product_id: "prd_chart_p1",
+          name: "Product P1",
+          currency: "USD",
+          amount: 920,
+          new_licenses: 2,
+          missing_count: 1,
+        },
+      ]),
+    });
+    expect(await chartOf({ period: "7d", brand: "brd_chart_a", provider: "polar" })).toMatchObject({
+      currency: "USD",
+      amount: 2270,
+      missing_count: 3,
+    });
+    expect(
+      await chartOf({ period: "7d", brand: "brd_chart_b", provider: "paddle_classic" }),
+    ).toMatchObject({ currency: null, amount: 0, missing_count: 0 });
+    const perProduct = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand: "brd_chart_a" },
+    });
+    expect(perProduct.status, await perProduct.clone().text()).toBe(200);
+    expect(await perProduct.json()).toMatchObject({
+      currency: "USD",
+      products: expect.arrayContaining([
+        expect.objectContaining({ id: "prd_chart_p1", revenue: 920, missing_count: 1 }),
+      ]),
+    });
+    expect((await get(summaryPath, chartSeller)).revenue).toMatchObject([
+      { currency: "USD", amount: 3250 },
+      { currency: "EUR", amount: 900 },
+      { currency: "GBP", amount: 0 },
+    ]);
+  });
+
+  it("opens on the currency of a verified zero sale over prior-only proceeds", async () => {
+    await db.batch([
+      db.update(payments).set({ netAmount: 0 }).where(eq(payments.id, "pay_chart_p7_new")),
+      db.insert(payments).values({
+        id: "pay_chart_prior_only",
+        sellerId: chartSeller.sellerId,
+        connectionId: "con_chart_edd",
+        licenseId: "lic_chart_p7",
+        externalPaymentId: "chart_prior_only",
+        kind: "renewal",
+        amount: 900,
+        netAmount: 800,
+        currency: "CAD",
+        paidAt: "2026-10-15T00:00:00.000Z",
+      }),
+    ]);
+    const brand = "brd_chart_b";
+    const chart = await chartOf({ period: "30d", brand });
+    expect(chart).toMatchObject({
+      currency: "USD",
+      currencies: ["USD"],
+      amount: 0,
+      missing_count: 0,
+    });
+    const summary = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: { period: "30d", brand },
+    });
+    expect(summary.status).toBe(200);
+    expect(await summary.json()).toMatchObject({
+      revenue: [
+        { currency: "USD", amount: 0, has_transactions: true, missing_count: 0 },
+        { currency: "CAD", amount: 0, has_transactions: false, previous_amount: 800 },
+      ],
+    });
+    const products = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand },
+    });
+    expect(products.status).toBe(200);
+    expect(await products.json()).toMatchObject({ currency: "USD" });
+
+    await db
+      .update(payments)
+      .set({ netAmount: null, paidAt: "2026-11-30T11:00:00.000Z", currency: "ZAR" })
+      .where(eq(payments.id, "pay_chart_prior_only"));
+    expect(await chartOf({ period: "30d", brand })).toMatchObject({
+      currency: "ZAR",
+      currencies: ["ZAR", "USD"],
+      amount: 0,
+      missing_count: 1,
+    });
+    const partialProducts = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand },
+    });
+    expect(partialProducts.status).toBe(200);
+    expect(await partialProducts.json()).toMatchObject({
+      currency: "ZAR",
+      products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1 }],
+    });
   });
 });

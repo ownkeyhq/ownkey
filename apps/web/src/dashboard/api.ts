@@ -40,7 +40,7 @@ type CustomerSummary = Output<"customers.list">["customers"][number] & {
   activity_at: string;
   payment_count: number;
   license_count: number;
-  revenue: { currency: string; amount: number }[];
+  revenue: { currency: string; amount: number; missing_count: number }[];
   matched: "email" | "name" | "key" | null;
   license_id: string | null;
   license_key: string | null;
@@ -161,6 +161,10 @@ interface DashboardOps {
     input: Record<string, never>;
     output: { connection_ids: string[] };
   };
+  "overview.summaryForDashboard": {
+    input: Input<"overview.summary">;
+    output: OverviewSummary;
+  };
   "overview.chart": {
     input: Input<"overview.summary"> & { currency?: string };
     output: OverviewChart;
@@ -182,6 +186,7 @@ interface DashboardOps {
       products: {
         id: string;
         revenue: number;
+        missing_count: number;
         new_licenses: number;
         valid_licenses: number;
         daily: { date: string; revenue: number; valid: number }[];
@@ -219,7 +224,20 @@ export type DashboardOutput<N extends DashboardOpName> = N extends keyof Dashboa
 
 type PaymentProduct = { id: string; name: string; logo_url: string | null };
 
-type AmountCount = { amount: number; count: number };
+type PublicOverviewSummary = Output<"overview.summary">;
+export type OverviewSummary = Omit<PublicOverviewSummary, "revenue" | "top_products"> & {
+  revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
+    missing_count: number;
+    previous_missing_count: number;
+    has_transactions: boolean;
+    daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+      missing_count: number;
+    })[];
+  })[];
+  top_products: (PublicOverviewSummary["top_products"][number] & { missing_count: number })[];
+};
+
+type AmountCount = { amount: number; count: number; missing_count: number };
 export type OverviewChart = {
   period: Output<"overview.summary">["period"];
   from: string;
@@ -229,15 +247,18 @@ export type OverviewChart = {
   currency: string | null;
   amount: number;
   previous_amount: number;
+  missing_count: number;
+  previous_missing_count: number;
   products: {
     id: string;
     name: string;
     logo_url: string | null;
     amount: number;
     count: number;
+    missing_count: number;
     new_licenses: number;
   }[];
-  other: { products: number; amount: number; count: number; new_licenses: number };
+  other: AmountCount & { products: number; new_licenses: number };
   buckets: {
     date: string;
     days: number;

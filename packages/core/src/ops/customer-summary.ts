@@ -1,9 +1,9 @@
 import { or, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customers } from "../db/schema";
+import { customers, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
-import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import type { OpContext } from "./context";
+import { revenueScope } from "./seller-revenue";
 import { currency, id, timestamps } from "./shared";
 
 export const customerOut = z.object({
@@ -64,7 +64,7 @@ const summary = customerOut.extend({
   activity_at: z.string(),
   payment_count: z.int().nonnegative(),
   license_count: z.int().nonnegative(),
-  revenue: z.array(z.object({ currency, amount: z.int() })),
+  revenue: z.array(z.object({ currency, amount: z.int(), missing_count: z.int() })),
   matched: customerMatch.nullable(),
   license_id: z.string().nullable(),
   license_key: z.string().nullable(),
@@ -106,9 +106,12 @@ export async function readCustomerSummaries(
   } = ctx;
   const search = q === undefined ? undefined : customerSearchTerms(q);
   const key = search && search.normalizedKey.length >= 3 ? search.normalizedKey : undefined;
+  const { adjustmentRows, paymentAmount } = await revenueScope(ctx);
+  const paymentDebits = sql`FROM (${adjustmentRows(sql`${payments.id}`).getSQL()}) r
+    WHERE r.currency = ${payments.currency}`;
   const paymentScope = sql`
-    JOIN connections c ON c.id = p.connection_id AND c.seller_id = p.seller_id
-    WHERE p.seller_id = ${sellerId} ${brand ? sql`AND c.brand_id = ${brand}` : sql.empty()}`;
+    JOIN connections c ON c.id = payments.connection_id AND c.seller_id = payments.seller_id
+    WHERE payments.seller_id = ${sellerId} ${brand ? sql`AND c.brand_id = ${brand}` : sql.empty()}`;
   const scoped = sql`
     scoped_licenses AS NOT MATERIALIZED (
       SELECT l.* FROM licenses l
@@ -116,8 +119,8 @@ export async function readCustomerSummaries(
       WHERE l.seller_id = ${sellerId} ${brand ? sql`AND p.brand_id = ${brand}` : sql.empty()}
     ),
     scoped_payments AS NOT MATERIALIZED (
-      SELECT p.id, p.seller_id, p.customer_id, p.paid_at, p.amount, p.currency
-      FROM payments p ${paymentScope}
+      SELECT payments.customer_id, payments.currency
+      FROM payments ${paymentScope}
     )`;
   const productClause = product ? sql`AND l.product_id = ${product}` : sql.empty();
   const licenseMatch = key ? sql`instr(l.key_normalized, ${key}) > 0 ${productClause}` : sql`0`;
@@ -127,13 +130,9 @@ export async function readCustomerSummaries(
           ORDER BY (l.key_normalized = ${key}) DESC, l.created_at DESC, l.id DESC LIMIT 1`
     : sql`NULL`;
 
-  const archive = (await hasHistoricalPaddleAdjustments(ctx.d1))
-    ? sql`- coalesce((SELECT sum(h.amount) FROM historical_paddle_adjustments h
-        WHERE h.payment_id = p.id AND h.seller_id = p.seller_id AND h.currency = p.currency), 0)`
-    : sql.empty();
   // Without statistics, SQLite can choose the seller-wide paid-time index for MAX.
-  const activityAt = sql`coalesce((SELECT max(p.paid_at) FROM payments p
-    INDEXED BY payments_customer_idx ${paymentScope} AND p.customer_id = customers.id),
+  const activityAt = sql`coalesce((SELECT max(payments.paid_at) FROM payments
+    INDEXED BY payments_customer_idx ${paymentScope} AND payments.customer_id = customers.id),
     customers.created_at)`;
   const sortValue = {
     activity: sql`activity_at`,
@@ -147,11 +146,10 @@ export async function readCustomerSummaries(
     db.all<CustomerSummaryRow>(sql`
       WITH ${scoped},
       net_payments AS NOT MATERIALIZED (
-        SELECT p.customer_id, p.currency, max(0, p.amount - coalesce((SELECT sum(r.amount)
-          FROM refunds r
-          WHERE r.payment_id = p.id AND r.seller_id = p.seller_id AND r.currency = p.currency
-        ), 0) ${archive}) AS net_amount
-        FROM scoped_payments p
+        SELECT payments.customer_id, payments.currency,
+          coalesce(${paymentAmount}, 0) - coalesce((SELECT sum(debit) ${paymentDebits}), 0) AS net_amount,
+          (${paymentAmount} IS NULL) + (SELECT count(*) - count(debit) ${paymentDebits}) AS missing_count
+        FROM payments INDEXED BY payments_customer_idx ${paymentScope}
       ),
       eligible AS NOT MATERIALIZED (
         SELECT customers.id, customers.email, customers.name, customers.country,
@@ -201,8 +199,10 @@ export async function readCustomerSummaries(
         ${before ? sql`WHERE (sort_value, id) < (${before.value}, ${before.id})` : sql.empty()}
         ORDER BY sort_value DESC, id DESC LIMIT ${limit + 1}
       )
-      SELECT page.*, (SELECT json_group_array(json_object('currency', currency, 'amount', amount))
-        FROM (SELECT p.currency, sum(p.net_amount) AS amount FROM net_payments p
+      SELECT page.*, (SELECT json_group_array(json_object(
+          'currency', currency, 'amount', amount, 'missing_count', missing_count))
+        FROM (SELECT p.currency, coalesce(sum(p.net_amount), 0) AS amount,
+          sum(p.missing_count) AS missing_count FROM net_payments p
           WHERE p.customer_id = page.id GROUP BY p.currency ORDER BY p.currency)
       ) AS revenue_json
       FROM page ORDER BY sort_value DESC, id DESC`),

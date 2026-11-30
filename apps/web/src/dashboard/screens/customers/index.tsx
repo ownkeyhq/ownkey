@@ -236,7 +236,7 @@ export function Customers() {
               { value: "licenses", label: "Most licenses" },
               ...[...currencies].sort().map((code) => ({
                 value: `revenue-${code}`,
-                label: `Revenue (${code})`,
+                label: `Net revenue (${code})`,
               })),
             ]}
             onChange={(value) => {
@@ -392,7 +392,7 @@ function CustomerTable({
           { key: "status", label: "Subscription", className: "w-[136px] max-[960px]:hidden" },
           {
             key: "revenue",
-            label: "Revenue",
+            label: "Net revenue",
             wide: true,
             className: "w-[120px] text-right max-[960px]:w-auto",
           },
