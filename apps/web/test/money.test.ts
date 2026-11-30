@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatRevenue } from "../src/dashboard/screens/payments/net.ts";
+import { displayPayment, formatRevenue } from "../src/dashboard/screens/payments/net.ts";
 import { formatMinor, parseMinor } from "../src/dashboard/screens/products/money.ts";
 
 test.each([
@@ -34,3 +34,11 @@ test.each([
     expect(formatRevenue(amount, "USD", known, missing)).toBe(expected);
   },
 );
+
+test.each([
+  { net_amount: null, value: "$39.00", label: "Before tax" },
+  { net_amount: 0, value: "$0.00", label: "Net proceeds" },
+  { net_amount: 2570, value: "$25.70", label: "Net proceeds" },
+])("labels recorded payment amounts with their actual basis", ({ net_amount, value, label }) => {
+  expect(displayPayment({ amount: 3900, currency: "USD", net_amount })).toEqual({ value, label });
+});

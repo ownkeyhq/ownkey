@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { DashboardOutput, OverviewSummary } from "../../api.ts";
+import { useState } from "react";
+import type { DashboardOutput, OverviewSummary, ReportBasis } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
@@ -11,12 +12,14 @@ import { distinguishConnections, useActivityConnections } from "../activity/conn
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { formatRevenue, missingRevenue } from "../payments/net.ts";
+import { ReportBasisSelect, reportLabels } from "../payments/report-basis.tsx";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
 export function Overview() {
+  const [basis, setBasis] = useState<ReportBasis>("sales");
   const { period, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const session = useSession();
@@ -29,8 +32,12 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) };
-  const summary = useOp("overview.summaryForDashboard", filters, { enabled: filterReady });
+  const filters = { ...scope, period: period ?? "30d", basis, ...(provider && { provider }) };
+  const summary = useOp(
+    "overview.summaryForDashboard",
+    { ...filters, ...(currency && { currency }) },
+    { enabled: filterReady },
+  );
   const chart = useOp(
     "overview.chart",
     { ...filters, ...(currency && { currency }) },
@@ -79,6 +86,7 @@ export function Overview() {
               });
             }}
           />
+          <ReportBasisSelect basis={basis} onChange={setBasis} />
           <Select
             label="Provider"
             options={[
@@ -107,6 +115,7 @@ export function Overview() {
             <>
               <OverviewStats
                 summary={summary.data}
+                basis={basis}
                 brand={brand}
                 hasProvider={provider !== undefined}
                 color={chartColor}
@@ -119,6 +128,7 @@ export function Overview() {
                 <OverviewChart
                   key={JSON.stringify(filters)}
                   chart={chart.data}
+                  basis={basis}
                   breakdown={by ?? "kind"}
                   onBreakdown={(breakdown) =>
                     void navigate({
@@ -147,6 +157,7 @@ export function Overview() {
           {summary.data?.top_products.length ? (
             <TopProducts
               products={summary.data.top_products}
+              basis={basis}
               chart={chart.data}
               color={chartColor}
               logos={
@@ -162,11 +173,13 @@ export function Overview() {
 
 function TopProducts({
   products,
+  basis,
   chart,
   color,
   logos,
 }: {
   products: OverviewSummary["top_products"];
+  basis: ReportBasis;
   chart: DashboardOutput<"overview.chart"> | undefined;
   color: string;
   logos: Map<string, string | null>;
@@ -194,14 +207,17 @@ function TopProducts({
     );
   };
   return (
-    <Section title="Top products" aside={currency ? `By net revenue in ${currency}` : undefined}>
+    <Section
+      title="Top products"
+      aside={currency ? `${reportLabels[basis]} in ${currency}` : undefined}
+    >
       <Table
         chevron
         head={[
           { key: "product", label: "Product", wide: true, className: "max-[480px]:pr-2" },
           {
             key: "revenue",
-            label: "Net revenue",
+            label: reportLabels[basis],
             className: "whitespace-normal text-right tabular-nums max-[480px]:pr-2",
           },
           {

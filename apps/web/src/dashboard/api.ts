@@ -75,6 +75,9 @@ export type NotificationSettings = {
   push_key: string | null;
 };
 
+export type ReportBasis = "sales" | "net";
+type ReportInput = { basis?: ReportBasis; currency?: string };
+
 interface DashboardOps {
   "notifications.list": {
     input: { before?: string; limit?: number };
@@ -106,6 +109,7 @@ interface DashboardOps {
     input: {
       customer?: string | undefined;
       brand?: string | undefined;
+      basis?: ReportBasis;
       product?: string | undefined;
       status?: CustomerSubscriptionStatus | undefined;
       q?: string | undefined;
@@ -162,11 +166,11 @@ interface DashboardOps {
     output: { connection_ids: string[] };
   };
   "overview.summaryForDashboard": {
-    input: Input<"overview.summary">;
+    input: Input<"overview.summary"> & ReportInput;
     output: OverviewSummary;
   };
   "overview.chart": {
-    input: Input<"overview.summary"> & { currency?: string };
+    input: Input<"overview.summary"> & ReportInput;
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {
@@ -178,11 +182,12 @@ interface DashboardOps {
     output: { daily: { date: string; count: number }[] };
   };
   "products.statsForDashboard": {
-    input: { brand?: string };
+    input: { brand?: string } & ReportInput;
     output: {
       from: string;
       to: string;
       currency: string | null;
+      currencies: string[];
       products: {
         id: string;
         revenue: number;

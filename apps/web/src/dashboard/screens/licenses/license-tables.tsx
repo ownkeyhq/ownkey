@@ -23,7 +23,7 @@ import { ProviderLabel } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOpMutation } from "../../query.ts";
 import { ConnectionLabel, type Connections, type Payment } from "../customers/customer-tabs.tsx";
-import { formatNetAmount } from "../payments/net.ts";
+import { displayPayment } from "../payments/net.ts";
 
 type License = Output<"licenses.get">;
 type Site = License["activations"][number];
@@ -181,6 +181,7 @@ export function PeriodsTable({
       rows={periods.toReversed().map((period) => {
         const paymentId = period.payment_id;
         const payment = paymentId ? payments.get(paymentId) : undefined;
+        const amount = payment ? displayPayment(payment) : null;
         const count = period.interval_count ?? 1;
         return {
           key: period.id,
@@ -206,7 +207,7 @@ export function PeriodsTable({
               <>
                 <ProviderLabel provider={payment.provider} />
                 <span className="block text-[13px] text-muted">
-                  {formatNetAmount(payment.net_amount, payment.currency)}
+                  {amount?.value} · {amount?.label}
                 </span>
               </>
             ) : (

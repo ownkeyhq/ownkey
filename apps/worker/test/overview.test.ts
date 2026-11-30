@@ -1501,5 +1501,30 @@ describe("overview.chart", () => {
       missing_count: 0,
       known_count: 1,
     });
+
+    const [salesSummary, salesProducts] = await Promise.all([
+      dashboard("/app/ops/overview.summaryForDashboard", {
+        cookie,
+        body: { period: "30d", brand, currency: "ZAR", basis: "sales" },
+      }),
+      dashboard("/app/ops/products.statsForDashboard", {
+        cookie,
+        body: { brand, currency: "ZAR", basis: "sales" },
+      }),
+    ]);
+    expect(salesSummary.status).toBe(200);
+    expect(salesProducts.status).toBe(200);
+    const overview = await salesSummary.json<{ revenue: unknown[]; top_products: unknown[] }>();
+    expect(overview.revenue[0]).toMatchObject({ currency: "ZAR", amount: 900, missing_count: 0 });
+    expect(overview.top_products[0]).toMatchObject({
+      currency: "ZAR",
+      amount: 900,
+      product_id: "prd_chart_p7",
+    });
+    expect(await salesProducts.json()).toMatchObject({
+      currency: "ZAR",
+      currencies: ["ZAR", "USD"],
+      products: [{ id: "prd_chart_p7", revenue: 900, missing_count: 0 }],
+    });
   });
 });

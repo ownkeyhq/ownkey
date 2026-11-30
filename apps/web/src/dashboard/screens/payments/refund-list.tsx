@@ -3,7 +3,7 @@ import type { Output } from "../../api.ts";
 import { Status, type Tone } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
-import { formatNetAmount } from "./net.ts";
+import { displayPayment } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
 
 type Refund = Output<"payments.get">["refunds"][number];
@@ -27,24 +27,19 @@ export function PaymentAmount({
   const { label, tone } = paymentStatus(payment);
   const hasRefund = payment.refunds.length > 0;
   const description = hasRefund ? label : paymentKind[payment.kind];
+  const amount = displayPayment(payment);
   return (
     <Tooltip content={description}>
       <span
         data-payment-kind={payment.kind}
         tabIndex={focusable ? 0 : undefined}
-        className="inline-flex rounded-full whitespace-nowrap tabular-nums"
+        className="inline-grid justify-items-end gap-0.5 whitespace-nowrap tabular-nums"
       >
         <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
-          {payment.net_amount === null ? (
-            <>
-              <span className="max-[400px]:hidden">Not reported</span>
-              <span className="hidden max-[400px]:inline">Unknown</span>
-            </>
-          ) : (
-            formatNetAmount(payment.net_amount, payment.currency)
-          )}
+          {amount.value}
           <span className="sr-only">, {description}</span>
         </Status>
+        <span className="text-[11px] leading-tight text-muted">{amount.label}</span>
       </span>
     </Tooltip>
   );

@@ -109,6 +109,9 @@ uses the kit and adds no parallel component.
   `overflow-wrap: anywhere`. Show compact currency symbols with the currency's full
   fractional precision, whole amounts included ($39.00). A labelled drawer section can visually hide
   redundant column headings.
+  Mark the basis of monetary amounts when one table can show amounts with different meanings.
+  When a verified proceeds amount is unavailable, show the recorded sale amount with its own
+  basis. Keep one basis across a monetary chart or total.
   Adjacent drawer sections use a single separator.
   Show one row per payment. Use a blue amount badge for renewals and a red badge for refunds
   and chargebacks. Put the type or adverse status in the amount tooltip. Keep the provider and

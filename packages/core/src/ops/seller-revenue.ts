@@ -1,8 +1,12 @@
 import { and, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
 import { connections, historicalPaddleAdjustments, payments, refunds } from "../db/schema";
 import { hasPaymentMoneyColumns } from "../licenses/ledger";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import type { OpContext } from "./context";
+
+export const reportBasis = z.enum(["sales", "net"]);
+export type ReportBasis = z.infer<typeof reportBasis>;
 
 function rollup(value: SQL) {
   return {
@@ -16,11 +20,13 @@ export async function revenueScope(
   { db, d1, auth: { sellerId } }: OpContext,
   brand?: string,
   provider?: string,
-  net = true,
+  basis: ReportBasis | "legacy" = "net",
 ) {
-  const [money, archived] = net
-    ? await Promise.all([hasPaymentMoneyColumns(d1), hasHistoricalPaddleAdjustments(d1)])
-    : [false, false];
+  const net = basis === "net";
+  const [money, archived] = await Promise.all([
+    net && hasPaymentMoneyColumns(d1),
+    basis !== "legacy" && hasHistoricalPaddleAdjustments(d1),
+  ]);
   const noAmount = sql<number | null>`NULL`;
   const paymentAmount = net
     ? money
@@ -51,7 +57,7 @@ export async function revenueScope(
           connectionId: historicalPaddleAdjustments.connectionId,
           currency: historicalPaddleAdjustments.currency,
           refundedAt: historicalPaddleAdjustments.refundedAt,
-          debit: noAmount.as("debit"),
+          debit: (net ? noAmount : sql`${historicalPaddleAdjustments.amount}`).as("debit"),
         })
         .from(historicalPaddleAdjustments)
         .where(
@@ -76,7 +82,7 @@ export async function revenueScope(
     provider === undefined ? undefined : eq(connections.provider, provider),
   );
   const adjustmentFilters =
-    net && (brand !== undefined || provider !== undefined)
+    basis !== "legacy" && (brand !== undefined || provider !== undefined)
       ? sql`EXISTS (
         SELECT 1 FROM payments sale JOIN connections sale_connection
           ON sale_connection.id = sale.connection_id AND sale_connection.seller_id = sale.seller_id

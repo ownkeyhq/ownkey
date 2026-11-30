@@ -3,7 +3,7 @@ import { z } from "zod";
 import { customers, payments } from "../db/schema";
 import { normalizeKey } from "../licenses/access";
 import type { OpContext } from "./context";
-import { revenueScope } from "./seller-revenue";
+import { reportBasis, revenueScope } from "./seller-revenue";
 import { currency, id, timestamps } from "./shared";
 
 export const customerOut = z.object({
@@ -45,6 +45,7 @@ export const dashboardCustomersInput = z
     status: customerStatus.optional(),
     q: customerQuery.optional(),
     sort: sortOrder.default("activity"),
+    basis: reportBasis.default("net"),
     currency: currency.optional(),
     before: cursor.optional(),
     limit: z.int().min(1).max(200).default(50),
@@ -96,6 +97,7 @@ export async function readCustomerSummaries(
     product,
     status,
     q,
+    basis,
     sort,
     currency,
     before,
@@ -108,7 +110,7 @@ export async function readCustomerSummaries(
   } = ctx;
   const search = q === undefined ? undefined : customerSearchTerms(q);
   const key = search && search.normalizedKey.length >= 3 ? search.normalizedKey : undefined;
-  const { adjustmentRows, paymentAmount } = await revenueScope(ctx);
+  const { adjustmentRows, paymentAmount } = await revenueScope(ctx, undefined, undefined, basis);
   const paymentDebits = sql`FROM (${adjustmentRows(sql`${payments.id}`).getSQL()}) r
     WHERE r.currency = ${payments.currency}`;
   const paymentScope = sql`
