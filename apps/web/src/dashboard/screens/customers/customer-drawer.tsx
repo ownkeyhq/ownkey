@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
-import type { Output, ReportBasis } from "../../api.ts";
+import type { Output } from "../../api.ts";
 import { Country } from "../../kit/country.tsx";
 import { DrawerSection, scrollDrawerSection } from "../../kit/drawer.tsx";
 import {
@@ -22,7 +22,6 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { LicenseDrawer } from "../licenses/license-drawer.tsx";
 import { useLicenseRecords } from "../licenses/license-records.ts";
 import { PaymentDrawer } from "../payments/payment-drawer.tsx";
-import { reportLabels } from "../payments/report-basis.tsx";
 import { ActionForm, nativeSelectClass } from "./action-form.tsx";
 import {
   type Connections,
@@ -39,7 +38,6 @@ type Tab = "profile" | "licenses" | "payments" | "emails";
 
 export function CustomerDrawer({
   id,
-  basis,
   tab,
   licenseId,
   paymentId,
@@ -49,7 +47,6 @@ export function CustomerDrawer({
   onBack = onClose,
 }: {
   id: string;
-  basis: ReportBasis;
   tab?: Tab | undefined;
   onTab?: (tab: Tab) => void;
   licenseId?: string | undefined;
@@ -64,7 +61,7 @@ export function CustomerDrawer({
   const customer = useOp("customers.get", { customer: id });
   const summary = useOp(
     "customers.listSummaries",
-    { customer: id, basis, ...(brand && { brand }), limit: 1 },
+    { customer: id, basis: "revenue", ...(brand && { brand }), limit: 1 },
     { enabled: filterReady },
   );
   const licenses = useOp("licenses.listByCustomer", { customer: id });
@@ -130,7 +127,7 @@ export function CustomerDrawer({
             <Stats
               compact
               items={[
-                { label: reportLabels[basis], value: <CustomerRevenue revenue={totals.revenue} /> },
+                { label: "Revenue", value: <CustomerRevenue revenue={totals.revenue} /> },
                 { label: "Payments", value: totals.payment_count.toLocaleString("en") },
                 { label: "Licenses", value: totals.license_count.toLocaleString("en") },
               ]}

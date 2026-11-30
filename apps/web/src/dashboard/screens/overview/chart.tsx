@@ -1,15 +1,14 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
-import { fractionDigits } from "../../../shared/format.ts";
-import type { OverviewChart as ChartData, ReportBasis } from "../../api.ts";
+import { formatMoney, fractionDigits } from "../../../shared/format.ts";
+import type { OverviewChart as ChartData } from "../../api.ts";
 import { ChartContainer, ChartTooltip } from "../../components/ui/chart.tsx";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { subscribeToTheme } from "../../theme.ts";
-import { formatRevenue, missingRevenue } from "../payments/net.ts";
-import { reportLabels } from "../payments/report-basis.tsx";
+import { missingRevenue } from "../payments/net.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -166,21 +165,19 @@ function tipLabel(row: Row, weekly: boolean, last: boolean) {
 
 export function OverviewChart({
   chart,
-  basis,
   pendingCurrency,
   breakdown,
   onBreakdown,
   onCurrency,
 }: {
   chart: ChartData;
-  basis: ReportBasis;
   pendingCurrency: string | undefined;
   breakdown: Breakdown;
   onBreakdown: (breakdown: Breakdown) => void;
   onCurrency: (currency: string) => void;
 }) {
   const captionId = useId();
-  const metric = reportLabels[basis];
+  const metric = "Revenue";
   const narrow = useSyncExternalStore(subscribeToNarrow, () => matchMedia(narrowScreen).matches);
   const [focus, setFocus] = useState<string | null>(null);
   const currency = chart.currency ?? "USD";
@@ -197,9 +194,8 @@ export function OverviewChart({
     (sum, entry) => (entry.key === "refund" ? sum : sum + Math.max(0, entry.amount)),
     0,
   );
-  const show = (amount: number, known: number, missing: number) =>
-    minus(formatRevenue(amount, currency, known, missing));
-  const total = show(chart.amount, chart.known_count, chart.missing_count);
+  const show = (amount: number) => minus(formatMoney(amount, currency));
+  const total = show(chart.amount);
   const digits = fractionDigits(currency);
   const change = ((chart.amount - chart.previous_amount) / Math.abs(chart.previous_amount)) * 100;
   const delta =
@@ -242,13 +238,8 @@ export function OverviewChart({
           <figcaption id={captionId} className="sr-only">
             {metric} in {currency} by {breakdown}, last {period}: {total} in total.{" "}
             {missingRevenue(chart.missing_count)}{" "}
-            {legend
-              .map(
-                (entry) =>
-                  `${entry.name} ${show(entry.amount, entry.count - entry.missing_count, entry.missing_count)}`,
-              )
-              .join(", ")}
-            .{empty ? "" : " Use the left and right arrow keys to read each day's values."}
+            {legend.map((entry) => `${entry.name} ${show(entry.amount)}`).join(", ")}.
+            {empty ? "" : " Use the left and right arrow keys to read each day's values."}
           </figcaption>
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
@@ -361,10 +352,6 @@ export function OverviewChart({
                         (entry) => Number(row[entry.key]) || Number(row[`${entry.key}Count`]),
                       );
                       const net = visible.reduce((sum, entry) => sum + Number(row[entry.key]), 0);
-                      const operations = visible.reduce(
-                        (sum, entry) => sum + Number(row[`${entry.key}Count`]),
-                        0,
-                      );
                       const missing = visible.reduce(
                         (sum, entry) => sum + Number(row[`${entry.key}Missing`]),
                         0,
@@ -387,12 +374,7 @@ export function OverviewChart({
                                   {paymentCount(entry.key, Number(row[`${entry.key}Count`]))}
                                 </span>
                                 <span className="whitespace-nowrap tabular-nums">
-                                  {show(
-                                    Number(row[entry.key]),
-                                    Number(row[`${entry.key}Count`]) -
-                                      Number(row[`${entry.key}Missing`]),
-                                    Number(row[`${entry.key}Missing`]),
-                                  )}
+                                  {show(Number(row[entry.key]))}
                                 </span>
                               </span>
                             ))
@@ -403,9 +385,7 @@ export function OverviewChart({
                           {visible.length > 1 ? (
                             <span className="flex items-center justify-between gap-2 border-t border-border pt-1.5">
                               <span className="text-muted">Total</span>
-                              <span className="tabular-nums">
-                                {show(net, operations - missing, missing)}
-                              </span>
+                              <span className="tabular-nums">{show(net)}</span>
                             </span>
                           ) : null}
                         </div>
@@ -457,7 +437,7 @@ export function OverviewChart({
             ),
             share:
               entry.key === "refund" || entry.amount <= 0 ? undefined : entry.amount / positive,
-            value: show(entry.amount, entry.count - entry.missing_count, entry.missing_count),
+            value: show(entry.amount),
             missing: missingRevenue(entry.missing_count),
             extra:
               breakdown === "product" && entry.key !== "refund"

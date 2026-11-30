@@ -1,5 +1,6 @@
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
+import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
@@ -13,8 +14,7 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart.tsx";
-import { formatRevenue, missingRevenue } from "../payments/net.ts";
-import { ReportBasisSelect, reportLabels } from "../payments/report-basis.tsx";
+import { missingRevenue } from "../payments/net.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -26,7 +26,7 @@ const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
   const { id } = useParams({ strict: false });
-  const { tab, sort, currency, basis = "sales" } = useSearch({ from: "/products" });
+  const { tab, sort, currency } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
@@ -41,7 +41,7 @@ export function Products() {
   const readiness = useCheckoutReadiness(hasProducts);
   const stats = useOp(
     "products.statsForDashboard",
-    { basis, ...(brand && { brand }), ...(currency && { currency }) },
+    { basis: "revenue", ...(brand && { brand }), ...(currency && { currency }) },
     {
       enabled: filterReady && hasProducts,
       placeholderData: (previous, previousQuery) =>
@@ -157,7 +157,7 @@ export function Products() {
               label="Sort"
               options={[
                 { value: "name", label: "Name A–Z" },
-                { value: "revenue", label: basis === "net" ? "Most net revenue" : "Most sales" },
+                { value: "revenue", label: "Most revenue" },
                 { value: "valid", label: "Most valid licenses" },
                 ...dateSortOptions,
               ]}
@@ -173,14 +173,6 @@ export function Products() {
             />
           }
         >
-          <ReportBasisSelect
-            basis={basis}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
-              })
-            }
-          />
           {stats.data?.currency && stats.data.currencies.length > 1 ? (
             <Select
               label="Currency"
@@ -249,15 +241,13 @@ export function Products() {
               },
               {
                 key: "trend",
-                label: <span className="sr-only">{reportLabels[basis]} trend, 30 days</span>,
+                label: <span className="sr-only">Revenue trend, 30 days</span>,
                 className:
                   "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
               },
               {
                 key: "revenue",
-                label: (
-                  <span className="whitespace-normal">{`${reportLabels[basis]}, 30\u00a0days`}</span>
-                ),
+                label: <span className="whitespace-normal">{`Revenue, 30\u00a0days`}</span>,
                 className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
               },
               {
@@ -330,14 +320,8 @@ function productStatCells(
       className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
     <span key="revenue">
-      <span
-        className={
-          row.known_count === 0 && row.missing_count > 0 ? "whitespace-normal" : "whitespace-nowrap"
-        }
-      >
-        {stats.currency
-          ? formatRevenue(row.revenue, stats.currency, row.known_count, row.missing_count)
-          : "—"}
+      <span className="whitespace-nowrap">
+        {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
       </span>
       {row.missing_count > 0 ? (
         <span className="block text-[12px] text-muted">{missingRevenue(row.missing_count)}</span>

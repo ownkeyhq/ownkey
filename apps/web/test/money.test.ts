@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { displayPayment, formatRevenue } from "../src/dashboard/screens/payments/net.ts";
+import { displayPayment, missingRevenue } from "../src/dashboard/screens/payments/net.ts";
 import { formatMinor, parseMinor } from "../src/dashboard/screens/products/money.ts";
 
 test.each([
@@ -24,16 +24,11 @@ test.each([
   expect(parseMinor(input, currency)).toBeNull();
 });
 
-test.each([
-  { amount: 0, known: 0, missing: 3, expected: "Not reported" },
-  { amount: 0, known: 1, missing: 1, expected: "$0.00" },
-  { amount: 3700, known: 1, missing: 2, expected: "$37.00" },
-])(
-  "formats confirmed proceeds for $known known and $missing missing amounts",
-  ({ amount, known, missing, expected }) => {
-    expect(formatRevenue(amount, "USD", known, missing)).toBe(expected);
-  },
-);
+test("marks estimated amounts and leaves fully confirmed figures unmarked", () => {
+  expect(missingRevenue(0)).toBeUndefined();
+  expect(missingRevenue(1)).toBe("1 estimated amount");
+  expect(missingRevenue(2000)).toBe("2,000 estimated amounts");
+});
 
 test.each([
   { net_amount: null, value: "$39.00", label: "Sale amount" },

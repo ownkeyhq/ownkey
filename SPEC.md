@@ -672,16 +672,15 @@ valid purchase email link through All purchases.
 
 First version: an overview of revenue, new licenses, valid licenses, production sites, what needs attention and top products; search a customer or a key; the customer card (licenses with their period history across providers, sites, payments and refunds, emails); add a period; set limit; set locked price; deactivate sites; resend email; products and releases; provider connections and the brand's checkout connection; imports; provider events with replay; the match queue; API keys. Everything in the dashboard is also in the API. Per-day breakdowns that dashboard charts draw, namely `overview.chart`, `overview.validLicenseHistory`, `overview.productionSiteHistory` and the product and license stats the dashboard plots, are dashboard operations because their shape follows the chart design, while list search, filters and sorts stay in the public API.
 
-The seller dashboard opens on Sales in Overview, Products and Customers. This measure uses the
-amounts in the payment ledger and subtracts recorded refunds and chargebacks, including archived
-adjustments. Payment amounts are normally recorded before tax. Historical imports can retain an
-amount with tax until provider evidence establishes the pre-tax amount. Live refunds use the
-remaining payment balance after archived adjustments. Net revenue is a separate measure of
-verified seller proceeds and net debits. The dashboard marks net totals with the number of payments or adjustments for
-which the provider did not report an amount. An aggregate with missing amounts and no confirmed
-amounts displays as unavailable. Both measures group by currency. Brand and provider filters
-group adjustments with the original sale. The Overview chart and Top products use the selected
-currency, and Products can show each available currency.
+The seller dashboard shows Revenue in Overview, Products and Customers. It uses verified
+seller proceeds and debits where available. It uses recorded sale and refund amounts for
+the remaining payments and adjustments and indicates how many amounts were estimated.
+Recorded payment amounts normally exclude tax. Historical imports can retain an amount
+including tax until provider evidence establishes the pre-tax amount. Recorded live refund
+debits use the remaining payment balance after archived adjustments. Totals group by
+currency. Brand and provider filters group adjustments with the original sale. The Overview
+chart and Top products use the selected currency, and Products can show each available
+currency.
 
 Payment rows and payment details show verified net proceeds when available. If net proceeds are
 unavailable, the row and headline show the recorded amount labelled Sale amount. Payment

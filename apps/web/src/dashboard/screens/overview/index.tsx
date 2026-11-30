@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { DashboardInput, DashboardOutput, OverviewSummary, ReportBasis } from "../../api.ts";
+import { formatMoney } from "../../../shared/format.ts";
+import type { DashboardInput, DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
@@ -10,15 +11,14 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
-import { formatRevenue, missingRevenue } from "../payments/net.ts";
-import { ReportBasisSelect, reportLabels } from "../payments/report-basis.tsx";
+import { missingRevenue } from "../payments/net.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const { period, provider, by, currency, basis = "sales" } = useSearch({ from: "/overview" });
+  const { period, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
@@ -33,7 +33,7 @@ export function Overview() {
   const filters = {
     ...scope,
     period: period ?? "30d",
-    basis,
+    basis: "revenue",
     ...(provider && { provider }),
   } satisfies DashboardInput<"overview.chart">;
   const request = { ...filters, ...(currency && { currency }) };
@@ -86,14 +86,6 @@ export function Overview() {
               });
             }}
           />
-          <ReportBasisSelect
-            basis={basis}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
-              })
-            }
-          />
           <Select
             label="Provider"
             options={[
@@ -122,7 +114,6 @@ export function Overview() {
             <>
               <OverviewStats
                 summary={summary.data}
-                basis={basis}
                 brand={brand}
                 hasProvider={provider !== undefined}
                 color={chartColor}
@@ -135,7 +126,6 @@ export function Overview() {
                 <OverviewChart
                   key={JSON.stringify(filters)}
                   chart={chart.data}
-                  basis={basis}
                   pendingCurrency={chart.isPlaceholderData ? currency : undefined}
                   breakdown={by ?? "kind"}
                   onBreakdown={(breakdown) =>
@@ -165,7 +155,6 @@ export function Overview() {
           {summary.data?.top_products.length ? (
             <TopProducts
               products={summary.data.top_products}
-              basis={basis}
               chart={chart.data}
               color={chartColor}
               logos={
@@ -181,13 +170,11 @@ export function Overview() {
 
 function TopProducts({
   products,
-  basis,
   chart,
   color,
   logos,
 }: {
   products: OverviewSummary["top_products"];
-  basis: ReportBasis;
   chart: DashboardOutput<"overview.chart"> | undefined;
   color: string;
   logos: Map<string, string | null>;
@@ -215,17 +202,14 @@ function TopProducts({
     );
   };
   return (
-    <Section
-      title="Top products"
-      aside={currency ? `${reportLabels[basis]} in ${currency}` : undefined}
-    >
+    <Section title="Top products" aside={currency ? `Revenue in ${currency}` : undefined}>
       <Table
         chevron
         head={[
           { key: "product", label: "Product", wide: true, className: "max-[480px]:pr-2" },
           {
             key: "revenue",
-            label: reportLabels[basis],
+            label: "Revenue",
             className: "whitespace-normal text-right tabular-nums max-[480px]:pr-2",
           },
           {
@@ -248,21 +232,8 @@ function TopProducts({
             <span key="revenue" className="flex items-center justify-end gap-3">
               {trend(product.product_id)}
               <span>
-                <span
-                  className={
-                    product.known_count === 0 && product.missing_count > 0
-                      ? "whitespace-normal"
-                      : "whitespace-nowrap"
-                  }
-                >
-                  {product.currency
-                    ? formatRevenue(
-                        product.amount,
-                        product.currency,
-                        product.known_count,
-                        product.missing_count,
-                      )
-                    : "0"}
+                <span className="whitespace-nowrap">
+                  {product.currency ? formatMoney(product.amount, product.currency) : "0"}
                 </span>
                 {product.missing_count > 0 ? (
                   <span className="block text-[12px] text-muted">
