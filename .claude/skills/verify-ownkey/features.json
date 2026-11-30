@@ -752,11 +752,12 @@
         {
           "press": "role=application[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
-        }
+        },
+        { "hidden": "figure >> role=status >> text=/estimated amounts?/" }
       ],
       "proof": [
         "figure >> role=status >> text=\"Refunds\"",
-        "figure >> role=status >> text=\"1 estimated amount\""
+        "figure >> role=status >> :text-is(\"−$49.00\")"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -812,11 +813,15 @@
       "path": "/overview?brand=brd_verifyworkshop",
       "route": "/overview",
       "url": "^/overview\\?brand=brd_verifyworkshop$",
-      "steps": [{ "wait": "figure >> p:text-is(\"€37.10\")" }, { "reload": true }],
-      "proof": ["figure >> p:text-is(\"€37.10\")", "figure >> p:has-text(\"1 estimated amount\")"],
+      "steps": [
+        { "wait": "figure >> p:text-is(\"€37.10\")" },
+        { "reload": true },
+        { "wait": "figure >> p:text-is(\"€37.10\")" },
+        { "hidden": "figure >> p:has-text(\"estimated amount\")" }
+      ],
+      "proof": ["figure >> p:text-is(\"€37.10\")"],
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
-        "apps/web/src/dashboard/screens/payments/net.ts",
         "packages/core/src/ops/seller-revenue.ts"
       ]
     },
@@ -2578,13 +2583,16 @@
         { "wait": "tr:has-text(\"overview1@example.test\") >> nth=0" },
         { "fill": "role=searchbox[name=\"Search payments\"s]", "value": "993" },
         { "hidden": "tr:has-text(\"overview1@example.test\") >> nth=0" },
-        { "reload": true }
+        { "reload": true },
+        { "wait": "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")" },
+        { "hidden": "tr:has-text(\"Buyer 52\") >> :text-is(\"Sale amount\")" },
+        { "press": "tr:has-text(\"Buyer 52\") >> [data-payment-kind]", "value": "Shift" }
       ],
       "proof": [
         "role=button[name=\"Type: New purchase, Refunded\"s]",
         "role=button[name=\"Sort: Largest net (EUR)\"s]",
-        "tr:has-text(\"Buyer 52\") >> span:visible:text-is(\"Sale amount\")",
-        "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")"
+        "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")",
+        "role=tooltip[name=\"New purchase · Sale amount\"s]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2708,6 +2716,11 @@
         {
           "click": "role=dialog >> summary:has-text(\"Periods\")"
         },
+        {
+          "press": "role=dialog >> tr:has-text(\"$122.80\") >> [data-row-tooltip][tabindex]",
+          "value": "Shift"
+        },
+        { "wait": "role=tooltip[name=\"Net proceeds\"s]" },
         {
           "click": "role=dialog >> tr:has-text(\"$122.80\") >> role=button"
         }
@@ -3485,12 +3498,13 @@
       "url": "^/products$",
       "steps": [
         { "wait": "tr:has-text(\"Publisher Bundle\") >> text=\"$1,590.00\"" },
-        { "reload": true }
+        { "reload": true },
+        { "wait": "tr:has-text(\"Publisher Bundle\") >> text=\"$1,590.00\"" },
+        { "hidden": "tr:has-text(\"Publisher Bundle\") >> text=/estimated amounts?/" }
       ],
       "proof": [
         "role=columnheader[name=\"Revenue, 30 days\"s]",
-        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,590.00\"",
-        "tr:has-text(\"Publisher Bundle\") >> text=\"1 estimated amount\""
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,590.00\""
       ],
       "fitViewport": { "width": 320, "selector": ".ok-table" },
       "code": ["apps/web/src/dashboard/screens/products/index.tsx"],

@@ -21,6 +21,7 @@ import {
 } from "../../kit/index.ts";
 import { ProviderLabel } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { Tooltip } from "../../kit/tooltip.tsx";
 import { useOpMutation } from "../../query.ts";
 import { ConnectionLabel, type Connections, type Payment } from "../customers/customer-tabs.tsx";
 import { displayPayment } from "../payments/net.ts";
@@ -181,7 +182,7 @@ export function PeriodsTable({
       rows={periods.toReversed().map((period) => {
         const paymentId = period.payment_id;
         const payment = paymentId ? payments.get(paymentId) : undefined;
-        const amount = payment ? displayPayment(payment) : null;
+        const paidThrough = payment && { provider: payment.provider, ...displayPayment(payment) };
         const count = period.interval_count ?? 1;
         return {
           key: period.id,
@@ -203,12 +204,16 @@ export function PeriodsTable({
                 <Status tone="danger">Voided {formatDate(period.voided_at)}</Status>
               ) : null}
             </div>,
-            payment ? (
+            paidThrough ? (
               <>
-                <ProviderLabel provider={payment.provider} />
-                <span className="block text-[13px] text-muted">
-                  {amount?.value} · {amount?.label}
-                </span>
+                <ProviderLabel provider={paidThrough.provider} />
+                <Tooltip content={paidThrough.label}>
+                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard focus reveals the amount basis. */}
+                  <span className="block text-[13px] text-muted" tabIndex={0}>
+                    {paidThrough.value}
+                    <span className="sr-only">, {paidThrough.label}</span>
+                  </span>
+                </Tooltip>
               </>
             ) : (
               periodOrigins[period.origin]

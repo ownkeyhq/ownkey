@@ -1,7 +1,6 @@
 import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput } from "../../api.ts";
 import { Status, type Tone } from "../../kit/index.ts";
-import { missingRevenue } from "../payments/net.ts";
 
 export type CustomerSummary = DashboardOutput<"customers.listSummaries">["customers"][number];
 type SubscriptionStatus = CustomerSummary["status"];
@@ -40,12 +39,9 @@ export function CustomerRevenue({ revenue }: { revenue: CustomerSummary["revenue
     </>
   ) : (
     <span className="block tabular-nums">
-      {revenue.map(({ currency, amount, missing_count }) => (
+      {revenue.map(({ currency, amount }) => (
         <span key={currency} className="block wrap-anywhere">
           {formatMoney(amount, currency)}
-          {missing_count > 0 ? (
-            <span className="block text-[12px] text-muted">{missingRevenue(missing_count)}</span>
-          ) : null}
         </span>
       ))}
     </span>

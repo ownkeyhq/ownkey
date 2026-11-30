@@ -14,7 +14,6 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart.tsx";
-import { missingRevenue } from "../payments/net.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -319,13 +318,8 @@ function productStatCells(
       flat
       className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
-    <span key="revenue">
-      <span className="whitespace-nowrap">
-        {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
-      </span>
-      {row.missing_count > 0 ? (
-        <span className="block text-[12px] text-muted">{missingRevenue(row.missing_count)}</span>
-      ) : null}
+    <span key="revenue" className="whitespace-nowrap">
+      {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
     </span>,
     row.new_licenses.toLocaleString("en"),
     <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">

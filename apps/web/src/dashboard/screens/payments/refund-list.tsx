@@ -26,20 +26,19 @@ export function PaymentAmount({
 }) {
   const { label, tone } = paymentStatus(payment);
   const hasRefund = payment.refunds.length > 0;
-  const description = hasRefund ? label : paymentKind[payment.kind];
   const amount = displayPayment(payment);
+  const description = `${hasRefund ? label : paymentKind[payment.kind]} · ${amount.label}`;
   return (
     <Tooltip content={description}>
       <span
         data-payment-kind={payment.kind}
         tabIndex={focusable ? 0 : undefined}
-        className="inline-grid justify-items-end gap-0.5 whitespace-nowrap tabular-nums"
+        className="inline-flex whitespace-nowrap tabular-nums"
       >
         <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
           {amount.value}
           <span className="sr-only">, {description}</span>
         </Status>
-        <span className="text-[11px] leading-tight text-muted">{amount.label}</span>
       </span>
     </Tooltip>
   );

@@ -7,7 +7,6 @@ import { Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
-import { missingRevenue } from "../payments/net.ts";
 
 type Summary = OverviewSummary;
 type Trend = { text: string; delta?: number; suffix?: string };
@@ -92,13 +91,11 @@ export function OverviewStats({
   const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
   const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
   const [main, ...others] = summary.revenue;
-  const coverage = main && missingRevenue(main.missing_count);
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =
     main && main.previous_amount !== 0 && !main.missing_count && !main.previous_missing_count
       ? statHint(change(main.amount, main.previous_amount))
       : undefined;
-  const dailyCoverage = new Map(main?.daily.map((day) => [day.date, day]));
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
@@ -119,13 +116,12 @@ export function OverviewStats({
       label: "Revenue",
       value: main ? formatMoney(main.amount, main.currency) : "0",
       hint:
-        coverage || revenueChange || othersWithTransactions.length ? (
+        revenueChange || othersWithTransactions.length ? (
           <>
-            {coverage ? <span className="block">{coverage}</span> : revenueChange}
-            {othersWithTransactions.map(({ amount, currency, missing_count }) => (
+            {revenueChange}
+            {othersWithTransactions.map(({ amount, currency }) => (
               <span key={currency} className="block">
                 {formatMoney(amount, currency)}
-                {missing_count > 0 ? ` · ${missingRevenue(missing_count)}` : null}
               </span>
             ))}
           </>
@@ -135,13 +131,7 @@ export function OverviewStats({
           {...sparkline}
           label={`Daily revenue in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
-          format={(value, date) => {
-            const point = dailyCoverage.get(date);
-            const missing = point?.missing_count ?? 0;
-            return [formatMoney(value, main.currency), missingRevenue(missing)]
-              .filter(Boolean)
-              .join(" · ");
-          }}
+          format={(value) => formatMoney(value, main.currency)}
         />
       ),
     },

@@ -11,7 +11,6 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
-import { missingRevenue } from "../payments/net.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
@@ -231,15 +230,8 @@ function TopProducts({
             </span>,
             <span key="revenue" className="flex items-center justify-end gap-3">
               {trend(product.product_id)}
-              <span>
-                <span className="whitespace-nowrap">
-                  {product.currency ? formatMoney(product.amount, product.currency) : "0"}
-                </span>
-                {product.missing_count > 0 ? (
-                  <span className="block text-[12px] text-muted">
-                    {missingRevenue(product.missing_count)}
-                  </span>
-                ) : null}
+              <span className="whitespace-nowrap">
+                {product.currency ? formatMoney(product.amount, product.currency) : "0"}
               </span>
             </span>,
             product.new_licenses.toLocaleString("en"),
