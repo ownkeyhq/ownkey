@@ -1429,6 +1429,15 @@ describe("overview.chart", () => {
       { currency: "EUR", amount: 900 },
       { currency: "GBP", amount: 0 },
     ]);
+
+    await db.update(refunds).set({ amount: 1000 }).where(eq(refunds.id, "ref_chart_refund"));
+    const salesWithOverlap = await chartOf({ period: "7d", currency: "USD", basis: "sales" });
+    expect(salesWithOverlap.buckets.find(({ date }) => date === "2026-11-29")?.refunds).toEqual(
+      pair(-100, 1),
+    );
+    expect(salesWithOverlap.buckets.find(({ date }) => date === "2026-11-30")?.refunds).toEqual(
+      pair(-900, 1),
+    );
   });
 
   it("opens on the currency of a verified zero sale over prior-only proceeds", async () => {

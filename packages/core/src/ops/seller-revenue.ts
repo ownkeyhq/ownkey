@@ -33,11 +33,23 @@ export async function revenueScope(
       ? sql`${payments.netAmount}`
       : noAmount
     : sql`${payments.amount}`;
-  const refundAmount = net
-    ? money
-      ? sql`${refunds.netAmount}`
-      : noAmount
-    : sql`${refunds.amount}`;
+  let refundAmount = sql`${refunds.amount}`;
+  if (net) {
+    refundAmount = money ? sql`${refunds.netAmount}` : noAmount;
+  } else if (archived) {
+    refundAmount = sql`coalesce((
+      SELECT min(refunds.amount, max(0, p.amount - sum(h.amount) - coalesce((
+        SELECT sum(older.amount)
+        FROM refunds older
+        WHERE older.payment_id = refunds.payment_id AND older.seller_id = refunds.seller_id
+          AND (older.refunded_at, older.id) < (refunds.refunded_at, refunds.id)
+      ), 0)))
+      FROM historical_paddle_adjustments h
+      JOIN payments p ON p.id = h.payment_id AND p.seller_id = h.seller_id
+      WHERE h.payment_id = refunds.payment_id AND h.seller_id = refunds.seller_id
+      GROUP BY p.id
+    ), refunds.amount)`;
+  }
   const adjustmentRows = (paymentId?: SQL) => {
     const live = db
       .select({

@@ -21,6 +21,6 @@ export function displayPayment(payment: {
 }) {
   return {
     value: formatMoney(payment.net_amount ?? payment.amount, payment.currency),
-    label: payment.net_amount === null ? "Before tax" : "Net proceeds",
+    label: payment.net_amount === null ? "Sale amount" : "Net proceeds",
   };
 }

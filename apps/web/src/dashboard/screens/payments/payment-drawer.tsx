@@ -22,7 +22,7 @@ import { paymentStatus, RefundList } from "./refund-list.tsx";
 type Payment = Output<"payments.get">;
 
 const paymentBreakdown = [
-  { key: "amount", label: "Before tax" },
+  { key: "amount", label: "Sale amount" },
   { key: "tax_amount", label: "Tax" },
   { key: "fee_amount", label: "Fee" },
   { key: "net_amount", label: "Net proceeds" },

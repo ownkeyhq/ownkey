@@ -46,9 +46,12 @@ export function Products() {
     { basis, ...(brand && { brand }), ...(currency && { currency }) },
     {
       enabled: filterReady && hasProducts,
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[1].brand === brand ? previous : undefined,
     },
   );
-  const statsById = new Map(stats.data?.products.map((row) => [row.id, row]));
+  const productStats = stats.isPlaceholderData ? undefined : stats.data;
+  const statsById = new Map(productStats?.products.map((row) => [row.id, row]));
   const color = useChartColor(selected?.colors?.primary);
 
   const planCounts = new Map<string, number>();
@@ -76,7 +79,7 @@ export function Products() {
             <ReadinessBadge readiness={readiness(product)} />
           </span>
         </span>,
-        ...productStatCells(stats.data, statsById.get(product.id), color),
+        ...productStatCells(productStats, statsById.get(product.id), color),
         plans.data ? (planCounts.get(product.id) ?? 0) : "—",
       ],
     };

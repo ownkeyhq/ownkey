@@ -539,7 +539,7 @@ function ShareTable({
                 {heads[3]}
               </th>
             ) : null}
-            <th className="w-[1%] border-b border-border pb-2 text-right font-normal">
+            <th className="w-[1%] border-b border-border pb-2 text-right font-normal sm:whitespace-nowrap">
               {heads[2]}
             </th>
           </tr>

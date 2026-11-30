@@ -2,7 +2,7 @@ import type { ReportBasis } from "../../api.ts";
 import { Select } from "../../kit/index.ts";
 
 export const reportLabels = {
-  sales: "Sales before tax",
+  sales: "Sales",
   net: "Net revenue",
 } satisfies Record<ReportBasis, string>;
 

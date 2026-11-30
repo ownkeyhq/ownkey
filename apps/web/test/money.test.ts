@@ -36,7 +36,7 @@ test.each([
 );
 
 test.each([
-  { net_amount: null, value: "$39.00", label: "Before tax" },
+  { net_amount: null, value: "$39.00", label: "Sale amount" },
   { net_amount: 0, value: "$0.00", label: "Net proceeds" },
   { net_amount: 2570, value: "$25.70", label: "Net proceeds" },
 ])("labels recorded payment amounts with their actual basis", ({ net_amount, value, label }) => {

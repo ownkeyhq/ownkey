@@ -33,22 +33,19 @@ export function Overview() {
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
   const filters = { ...scope, period: period ?? "30d", basis, ...(provider && { provider }) };
-  const summary = useOp(
-    "overview.summaryForDashboard",
-    { ...filters, ...(currency && { currency }) },
-    { enabled: filterReady },
-  );
-  const chart = useOp(
-    "overview.chart",
-    { ...filters, ...(currency && { currency }) },
-    {
-      enabled: filterReady,
-      placeholderData: (previous, previousQuery) => {
-        const { currency: _, ...previousFilters } = previousQuery?.queryKey[1] ?? {};
-        return JSON.stringify(previousFilters) === JSON.stringify(filters) ? previous : undefined;
-      },
+  const request = { ...filters, ...(currency && { currency }) };
+  const options = {
+    enabled: filterReady,
+    placeholderData<T>(
+      previous: T | undefined,
+      previousQuery?: { queryKey: readonly [string, { currency?: string }] },
+    ) {
+      const { currency: _, ...previousFilters } = previousQuery?.queryKey[1] ?? {};
+      return JSON.stringify(previousFilters) === JSON.stringify(filters) ? previous : undefined;
     },
-  );
+  };
+  const summary = useOp("overview.summaryForDashboard", request, options);
+  const chart = useOp("overview.chart", request, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   const labeledConnections =
     activityConnections.data ??
