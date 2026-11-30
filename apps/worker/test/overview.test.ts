@@ -1493,5 +1493,13 @@ describe("overview.chart", () => {
       currency: "ZAR",
       products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1, known_count: 0 }],
     });
+
+    const fullSales = await chartOf({ period: "30d", brand, currency: "ZAR", basis: "sales" });
+    expect(fullSales).toMatchObject({
+      currency: "ZAR",
+      amount: 900,
+      missing_count: 0,
+      known_count: 1,
+    });
   });
 });
