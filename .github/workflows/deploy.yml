@@ -43,6 +43,9 @@ jobs:
       - if: steps.head.outputs.current == 'true'
         run: scripts/deploy.sh production
         env:
+          SENTRY_DSN: ${{ secrets.SENTRY_WORKER_DSN }}
+          SENTRY_WEB_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           EDD_LEGACY_ENABLED: ${{ vars.EDD_LEGACY_ENABLED }}
           ALERTS_EMAIL_TO: ${{ secrets.ALERTS_EMAIL_TO }}
           ALERTS_CF_ANALYTICS_TOKEN: ${{ secrets.ALERTS_CF_ANALYTICS_TOKEN }}

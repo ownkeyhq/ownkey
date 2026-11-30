@@ -14,6 +14,7 @@
       "limits": {
         "cpu_ms": 120000
       },
+      "compatibility_flags": ["nodejs_compat"],
       "workers_dev": false,
       "assets": {
         "directory": "../web/dist",
@@ -39,6 +40,8 @@
         "ENVIRONMENT": "staging",
         "ALERTS_CF_WORKER_NAME": "ownkey-staging",
         "COMMIT_SHA": "unknown",
+        "SENTRY_DSN": "",
+        "SENTRY_WEB_DSN": "",
         "API_ORIGIN": "https://api-staging.ownkey.dev",
         "APP_ORIGIN": "https://app-staging.ownkey.dev",
         "EMAIL_FROM": "noreply@ownkey.dev",
@@ -180,6 +183,7 @@
       "limits": {
         "cpu_ms": 120000
       },
+      "compatibility_flags": ["nodejs_compat"],
       "workers_dev": false,
       "assets": {
         "directory": "../web/dist",
@@ -205,6 +209,8 @@
         "ENVIRONMENT": "production",
         "ALERTS_CF_WORKER_NAME": "ownkey-production",
         "COMMIT_SHA": "unknown",
+        "SENTRY_DSN": "",
+        "SENTRY_WEB_DSN": "",
         "API_ORIGIN": "https://api.ownkey.dev",
         "APP_ORIGIN": "https://app.ownkey.dev",
         "EMAIL_FROM": "noreply@ownkey.dev",

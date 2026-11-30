@@ -8,6 +8,7 @@
     "./db/schema": "./src/db/schema.ts",
     "./instruction-text": "./src/instruction-text.ts",
     "./log": "./src/log.ts",
+    "./telemetry": "./src/telemetry.ts",
     "./markdown": "./src/markdown.ts",
     "./edd/legacy-contract": "./src/providers/edd/legacy-contract.ts"
   },

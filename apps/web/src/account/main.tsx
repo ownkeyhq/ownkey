@@ -5,6 +5,7 @@ import "./account.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { accentColors } from "../shared/color.ts";
+import { renderErrorOptions } from "../shared/telemetry.ts";
 import { App } from "./App.tsx";
 import { listenToParent, readPage, reportHeight, reportReady } from "./context.ts";
 
@@ -30,7 +31,7 @@ if (page.parentOrigin !== null) {
 
 const root = document.getElementById("root");
 if (root !== null) {
-  createRoot(root).render(
+  createRoot(root, renderErrorOptions).render(
     <StrictMode>
       <App page={page} />
     </StrictMode>,

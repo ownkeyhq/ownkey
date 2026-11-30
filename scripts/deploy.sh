@@ -108,9 +108,26 @@ if [ "$env" = production ]; then
   esac
 fi
 
-pnpm --filter @ownkey/web build
+if [ -n "${SENTRY_DSN:-}" ]; then
+  deploy_args+=(--var "SENTRY_DSN:$SENTRY_DSN")
+fi
+if [ -n "${SENTRY_WEB_DSN:-}" ]; then
+  deploy_args+=(--var "SENTRY_WEB_DSN:$SENTRY_WEB_DSN")
+fi
+if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+  worker_maps=$(mktemp -d)
+  trap 'rm -f "${ownkey_secrets_file:-}"; rm -rf "$worker_maps"' EXIT
+  deploy_args+=(--outdir "$worker_maps" --upload-source-maps)
+fi
+
+VITE_SENTRY_DSN="${SENTRY_WEB_DSN:-}" VITE_SENTRY_ENVIRONMENT="$env" VITE_SENTRY_RELEASE="$sha" \
+  pnpm --filter @ownkey/web build
 pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 pnpm exec wrangler deploy "${deploy_args[@]}"
+if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+  pnpm exec sentry-cli sourcemaps upload --org devoice --project ownkey-worker \
+    --release "$sha" "$worker_maps"
+fi
 
 for _ in $(seq 1 60); do
   body=$(curl -fsS "https://$host/health" 2>/dev/null || true)
