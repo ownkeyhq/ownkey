@@ -1,4 +1,9 @@
-import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  env,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { hashApiKey, log } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
@@ -33,6 +38,31 @@ async function captureExchange(
 
 describe("rule-14: keys, tokens and secrets never reach logs, including request URLs", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it("reports a queue exception without sending the queue name or message body", async () => {
+    const envelopes: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      expect(new URL(request.url).hostname).toBe("ingest.example.test");
+      envelopes.push(await request.text());
+      return new Response(null, { status: 200 });
+    });
+    const context = createExecutionContext();
+    const queueName = "synthetic-private-queue";
+    const batch = createMessageBatch(queueName, [
+      { id: "synthetic-id", timestamp: new Date(0), attempts: 1, body: { key: apiKey } },
+    ]);
+
+    await expect(
+      worker.queue(batch, { ...env, SENTRY_DSN: "https://public@ingest.example.test/42" }, context),
+    ).rejects.toThrow(queueName);
+    await waitOnExecutionContext(context);
+
+    expect(envelopes).toHaveLength(1);
+    expect(envelopes[0]).toContain("Unexpected application error");
+    expect(envelopes[0]).not.toContain(queueName);
+    expect(envelopes[0]).not.toContain(apiKey);
+  });
 
   it("redacts a download token in the request path", async () => {
     const logs = await captureLogs(new Request(`https://api.ownkey.dev/download/${token}`));
