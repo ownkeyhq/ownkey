@@ -383,7 +383,6 @@ async function productStats(
       currency: string;
       amount: number;
       previousAmount: number;
-      missing: number;
       daily: Map<string, number>;
     }
   >();
@@ -392,7 +391,6 @@ async function productStats(
       currency,
       amount: 0,
       previousAmount: 0,
-      missing: 0,
       daily: new Map<string, number>(),
     };
     money.set(currency, found);
@@ -401,7 +399,6 @@ async function productStats(
   for (const row of [...current, ...currentRefunds]) {
     const found = entry(row.currency);
     found.amount += row.amount;
-    found.missing += row.missing;
     found.daily.set(row.date, (found.daily.get(row.date) ?? 0) + row.amount);
   }
   for (const row of [...previous, ...previousRefunds]) {
@@ -411,10 +408,8 @@ async function productStats(
     [...money.values()]
       .map((found) => ({
         ...found,
-        hasActivity:
-          found.missing !== 0 ||
-          found.amount !== 0 ||
-          [...found.daily.values()].some((amount) => amount !== 0),
+        hasActivity: found.amount !== 0 || [...found.daily.values()].some((amount) => amount !== 0),
+        hasTransactions: found.daily.size > 0,
       }))
       .sort(moneyOrder)[0]?.currency ?? null;
 

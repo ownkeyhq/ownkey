@@ -1,4 +1,4 @@
-import { and, eq, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { connections, historicalPaddleAdjustments, payments, refunds } from "../db/schema";
 import { hasPaymentMoneyColumns } from "../licenses/ledger";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
@@ -31,35 +31,59 @@ export async function revenueScope(
       ? sql`${refunds.netAmount}`
       : noAmount
     : sql`${refunds.amount}`;
-  const live = db
-    .select({
-      paymentId: refunds.paymentId,
-      connectionId: refunds.connectionId,
-      currency: refunds.currency,
-      refundedAt: refunds.refundedAt,
-      debit: refundAmount.as("debit"),
-    })
-    .from(refunds)
-    .where(eq(refunds.sellerId, sellerId));
-  const adjustmentRows = archived
-    ? live.unionAll(
-        db
-          .select({
-            paymentId: historicalPaddleAdjustments.paymentId,
-            connectionId: historicalPaddleAdjustments.connectionId,
-            currency: historicalPaddleAdjustments.currency,
-            refundedAt: historicalPaddleAdjustments.refundedAt,
-            debit: noAmount.as("debit"),
-          })
-          .from(historicalPaddleAdjustments)
-          .where(eq(historicalPaddleAdjustments.sellerId, sellerId)),
-      )
-    : live;
-  const adjustments = db.$with("revenue_debits").as(adjustmentRows);
+  const adjustmentRows = (paymentId?: SQL) => {
+    const live = db
+      .select({
+        paymentId: refunds.paymentId,
+        connectionId: refunds.connectionId,
+        currency: refunds.currency,
+        refundedAt: refunds.refundedAt,
+        debit: refundAmount.as("debit"),
+      })
+      .from(refunds)
+      .where(and(eq(refunds.sellerId, sellerId), paymentId && eq(refunds.paymentId, paymentId)));
+    if (!archived) return live;
+    return live.unionAll(
+      db
+        .select({
+          paymentId: historicalPaddleAdjustments.paymentId,
+          connectionId: historicalPaddleAdjustments.connectionId,
+          currency: historicalPaddleAdjustments.currency,
+          refundedAt: historicalPaddleAdjustments.refundedAt,
+          debit: noAmount.as("debit"),
+        })
+        .from(historicalPaddleAdjustments)
+        .where(
+          and(
+            eq(historicalPaddleAdjustments.sellerId, sellerId),
+            paymentId
+              ? eq(historicalPaddleAdjustments.paymentId, paymentId)
+              : inArray(
+                  historicalPaddleAdjustments.connectionId,
+                  db
+                    .select({ id: connections.id })
+                    .from(connections)
+                    .where(eq(connections.sellerId, sellerId)),
+                ),
+          ),
+        ),
+    );
+  };
+  const adjustments = db.$with("revenue_debits").as(adjustmentRows());
   const connectionFilters = and(
     brand === undefined ? undefined : eq(connections.brandId, brand),
     provider === undefined ? undefined : eq(connections.provider, provider),
   );
+  const adjustmentFilters =
+    net && (brand !== undefined || provider !== undefined)
+      ? sql`EXISTS (
+        SELECT 1 FROM payments sale JOIN connections sale_connection
+          ON sale_connection.id = sale.connection_id AND sale_connection.seller_id = sale.seller_id
+        WHERE sale.id = ${adjustments.paymentId} AND sale.seller_id = ${sellerId}
+          ${brand === undefined ? sql.empty() : sql`AND sale_connection.brand_id = ${brand}`}
+          ${provider === undefined ? sql.empty() : sql`AND sale_connection.provider = ${provider}`}
+      )`
+      : connectionFilters;
   return {
     adjustmentRows,
     adjustments,
@@ -83,6 +107,6 @@ export async function revenueScope(
         connectionFilters,
       ),
     refundWindow: (start: string, end: string) =>
-      and(gte(adjustments.refundedAt, start), lte(adjustments.refundedAt, end), connectionFilters),
+      and(gte(adjustments.refundedAt, start), lte(adjustments.refundedAt, end), adjustmentFilters),
   };
 }

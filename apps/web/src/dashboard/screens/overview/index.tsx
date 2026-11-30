@@ -199,9 +199,17 @@ function TopProducts({
       <Table
         chevron
         head={[
-          { key: "product", label: "Product", wide: true },
-          { key: "revenue", label: "Net revenue", className: "text-right tabular-nums" },
-          { key: "new", label: "New licenses", className: "text-right tabular-nums" },
+          { key: "product", label: "Product", wide: true, className: "max-[480px]:pr-2" },
+          {
+            key: "revenue",
+            label: "Net revenue",
+            className: "whitespace-normal text-right tabular-nums max-[480px]:pr-2",
+          },
+          {
+            key: "new",
+            label: "New licenses",
+            className: "text-right tabular-nums max-[480px]:whitespace-normal max-[480px]:pr-1",
+          },
         ]}
         rows={products.map((product) => ({
           key: product.product_id,
@@ -217,7 +225,9 @@ function TopProducts({
             <span key="revenue" className="flex items-center justify-end gap-3">
               {trend(product.product_id)}
               <span>
-                {product.currency ? formatMoney(product.amount, product.currency) : "0"}
+                <span className="whitespace-nowrap">
+                  {product.currency ? formatMoney(product.amount, product.currency) : "0"}
+                </span>
                 {product.missing_count > 0 ? (
                   <span className="block text-[12px] text-muted">
                     {missingRevenue(product.missing_count)}

@@ -226,9 +226,13 @@ type PaymentProduct = { id: string; name: string; logo_url: string | null };
 
 type PublicOverviewSummary = Output<"overview.summary">;
 export type OverviewSummary = Omit<PublicOverviewSummary, "revenue" | "top_products"> & {
-  revenue: (PublicOverviewSummary["revenue"][number] & {
+  revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
     missing_count: number;
     previous_missing_count: number;
+    has_transactions: boolean;
+    daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
+      missing_count: number;
+    })[];
   })[];
   top_products: (PublicOverviewSummary["top_products"][number] & { missing_count: number })[];
 };

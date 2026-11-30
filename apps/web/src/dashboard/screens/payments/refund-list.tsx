@@ -35,7 +35,14 @@ export function PaymentAmount({
         className="inline-flex rounded-full whitespace-nowrap tabular-nums"
       >
         <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
-          {formatNetAmount(payment.net_amount, payment.currency)}
+          {payment.net_amount === null ? (
+            <>
+              <span className="max-[400px]:hidden">Not reported</span>
+              <span className="hidden max-[400px]:inline">Unknown</span>
+            </>
+          ) : (
+            formatNetAmount(payment.net_amount, payment.currency)
+          )}
           <span className="sr-only">, {description}</span>
         </Status>
       </span>

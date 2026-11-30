@@ -811,6 +811,19 @@
       ]
     },
     {
+      "id": "overview-top-products-fit-320",
+      "title": "Fit net revenue inside Top products at 320px",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "proof": "section:has(h2:text-is(\"Top products\")) >> role=columnheader[name=\"Net revenue\"s]",
+      "fitViewport": {
+        "width": 320,
+        "selector": "section:has(h2:text-is(\"Top products\")) .ok-table"
+      },
+      "code": ["apps/web/src/dashboard/screens/overview/index.tsx"]
+    },
+    {
       "id": "overview-period",
       "title": "Keep the twelve-month overview after reload",
       "path": "/overview",
@@ -2560,7 +2573,7 @@
       "proof": [
         "role=button[name=\"Type: New purchase, Refunded\"s]",
         "role=button[name=\"Sort: Largest net amount (EUR)\"s]",
-        "tr:has-text(\"Buyer 52\") >> :text-is(\"Not reported\")"
+        "tr:has-text(\"Buyer 52\") >> span:visible:text-matches(\"^(Not reported|Unknown)$\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -3012,7 +3025,7 @@
       ],
       "proof": [
         "role=heading[name=/^Payments\\.?$/]",
-        "role=columnheader[name=\"Net proceeds\"s]",
+        "role=columnheader[name=/^Net(?: proceeds)?$/]",
         "role=columnheader[name=\"Date\"s]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> time[datetime][data-row-tooltip]",
         "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button",
@@ -3450,6 +3463,21 @@
         "packages/core/src/ops/brands.ts",
         "packages/core/src/ops/connections.ts"
       ],
+      "seller": "full"
+    },
+    {
+      "id": "products-fit-320",
+      "title": "Fit net revenue inside the Products table at 320px",
+      "path": "/products",
+      "route": "/products",
+      "url": "^/products$",
+      "proof": [
+        "role=columnheader[name=\"Net revenue, 30 days\"s]",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"$1,639.00\"",
+        "tr:has-text(\"Publisher Bundle\") >> text=\"Incomplete · 1 amount missing\""
+      ],
+      "fitViewport": { "width": 320, "selector": ".ok-table" },
+      "code": ["apps/web/src/dashboard/screens/products/index.tsx"],
       "seller": "full"
     },
     {

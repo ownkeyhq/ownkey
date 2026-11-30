@@ -62,10 +62,6 @@ function change(current: number, previous: number): Trend | undefined {
   return delta === 0 ? { text: "Same as prior period" } : { delta, suffix: "%", text: "vs prior" };
 }
 
-export function hasRevenueActivity({ amount, daily, missing_count }: Summary["revenue"][number]) {
-  return missing_count > 0 || amount !== 0 || daily.some((day) => day.amount !== 0);
-}
-
 function tierHint(tier: Tier, hasBrand: boolean) {
   if (tier === "custom") {
     const top = Math.max(...Object.values(hostedTiers).map((t) => t.licenses)).toLocaleString("en");
@@ -97,6 +93,12 @@ export function OverviewStats({
   const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
   const [main, ...others] = summary.revenue;
   const coverage = main && missingRevenue(main.missing_count);
+  const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
+  const revenueChange =
+    main && main.previous_amount !== 0 && !main.missing_count && !main.previous_missing_count
+      ? statHint(change(main.amount, main.previous_amount))
+      : undefined;
+  const dailyMissing = new Map(main?.daily.map(({ date, missing_count }) => [date, missing_count]));
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
@@ -116,27 +118,28 @@ export function OverviewStats({
     {
       label: "Net revenue",
       value: main ? formatMoney(main.amount, main.currency) : "0",
-      hint: statHint(
-        main && !main.missing_count && !main.previous_missing_count
-          ? change(main.amount, main.previous_amount)
-          : undefined,
-        [
-          ...(coverage ? [coverage] : []),
-          ...others
-            .filter(hasRevenueActivity)
-            .map(({ amount, currency, missing_count }) =>
-              [formatMoney(amount, currency), missingRevenue(missing_count)]
-                .filter(Boolean)
-                .join(" · "),
-            ),
-        ],
-      ),
+      hint:
+        coverage || revenueChange || othersWithTransactions.length ? (
+          <>
+            {coverage ? <span className="block">{coverage}</span> : revenueChange}
+            {othersWithTransactions.map(({ amount, currency, missing_count }) => (
+              <span key={currency} className="block">
+                {formatMoney(amount, currency)}
+                {missing_count > 0 ? ` · ${missingRevenue(missing_count)}` : null}
+              </span>
+            ))}
+          </>
+        ) : undefined,
       trend: main && (
         <LinkedSparkline
           {...sparkline}
           label={`Daily net revenue in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
-          format={(value) => formatMoney(value, main.currency)}
+          format={(value, date) =>
+            [formatMoney(value, main.currency), missingRevenue(dailyMissing.get(date) ?? 0)]
+              .filter(Boolean)
+              .join(" · ")
+          }
         />
       ),
     },

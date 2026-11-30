@@ -667,7 +667,8 @@ First version: an overview of revenue, new licenses, valid licenses, production 
 
 Seller dashboard revenue sums verified transaction proceeds by currency. Sales use the amount
 after transaction tax, fees and other provider deductions. Refunds and chargebacks subtract the
-reported net debit on the adjustment date. The dashboard marks incomplete totals with the number
+reported net debit on the adjustment date. Brand and provider filters group adjustments with the
+original sale. The dashboard marks incomplete totals with the number
 of sales or adjustments that lack a verified amount. It keeps those sales in the payment lists and
 shows their net proceeds as unavailable. Payment details also show the amount before tax, tax and
 fee. Comparisons with the prior period require complete evidence for both periods. Payment sorting

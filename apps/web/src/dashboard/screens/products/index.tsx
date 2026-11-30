@@ -220,12 +220,13 @@ export function Products() {
               {
                 key: "trend",
                 label: <span className="sr-only">Net revenue trend, 30 days</span>,
-                className: "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3",
+                className:
+                  "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
               },
               {
                 key: "revenue",
                 label: <span className="whitespace-normal">{"Net revenue, 30\u00a0days"}</span>,
-                className: "w-[120px] text-right tabular-nums",
+                className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
               },
               {
                 key: "new",
@@ -297,7 +298,9 @@ function productStatCells(
       className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
     <span key="revenue">
-      {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
+      <span className="whitespace-nowrap">
+        {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
+      </span>
       {row.missing_count > 0 ? (
         <span className="block text-[12px] text-muted">{missingRevenue(row.missing_count)}</span>
       ) : null}

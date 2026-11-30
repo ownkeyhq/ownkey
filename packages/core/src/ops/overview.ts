@@ -70,6 +70,12 @@ const dashboardSummaryOutput = summaryOutput.extend({
     summaryOutput.shape.revenue.element.extend({
       missing_count: z.int(),
       previous_missing_count: z.int(),
+      has_transactions: z.boolean(),
+      daily: z.array(
+        summaryOutput.shape.revenue.element.shape.daily.element.extend({
+          missing_count: z.int(),
+        }),
+      ),
     }),
   ),
   top_products: z.array(
@@ -153,12 +159,18 @@ export function shiftDays(time: string, days: number): string {
 export const paidDay = sql<string>`substr(${payments.paidAt}, 1, 10)`;
 export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kind} = 'new')`;
 
-export function moneyOrder(
-  a: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
-  b: { hasActivity: boolean; amount: number; previousAmount: number; currency: string },
-) {
+type CurrencyTotals = {
+  hasActivity: boolean;
+  hasTransactions: boolean;
+  amount: number;
+  previousAmount: number;
+  currency: string;
+};
+
+export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
   return (
     Number(b.hasActivity) - Number(a.hasActivity) ||
+    Number(b.hasTransactions) - Number(a.hasTransactions) ||
     b.amount - a.amount ||
     b.previousAmount - a.previousAmount ||
     a.currency.localeCompare(b.currency)
@@ -321,7 +333,7 @@ async function summarize(
       previousAmount: number;
       missing: number;
       previousMissing: number;
-      daily: Map<string, number>;
+      daily: Map<string, { amount: number; missing_count: number }>;
     }
   >();
   for (const [previous, rows] of [
@@ -334,7 +346,7 @@ async function summarize(
         previousAmount: 0,
         missing: 0,
         previousMissing: 0,
-        daily: new Map<string, number>(),
+        daily: new Map<string, { amount: number; missing_count: number }>(),
       };
       if (previous) {
         totals.previousAmount += amount;
@@ -342,7 +354,10 @@ async function summarize(
       } else {
         totals.amount += amount;
         totals.missing += missing;
-        totals.daily.set(date, (totals.daily.get(date) ?? 0) + amount);
+        const day = totals.daily.get(date) ?? { amount: 0, missing_count: 0 };
+        day.amount += amount;
+        day.missing_count += missing;
+        totals.daily.set(date, day);
       }
       money.set(currency, totals);
     }
@@ -352,19 +367,24 @@ async function summarize(
       currency,
       ...totals,
       hasActivity:
-        totals.missing !== 0 ||
-        totals.amount !== 0 ||
-        [...totals.daily.values()].some((amount) => amount !== 0),
+        totals.amount !== 0 || [...totals.daily.values()].some((day) => day.amount !== 0),
+      hasTransactions: net && totals.daily.size > 0,
     }))
     .sort(moneyOrder)
-    .map(({ currency, amount, previousAmount, missing, previousMissing, daily }) => ({
-      currency,
-      amount,
-      previous_amount: previousAmount,
-      missing_count: missing,
-      previous_missing_count: previousMissing,
-      daily: dates.map((date) => ({ date, amount: daily.get(date) ?? 0 })),
-    }));
+    .map(
+      ({ currency, amount, previousAmount, missing, previousMissing, daily, hasTransactions }) => ({
+        currency,
+        amount,
+        previous_amount: previousAmount,
+        missing_count: missing,
+        previous_missing_count: previousMissing,
+        has_transactions: hasTransactions,
+        daily: dates.map((date) => ({
+          date,
+          ...(daily.get(date) ?? { amount: 0, missing_count: 0 }),
+        })),
+      }),
+    );
 
   const newByDay = new Map<string, number>();
   for (const row of currentPayments) {
@@ -645,7 +665,6 @@ async function chart(
       missing: number;
       previousMissing: number;
       daily: Map<string, number>;
-      charted: boolean;
     }
   >();
   const totals = (code: string) => {
@@ -656,7 +675,6 @@ async function chart(
       missing: 0,
       previousMissing: 0,
       daily: new Map(),
-      charted: false,
     };
     money.set(code, entry);
     return entry;
@@ -666,7 +684,6 @@ async function chart(
     entry.amount += row.amount;
     entry.missing += row.missing;
     entry.daily.set(row.date, (entry.daily.get(row.date) ?? 0) + row.amount);
-    entry.charted ||= row.count > 0;
   }
   for (const row of [...previousPayments, ...previousRefunds]) {
     const entry = totals(row.currency);
@@ -676,10 +693,8 @@ async function chart(
   const ranked = [...money.values()]
     .map((entry) => ({
       ...entry,
-      hasActivity:
-        entry.missing > 0 ||
-        entry.amount !== 0 ||
-        [...entry.daily.values()].some((amount) => amount !== 0),
+      hasActivity: entry.amount !== 0 || [...entry.daily.values()].some((amount) => amount !== 0),
+      hasTransactions: entry.daily.size > 0,
     }))
     .sort(moneyOrder);
   const chosen = ranked.find((entry) => entry.currency === wanted) ?? ranked[0];
@@ -696,6 +711,7 @@ async function chart(
       missing: number;
       newLicenses: number;
       allNewLicenses: number;
+      missingRefund: boolean;
       charted: boolean;
     }
   >();
@@ -709,6 +725,7 @@ async function chart(
       missing: 0,
       newLicenses: 0,
       allNewLicenses: 0,
+      missingRefund: false,
       charted: false,
     };
     byProduct.set(id, product);
@@ -730,11 +747,16 @@ async function chart(
     const product = productOf(row.productId, row.name);
     product.charted = true;
     product.net += row.amount;
+    product.missingRefund ||= row.missing > 0;
   }
   const top = [...byProduct.values()]
     .filter(
       (product) =>
-        product.charted && (product.net !== 0 || product.missing > 0 || product.allNewLicenses > 0),
+        product.charted &&
+        (product.net !== 0 ||
+          product.missing > 0 ||
+          product.missingRefund ||
+          product.allNewLicenses > 0),
     )
     .sort(
       (a, b) =>
@@ -839,7 +861,7 @@ async function chart(
     from,
     to,
     bucket: weekly ? "week" : "day",
-    currencies: ranked.filter((entry) => entry.charted).map((entry) => entry.currency),
+    currencies: ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency),
     currency,
     amount: chosen?.amount ?? 0,
     previous_amount: chosen?.previousAmount ?? 0,

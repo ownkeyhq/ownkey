@@ -1184,14 +1184,27 @@ describe("overview.chart", () => {
           externalRefundId: `ranked_${id}`,
           kind: "refund" as const,
           amount: id === "netzero" ? 500 : 300,
-          netAmount: id === "netzero" ? 500 : 300,
+          netAmount: id === "netzero" ? 500 : null,
           currency: "USD",
           refundedAt: "2026-11-28T10:00:00.000Z",
         })),
       ),
     ]);
-    const summary = await get(summaryPath, other);
     const rankedCookie = await signIn({ sellerId, userId: "usr_chart_ranked" });
+    const summaryResponse = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie: rankedCookie,
+      body: { period: "7d" },
+    });
+    expect(summaryResponse.status).toBe(200);
+    const summary = await summaryResponse.json<{
+      top_products: { product_id: string; missing_count: number }[];
+    }>();
+    expect(summary.top_products).toContainEqual(
+      expect.objectContaining({
+        product_id: "prd_ranked_old",
+        missing_count: 1,
+      }),
+    );
     const response = await dashboard(path, { cookie: rankedCookie, body: { period: "7d" } });
     const chart = await response.json<Awaited<ReturnType<typeof chartOf>>>();
     const expected = ["lead", "zed", "yak", "old"].map((slug) => `prd_ranked_${slug}`);
@@ -1307,6 +1320,15 @@ describe("overview.chart", () => {
 
   it("totals verified proceeds and reports missing evidence across sales and adjustments", async () => {
     await db.batch([
+      db.insert(connections).values({
+        id: "con_chart_refund_source",
+        sellerId: chartSeller.sellerId,
+        brandId: "brd_chart_b",
+        provider: "paddle_classic",
+        state: "active",
+        mode: "live",
+        credentials: "",
+      }),
       db.update(payments).set({ netAmount: 850 }).where(eq(payments.id, "pay_chart_p1_new")),
       db.update(payments).set({ netAmount: -50 }).where(eq(payments.id, "pay_chart_p1_renewal")),
       db.update(payments).set({ netAmount: 0 }).where(eq(payments.id, "pay_chart_p6_new")),
@@ -1322,7 +1344,7 @@ describe("overview.chart", () => {
         id: "ref_chart_archived",
         sellerId: chartSeller.sellerId,
         paymentId: "pay_chart_p1_new",
-        connectionId: "con_chart_polar",
+        connectionId: "con_chart_refund_source",
         externalRefundId: "fixture-archived",
         externalOrderId: "fixture-order",
         kind: "refund",
@@ -1354,7 +1376,11 @@ describe("overview.chart", () => {
     expect(response.status, await response.clone().text()).toBe(200);
     expect(await response.json()).toMatchObject({
       revenue: [
-        totals,
+        {
+          ...totals,
+          has_transactions: true,
+          daily: expect.arrayContaining([{ date: "2026-11-25", amount: 850, missing_count: 1 }]),
+        },
         { currency: "EUR", amount: 900, missing_count: 0 },
         { currency: "GBP", amount: 0, missing_count: 0 },
       ],
@@ -1369,10 +1395,72 @@ describe("overview.chart", () => {
         },
       ]),
     });
+    expect(await chartOf({ period: "7d", brand: "brd_chart_a", provider: "polar" })).toMatchObject({
+      currency: "USD",
+      amount: 2270,
+      missing_count: 3,
+    });
+    expect(
+      await chartOf({ period: "7d", brand: "brd_chart_b", provider: "paddle_classic" }),
+    ).toMatchObject({ currency: null, amount: 0, missing_count: 0 });
+    const perProduct = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand: "brd_chart_a" },
+    });
+    expect(perProduct.status, await perProduct.clone().text()).toBe(200);
+    expect(await perProduct.json()).toMatchObject({
+      currency: "USD",
+      products: expect.arrayContaining([
+        expect.objectContaining({ id: "prd_chart_p1", revenue: 920, missing_count: 1 }),
+      ]),
+    });
     expect((await get(summaryPath, chartSeller)).revenue).toMatchObject([
       { currency: "USD", amount: 3250 },
       { currency: "EUR", amount: 900 },
       { currency: "GBP", amount: 0 },
     ]);
+  });
+
+  it("opens on the currency of a verified zero sale over prior-only proceeds", async () => {
+    await db.batch([
+      db.update(payments).set({ netAmount: 0 }).where(eq(payments.id, "pay_chart_p7_new")),
+      db.insert(payments).values({
+        id: "pay_chart_prior_only",
+        sellerId: chartSeller.sellerId,
+        connectionId: "con_chart_edd",
+        licenseId: "lic_chart_p7",
+        externalPaymentId: "chart_prior_only",
+        kind: "renewal",
+        amount: 900,
+        netAmount: 800,
+        currency: "CAD",
+        paidAt: "2026-10-15T00:00:00.000Z",
+      }),
+    ]);
+    const brand = "brd_chart_b";
+    const chart = await chartOf({ period: "30d", brand });
+    expect(chart).toMatchObject({
+      currency: "USD",
+      currencies: ["USD"],
+      amount: 0,
+      missing_count: 0,
+    });
+    const summary = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: { period: "30d", brand },
+    });
+    expect(summary.status).toBe(200);
+    expect(await summary.json()).toMatchObject({
+      revenue: [
+        { currency: "USD", amount: 0, has_transactions: true, missing_count: 0 },
+        { currency: "CAD", amount: 0, has_transactions: false, previous_amount: 800 },
+      ],
+    });
+    const products = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand },
+    });
+    expect(products.status).toBe(200);
+    expect(await products.json()).toMatchObject({ currency: "USD" });
   });
 });
