@@ -3,9 +3,10 @@
 // events consumer (src/webhooks.ts, src/queues.ts, packages/core/src/providers/polar/*,
 // packages/core/src/licenses/ledger.ts). Only the reference state is taken by hand: one in-order,
 // once-only delivery of the same events.
-import { env } from "cloudflare:test";
+import { createScheduledController, env } from "cloudflare:test";
 import { addInterval } from "@ownkey/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { explore, type World as ModelWorld } from "./explore";
 import { api, type Json } from "./helpers";
 import {
@@ -203,6 +204,59 @@ async function deliver(e: { id: string; raw: string }) {
   const row = await eventRow(e);
   if (row && row.status !== "processed") await consumeEvents([row.id]);
 }
+
+it("model: a settled fee is recovered once across repeating refreshes", async () => {
+  const id = "pay_model_pending_fee";
+  const external = "ord_model_pending_fee";
+  const paid = order(external, { net: 3900 });
+  const setFee = (fee: number | null) => {
+    providers.orderDetails.set(external, {
+      ...paid,
+      applied_balance_amount: 0,
+      platform_fee_amount: fee ?? 0,
+      platform_fee_currency: fee === null ? null : "usd",
+    });
+    return fee;
+  };
+  const verdict = await explore(async () => {
+    await env.DB.prepare(`
+      INSERT INTO payments (id, seller_id, connection_id, external_payment_id, kind, amount, currency, paid_at)
+      VALUES (?, ?, ?, ?, 'new', 3900, 'USD', ?)
+      ON CONFLICT (id) DO UPDATE SET fee_amount = NULL, net_amount = NULL`)
+      .bind(id, world.seller.sellerId, world.connection, external, paid.created_at)
+      .run();
+    let fee = setFee(null);
+    let confirmed: number | null = null;
+    return {
+      steps: {
+        "Polar reports settlement pending": () => {
+          fee = setFee(null);
+        },
+        "Polar reports the fee": () => {
+          fee = setFee(175);
+        },
+        "Polar revises the fee": () => {
+          fee = setFee(200);
+        },
+        "scheduled refresh": async () => {
+          const expected = confirmed ?? (fee === null ? null : 3900 - fee);
+          await worker.scheduled(createScheduledController({ cron: "*/10 * * * *" }), env);
+          const row = await env.DB.prepare("SELECT net_amount FROM payments WHERE id = ?")
+            .bind(id)
+            .first<{ net_amount: number | null }>();
+          expect(row).toEqual({ net_amount: expected });
+          confirmed = row?.net_amount ?? null;
+        },
+      },
+      checks: {},
+      fingerprint: () => JSON.stringify({ fee, confirmed }),
+      home: () => confirmed !== null,
+    };
+  }, 4);
+  await env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(id).run();
+  providers.orderDetails.delete(external);
+  expect(verdict).toMatchObject({ ok: true });
+});
 
 describe("model: Polar webhooks in any order, any number of times", () => {
   let reference: Snapshot;
