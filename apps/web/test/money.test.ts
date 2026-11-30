@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { displayPayment, missingRevenue } from "../src/dashboard/screens/payments/net.ts";
+import { displayPayment } from "../src/dashboard/screens/payments/net.ts";
 import { formatMinor, parseMinor } from "../src/dashboard/screens/products/money.ts";
 
 test.each([
@@ -22,12 +22,6 @@ test.each([
   { input: "90071992547409.92", currency: "USD" },
 ])("rejects unrepresentable input $input $currency", ({ input, currency }) => {
   expect(parseMinor(input, currency)).toBeNull();
-});
-
-test("marks estimated amounts and leaves fully confirmed figures unmarked", () => {
-  expect(missingRevenue(0)).toBeUndefined();
-  expect(missingRevenue(1)).toBe("1 estimated amount");
-  expect(missingRevenue(2000)).toBe("2,000 estimated amounts");
 });
 
 test.each([

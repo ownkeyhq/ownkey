@@ -1,11 +1,5 @@
 import { formatMoney } from "../../../shared/format.ts";
 
-export function missingRevenue(count: number) {
-  return count > 0
-    ? `${count.toLocaleString("en")} estimated ${count === 1 ? "amount" : "amounts"}`
-    : undefined;
-}
-
 export function displayPayment(payment: {
   amount: number;
   currency: string;

@@ -33,13 +33,12 @@ export function PaymentAmount({
       <span
         data-payment-kind={payment.kind}
         tabIndex={focusable ? 0 : undefined}
-        className="inline-grid justify-items-end gap-0.5 whitespace-nowrap tabular-nums"
+        className="inline-flex whitespace-nowrap tabular-nums"
       >
         <Status tone={!hasRefund && payment.kind === "renewal" ? "renewal" : tone} dot={false}>
           {amount.value}
           <span className="sr-only">, {description}</span>
         </Status>
-        <span className="text-[11px] leading-tight text-muted">{amount.label}</span>
       </span>
     </Tooltip>
   );
