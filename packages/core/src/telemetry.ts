@@ -133,7 +133,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
               stackStatus,
               operation ?? "unclassified",
               stage ?? "unknown",
-              values[0]?.type ?? "Error",
+              values.at(-1)?.type ?? "Error",
             ],
           }
         : {}),

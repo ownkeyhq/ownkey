@@ -96,6 +96,24 @@ describe("Sentry error reports", () => {
     ]);
   });
 
+  it("groups a stackless aggregate by its captured type regardless of child order", () => {
+    const filter = errorReport({ runtime: "browser", surface: "dashboard" });
+    const children = [{ type: "TypeError" }, { type: "RangeError" }];
+    const aggregate = { type: "AggregateError" };
+    const fingerprint = [
+      "ownkey-no-stack",
+      "dashboard",
+      "missing",
+      "unclassified",
+      "unknown",
+      "AggregateError",
+    ];
+    for (const causes of [children, [...children].reverse()]) {
+      const event = { exception: { values: [...causes, aggregate] } };
+      expect(filter(event, {})?.fingerprint).toEqual(fingerprint);
+    }
+  });
+
   it("keeps a Wrangler stack frame from a thrown Worker exception", () => {
     const result = errorReport({ runtime: "worker", surface: "worker_http" })(
       {
