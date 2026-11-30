@@ -442,7 +442,9 @@ async function summarize(
   }
   const topProducts = [...byProduct.values()]
     .filter(
-      (product) => product.amount !== 0 || product.missing_count > 0 || product.new_licenses > 0,
+      (product) =>
+        (basis === "legacy" || product.known_count + product.missing_count > 0) &&
+        (product.amount !== 0 || product.missing_count > 0 || product.new_licenses > 0),
     )
     .sort(
       (a, b) =>

@@ -301,4 +301,15 @@ describe("products.statsForDashboard", () => {
     const foreign = await stats({ brand: "brd_stats_foreign" });
     expect(foreign).toMatchObject({ currency: null, products: [] });
   });
+
+  it("omits products with no activity in the currency selected for Top products", async () => {
+    const response = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: { period: "30d", basis: "sales", currency: "EUR" },
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toMatchObject({
+      top_products: [{ product_id: "prd_stats_beta", currency: "EUR", amount: 3000 }],
+    });
+  });
 });

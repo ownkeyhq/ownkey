@@ -72,9 +72,18 @@ export function useCustomerSearch(query: string) {
 }
 
 export function Customers() {
-  const [basis, setBasis] = useState<ReportBasis>("sales");
   const { id } = useParams({ strict: false });
-  const { q, tab, license, payment, product, status, sort, currency } = useSearch({
+  const {
+    q,
+    tab,
+    license,
+    payment,
+    product,
+    status,
+    sort,
+    currency,
+    basis = "sales",
+  } = useSearch({
     from: "/customers",
   });
   const { filter: brand, filterReady } = useBrandSelection();
@@ -180,6 +189,7 @@ export function Customers() {
       search.status,
       search.sort,
       search.currency,
+      search.basis,
     ]);
   }
 
@@ -256,7 +266,14 @@ export function Customers() {
           />
         }
       >
-        <ReportBasisSelect basis={basis} onChange={setBasis} />
+        <ReportBasisSelect
+          basis={basis}
+          onChange={(value) =>
+            void navigate({
+              search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
+            })
+          }
+        />
         <Select
           label="Subscription status"
           value={status ?? "all"}

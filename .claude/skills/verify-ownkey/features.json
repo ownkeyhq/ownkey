@@ -728,7 +728,7 @@
       "title": "Read a day's refund with the keyboard",
       "path": "/overview?period=7d",
       "route": "/overview",
-      "url": "^/overview\\?period=7d$",
+      "url": "^/overview\\?(?=.*\\bperiod=7d\\b)(?=.*\\bbasis=net\\b)[^#]+$",
       "steps": [
         { "click": "role=button[name=\"Measure: Sales\"s]" },
         { "click": "role=menuitemradio[name=\"Net revenue\"s]" },
@@ -770,7 +770,7 @@
         {
           "respond": "**/app/ops/overview.summaryForDashboard",
           "with": [
-            { "passthrough": true, "after": "button[aria-label^='Currency:']:focus" },
+            { "passthrough": true, "after": "button[aria-label='Currency: EUR']:focus" },
             { "passthrough": true }
           ]
         },
@@ -810,11 +810,13 @@
       "title": "Show verified net revenue and count a missing amount",
       "path": "/overview?brand=brd_verifyworkshop",
       "route": "/overview",
-      "url": "^/overview[?]brand=brd_verifyworkshop$",
+      "url": "^/overview\\?(?=.*\\bbrand=brd_verifyworkshop\\b)(?=.*\\bbasis=net\\b)[^#]+$",
       "steps": [
         { "wait": "figure >> p:text-is(\"€37.00\")" },
         { "click": "role=button[name=\"Measure: Sales\"s]" },
-        { "click": "role=menuitemradio[name=\"Net revenue\"s]" }
+        { "click": "role=menuitemradio[name=\"Net revenue\"s]" },
+        { "wait": "role=button[name=\"Measure: Net revenue\"s]" },
+        { "reload": true }
       ],
       "proof": [
         "figure >> p:text-is(\"−€1.90\")",
@@ -3488,11 +3490,13 @@
       "title": "Fit net revenue inside the Products table at 320px",
       "path": "/products",
       "route": "/products",
-      "url": "^/products$",
+      "url": "^/products\\?basis=net$",
       "steps": [
         { "wait": "tr:has-text(\"Publisher Bundle\") >> text=\"$1,663.00\"" },
         { "click": "role=button[name=\"Measure: Sales\"s]" },
-        { "click": "role=menuitemradio[name=\"Net revenue\"s]" }
+        { "click": "role=menuitemradio[name=\"Net revenue\"s]" },
+        { "wait": "role=button[name=\"Measure: Net revenue\"s]" },
+        { "reload": true }
       ],
       "proof": [
         "role=columnheader[name=\"Net revenue, 30 days\"s]",
@@ -3575,12 +3579,12 @@
       "title": "Keep the Products currency selector focused while sales load",
       "path": "/products",
       "route": "/products",
-      "url": "^/products$",
+      "url": "^/products\\?currency=EUR$",
       "steps": [
         { "wait": "role=button[name=\"Currency: USD\"s]" },
         {
           "respond": "**/app/ops/products.statsForDashboard",
-          "with": [{ "passthrough": true, "after": "button[aria-label^='Currency:']:focus" }]
+          "with": [{ "passthrough": true, "after": "button[aria-label='Currency: EUR']:focus" }]
         },
         { "press": "role=button[name=\"Currency: USD\"s]", "value": "Enter" },
         { "press": "role=menuitemradio[name=\"EUR\"s]", "value": "Enter" }
@@ -6856,12 +6860,14 @@
       "title": "Switch the customer report between total sales and net revenue",
       "path": "/customers",
       "route": "/customers",
-      "url": "^/customers/cus_verify01$",
+      "url": "^/customers/cus_verify01\\?basis=net$",
       "steps": [
         { "wait": "role=columnheader[name=\"Sales\"s]" },
         { "click": "role=button[name=\"Measure: Sales\"s]" },
         { "click": "role=menuitemradio[name=\"Net revenue\"s]" },
-        { "click": "role=table >> role=button[name=/Buyer 01/] >> nth=0" }
+        { "click": "role=table >> role=button[name=/Buyer 01/] >> nth=0" },
+        { "wait": "role=dialog >> dt:text-is(\"Net revenue\")" },
+        { "reload": true }
       ],
       "proof": "role=dialog >> dt:text-is(\"Net revenue\")",
       "code": [

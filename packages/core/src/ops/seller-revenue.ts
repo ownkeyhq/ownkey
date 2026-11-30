@@ -40,7 +40,7 @@ export async function revenueScope(
     refundAmount = sql`coalesce((
       SELECT min(refunds.amount, max(0, p.amount - sum(h.amount) - coalesce((
         SELECT sum(older.amount)
-        FROM refunds older
+        FROM refunds older INDEXED BY refunds_payment_idx
         WHERE older.payment_id = refunds.payment_id AND older.seller_id = refunds.seller_id
           AND (older.refunded_at, older.id) < (refunds.refunded_at, refunds.id)
       ), 0)))

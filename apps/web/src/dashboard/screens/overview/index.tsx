@@ -1,6 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useState } from "react";
-import type { DashboardOutput, OverviewSummary, ReportBasis } from "../../api.ts";
+import type { DashboardInput, DashboardOutput, OverviewSummary, ReportBasis } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
@@ -19,8 +18,7 @@ import { Setup } from "./setup.tsx";
 import { OverviewStats } from "./stats.tsx";
 
 export function Overview() {
-  const [basis, setBasis] = useState<ReportBasis>("sales");
-  const { period, provider, by, currency } = useSearch({ from: "/overview" });
+  const { period, provider, by, currency, basis = "sales" } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
   const session = useSession();
   const seller = session.kind === "signedIn" ? session.user.seller_name : "";
@@ -32,7 +30,12 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const filters = { ...scope, period: period ?? "30d", basis, ...(provider && { provider }) };
+  const filters = {
+    ...scope,
+    period: period ?? "30d",
+    basis,
+    ...(provider && { provider }),
+  } satisfies DashboardInput<"overview.chart">;
   const request = { ...filters, ...(currency && { currency }) };
   const options = {
     enabled: filterReady,
@@ -83,7 +86,14 @@ export function Overview() {
               });
             }}
           />
-          <ReportBasisSelect basis={basis} onChange={setBasis} />
+          <ReportBasisSelect
+            basis={basis}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
+              })
+            }
+          />
           <Select
             label="Provider"
             options={[
@@ -126,6 +136,7 @@ export function Overview() {
                   key={JSON.stringify(filters)}
                   chart={chart.data}
                   basis={basis}
+                  pendingCurrency={chart.isPlaceholderData ? currency : undefined}
                   breakdown={by ?? "kind"}
                   onBreakdown={(breakdown) =>
                     void navigate({

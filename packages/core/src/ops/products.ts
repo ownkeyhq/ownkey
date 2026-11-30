@@ -421,9 +421,9 @@ async function productStats(
       hasTransactions: found.daily.size > 0,
     }))
     .sort(moneyOrder);
-  const currency =
-    ranked.find((entry) => entry.currency === wanted)?.currency ?? ranked[0]?.currency ?? null;
   const currencies = ranked.filter((entry) => entry.hasTransactions).map((entry) => entry.currency);
+  const currency =
+    (wanted && currencies.includes(wanted) ? wanted : currencies[0]) ?? ranked[0]?.currency ?? null;
 
   const history = await licenseHistory(
     db,

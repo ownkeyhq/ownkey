@@ -167,12 +167,14 @@ function tipLabel(row: Row, weekly: boolean, last: boolean) {
 export function OverviewChart({
   chart,
   basis,
+  pendingCurrency,
   breakdown,
   onBreakdown,
   onCurrency,
 }: {
   chart: ChartData;
   basis: ReportBasis;
+  pendingCurrency: string | undefined;
   breakdown: Breakdown;
   onBreakdown: (breakdown: Breakdown) => void;
   onCurrency: (currency: string) => void;
@@ -287,7 +289,11 @@ export function OverviewChart({
               {currencies.length > 1 ? (
                 <Select
                   label="Currency"
-                  value={currency}
+                  value={
+                    pendingCurrency && currencies.includes(pendingCurrency)
+                      ? pendingCurrency
+                      : currency
+                  }
                   options={currencies.map((value) => ({ value, label: value }))}
                   onChange={onCurrency}
                 />

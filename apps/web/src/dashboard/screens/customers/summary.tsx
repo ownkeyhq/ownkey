@@ -35,7 +35,7 @@ export function CustomerRevenue({ revenue }: { revenue: CustomerSummary["revenue
       <span aria-hidden="true" className="text-muted">
         —
       </span>
-      <span className="sr-only">No recorded net revenue</span>
+      <span className="sr-only">No recorded amount</span>
     </>
   ) : (
     <span className="block tabular-nums">

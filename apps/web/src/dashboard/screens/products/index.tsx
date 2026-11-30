@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import type { DashboardOutput, Output, ReportBasis } from "../../api.ts";
+import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
@@ -26,12 +26,10 @@ const signedCount = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 
 export function Products() {
   const { id } = useParams({ strict: false });
-  const { tab, sort } = useSearch({ from: "/products" });
+  const { tab, sort, currency, basis = "sales" } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
   const [creating, setCreating] = useState(false);
-  const [basis, setBasis] = useState<ReportBasis>("sales");
-  const [currency, setCurrency] = useState<string>();
   const brands = useOp("brands.list", {});
   const allBrands = brands.data?.brands;
   const defaultBrand = selected?.id ?? allBrands?.[0]?.id;
@@ -175,12 +173,25 @@ export function Products() {
             />
           }
         >
-          <ReportBasisSelect basis={basis} onChange={setBasis} />
+          <ReportBasisSelect
+            basis={basis}
+            onChange={(value) =>
+              void navigate({
+                search: (previous) => ({ ...previous, basis: value === "net" ? value : undefined }),
+              })
+            }
+          />
           {stats.data?.currency && stats.data.currencies.length > 1 ? (
             <Select
               label="Currency"
-              value={stats.data.currency}
-              onChange={setCurrency}
+              value={
+                stats.isPlaceholderData && currency && stats.data.currencies.includes(currency)
+                  ? currency
+                  : stats.data.currency
+              }
+              onChange={(value) =>
+                void navigate({ search: (previous) => ({ ...previous, currency: value }) })
+              }
               options={stats.data.currencies.map((code) => ({ value: code, label: code }))}
             />
           ) : null}

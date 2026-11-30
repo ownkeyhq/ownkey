@@ -1477,10 +1477,10 @@ describe("overview.chart", () => {
     });
     const products = await dashboard("/app/ops/products.statsForDashboard", {
       cookie,
-      body: { brand },
+      body: { brand, currency: "CAD" },
     });
     expect(products.status).toBe(200);
-    expect(await products.json()).toMatchObject({ currency: "USD" });
+    expect(await products.json()).toMatchObject({ currency: "USD", currencies: ["USD"] });
 
     await db
       .update(payments)
