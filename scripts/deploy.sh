@@ -125,8 +125,12 @@ VITE_SENTRY_DSN="${SENTRY_WEB_DSN:-}" VITE_SENTRY_ENVIRONMENT="$env" VITE_SENTRY
 pnpm exec wrangler d1 migrations apply "ownkey-$env" --remote --env "$env"
 pnpm exec wrangler deploy "${deploy_args[@]}"
 if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
-  pnpm exec sentry-cli sourcemaps upload --org devoice --project ownkey-worker \
-    --release "$sha" "$worker_maps"
+  if pnpm exec sentry-cli sourcemaps upload --org devoice --project ownkey-worker \
+    --release "$sha" "$worker_maps" > "$worker_maps/upload.log" 2>&1; then
+    echo "Uploaded OwnKey Worker source maps to Sentry."
+  else
+    echo "::warning::OwnKey Worker source maps could not be uploaded to Sentry."
+  fi
 fi
 
 for _ in $(seq 1 60); do

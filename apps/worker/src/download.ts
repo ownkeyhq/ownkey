@@ -8,6 +8,7 @@ import {
   Refusal,
   verifyDownload,
 } from "@ownkey/core";
+import { captureException } from "@sentry/cloudflare";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { type AppEnv, connectionIp, rateLimit, refusal, secretsOf } from "./context";
@@ -85,6 +86,7 @@ async function deliver(
       status = error.status;
       return refusal(c, error);
     }
+    captureException(error);
     log("error", "download delivery failed", { phase, route });
     return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
   } finally {

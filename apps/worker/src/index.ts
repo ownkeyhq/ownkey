@@ -19,7 +19,7 @@ const reports = withSentry(
     sendClientReports: false,
     beforeSendLog: () => null,
     beforeSendMetric: () => null,
-    tracesSampleRate: 0,
+    beforeSendTransaction: () => null,
     tracePropagationTargets: [],
     beforeSend: errorReport("worker"),
   }),

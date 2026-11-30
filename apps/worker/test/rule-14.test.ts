@@ -39,6 +39,26 @@ async function captureExchange(
 describe("rule-14: keys, tokens and secrets never reach logs, including request URLs", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("sends no telemetry for an expected download refusal with a sampled parent", async () => {
+    const request = new Request(`https://api.ownkey.dev/download/${token}`, {
+      headers: { "sentry-trace": `${"1".repeat(32)}-${"2".repeat(16)}-1` },
+    });
+    const outbound = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    const context = createExecutionContext();
+
+    const response = await worker.fetch(
+      request,
+      { ...env, SENTRY_DSN: "https://public@ingest.example.test/42" },
+      context,
+    );
+    await waitOnExecutionContext(context);
+
+    expect(response.status).toBe(403);
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
   it("reports a queue exception without sending the queue name or message body", async () => {
     const envelopes: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

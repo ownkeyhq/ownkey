@@ -22,7 +22,9 @@ init({
   sendClientReports: false,
   beforeSendLog: () => null,
   beforeSendMetric: () => null,
-  tracesSampleRate: 0,
+  integrations: (defaults) =>
+    defaults.filter((integration) => integration.name !== "BrowserSession"),
+  beforeSendTransaction: () => null,
   beforeSend: errorReport("browser"),
 });
 
