@@ -162,6 +162,7 @@ export const newLicenseCount = sql<number>`count(*) FILTER (WHERE ${payments.kin
 type CurrencyTotals = {
   hasActivity: boolean;
   hasTransactions: boolean;
+  missing: number;
   amount: number;
   previousAmount: number;
   currency: string;
@@ -170,6 +171,7 @@ type CurrencyTotals = {
 export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
   return (
     Number(b.hasActivity) - Number(a.hasActivity) ||
+    (a.hasActivity ? 0 : Number(b.missing > 0) - Number(a.missing > 0)) ||
     Number(b.hasTransactions) - Number(a.hasTransactions) ||
     b.amount - a.amount ||
     b.previousAmount - a.previousAmount ||

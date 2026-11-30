@@ -1462,5 +1462,25 @@ describe("overview.chart", () => {
     });
     expect(products.status).toBe(200);
     expect(await products.json()).toMatchObject({ currency: "USD" });
+
+    await db
+      .update(payments)
+      .set({ netAmount: null, paidAt: "2026-11-30T11:00:00.000Z", currency: "ZAR" })
+      .where(eq(payments.id, "pay_chart_prior_only"));
+    expect(await chartOf({ period: "30d", brand })).toMatchObject({
+      currency: "ZAR",
+      currencies: ["ZAR", "USD"],
+      amount: 0,
+      missing_count: 1,
+    });
+    const partialProducts = await dashboard("/app/ops/products.statsForDashboard", {
+      cookie,
+      body: { brand },
+    });
+    expect(partialProducts.status).toBe(200);
+    expect(await partialProducts.json()).toMatchObject({
+      currency: "ZAR",
+      products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1 }],
+    });
   });
 });
