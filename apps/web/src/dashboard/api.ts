@@ -40,7 +40,7 @@ type CustomerSummary = Output<"customers.list">["customers"][number] & {
   activity_at: string;
   payment_count: number;
   license_count: number;
-  revenue: { currency: string; amount: number; missing_count: number }[];
+  revenue: { currency: string; amount: number; missing_count: number; known_count: number }[];
   matched: "email" | "name" | "key" | null;
   license_id: string | null;
   license_key: string | null;
@@ -187,6 +187,7 @@ interface DashboardOps {
         id: string;
         revenue: number;
         missing_count: number;
+        known_count: number;
         new_licenses: number;
         valid_licenses: number;
         daily: { date: string; revenue: number; valid: number }[];
@@ -228,13 +229,18 @@ type PublicOverviewSummary = Output<"overview.summary">;
 export type OverviewSummary = Omit<PublicOverviewSummary, "revenue" | "top_products"> & {
   revenue: (Omit<PublicOverviewSummary["revenue"][number], "daily"> & {
     missing_count: number;
+    known_count: number;
     previous_missing_count: number;
     has_transactions: boolean;
     daily: (PublicOverviewSummary["revenue"][number]["daily"][number] & {
       missing_count: number;
+      known_count: number;
     })[];
   })[];
-  top_products: (PublicOverviewSummary["top_products"][number] & { missing_count: number })[];
+  top_products: (PublicOverviewSummary["top_products"][number] & {
+    missing_count: number;
+    known_count: number;
+  })[];
 };
 
 type AmountCount = { amount: number; count: number; missing_count: number };
@@ -248,6 +254,7 @@ export type OverviewChart = {
   amount: number;
   previous_amount: number;
   missing_count: number;
+  known_count: number;
   previous_missing_count: number;
   products: {
     id: string;

@@ -61,6 +61,7 @@ export { reconcileLemonSqueezy } from "./providers/lemonsqueezy/reconcile";
 export { applyPaddleClassicAlert } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { PermanentError } from "./providers/plan-changes";
+export { reconcilePolarPaymentMoney } from "./providers/polar/reconcile-money";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { sweepStorageReservations } from "./releases/quota";
 export { contentTypeOf } from "./releases/store";

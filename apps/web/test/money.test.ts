@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { formatRevenue } from "../src/dashboard/screens/payments/net.ts";
 import { formatMinor, parseMinor } from "../src/dashboard/screens/products/money.ts";
 
 test.each([
@@ -22,3 +23,14 @@ test.each([
 ])("rejects unrepresentable input $input $currency", ({ input, currency }) => {
   expect(parseMinor(input, currency)).toBeNull();
 });
+
+test.each([
+  { amount: 0, known: 0, missing: 3, expected: "Not reported" },
+  { amount: 0, known: 1, missing: 1, expected: "$0.00" },
+  { amount: 3700, known: 1, missing: 2, expected: "$37.00" },
+])(
+  "formats confirmed proceeds for $known known and $missing missing amounts",
+  ({ amount, known, missing, expected }) => {
+    expect(formatRevenue(amount, "USD", known, missing)).toBe(expected);
+  },
+);

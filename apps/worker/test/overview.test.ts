@@ -1358,6 +1358,7 @@ describe("overview.chart", () => {
       currency: "USD",
       amount: 2270,
       missing_count: 4,
+      known_count: 9,
       previous_amount: 0,
       previous_missing_count: 1,
     };
@@ -1379,7 +1380,9 @@ describe("overview.chart", () => {
         {
           ...totals,
           has_transactions: true,
-          daily: expect.arrayContaining([{ date: "2026-11-25", amount: 850, missing_count: 1 }]),
+          daily: expect.arrayContaining([
+            { date: "2026-11-25", amount: 850, missing_count: 1, known_count: 1 },
+          ]),
         },
         { currency: "EUR", amount: 900, missing_count: 0 },
         { currency: "GBP", amount: 0, missing_count: 0 },
@@ -1392,7 +1395,14 @@ describe("overview.chart", () => {
           amount: 920,
           new_licenses: 2,
           missing_count: 1,
+          known_count: 4,
         },
+        expect.objectContaining({
+          product_id: "prd_chart_p2",
+          amount: 0,
+          known_count: 0,
+          missing_count: 2,
+        }),
       ]),
     });
     expect(await chartOf({ period: "7d", brand: "brd_chart_a", provider: "polar" })).toMatchObject({
@@ -1472,6 +1482,7 @@ describe("overview.chart", () => {
       currencies: ["ZAR", "USD"],
       amount: 0,
       missing_count: 1,
+      known_count: 0,
     });
     const partialProducts = await dashboard("/app/ops/products.statsForDashboard", {
       cookie,
@@ -1480,7 +1491,7 @@ describe("overview.chart", () => {
     expect(partialProducts.status).toBe(200);
     expect(await partialProducts.json()).toMatchObject({
       currency: "ZAR",
-      products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1 }],
+      products: [{ id: "prd_chart_p7", revenue: 0, missing_count: 1, known_count: 0 }],
     });
   });
 });

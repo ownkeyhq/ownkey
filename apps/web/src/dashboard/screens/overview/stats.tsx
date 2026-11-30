@@ -1,13 +1,12 @@
 import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
 import { Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
-import { missingRevenue } from "../payments/net.ts";
+import { formatRevenue, missingRevenue } from "../payments/net.ts";
 
 type Summary = OverviewSummary;
 type Trend = { text: string; delta?: number; suffix?: string };
@@ -98,7 +97,7 @@ export function OverviewStats({
     main && main.previous_amount !== 0 && !main.missing_count && !main.previous_missing_count
       ? statHint(change(main.amount, main.previous_amount))
       : undefined;
-  const dailyMissing = new Map(main?.daily.map(({ date, missing_count }) => [date, missing_count]));
+  const dailyCoverage = new Map(main?.daily.map((day) => [day.date, day]));
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
@@ -117,14 +116,17 @@ export function OverviewStats({
   const items = [
     {
       label: "Net revenue",
-      value: main ? formatMoney(main.amount, main.currency) : "0",
+      value: main
+        ? formatRevenue(main.amount, main.currency, main.known_count, main.missing_count)
+        : "0",
       hint:
         coverage || revenueChange || othersWithTransactions.length ? (
           <>
             {coverage ? <span className="block">{coverage}</span> : revenueChange}
-            {othersWithTransactions.map(({ amount, currency, missing_count }) => (
+            {othersWithTransactions.map(({ amount, currency, missing_count, known_count }) => (
               <span key={currency} className="block">
-                {formatMoney(amount, currency)}
+                {known_count === 0 && missing_count > 0 ? `${currency} · ` : null}
+                {formatRevenue(amount, currency, known_count, missing_count)}
                 {missing_count > 0 ? ` · ${missingRevenue(missing_count)}` : null}
               </span>
             ))}
@@ -135,11 +137,16 @@ export function OverviewStats({
           {...sparkline}
           label={`Daily net revenue in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
-          format={(value, date) =>
-            [formatMoney(value, main.currency), missingRevenue(dailyMissing.get(date) ?? 0)]
+          format={(value, date) => {
+            const point = dailyCoverage.get(date);
+            const missing = point?.missing_count ?? 0;
+            return [
+              formatRevenue(value, main.currency, point?.known_count ?? 0, missing),
+              missingRevenue(missing),
+            ]
               .filter(Boolean)
-              .join(" · ")
-          }
+              .join(" · ");
+          }}
         />
       ),
     },

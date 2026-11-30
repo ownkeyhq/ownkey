@@ -266,6 +266,7 @@ const statsOutput = z.object({
       id: z.string(),
       revenue: z.int(),
       missing_count: z.int(),
+      known_count: z.int(),
       new_licenses: z.int(),
       valid_licenses: z.int(),
       daily: z.array(z.object({ date: z.iso.date(), revenue: z.int(), valid: z.int() })),
@@ -425,7 +426,7 @@ async function productStats(
   const rows = new Map(
     catalog.map(({ id: productId }) => [
       productId,
-      { revenue: history.days.map(() => 0), missing: 0, newLicenses: 0 },
+      { revenue: history.days.map(() => 0), missing: 0, known: 0, newLicenses: 0 },
     ]),
   );
   for (const row of sales) {
@@ -438,6 +439,7 @@ async function productStats(
     if (!product) continue;
     if (row.currency !== currency || position === undefined) continue;
     product.missing += row.missing;
+    product.known += row.known;
     product.revenue[position] = (product.revenue[position] ?? 0) + row.amount;
   }
 
@@ -445,12 +447,13 @@ async function productStats(
     from: history.days[0] ?? from.slice(0, 10),
     to: now.slice(0, 10),
     currency,
-    products: [...rows].map(([productId, { revenue, missing, newLicenses }]) => {
+    products: [...rows].map(([productId, { revenue, missing, known, newLicenses }]) => {
       const valid = history.byProduct.get(productId)?.valid ?? history.days.map(() => 0);
       return {
         id: productId,
         revenue: revenue.reduce((sum, amount) => sum + amount, 0),
         missing_count: missing,
+        known_count: known,
         new_licenses: newLicenses,
         valid_licenses: valid.at(-1) ?? 0,
         daily: history.days.map((date, position) => ({

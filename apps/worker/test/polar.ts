@@ -113,6 +113,7 @@ export function fakeProviders() {
   const calls: PolarCall[] = [];
   const subs = new Map<string, Json>();
   const checkoutDetails = new Map<string, Json>();
+  const orderDetails = new Map<string, Json>();
   const customerProfiles = new Map<string, Json>();
   const classic: Record<string, (fields: Record<string, string>) => Response> = {
     "/api/2.0/subscription/users_cancel": () => Response.json({ success: true }),
@@ -141,6 +142,10 @@ export function fakeProviders() {
         url: `https://sandbox.polar.sh/checkout/polar_c_${checkouts}`,
         expires_at: new Date(Date.now() + 86_400_000).toISOString(),
       });
+    }
+    const order = /^\/v1\/orders\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && order && orderDetails.has(order)) {
+      return Response.json(orderDetails.get(order));
     }
     const checkout = /^\/v1\/checkouts\/([^/]+)$/.exec(url.pathname)?.[1];
     if (method === "GET" && checkout && checkoutDetails.has(checkout)) {
@@ -174,7 +179,7 @@ export function fakeProviders() {
     }
     return new Response("{}", { status: 404 });
   });
-  return { calls, subs, checkoutDetails, customerProfiles, classic, spy };
+  return { calls, subs, checkoutDetails, orderDetails, customerProfiles, classic, spy };
 }
 
 export interface SubOptions {
