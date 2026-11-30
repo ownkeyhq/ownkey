@@ -44,11 +44,9 @@ export async function reconcilePolarPaymentMoney(ctx: OpContext): Promise<void> 
       )
       .orderBy(asc(payments.id))
       .limit(batchSize);
-  const first = await read();
-  if (first.length === 0) return;
-  const cursor =
-    first.length === batchSize ? await (await ctx.files.get(cursorKey))?.text() : undefined;
-  const batch = cursor === undefined ? first : await read(cursor);
+  const cursor = (await ctx.files.head(cursorKey))?.customMetadata?.paymentId;
+  const resumed = await read(cursor);
+  const batch = cursor !== undefined && resumed.length === 0 ? await read() : resumed;
 
   for (const payment of batch) {
     try {
@@ -104,6 +102,9 @@ export async function reconcilePolarPaymentMoney(ctx: OpContext): Promise<void> 
   }
 
   const last = batch.at(-1);
-  if (batch.length === batchSize && last) await ctx.files.put(cursorKey, last.id);
-  else if (cursor !== undefined) await ctx.files.delete(cursorKey);
+  if (batch.length === batchSize && last) {
+    await ctx.files.put(cursorKey, "", { customMetadata: { paymentId: last.id } });
+  } else if (cursor !== undefined) {
+    await ctx.files.delete(cursorKey);
+  }
 }

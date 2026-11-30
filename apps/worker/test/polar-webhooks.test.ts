@@ -122,33 +122,39 @@ it("recovers recorded Polar proceeds after the paid event arrives before the fee
   expect(await payment()).toEqual(original);
 
   const settled = { ...paid, platform_fee_amount: 175, platform_fee_currency: "usd" };
-  providers.orderDetails.set(buyer.order, settled);
+  const backlog = Array.from({ length: 39 }, (_, index) => `polar_fixture_${index}`);
   await env.DB.batch(
-    Array.from({ length: 39 }, (_, index) =>
+    backlog.map((external, index) =>
       env.DB.prepare(
         `INSERT INTO payments (id, seller_id, connection_id, external_payment_id, kind, amount, currency, paid_at)
-       VALUES (?, ?, ?, ?, 'new', 3900, 'USD', ?)`,
+         VALUES (?, ?, ?, ?, 'new', 3900, 'USD', ?)`,
       ).bind(
         `pay_recovery_fixture_${index}`,
         world.seller.sellerId,
         world.connection,
-        `polar_fixture_${index}`,
+        external,
         paid.created_at,
       ),
     ),
   );
+  for (const external of backlog) {
+    providers.orderDetails.set(external, { ...paid, id: external });
+  }
   const cursorKey = "ops/polar-payment-money-cursor";
-  await env.FILES.put(cursorKey, "z");
+  await env.FILES.put(cursorKey, "", { customMetadata: { paymentId: "z" } });
   await tick();
   expect(await payment()).toEqual(original);
-  expect(await env.FILES.head(cursorKey)).toBeNull();
+  expect((await env.FILES.head(cursorKey))?.customMetadata?.paymentId).not.toBe("z");
   await env.DB.prepare(
     "DELETE FROM payments WHERE seller_id = ? AND id GLOB 'pay_recovery_fixture_*'",
   )
     .bind(world.seller.sellerId)
     .run();
 
+  providers.orderDetails.set(buyer.order, settled);
+  await env.FILES.put(cursorKey, "", { customMetadata: { paymentId: "z" } });
   await tick();
+  expect(await env.FILES.head(cursorKey)).toBeNull();
   const recovered = { ...original, fee_amount: 175, net_amount: 3725 };
   expect(await payment()).toEqual(recovered);
 

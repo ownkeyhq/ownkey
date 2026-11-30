@@ -365,7 +365,9 @@ export async function scheduled(
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
     Promise.resolve().then(() =>
-      reconcilePolarPaymentMoney(backgroundContext(env, "", (p) => ctx?.waitUntil(p))),
+      reconcilePolarPaymentMoney(backgroundContext(env, "", (p) => ctx?.waitUntil(p))).catch(() =>
+        log("warn", "Polar payment money job failed"),
+      ),
     ),
     sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
