@@ -683,10 +683,10 @@ chart and Top products use the selected currency, and Products can show each ava
 currency.
 
 Payment rows and payment details show verified net proceeds when available. If net proceeds are
-unavailable, they show the recorded sale amount. Payment details label the headline as Net
-proceeds or Sale amount and keep the tax, fee and net breakdown. The dashboard's largest-net
-sort ranks verified proceeds first and puts payments without them last. The public overview
-and payment sort keep their original accounting basis.
+unavailable, they show the recorded sale amount. Rows identify the basis in a tooltip. Payment
+details label the headline as Net proceeds or Sale amount and keep the tax, fee and net
+breakdown. The dashboard's largest-net sort ranks verified proceeds first and puts payments
+without them last. The public overview and payment sort keep their original accounting basis.
 
 A payment's order and subscription, a license's subscription and a customer's provider account link to the record in the provider's seller dashboard, opened in a new tab, wherever a verified template exists ([docs/providers.md](docs/providers.md), "Dashboard links"); elsewhere the external ID shows alone.
 An EDD payment with a Paddle Classic order reference shows Paddle Classic as its provider

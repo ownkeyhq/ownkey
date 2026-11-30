@@ -2585,12 +2585,14 @@
         { "hidden": "tr:has-text(\"overview1@example.test\") >> nth=0" },
         { "reload": true },
         { "wait": "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")" },
-        { "hidden": "tr:has-text(\"Buyer 52\") >> :text-is(\"Sale amount\")" }
+        { "hidden": "tr:has-text(\"Buyer 52\") >> :text-is(\"Sale amount\")" },
+        { "press": "tr:has-text(\"Buyer 52\") >> [data-payment-kind]", "value": "Shift" }
       ],
       "proof": [
         "role=button[name=\"Type: New purchase, Refunded\"s]",
         "role=button[name=\"Sort: Largest net (EUR)\"s]",
-        "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")"
+        "tr:has-text(\"Buyer 52\") >> :text-is(\"€15.00\")",
+        "role=tooltip[name=\"New purchase · Sale amount\"s]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/payments/**",
@@ -2714,6 +2716,11 @@
         {
           "click": "role=dialog >> summary:has-text(\"Periods\")"
         },
+        {
+          "press": "role=dialog >> tr:has-text(\"$122.80\") >> [data-row-tooltip][tabindex]",
+          "value": "Shift"
+        },
+        { "wait": "role=tooltip[name=\"Net proceeds\"s]" },
         {
           "click": "role=dialog >> tr:has-text(\"$122.80\") >> role=button"
         }

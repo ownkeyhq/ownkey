@@ -26,8 +26,8 @@ export function PaymentAmount({
 }) {
   const { label, tone } = paymentStatus(payment);
   const hasRefund = payment.refunds.length > 0;
-  const description = hasRefund ? label : paymentKind[payment.kind];
   const amount = displayPayment(payment);
+  const description = `${hasRefund ? label : paymentKind[payment.kind]} · ${amount.label}`;
   return (
     <Tooltip content={description}>
       <span
