@@ -109,8 +109,8 @@ individual refunds. Cumulative provider snapshots still inform entitlement chang
 tax identifiers, cards and invoices stay with the provider.
 
 The ten-minute schedule revisits Polar payments with missing proceeds, including historical
-records. It fills the amounts from the paid order when the order, pre-tax amount and currency
-match and the fee has settled.
+records with an active or legacy connection. It fills the amounts from the paid order when the
+order, pre-tax amount and currency match and the fee has settled.
 
 ## 4. Keys
 

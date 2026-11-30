@@ -297,7 +297,11 @@ function productStatCells(
       className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
     <span key="revenue">
-      <span className="whitespace-nowrap">
+      <span
+        className={
+          row.known_count === 0 && row.missing_count > 0 ? "whitespace-normal" : "whitespace-nowrap"
+        }
+      >
         {stats.currency
           ? formatRevenue(row.revenue, stats.currency, row.known_count, row.missing_count)
           : "—"}

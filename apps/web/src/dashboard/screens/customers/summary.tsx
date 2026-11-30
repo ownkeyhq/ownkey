@@ -41,6 +41,7 @@ export function CustomerRevenue({ revenue }: { revenue: CustomerSummary["revenue
     <span className="block tabular-nums">
       {revenue.map(({ currency, amount, missing_count, known_count }) => (
         <span key={currency} className="block wrap-anywhere">
+          {known_count === 0 && missing_count > 0 ? `${currency} · ` : null}
           {formatRevenue(amount, currency, known_count, missing_count)}
           {missing_count > 0 ? (
             <span className="block text-[12px] text-muted">{missingRevenue(missing_count)}</span>

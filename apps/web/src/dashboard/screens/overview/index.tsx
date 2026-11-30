@@ -224,7 +224,13 @@ function TopProducts({
             <span key="revenue" className="flex items-center justify-end gap-3">
               {trend(product.product_id)}
               <span>
-                <span className="whitespace-nowrap">
+                <span
+                  className={
+                    product.known_count === 0 && product.missing_count > 0
+                      ? "whitespace-normal"
+                      : "whitespace-nowrap"
+                  }
+                >
                   {product.currency
                     ? formatRevenue(
                         product.amount,

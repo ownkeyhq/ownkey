@@ -125,6 +125,7 @@ export function OverviewStats({
             {coverage ? <span className="block">{coverage}</span> : revenueChange}
             {othersWithTransactions.map(({ amount, currency, missing_count, known_count }) => (
               <span key={currency} className="block">
+                {known_count === 0 && missing_count > 0 ? `${currency} · ` : null}
                 {formatRevenue(amount, currency, known_count, missing_count)}
                 {missing_count > 0 ? ` · ${missingRevenue(missing_count)}` : null}
               </span>

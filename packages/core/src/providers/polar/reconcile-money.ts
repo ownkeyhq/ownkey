@@ -22,31 +22,33 @@ const moneyOrder = polarOrder.pick({
 
 export async function reconcilePolarPaymentMoney(ctx: OpContext): Promise<void> {
   if (!(await hasPaymentMoneyColumns(ctx.d1))) return;
-  const cursor = await (await ctx.files.get(cursorKey))?.text();
-  const batch = await ctx.db
-    .select({
-      id: payments.id,
-      orderId: payments.externalPaymentId,
-      amount: payments.amount,
-      currency: payments.currency,
-      connection: connectionColumns,
-    })
-    .from(payments)
-    .innerJoin(
-      connections,
-      and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
-    )
-    .where(
-      and(
-        isNull(payments.netAmount),
-        eq(connections.provider, "polar"),
-        eq(connections.mode, ctx.keyMode === "live" ? "live" : "sandbox"),
-        ne(connections.state, "closed"),
-        cursor === undefined ? undefined : gt(payments.id, cursor),
-      ),
-    )
-    .orderBy(asc(payments.id))
-    .limit(batchSize);
+  const connection = and(
+    eq(connections.id, payments.connectionId),
+    eq(connections.sellerId, payments.sellerId),
+    eq(connections.provider, "polar"),
+    ne(connections.state, "closed"),
+  );
+  const read = (cursor?: string) =>
+    ctx.db
+      .select({
+        id: payments.id,
+        orderId: payments.externalPaymentId,
+        amount: payments.amount,
+        currency: payments.currency,
+        connection: connectionColumns,
+      })
+      .from(payments)
+      .innerJoin(connections, connection)
+      .where(
+        and(isNull(payments.netAmount), cursor === undefined ? undefined : gt(payments.id, cursor)),
+      )
+      .orderBy(asc(payments.id))
+      .limit(batchSize);
+  const first = await read();
+  if (first.length === 0) return;
+  const cursor =
+    first.length === batchSize ? await (await ctx.files.get(cursorKey))?.text() : undefined;
+  const batch = cursor === undefined ? first : await read(cursor);
 
   for (const payment of batch) {
     try {
