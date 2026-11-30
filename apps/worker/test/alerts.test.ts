@@ -131,6 +131,37 @@ async function seedPaidCheckout(createdAt: number) {
   return { refund, checkout, connection, seller, payment };
 }
 
+async function seedUnprocessedPaidCheckout(receivedAt: number) {
+  const pending = await seedPaidCheckout(receivedAt);
+  const { checkout, connection, seller, payment } = pending;
+  const event = `evt_paid_${crypto.randomUUID()}`;
+  const order = `synthetic-paid-${crypto.randomUUID()}`;
+  const received = new Date(receivedAt).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(payment),
+    env.DB.prepare("UPDATE checkouts SET status = 'open' WHERE id = ?").bind(checkout),
+    env.DB.prepare(
+      "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, status, type, received_at, body) VALUES (?, ?, ?, ?, 'pending', 'order.paid', ?, ?)",
+    ).bind(
+      event,
+      seller,
+      connection,
+      event,
+      received,
+      JSON.stringify({
+        type: "order.paid",
+        data: {
+          id: order,
+          paid: true,
+          billing_reason: "purchase",
+          metadata: { ownkey_checkout_id: checkout },
+        },
+      }),
+    ),
+  ]);
+  return { ...pending, event, order };
+}
+
 describe("operational alert job", () => {
   beforeEach(async () => {
     vi.stubGlobal(
@@ -181,30 +212,8 @@ describe("operational alert job", () => {
 
   it("includes a signed paid event that could not record the payment and keeps the opening cooldown", async () => {
     const tick = Date.UTC(2026, 11, 2, 13);
-    const { checkout, connection, seller, payment } = await seedPaidCheckout(tick - 30 * minute);
-    const event = `evt_paid_${crypto.randomUUID()}`;
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(payment),
-      env.DB.prepare("UPDATE checkouts SET status = 'open' WHERE id = ?").bind(checkout),
-      env.DB.prepare(
-        "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, status, type, received_at, body) VALUES (?, ?, ?, ?, 'pending', 'order.paid', ?, ?)",
-      ).bind(
-        event,
-        seller,
-        connection,
-        event,
-        new Date(tick - 30 * minute).toISOString(),
-        JSON.stringify({
-          type: "order.paid",
-          data: {
-            id: "synthetic-paid-transaction",
-            paid: true,
-            billing_reason: "purchase",
-            metadata: { ownkey_checkout_id: checkout },
-          },
-        }),
-      ),
-    ]);
+    const { checkout, connection, seller, payment, event, order } =
+      await seedUnprocessedPaidCheckout(tick - 30 * minute);
 
     const send = sender();
     const testEnv = bindings(send);
@@ -212,7 +221,25 @@ describe("operational alert job", () => {
     expect(send.mock.calls[0]?.[0]).toMatchObject({
       text: "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events.",
     });
-    await env.DB.prepare("DELETE FROM provider_events WHERE id = ?").bind(event).run();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE provider_events SET status = 'processed' WHERE id = ?").bind(event),
+      env.DB.prepare("UPDATE checkouts SET status = 'paid' WHERE id = ?").bind(checkout),
+      env.DB.prepare(
+        "INSERT INTO payments (id, seller_id, connection_id, checkout_id, external_payment_id, kind, amount, currency, paid_at, created_at) VALUES (?, ?, ?, ?, ?, 'new', 100, 'USD', ?, ?)",
+      ).bind(
+        payment,
+        seller,
+        connection,
+        checkout,
+        order,
+        new Date(tick - 30 * minute).toISOString(),
+        new Date(tick + minute).toISOString(),
+      ),
+    ]);
+    await run(testEnv, tick + 5 * minute);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await env.DB.prepare("DELETE FROM payments WHERE id = ?").bind(payment).run();
     await run(testEnv, tick + 10 * minute);
     expect(send).toHaveBeenCalledTimes(2);
 
@@ -224,6 +251,43 @@ describe("operational alert job", () => {
     await refund(100);
     await run(testEnv, tick + 70 * minute);
     expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it("clears an event-only incident after a signed full refund", async () => {
+    const tick = Date.UTC(2026, 11, 2, 15);
+    const { connection, seller, order } = await seedUnprocessedPaidCheckout(tick - 30 * minute);
+    const send = sender();
+    const testEnv = bindings(send);
+    await run(testEnv, tick);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    for (const [offset, amount, deliveries] of [
+      [10, 40, 1],
+      [20, 100, 2],
+    ]) {
+      const refund = `evt_ref_${crypto.randomUUID()}`;
+      const received = new Date(tick + offset * minute).toISOString();
+      await env.DB.prepare(
+        "INSERT INTO provider_events (id, seller_id, connection_id, external_event_id, status, type, received_at, body) VALUES (?, ?, ?, ?, 'pending', 'order.refunded', ?, ?)",
+      )
+        .bind(
+          refund,
+          seller,
+          connection,
+          refund,
+          received,
+          JSON.stringify({
+            type: "order.refunded",
+            data: { id: order, refunded_amount: amount, net_amount: 100 },
+          }),
+        )
+        .run();
+      await run(testEnv, tick + offset * minute);
+      expect(send).toHaveBeenCalledTimes(deliveries);
+    }
+    await env.DB.prepare("DELETE FROM provider_events WHERE connection_id = ?")
+      .bind(connection)
+      .run();
   });
 
   it("emails a delivery threshold alert without including seller data", async () => {

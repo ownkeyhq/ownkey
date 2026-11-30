@@ -1,7 +1,8 @@
 import { log } from "@ownkey/core";
 import { checkouts, connections, payments, providerEvents, refunds } from "@ownkey/core/db/schema";
-import { and, count, eq, gte, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
+import { and, count, eq, exists, gte, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { type BackupEnv, backupEnabled, backupId } from "./backup";
 
@@ -294,7 +295,7 @@ async function paidCheckoutWithoutAccess(
         eq(checkouts.status, "paid"),
         isNull(payments.licenseId),
         isNull(checkouts.licenseId),
-        lt(payments.createdAt, before),
+        lt(payments.paidAt, before),
         notExists(fullyRefunded),
       ),
     )
@@ -314,20 +315,33 @@ async function paidCheckoutWithoutAccess(
         eq(payments.externalPaymentId, orderId),
       ),
     );
+  const eligibleCheckouts = () => orm.select({ found: sql<number>`1` }).from(checkouts);
+  const matchingCheckout = and(
+    eq(checkouts.connectionId, providerEvents.connectionId),
+    eq(checkouts.sellerId, providerEvents.sellerId),
+    eq(checkouts.kind, "new"),
+    isNull(checkouts.licenseId),
+  );
+  const refundEvent = alias(providerEvents, "refund_event");
+  const refundBody = sql`case when json_valid(${refundEvent.body}) then ${refundEvent.body} end`;
+  const providerRefund = orm
+    .select({ found: sql<number>`1` })
+    .from(refundEvent)
+    .where(
+      and(
+        eq(refundEvent.connectionId, providerEvents.connectionId),
+        eq(refundEvent.type, "order.refunded"),
+        sql`json_extract(${refundBody}, '$.data.id') = ${orderId}`,
+        sql`json_type(${refundBody}, '$.data.refunded_amount') = 'integer'`,
+        sql`json_type(${refundBody}, '$.data.net_amount') = 'integer'`,
+        sql`json_extract(${refundBody}, '$.data.refunded_amount') > 0`,
+        sql`json_extract(${refundBody}, '$.data.refunded_amount') >= json_extract(${refundBody}, '$.data.net_amount')`,
+      ),
+    );
   const [unprocessed] = await orm
     .select({ found: sql<number>`1` })
     .from(providerEvents)
     .innerJoin(connections, eq(providerEvents.connectionId, connections.id))
-    .innerJoin(
-      checkouts,
-      and(
-        eq(checkouts.connectionId, providerEvents.connectionId),
-        eq(checkouts.sellerId, providerEvents.sellerId),
-        sql`(${localId} is not null or ${providerId} is not null)`,
-        sql`(${localId} is null or ${checkouts.id} = ${localId})`,
-        sql`(${providerId} is null or ${checkouts.externalCheckoutId} = ${providerId})`,
-      ),
-    )
     .where(
       and(
         eq(connections.mode, mode),
@@ -335,12 +349,30 @@ async function paidCheckoutWithoutAccess(
         eq(providerEvents.type, "order.paid"),
         inArray(providerEvents.status, ["pending", "failed"]),
         lt(providerEvents.receivedAt, before),
-        eq(checkouts.kind, "new"),
-        isNull(checkouts.licenseId),
+        or(
+          exists(
+            eligibleCheckouts().where(
+              and(
+                eq(checkouts.id, localId),
+                matchingCheckout,
+                or(isNull(providerId), eq(checkouts.externalCheckoutId, providerId)),
+              ),
+            ),
+          ),
+          and(
+            isNull(localId),
+            exists(
+              eligibleCheckouts().where(
+                and(eq(checkouts.externalCheckoutId, providerId), matchingCheckout),
+              ),
+            ),
+          ),
+        ),
         sql`json_type(${body}, '$.data.paid') = 'true'`,
         sql`json_extract(${body}, '$.data.billing_reason') in ('purchase', 'subscription_create')`,
         sql`json_type(${body}, '$.data.id') = 'text' and length(${orderId}) > 0`,
         notExists(recordedPayment),
+        notExists(providerRefund),
       ),
     )
     .limit(1);
