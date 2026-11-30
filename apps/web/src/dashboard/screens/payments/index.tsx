@@ -135,7 +135,7 @@ export function Payments() {
               ...dateSortOptions,
               ...[...currencies].sort().map((code) => ({
                 value: `amount-${code}`,
-                label: `Largest net amount (${code})`,
+                label: `Largest net (${code})`,
               })),
             ]}
             value={currency ? `amount-${currency}` : (sort ?? "newest")}

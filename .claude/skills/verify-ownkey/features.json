@@ -2554,7 +2554,7 @@
     },
     {
       "id": "payments-search-type-amount",
-      "title": "Search payments by order id, filter two types and sort by largest amount",
+      "title": "Search payments by order id, filter two types and sort by largest net proceeds",
       "path": "/payments",
       "route": "/payments",
       "url": "^/payments\\?(?=.*\\btype=new%2Crefunded\\b)(?=.*\\bsort=amount\\b)(?=.*\\bcurrency=EUR\\b)(?=.*\\bq=(%22)?993\\b).+$",
@@ -2564,7 +2564,7 @@
         { "click": "role=menuitemcheckbox[name=\"Refunded\"s]" },
         { "key": "Escape" },
         { "click": "role=button[name=\"Sort: Newest first\"s]" },
-        { "click": "role=menuitemradio[name=\"Largest net amount (EUR)\"s]" },
+        { "click": "role=menuitemradio[name=\"Largest net (EUR)\"s]" },
         { "wait": "tr:has-text(\"overview1@example.test\") >> nth=0" },
         { "fill": "role=searchbox[name=\"Search payments\"s]", "value": "993" },
         { "hidden": "tr:has-text(\"overview1@example.test\") >> nth=0" },
@@ -2572,7 +2572,7 @@
       ],
       "proof": [
         "role=button[name=\"Type: New purchase, Refunded\"s]",
-        "role=button[name=\"Sort: Largest net amount (EUR)\"s]",
+        "role=button[name=\"Sort: Largest net (EUR)\"s]",
         "tr:has-text(\"Buyer 52\") >> span:visible:text-matches(\"^(Not reported|Unknown)$\")"
       ],
       "code": [
