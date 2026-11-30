@@ -86,6 +86,50 @@ async function seedProvider(provider: "polar" | "lemonsqueezy" = "polar") {
   };
 }
 
+async function seedPaidCheckout(createdAt: number) {
+  const suffix = crypto.randomUUID();
+  const seller = `sel_${suffix}`;
+  const brand = `bra_${suffix}`;
+  const connection = `con_${suffix}`;
+  const product = `prd_${suffix}`;
+  const plan = `pln_${suffix}`;
+  const checkout = `chk_${suffix}`;
+  const payment = `pay_${suffix}`;
+  const created = new Date(createdAt).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sellers (id, name) VALUES (?, 'Test')").bind(seller),
+    env.DB.prepare("INSERT INTO brands (id, seller_id, slug, name) VALUES (?, ?, ?, 'Test')").bind(
+      brand,
+      seller,
+      suffix,
+    ),
+    env.DB.prepare(
+      "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials) VALUES (?, ?, ?, 'polar', 'sandbox', ?)",
+    ).bind(connection, seller, brand, secret),
+    env.DB.prepare(
+      "INSERT INTO products (id, seller_id, brand_id, slug, name) VALUES (?, ?, ?, ?, 'Test')",
+    ).bind(product, seller, brand, suffix),
+    env.DB.prepare(
+      "INSERT INTO plans (id, seller_id, product_id, name) VALUES (?, ?, ?, 'Test')",
+    ).bind(plan, seller, product),
+    env.DB.prepare(
+      "INSERT INTO checkouts (id, seller_id, brand_id, connection_id, plan_id, kind, amount, currency, status) VALUES (?, ?, ?, ?, ?, 'new', 100, 'USD', 'paid')",
+    ).bind(checkout, seller, brand, connection, plan),
+    env.DB.prepare(
+      "INSERT INTO payments (id, seller_id, connection_id, checkout_id, external_payment_id, kind, amount, currency, paid_at, created_at) VALUES (?, ?, ?, ?, ?, 'new', 100, 'USD', ?, ?)",
+    ).bind(payment, seller, connection, checkout, privateData, created, created),
+  ]);
+
+  return async (amount: number) => {
+    const id = `ref_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "INSERT INTO refunds (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency, refunded_at) VALUES (?, ?, ?, ?, ?, 'refund', ?, 'USD', ?)",
+    )
+      .bind(id, seller, payment, connection, id, amount, created)
+      .run();
+  };
+}
+
 describe("operational alert job", () => {
   beforeEach(async () => {
     vi.stubGlobal(
@@ -100,6 +144,38 @@ describe("operational alert job", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("emails once for a paid checkout past the grace period and once when it clears", async () => {
+    const tick = Date.UTC(2026, 11, 1, 13);
+    const refund = await seedPaidCheckout(tick - 10 * minute);
+    const send = sender();
+    const testEnv = bindings(send);
+    await run(testEnv, tick);
+    expect(send).not.toHaveBeenCalled();
+
+    await run(testEnv, tick + 10 * minute);
+    await refund(40);
+    await run(testEnv, tick + 120 * minute);
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          to,
+          from,
+          subject: "Ownkey staging alert",
+          text: "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events.",
+        },
+      ],
+    ]);
+
+    await refund(60);
+    await run(testEnv, tick + 130 * minute);
+    await run(testEnv, tick + 140 * minute);
+    expect(send.mock.calls).toHaveLength(2);
+    expect(send.mock.calls[1]?.[0]).toMatchObject({
+      text: "No confirmed Ownkey checkouts are waiting for a license past the grace period.",
+    });
+    expect(JSON.stringify(send.mock.calls)).not.toContain(secret);
   });
 
   it("emails a delivery threshold alert without including seller data", async () => {

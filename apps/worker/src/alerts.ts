@@ -1,13 +1,18 @@
 import { log } from "@ownkey/core";
-import { providerEvents } from "@ownkey/core/db/schema";
-import { and, count, eq, gte, lt } from "drizzle-orm";
+import { checkouts, connections, payments, providerEvents, refunds } from "@ownkey/core/db/schema";
+import { and, count, eq, gte, isNull, lt, notExists, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 import { type BackupEnv, backupEnabled, backupId } from "./backup";
 
 type DeadLetter = "provider_dlq" | "email_dlq";
 type ObservedSignal = DeadLetter | "d1_backup_failed";
-type Alert = ObservedSignal | "provider_events_failed" | "worker_errors" | "delivery_usage";
+type Alert =
+  | ObservedSignal
+  | "provider_events_failed"
+  | "paid_checkout_without_access"
+  | "worker_errors"
+  | "delivery_usage";
 
 type AlertEnv = Pick<
   Env,
@@ -26,6 +31,8 @@ const minute = 60_000;
 const cronGrace = 15 * minute;
 const cooldown = 60 * minute;
 const lookback = 24 * cooldown;
+// Provider queue retries can run for three minutes before dead-lettering.
+const paidAccessGrace = 15 * minute;
 const prefix = "ops/alerts/";
 const expectedBackupKey = `${prefix}expected/d1_backup_failed`;
 const settings = z.object({
@@ -62,6 +69,7 @@ function alertConfiguration(env: AlertEnv) {
 const checkpoint = z.object({
   sentThrough: z.int().nonnegative(),
   leaseUntil: z.int().nonnegative(),
+  incidentOpen: z.boolean().optional(),
 });
 type Checkpoint = z.infer<typeof checkpoint>;
 
@@ -254,6 +262,43 @@ function writeCheckpoint(bucket: R2Bucket, key: string, state: Checkpoint, etag?
   });
 }
 
+async function paidCheckoutWithoutAccess(
+  db: D1Database,
+  environment: AlertSettings["environment"],
+  tick: number,
+): Promise<string | null> {
+  const orm = drizzle(db);
+  const fullyRefunded = orm
+    .select({ payment: refunds.paymentId })
+    .from(refunds)
+    .where(eq(refunds.paymentId, payments.id))
+    .groupBy(refunds.paymentId)
+    .having(sql`sum(${refunds.amount}) >= ${payments.amount}`);
+
+  const [missing] = await orm
+    .select({ found: sql<number>`1` })
+    .from(payments)
+    .innerJoin(checkouts, eq(payments.checkoutId, checkouts.id))
+    .innerJoin(connections, eq(payments.connectionId, connections.id))
+    .where(
+      and(
+        eq(connections.mode, environment === "production" ? "live" : "sandbox"),
+        eq(connections.provider, "polar"),
+        eq(payments.kind, "new"),
+        eq(checkouts.kind, "new"),
+        eq(checkouts.status, "paid"),
+        isNull(payments.licenseId),
+        isNull(checkouts.licenseId),
+        lt(payments.createdAt, new Date(tick - paidAccessGrace).toISOString()),
+        notExists(fullyRefunded),
+      ),
+    )
+    .limit(1);
+  return missing
+    ? "A confirmed Ownkey checkout still has no license. Review paid checkouts and provider events."
+    : null;
+}
+
 async function alert(
   env: AlertEnv,
   { to, from, environment }: AlertSettings,
@@ -261,6 +306,7 @@ async function alert(
   tick: number,
   now: number,
   sample: (since: number) => Promise<string | null>,
+  recoveryMessage?: string,
 ) {
   try {
     const key = `${prefix}checkpoint/${source}`;
@@ -268,34 +314,46 @@ async function alert(
     const state = stored
       ? checkpoint.parse(await stored.json())
       : { sentThrough: 0, leaseUntil: 0 };
-    if (state.leaseUntil > now || (state.sentThrough && tick < state.sentThrough + cooldown))
-      return;
+    if (state.leaseUntil > now) return;
+    if (!recoveryMessage && state.sentThrough && tick < state.sentThrough + cooldown) return;
+    if (recoveryMessage && tick <= state.sentThrough) return;
 
     const text = await sample(Math.max(state.sentThrough, tick - lookback));
-    if (text === null) return;
+    const incidentOpen = text !== null;
+    const message = recoveryMessage && !incidentOpen && state.incidentOpen ? recoveryMessage : text;
+    if (!message || (recoveryMessage && incidentOpen === Boolean(state.incidentOpen))) return;
     // Cron invocations have a 15-minute wall time limit, shorter than the lease.
     const claim = await writeCheckpoint(
       env.FILES,
       key,
-      { sentThrough: state.sentThrough, leaseUntil: now + cooldown },
+      { ...state, leaseUntil: now + cooldown },
       stored?.etag,
     );
     if (!claim) return;
 
     try {
-      log("warn", "operational_alert", { source, text });
+      log("warn", "operational_alert", { source, text: message });
       await env.EMAIL.send({
         to,
         from,
         subject: `Ownkey ${environment} alert`,
-        text,
+        text: message,
       });
     } catch {
       log("error", "operational_alert_delivery_failed", { source });
       await writeCheckpoint(env.FILES, key, { ...state, leaseUntil: 0 }, claim.etag);
       return;
     }
-    await writeCheckpoint(env.FILES, key, { sentThrough: tick, leaseUntil: 0 }, claim.etag);
+    await writeCheckpoint(
+      env.FILES,
+      key,
+      {
+        sentThrough: tick,
+        leaseUntil: 0,
+        incidentOpen: recoveryMessage ? incidentOpen : undefined,
+      },
+      claim.etag,
+    );
   } catch {
     log("error", "operational_alert_check_failed", { source });
   }
@@ -313,6 +371,15 @@ export async function checkOperationalAlerts(
   await Promise.all([
     alert(env, config, "provider_events_failed", tick, now, (since) =>
       failedEvents(env.DB, since, tick),
+    ),
+    alert(
+      env,
+      config,
+      "paid_checkout_without_access",
+      tick,
+      now,
+      () => paidCheckoutWithoutAccess(env.DB, config.environment, tick),
+      "No confirmed Ownkey checkouts are waiting for a license past the grace period.",
     ),
     alert(env, config, "provider_dlq", tick, now, (since) =>
       deadLetters(env, "provider_dlq", config.providerDlq, since, tick),
