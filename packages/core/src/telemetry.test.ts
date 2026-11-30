@@ -6,6 +6,7 @@ describe("Sentry error reports", () => {
     const asset = "https://api.ownkey.dev/assets/buyer-abc123.js";
     const signedUrl = "https://api.ownkey.dev/download/fixture-private-token";
     const privateValue = "customer@example.test license-fixture";
+    const assetWithQuery = `${asset}?token=fixture-private-token#customer@example.test`;
     const debugId = "12345678-9abc-4def-9876-123456789abc";
     const hint = { attachments: [privateValue] };
     const report = {
@@ -19,25 +20,25 @@ describe("Sentry error reports", () => {
             type: "TypeError",
             value: privateValue,
             stacktrace: {
-              frames: [{ filename: asset, lineno: 20, colno: 3 }, { filename: signedUrl }],
+              frames: [{ filename: assetWithQuery, lineno: 20, colno: 3 }, { filename: signedUrl }],
             },
           },
         ],
       },
       debug_meta: {
         images: [
-          { type: "sourcemap", code_file: asset, debug_id: debugId },
+          { type: "sourcemap", code_file: assetWithQuery, debug_id: debugId },
           { type: "sourcemap", code_file: signedUrl, debug_id: debugId },
         ],
       },
     };
 
-    const result = errorReport("browser")(report, hint);
+    const result = errorReport({ runtime: "browser", surface: "buyer_account" })(report, hint);
 
     expect(result).toMatchObject({
       release: "a1b2c3d",
       environment: "staging",
-      tags: { runtime: "browser" },
+      tags: { runtime: "browser", surface: "buyer_account", stack_status: "first_party" },
       exception: {
         values: [
           {
@@ -50,12 +51,55 @@ describe("Sentry error reports", () => {
       debug_meta: { images: [{ type: "sourcemap", code_file: asset, debug_id: debugId }] },
     });
     expect(JSON.stringify(result)).not.toMatch(/license-fixture|customer@example|fixture-private/);
+    expect(result).not.toHaveProperty("fingerprint");
     expect(hint.attachments).toEqual([]);
   });
 
+  it("drops extension-only reports and distinguishes stackless browser surfaces", () => {
+    const dashboard = errorReport({ runtime: "browser", surface: "dashboard" });
+    const buyer = errorReport({ runtime: "browser", surface: "buyer_account" });
+    expect(
+      dashboard(
+        {
+          exception: {
+            values: [
+              {
+                type: "Error",
+                stacktrace: { frames: [{ filename: "chrome-extension://fixture/script.js" }] },
+              },
+            ],
+          },
+        },
+        {},
+      ),
+    ).toBeNull();
+
+    const report = { exception: { values: [{ type: "TypeError" }] } };
+    expect(dashboard(report, {})).toMatchObject({
+      tags: { runtime: "browser", surface: "dashboard", stack_status: "missing" },
+      fingerprint: [
+        "ownkey-no-stack",
+        "dashboard",
+        "missing",
+        "unclassified",
+        "unknown",
+        "TypeError",
+      ],
+    });
+    expect(buyer(report, {})?.fingerprint).toEqual([
+      "ownkey-no-stack",
+      "buyer_account",
+      "missing",
+      "unclassified",
+      "unknown",
+      "TypeError",
+    ]);
+  });
+
   it("keeps a Wrangler stack frame from a thrown Worker exception", () => {
-    const result = errorReport("worker")(
+    const result = errorReport({ runtime: "worker", surface: "worker_http" })(
       {
+        tags: { operation: "download", stage: "storage", buyer: "synthetic-buyer" },
         exception: {
           values: [
             {
@@ -73,5 +117,44 @@ describe("Sentry error reports", () => {
       mechanism: { handled: false },
       stacktrace: { frames: [{ filename: "index.js", lineno: 4 }] },
     });
+    expect(result?.tags).toEqual({
+      runtime: "worker",
+      surface: "worker_http",
+      stack_status: "first_party",
+      operation: "download",
+      stage: "storage",
+    });
+  });
+
+  it("uses a known operation for frameless Worker reports without copying arbitrary tags", () => {
+    const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+    const exception = { values: [{ type: "Error" }] };
+    const storage = filter({ tags: { operation: "download", stage: "storage" }, exception }, {});
+    const authorization = filter(
+      { tags: { operation: "download", stage: "authorization" }, exception },
+      {},
+    );
+    const untrusted = filter(
+      { tags: { operation: "download", stage: "customer@example.test" }, exception },
+      {},
+    );
+    expect(storage?.fingerprint).toEqual([
+      "ownkey-no-stack",
+      "worker_http",
+      "missing",
+      "download",
+      "storage",
+      "Error",
+    ]);
+    expect(authorization?.fingerprint).toEqual([
+      "ownkey-no-stack",
+      "worker_http",
+      "missing",
+      "download",
+      "authorization",
+      "Error",
+    ]);
+    expect(untrusted?.tags).not.toHaveProperty("stage");
+    expect(JSON.stringify(untrusted)).not.toContain("customer@example.test");
   });
 });

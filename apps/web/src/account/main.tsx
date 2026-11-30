@@ -5,10 +5,11 @@ import "./account.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { accentColors } from "../shared/color.ts";
-import { renderErrorOptions } from "../shared/telemetry.ts";
+import { startTelemetry } from "../shared/telemetry.ts";
 import { App } from "./App.tsx";
 import { listenToParent, readPage, reportHeight, reportReady } from "./context.ts";
 
+const renderErrorOptions = startTelemetry("buyer_account");
 const page = readPage();
 listenToParent(page);
 

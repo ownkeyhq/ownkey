@@ -1,4 +1,4 @@
-import { errorReport } from "@ownkey/core/telemetry";
+import { errorReport, type WorkerSurface } from "@ownkey/core/telemetry";
 import { withSentry } from "@sentry/cloudflare";
 import { app } from "./app";
 import type { AppEnv } from "./context";
@@ -8,6 +8,7 @@ export { D1BackupWorkflow } from "./backup";
 
 type ReportedInvocation<Result> = Pick<Env, "SENTRY_DSN" | "ENVIRONMENT" | "COMMIT_SHA"> & {
   run: () => Result | Promise<Result>;
+  surface: WorkerSurface;
 };
 
 const reports = withSentry(
@@ -21,7 +22,7 @@ const reports = withSentry(
     beforeSendMetric: () => null,
     beforeSendTransaction: () => null,
     tracePropagationTargets: [],
-    beforeSend: errorReport("worker"),
+    beforeSend: errorReport({ runtime: "worker", surface: invocation.surface }),
   }),
   {
     fetch(_request: Request, invocation: ReportedInvocation<Response>, _ctx: ExecutionContext) {
@@ -42,6 +43,7 @@ const reports = withSentry(
 
 function reportedInvocation<Result>(
   env: Env,
+  surface: WorkerSurface,
   run: ReportedInvocation<Result>["run"],
 ): ReportedInvocation<Result> {
   // withSentry proxies Cloudflare bindings it sees in env.
@@ -49,6 +51,7 @@ function reportedInvocation<Result>(
     SENTRY_DSN: env.SENTRY_DSN,
     ENVIRONMENT: env.ENVIRONMENT,
     COMMIT_SHA: env.COMMIT_SHA,
+    surface,
     run,
   };
 }
@@ -56,16 +59,20 @@ function reportedInvocation<Result>(
 export default {
   fetch(request: Request, env: AppEnv["Bindings"], ctx: ExecutionContext) {
     const run = () => app.fetch(request, env, ctx);
-    return env.SENTRY_DSN ? reports.fetch(request, reportedInvocation(env, run), ctx) : run();
+    return env.SENTRY_DSN
+      ? reports.fetch(request, reportedInvocation(env, "worker_http", run), ctx)
+      : run();
   },
   queue(batch, env, ctx) {
     const run = () => queue(batch, env, ctx);
-    return env.SENTRY_DSN ? reports.queue(batch, reportedInvocation(env, run), ctx) : run();
+    return env.SENTRY_DSN
+      ? reports.queue(batch, reportedInvocation(env, "worker_queue", run), ctx)
+      : run();
   },
   scheduled(controller, env, ctx?: ExecutionContext) {
     const run = () => scheduled(controller, env, ctx);
     return env.SENTRY_DSN && ctx
-      ? reports.scheduled(controller, reportedInvocation(env, run), ctx)
+      ? reports.scheduled(controller, reportedInvocation(env, "worker_scheduled", run), ctx)
       : run();
   },
 } satisfies ExportedHandler<Env>;
