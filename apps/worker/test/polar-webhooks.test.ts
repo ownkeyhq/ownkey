@@ -1,6 +1,7 @@
-import { env } from "cloudflare:test";
+import { createScheduledController, env } from "cloudflare:test";
 import { addInterval, verifyStandardWebhook } from "@ownkey/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { api, type Json, seedSeller } from "./helpers";
 import {
   drain,
@@ -79,6 +80,57 @@ async function purchase(at = "2026-11-18T10:00:00Z") {
   );
   return { ...id, sub, license: await licenseOfOrder(world.seller.sellerId, id.order) };
 }
+
+it("recovers recorded Polar proceeds after the paid event arrives before the fee", async () => {
+  const buyer = ids();
+  const paid = {
+    ...order(buyer.order, { email: buyer.email, customerId: "pcus_fee_pending", net: 3900 }),
+    tax_amount: 623,
+    platform_fee_amount: 0,
+    platform_fee_currency: null,
+    applied_balance_amount: 0,
+  };
+  const tick = () => worker.scheduled(createScheduledController({ cron: "*/10 * * * *" }), env);
+  const payment = async () =>
+    (
+      await rows(
+        "SELECT id, amount, tax_amount, fee_amount, net_amount FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+        world.connection,
+        buyer.order,
+      )
+    )[0];
+
+  await deliverPolar(world.connection, event("order.paid", paid));
+  const original = await payment();
+  expect(original).toMatchObject({
+    amount: 3900,
+    tax_amount: 623,
+    fee_amount: null,
+    net_amount: null,
+  });
+
+  providers.orderDetails.set(buyer.order, paid);
+  await tick();
+  expect(await payment()).toEqual(original);
+
+  providers.orderDetails.set(buyer.order, {
+    ...paid,
+    platform_fee_amount: 175,
+    platform_fee_currency: "eur",
+  });
+  await tick();
+  expect(await payment()).toEqual(original);
+
+  const settled = { ...paid, platform_fee_amount: 175, platform_fee_currency: "usd" };
+  providers.orderDetails.set(buyer.order, settled);
+  await tick();
+  const recovered = { ...original, fee_amount: 175, net_amount: 3725 };
+  expect(await payment()).toEqual(recovered);
+
+  providers.orderDetails.set(buyer.order, { ...settled, platform_fee_amount: 200 });
+  await tick();
+  expect(await payment()).toEqual(recovered);
+});
 
 describe("Polar hosted checkout without a buyer email", () => {
   it("refuses invalid email, a read key and another seller's plan before calling Polar", async () => {
