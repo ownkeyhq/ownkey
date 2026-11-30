@@ -14,6 +14,7 @@ import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { useChartColor } from "../overview/chart.tsx";
+import { missingRevenue } from "../payments/net.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -149,7 +150,7 @@ export function Products() {
               label="Sort"
               options={[
                 { value: "name", label: "Name A–Z" },
-                { value: "revenue", label: "Most revenue" },
+                { value: "revenue", label: "Most net revenue" },
                 { value: "valid", label: "Most valid licenses" },
                 ...dateSortOptions,
               ]}
@@ -218,12 +219,12 @@ export function Products() {
               },
               {
                 key: "trend",
-                label: <span className="sr-only">Revenue trend, 30 days</span>,
+                label: <span className="sr-only">Net revenue trend, 30 days</span>,
                 className: "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3",
               },
               {
                 key: "revenue",
-                label: <span className="whitespace-normal">{"Revenue, 30\u00a0days"}</span>,
+                label: <span className="whitespace-normal">{"Net revenue, 30\u00a0days"}</span>,
                 className: "w-[120px] text-right tabular-nums",
               },
               {
@@ -295,7 +296,12 @@ function productStatCells(
       flat
       className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
     />,
-    stats.currency ? formatMoney(row.revenue, stats.currency) : "—",
+    <span key="revenue">
+      {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}
+      {row.missing_count > 0 ? (
+        <span className="block text-[12px] text-muted">{missingRevenue(row.missing_count)}</span>
+      ) : null}
+    </span>,
     row.new_licenses.toLocaleString("en"),
     <span key="valid" className="inline-flex items-baseline justify-end gap-1.5">
       {row.valid_licenses.toLocaleString("en")}

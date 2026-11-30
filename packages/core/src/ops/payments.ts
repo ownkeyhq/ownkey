@@ -591,9 +591,19 @@ function paymentSearch(q: string) {
   );
 }
 
-async function listSellerPayments(ctx: OpContext, input: z.output<typeof sellerPaymentListInput>) {
+async function listSellerPayments(
+  ctx: OpContext,
+  input: z.output<typeof sellerPaymentListInput>,
+  net = false,
+) {
   const sellerId = ctx.auth.sellerId;
   const byAmount = input.sort === "amount";
+  const amountKey = net
+    ? sql`(${payments.netAmount} IS NOT NULL, coalesce(${payments.netAmount}, 0), ${payments.id})`
+    : sql`(${payments.amount}, ${payments.id})`;
+  const cursorAmount = net
+    ? sql`p.net_amount IS NOT NULL, coalesce(p.net_amount, 0)`
+    : sql`p.amount`;
   const oldestFirst = input.sort === "oldest";
   const providers = [...(input.provider ? [input.provider] : []), ...(input.providers ?? [])];
   const productIds = [...(input.product ? [input.product] : []), ...(input.products ?? [])];
@@ -625,13 +635,13 @@ async function listSellerPayments(ctx: OpContext, input: z.output<typeof sellerP
       input.currency === undefined ? undefined : eq(payments.currency, input.currency),
       byAmount && input.before !== undefined
         ? lt(
-            sql`(${payments.amount}, ${payments.id})`,
-            sql`(SELECT p.amount, p.id FROM payments p WHERE p.seller_id = ${sellerId} AND p.id = ${input.before})`,
+            amountKey,
+            sql`(SELECT ${cursorAmount}, p.id FROM payments p WHERE p.seller_id = ${sellerId} AND p.id = ${input.before})`,
           )
         : undefined,
     ],
     byAmount
-      ? [desc(payments.amount), desc(payments.id)]
+      ? [desc(net ? payments.netAmount : payments.amount), desc(payments.id)]
       : oldestFirst
         ? [asc(payments.paidAt), asc(payments.id)]
         : [desc(payments.paidAt), desc(payments.id)],
@@ -645,7 +655,7 @@ async function listDashboardPayments(
   const sellerId = ctx.auth.sellerId;
   const brand = input.brand === undefined ? undefined : eq(connections.brandId, input.brand);
   const [rows, currencies] = await Promise.all([
-    listSellerPayments(ctx, input),
+    listSellerPayments(ctx, input, true),
     input.before === undefined
       ? ctx.db
           .selectDistinct({ currency: payments.currency })

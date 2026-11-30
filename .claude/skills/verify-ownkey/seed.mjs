@@ -1226,6 +1226,7 @@ export const readOps = [
   ["payments.list", {}],
   ["payments.get", { payment: "pay_verifychargeback" }],
   ["overview.summary", { period: "30d" }],
+  ["overview.summaryForDashboard", { period: "30d" }],
   ["overview.validLicenseHistory", { from: "2026-11-01", to: "2026-11-30" }],
   ["overview.productionSiteHistory", { from: "2026-11-01", to: "2026-11-30" }],
   ["overview.attention", {}],

@@ -23,6 +23,7 @@ import { ProviderLabel } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { useOpMutation } from "../../query.ts";
 import { ConnectionLabel, type Connections, type Payment } from "../customers/customer-tabs.tsx";
+import { formatNetAmount } from "../payments/net.ts";
 
 type License = Output<"licenses.get">;
 type Site = License["activations"][number];
@@ -205,7 +206,7 @@ export function PeriodsTable({
               <>
                 <ProviderLabel provider={payment.provider} />
                 <span className="block text-[13px] text-muted">
-                  {formatMoney(payment.amount, payment.currency)}
+                  {formatNetAmount(payment.net_amount, payment.currency)}
                 </span>
               </>
             ) : (

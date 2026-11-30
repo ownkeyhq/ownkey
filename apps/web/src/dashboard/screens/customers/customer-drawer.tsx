@@ -127,7 +127,7 @@ export function CustomerDrawer({
             <Stats
               compact
               items={[
-                { label: "Revenue", value: <CustomerRevenue revenue={totals.revenue} /> },
+                { label: "Net revenue", value: <CustomerRevenue revenue={totals.revenue} /> },
                 { label: "Payments", value: totals.payment_count.toLocaleString("en") },
                 { label: "Licenses", value: totals.license_count.toLocaleString("en") },
               ]}

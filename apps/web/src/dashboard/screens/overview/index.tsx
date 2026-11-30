@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { formatMoney } from "../../../shared/format.ts";
-import type { DashboardOutput, Output } from "../../api.ts";
+import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
@@ -11,6 +11,7 @@ import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
+import { missingRevenue } from "../payments/net.ts";
 import { Attention, attentionItems } from "./attention.tsx";
 import { OverviewChart, useChartColor } from "./chart.tsx";
 import { Setup } from "./setup.tsx";
@@ -30,7 +31,7 @@ export function Overview() {
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
   const filters = { ...scope, period: period ?? "30d", ...(provider && { provider }) };
-  const summary = useOp("overview.summary", filters, { enabled: filterReady });
+  const summary = useOp("overview.summaryForDashboard", filters, { enabled: filterReady });
   const chart = useOp(
     "overview.chart",
     { ...filters, ...(currency && { currency }) },
@@ -166,7 +167,7 @@ function TopProducts({
   color,
   logos,
 }: {
-  products: Output<"overview.summary">["top_products"];
+  products: OverviewSummary["top_products"];
   chart: DashboardOutput<"overview.chart"> | undefined;
   color: string;
   logos: Map<string, string | null>;
@@ -194,12 +195,12 @@ function TopProducts({
     );
   };
   return (
-    <Section title="Top products" aside={currency ? `By revenue in ${currency}` : undefined}>
+    <Section title="Top products" aside={currency ? `By net revenue in ${currency}` : undefined}>
       <Table
         chevron
         head={[
           { key: "product", label: "Product", wide: true },
-          { key: "revenue", label: "Revenue", className: "text-right tabular-nums" },
+          { key: "revenue", label: "Net revenue", className: "text-right tabular-nums" },
           { key: "new", label: "New licenses", className: "text-right tabular-nums" },
         ]}
         rows={products.map((product) => ({
@@ -215,7 +216,14 @@ function TopProducts({
             </span>,
             <span key="revenue" className="flex items-center justify-end gap-3">
               {trend(product.product_id)}
-              <span>{product.currency ? formatMoney(product.amount, product.currency) : "0"}</span>
+              <span>
+                {product.currency ? formatMoney(product.amount, product.currency) : "0"}
+                {product.missing_count > 0 ? (
+                  <span className="block text-[12px] text-muted">
+                    {missingRevenue(product.missing_count)}
+                  </span>
+                ) : null}
+              </span>
             </span>,
             product.new_licenses.toLocaleString("en"),
           ],

@@ -19,7 +19,7 @@ beforeAll(async () => {
   const outsider = await seedDashboardUser();
   const { sellerId } = owner;
   cookie = await signIn(owner);
-  const prepare = (statement: string, ...values: (string | number)[]) =>
+  const prepare = (statement: string, ...values: (string | number | null)[]) =>
     env.DB.prepare(statement).bind(...values);
   await env.DB.batch([
     ...["main", "other"].flatMap((brand) => [
@@ -110,16 +110,16 @@ beforeAll(async () => {
       ),
     ),
     ...[
-      { id: "usd", customer: buyer, brand: "main", currency: "USD", amount: 1500 },
-      { id: "eur", customer: buyer, brand: "main", currency: "EUR", amount: 400 },
-      { id: "jpy", customer: buyer, brand: "main", currency: "JPY", amount: 200 },
-      { id: "other", customer: buyer, brand: "other", currency: "USD", amount: 600 },
-      { id: "tie", customer: tied, brand: "main", currency: "USD", amount: 1700 },
-    ].map(({ id, customer, brand, currency, amount }) =>
+      { id: "usd", customer: buyer, brand: "main", currency: "USD", amount: 1500, net: 1200 },
+      { id: "eur", customer: buyer, brand: "main", currency: "EUR", amount: 400, net: 360 },
+      { id: "jpy", customer: buyer, brand: "main", currency: "JPY", amount: 200, net: 0 },
+      { id: "other", customer: buyer, brand: "other", currency: "USD", amount: 600, net: 500 },
+      { id: "tie", customer: tied, brand: "main", currency: "USD", amount: 1700, net: 1570 },
+    ].map(({ id, customer, brand, currency, amount, net }) =>
       prepare(
         `INSERT INTO payments (id, seller_id, customer_id, connection_id, external_payment_id, kind,
          amount, currency, paid_at, tax_amount, fee_amount, net_amount)
-         VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, 200, 100, 20)`,
+         VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, 200, 100, ?)`,
         `pay_summary_${id}`,
         sellerId,
         customer,
@@ -128,6 +128,7 @@ beforeAll(async () => {
         amount,
         currency,
         old,
+        net,
       ),
     ),
     prepare(
@@ -139,12 +140,12 @@ beforeAll(async () => {
       recent,
     ),
     ...[
-      { payment: "usd", id: "partial", kind: "refund", amount: 150, currency: "USD" },
-      { payment: "jpy", id: "full", kind: "chargeback", amount: 200, currency: "JPY" },
-    ].map(({ payment, id, kind, amount, currency }) =>
+      { payment: "usd", id: "partial", kind: "refund", amount: 150, currency: "USD", net: 130 },
+      { payment: "jpy", id: "full", kind: "chargeback", amount: 200, currency: "JPY", net: null },
+    ].map(({ payment, id, kind, amount, currency, net }) =>
       prepare(
         `INSERT INTO refunds (id, seller_id, payment_id, connection_id, external_refund_id, kind,
-         amount, currency, refunded_at, tax_amount) VALUES (?, ?, ?, 'con_summary_main', ?, ?, ?, ?, ?, 100)`,
+         amount, currency, refunded_at, tax_amount, net_amount) VALUES (?, ?, ?, 'con_summary_main', ?, ?, ?, ?, ?, 100, ?)`,
         `ref_summary_${id}`,
         sellerId,
         `pay_summary_${payment}`,
@@ -153,6 +154,7 @@ beforeAll(async () => {
         amount,
         currency,
         recent,
+        net,
       ),
     ),
   ]);
@@ -175,7 +177,7 @@ it("counts recorded payments and licenses independently and keeps fully refunded
       status: "ended",
       payment_count: 1,
       license_count: 1,
-      revenue: [{ currency: "USD", amount: 1700 }],
+      revenue: [{ currency: "USD", amount: 1570, missing_count: 0 }],
     },
     {
       id: buyer,
@@ -183,9 +185,9 @@ it("counts recorded payments and licenses independently and keeps fully refunded
       payment_count: 4,
       license_count: 3,
       revenue: [
-        { currency: "EUR", amount: 400 },
-        { currency: "JPY", amount: 0 },
-        { currency: "USD", amount: 1700 },
+        { currency: "EUR", amount: 360, missing_count: 0 },
+        { currency: "JPY", amount: 0, missing_count: 1 },
+        { currency: "USD", amount: 1570, missing_count: 1 },
       ],
     },
   ]);
@@ -205,9 +207,9 @@ it("filters on brand and product before limiting and keeps lifetime totals acros
       payment_count: 3,
       license_count: 2,
       revenue: [
-        { currency: "EUR", amount: 400 },
-        { currency: "JPY", amount: 0 },
-        { currency: "USD", amount: 1100 },
+        { currency: "EUR", amount: 360, missing_count: 0 },
+        { currency: "JPY", amount: 0, missing_count: 1 },
+        { currency: "USD", amount: 1070, missing_count: 1 },
       ],
     },
   ]);
@@ -223,7 +225,7 @@ it("sorts by the selected currency before limiting and pages across equal values
   const options = { sort: "revenue", currency: "USD", limit: 1 } as const;
   const first = await list(options);
   expect(first.customers.map(({ id }) => id)).toEqual([tied]);
-  expect(first.next_cursor).toEqual({ id: tied, value: 1700 });
+  expect(first.next_cursor).toEqual({ id: tied, value: 1570 });
   const second = await list({ ...options, before: first.next_cursor ?? undefined });
   expect(second.customers.map(({ id }) => id)).toEqual([buyer]);
   const third = await list({ ...options, before: second.next_cursor ?? undefined });

@@ -15,7 +15,7 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dashboard, signIn } from "./dashboard-keys";
-import { api, type Seller, seedSeller } from "./helpers";
+import { type Seller, seedSeller } from "./helpers";
 
 const now = "2026-11-29T12:00:00.000Z";
 const db = drizzle(env.DB);
@@ -139,6 +139,7 @@ beforeAll(async () => {
       externalPaymentId: `stats_${id}`,
       kind,
       amount,
+      netAmount: id === "a2" ? null : amount - 100,
       currency,
       paidAt,
     });
@@ -187,6 +188,7 @@ beforeAll(async () => {
     externalRefundId: "stats_a2",
     kind: "refund",
     amount: 500,
+    netAmount: 450,
     currency: "USD",
     refundedAt: "2026-11-20T09:00:00.000Z",
   });
@@ -236,21 +238,30 @@ describe("products.statsForDashboard", () => {
 
     const alpha = byId.get("prd_stats_alpha");
     const alphaRevenue = new Array<number>(30).fill(0);
-    alphaRevenue[day("2026-11-01")] = 1000;
-    alphaRevenue[day("2026-11-10")] = 1000;
-    alphaRevenue[day("2026-11-20")] = -500;
+    alphaRevenue[day("2026-11-10")] = 900;
+    alphaRevenue[day("2026-11-20")] = -450;
     expect(alpha?.daily.map(({ revenue }) => revenue)).toEqual(alphaRevenue);
     expect(alpha?.daily.map(({ valid }) => valid)).toEqual(series({ "2026-11-10": 2 }, 1));
-    expect(alpha).toMatchObject({ revenue: 1500, new_licenses: 1, valid_licenses: 2 });
+    expect(alpha).toMatchObject({
+      revenue: 450,
+      missing_count: 1,
+      new_licenses: 1,
+      valid_licenses: 2,
+    });
 
     // The EUR sale counts as a new license but not as revenue in USD.
     const beta = byId.get("prd_stats_beta");
-    expect(beta?.daily[day("2026-11-25")]?.revenue).toBe(5000);
+    expect(beta?.daily[day("2026-11-25")]?.revenue).toBe(4900);
     expect(beta?.daily[day("2026-11-28")]?.revenue).toBe(0);
     expect(beta?.daily.map(({ valid }) => valid)).toEqual(
       series({ "2026-11-25": 1, "2026-11-28": 2 }, 0),
     );
-    expect(beta).toMatchObject({ revenue: 5000, new_licenses: 2, valid_licenses: 2 });
+    expect(beta).toMatchObject({
+      revenue: 4900,
+      missing_count: 0,
+      new_licenses: 2,
+      valid_licenses: 2,
+    });
 
     expect(byId.get("prd_stats_quiet")).toMatchObject({
       revenue: 0,
@@ -260,19 +271,32 @@ describe("products.statsForDashboard", () => {
   });
 
   it("totals each product as Top products does for 30 days", async () => {
-    const summary = await api(seller.read, "GET", "/v1/overview?period=30d");
-    expect(summary.status).toBe(200);
+    const response = await dashboard("/app/ops/overview.summaryForDashboard", {
+      cookie,
+      body: { period: "30d" },
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { top_products } = await response.json<{
+      top_products: {
+        product_id: string;
+        amount: number;
+        missing_count: number;
+      }[];
+    }>();
     const { products: rows } = await stats({});
-    for (const top of summary.body.top_products as { product_id: string; amount: number }[]) {
-      expect(rows.find((row) => row.id === top.product_id)?.revenue).toBe(top.amount);
+    for (const top of top_products) {
+      expect(rows.find((row) => row.id === top.product_id)).toMatchObject({
+        revenue: top.amount,
+        missing_count: top.missing_count,
+      });
     }
-    expect(summary.body.top_products.length).toBe(3);
+    expect(top_products).toHaveLength(3);
   });
 
   it("scopes products and revenue to a brand", async () => {
     const result = await stats({ brand: "brd_stats_other" });
     expect(result.products.map(({ id, revenue }) => ({ id, revenue }))).toEqual([
-      { id: "prd_stats_other", revenue: 700 },
+      { id: "prd_stats_other", revenue: 600 },
     ]);
     const foreign = await stats({ brand: "brd_stats_foreign" });
     expect(foreign).toMatchObject({ currency: null, products: [] });

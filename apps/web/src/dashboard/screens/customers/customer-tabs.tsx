@@ -111,12 +111,6 @@ export function CustomerDetails({
   );
 }
 
-export const paymentBreakdown = [
-  { key: "tax_amount", label: "Tax" },
-  { key: "fee_amount", label: "Fee" },
-  { key: "net_amount", label: "Net" },
-] as const;
-
 export function CustomerLicenses({
   licenses,
   catalog,

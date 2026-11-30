@@ -7,6 +7,8 @@
   "currency": "USD",
   "amount": 342300,
   "previous_amount": 337300,
+  "missing_count": 0,
+  "previous_missing_count": 0,
   "products": [
     {
       "id": "prd_synthetic0",
@@ -14,6 +16,7 @@
       "logo_url": "https://assets.example.test/product.png",
       "amount": 67500,
       "count": 37,
+      "missing_count": 0,
       "new_licenses": 3
     },
     {
@@ -22,6 +25,7 @@
       "logo_url": null,
       "amount": 69000,
       "count": 38,
+      "missing_count": 0,
       "new_licenses": 4
     },
     {
@@ -30,6 +34,7 @@
       "logo_url": null,
       "amount": 69000,
       "count": 38,
+      "missing_count": 0,
       "new_licenses": 5
     },
     {
@@ -38,6 +43,7 @@
       "logo_url": null,
       "amount": 64500,
       "count": 37,
+      "missing_count": 0,
       "new_licenses": 6
     },
     {
@@ -46,490 +52,491 @@
       "logo_url": null,
       "amount": 64500,
       "count": 37,
+      "missing_count": 0,
       "new_licenses": 7
     }
   ],
-  "other": { "products": 2, "amount": 9000, "count": 20, "new_licenses": 2 },
+  "other": { "products": 2, "amount": 9000, "count": 20, "missing_count": 0, "new_licenses": 2 },
   "buckets": [
     {
       "date": "2026-10-29",
       "days": 1,
-      "new": { "amount": 8900, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8900, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-10-30",
       "days": 1,
-      "new": { "amount": 12500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 12500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 }
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-10-31",
       "days": 1,
-      "new": { "amount": 11000, "count": 5 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11000, "count": 5, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 }
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-01",
       "days": 1,
-      "new": { "amount": 10400, "count": 8 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 10400, "count": 8, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 }
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-02",
       "days": 1,
-      "new": { "amount": 8000, "count": 4 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8000, "count": 4, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-03",
       "days": 1,
-      "new": { "amount": 9500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 9500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 }
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-04",
       "days": 1,
-      "new": { "amount": 8900, "count": 7 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8900, "count": 7, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 }
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-05",
       "days": 1,
-      "new": { "amount": 11000, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11000, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 }
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-06",
       "days": 1,
-      "new": { "amount": 8000, "count": 4 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8000, "count": 4, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-07",
       "days": 1,
-      "new": { "amount": 11900, "count": 8 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11900, "count": 8, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 }
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-08",
       "days": 1,
-      "new": { "amount": 14000, "count": 5 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 14000, "count": 5, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 }
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-09",
       "days": 1,
-      "new": { "amount": 12500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 12500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 }
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-10",
       "days": 1,
-      "new": { "amount": 8900, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8900, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-11",
       "days": 1,
-      "new": { "amount": 12500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 12500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 }
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-12",
       "days": 1,
-      "new": { "amount": 11000, "count": 5 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11000, "count": 5, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 }
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-13",
       "days": 1,
-      "new": { "amount": 10400, "count": 8 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 10400, "count": 8, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 }
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-14",
       "days": 1,
-      "new": { "amount": 8000, "count": 4 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8000, "count": 4, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-15",
       "days": 1,
-      "new": { "amount": 9500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 9500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 }
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-16",
       "days": 1,
-      "new": { "amount": 8900, "count": 7 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8900, "count": 7, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 }
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-17",
       "days": 1,
-      "new": { "amount": 11000, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11000, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 }
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-18",
       "days": 1,
-      "new": { "amount": 8000, "count": 4 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": -1200, "count": 1 },
+      "new": { "amount": 8000, "count": 4, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": -1200, "count": 1, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-19",
       "days": 1,
-      "new": { "amount": 11900, "count": 8 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11900, "count": 8, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 2 },
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 }
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-20",
       "days": 1,
-      "new": { "amount": 14000, "count": 5 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 14000, "count": 5, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 1 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 }
+        { "amount": 3000, "count": 1, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-21",
       "days": 1,
-      "new": { "amount": 12500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 12500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 }
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-22",
       "days": 1,
-      "new": { "amount": 8900, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8900, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-23",
       "days": 1,
-      "new": { "amount": 12500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 12500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 3000, "count": 2 },
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 }
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-24",
       "days": 1,
-      "new": { "amount": 11000, "count": 5 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 11000, "count": 5, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 1 },
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 }
+        { "amount": 4500, "count": 1, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-25",
       "days": 1,
-      "new": { "amount": 10400, "count": 8 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 10400, "count": 8, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 1500, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 }
+        { "amount": 1500, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 900, "count": 2 }
+      "other": { "amount": 900, "count": 2, "missing_count": 0 }
     },
     {
       "date": "2026-11-26",
       "days": 1,
-      "new": { "amount": 8000, "count": 4 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 8000, "count": 4, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 0, "count": 0 },
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 }
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     },
     {
       "date": "2026-11-27",
       "days": 1,
-      "new": { "amount": 9500, "count": 6 },
-      "renewal": { "amount": 1000, "count": 1 },
-      "upgrade": { "amount": 0, "count": 0 },
-      "refunds": { "amount": 0, "count": 0 },
+      "new": { "amount": 9500, "count": 6, "missing_count": 0 },
+      "renewal": { "amount": 1000, "count": 1, "missing_count": 0 },
+      "upgrade": { "amount": 0, "count": 0, "missing_count": 0 },
+      "refunds": { "amount": 0, "count": 0, "missing_count": 0 },
       "products": [
-        { "amount": 4500, "count": 2 },
-        { "amount": 1500, "count": 1 },
-        { "amount": 3000, "count": 2 },
-        { "amount": 0, "count": 0 },
-        { "amount": 1500, "count": 2 }
+        { "amount": 4500, "count": 2, "missing_count": 0 },
+        { "amount": 1500, "count": 1, "missing_count": 0 },
+        { "amount": 3000, "count": 2, "missing_count": 0 },
+        { "amount": 0, "count": 0, "missing_count": 0 },
+        { "amount": 1500, "count": 2, "missing_count": 0 }
       ],
-      "other": { "amount": 0, "count": 0 }
+      "other": { "amount": 0, "count": 0, "missing_count": 0 }
     }
   ]
 }

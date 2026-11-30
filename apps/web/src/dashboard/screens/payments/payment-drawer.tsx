@@ -13,12 +13,19 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
-import { ExternalId, paymentBreakdown } from "../customers/customer-tabs.tsx";
+import { ExternalId } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { formatNetAmount } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
 
 type Payment = Output<"payments.get">;
+
+const paymentBreakdown = [
+  { key: "amount", label: "Before tax" },
+  { key: "tax_amount", label: "Tax" },
+  { key: "fee_amount", label: "Fee" },
+] as const;
 
 export function PaymentDrawer({
   id,
@@ -88,9 +95,9 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p className="grid gap-0.5 wrap-anywhere">
             <span className="text-[22px] leading-tight tracking-tight tabular-nums">
-              {formatMoney(payment.amount, payment.currency)}
+              {formatNetAmount(payment.net_amount, payment.currency)}
             </span>
-            <span className="text-[13px] text-muted">Before tax</span>
+            <span className="text-[13px] text-muted">Net proceeds</span>
           </p>
           <Status tone={tone}>{label}</Status>
         </div>

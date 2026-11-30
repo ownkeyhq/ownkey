@@ -2,13 +2,14 @@ import { hostedTiers } from "@ownkey/core/billing/tiers";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
-import type { Output } from "../../api.ts";
+import type { OverviewSummary } from "../../api.ts";
 import { Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
+import { missingRevenue } from "../payments/net.ts";
 
-type Summary = Output<"overview.summary">;
+type Summary = OverviewSummary;
 type Trend = { text: string; delta?: number; suffix?: string };
 
 type Tier = Summary["valid_licenses"]["tier"];
@@ -61,8 +62,8 @@ function change(current: number, previous: number): Trend | undefined {
   return delta === 0 ? { text: "Same as prior period" } : { delta, suffix: "%", text: "vs prior" };
 }
 
-export function hasRevenueActivity({ amount, daily }: Summary["revenue"][number]) {
-  return amount !== 0 || daily.some((day) => day.amount !== 0);
+export function hasRevenueActivity({ amount, daily, missing_count }: Summary["revenue"][number]) {
+  return missing_count > 0 || amount !== 0 || daily.some((day) => day.amount !== 0);
 }
 
 function tierHint(tier: Tier, hasBrand: boolean) {
@@ -95,6 +96,7 @@ export function OverviewStats({
   const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
   const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
   const [main, ...others] = summary.revenue;
+  const coverage = main && missingRevenue(main.missing_count);
   const newLicenses = summary.new_licenses;
   const licenses = summary.valid_licenses;
   const valid = licenses.count.toLocaleString("en");
@@ -112,18 +114,27 @@ export function OverviewStats({
   const count = (noun: string) => (value: number) => `${value.toLocaleString("en")} ${noun}`;
   const items = [
     {
-      label: "Revenue",
+      label: "Net revenue",
       value: main ? formatMoney(main.amount, main.currency) : "0",
       hint: statHint(
-        main && change(main.amount, main.previous_amount),
-        others
-          .filter(hasRevenueActivity)
-          .map(({ amount, currency }) => formatMoney(amount, currency)),
+        main && !main.missing_count && !main.previous_missing_count
+          ? change(main.amount, main.previous_amount)
+          : undefined,
+        [
+          ...(coverage ? [coverage] : []),
+          ...others
+            .filter(hasRevenueActivity)
+            .map(({ amount, currency, missing_count }) =>
+              [formatMoney(amount, currency), missingRevenue(missing_count)]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+        ],
       ),
       trend: main && (
         <LinkedSparkline
           {...sparkline}
-          label={`Daily revenue in ${main.currency}`}
+          label={`Daily net revenue in ${main.currency}`}
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
           format={(value) => formatMoney(value, main.currency)}
         />

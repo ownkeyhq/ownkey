@@ -135,7 +135,7 @@ export function Payments() {
               ...dateSortOptions,
               ...[...currencies].sort().map((code) => ({
                 value: `amount-${code}`,
-                label: `Largest amount (${code})`,
+                label: `Largest net amount (${code})`,
               })),
             ]}
             value={currency ? `amount-${currency}` : (sort ?? "newest")}
@@ -302,7 +302,7 @@ function PaymentsTable({
         },
         {
           key: "amount",
-          label: "Amount",
+          label: "Net proceeds",
           className: "w-[1%] tabular-nums max-[760px]:pr-2",
         },
         {
