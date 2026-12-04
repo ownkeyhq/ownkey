@@ -913,10 +913,8 @@ export async function applyPolarEvent(
         `Polar product ${sub.product_id}`,
         async (planId) => {
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
-          if (mapped !== null) return mapped;
-          const imported = await statement(
-            s.d1,
-            sql`SELECT 1 FROM subscriptions target
+          const imported = sql`EXISTS (
+            SELECT 1 FROM subscriptions target
               JOIN subscriptions source ON source.id = target.migrated_from_id
                 AND source.seller_id = target.seller_id
               JOIN connections ON connections.id = source.connection_id
@@ -924,9 +922,25 @@ export async function applyPolarEvent(
                 AND target.external_subscription_id = ${sub.id}
                 AND target.seller_id = ${s.sellerId}
                 AND target.license_id IS NOT NULL
-                AND connections.provider = 'lemonsqueezy'`,
-          ).first();
-          return imported ? undefined : null;
+                AND connections.provider = 'lemonsqueezy'
+          )`;
+          if (mapped === null) {
+            const linked = await statement(s.d1, sql`SELECT 1 WHERE ${imported}`).first();
+            return linked ? undefined : null;
+          }
+          return {
+            ...mapped,
+            preserveCurrentPlanWhen: sql`${imported} AND EXISTS (
+              SELECT 1 FROM plans current_plan
+              JOIN plans mapped_plan ON mapped_plan.id = ${mapped.id}
+              WHERE current_plan.id = licenses.plan_id
+                AND current_plan.product_id = mapped_plan.product_id
+                AND lower(trim(current_plan.name)) = lower(trim(mapped_plan.name))
+                AND current_plan.kind = mapped_plan.kind
+                AND current_plan.interval IS mapped_plan.interval
+                AND current_plan.interval_count = mapped_plan.interval_count
+            )`,
+          };
         },
       );
       return {
