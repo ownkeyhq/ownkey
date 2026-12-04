@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { subscriptionRenewability } from "../billing/checkouts";
 import {
@@ -189,10 +189,12 @@ export async function pushTo(
   return sent;
 }
 
-const lemonCancellationAt = sql`CASE WHEN ${notifications.kind} = 'subscription_canceled' AND EXISTS (
+const lemonCancellationAt = sql<
+  string | null
+>`CASE WHEN ${notifications.kind} = 'subscription_canceled' AND EXISTS (
   SELECT 1 FROM subscriptions sub JOIN connections con
     ON con.id = sub.connection_id AND con.seller_id = sub.seller_id
-  WHERE sub.id = ${notifications.subjectId} AND sub.seller_id = ${notifications.sellerId}
+  WHERE sub.id = notifications.subject_id AND sub.seller_id = notifications.seller_id
     AND con.provider = 'lemonsqueezy'
 ) THEN substr(${notifications.dedupeKey}, length('subscription_canceled:' || ${notifications.subjectId} || ':') + 1) END`;
 
@@ -209,6 +211,12 @@ function pushDue(now: Date) {
 async function cancellationStillApplies(ctx: PushContext, row: typeof notifications.$inferSelect) {
   const canceled = alias(subscriptions, "canceled");
   const source = alias(connections, "source");
+  const superseded = sql`EXISTS (
+    SELECT 1 FROM notifications later
+    WHERE later.user_id = ${row.userId} AND later.seller_id = ${row.sellerId}
+      AND later.kind = ${row.kind} AND later.subject_id = ${row.subjectId}
+      AND later.dedupe_key > ${row.dedupeKey}
+  )`.mapWith(Boolean);
   const subs = await ctx.db
     .select({
       status: subscriptions.status,
@@ -217,6 +225,7 @@ async function cancellationStillApplies(ctx: PushContext, row: typeof notificati
       provider: connections.provider,
       closesAt: connections.closesAt,
       state: connections.state,
+      superseded,
     })
     .from(canceled)
     .innerJoin(
@@ -226,8 +235,8 @@ async function cancellationStillApplies(ctx: PushContext, row: typeof notificati
     .innerJoin(
       subscriptions,
       and(
-        eq(subscriptions.licenseId, canceled.licenseId),
         eq(subscriptions.sellerId, canceled.sellerId),
+        or(eq(subscriptions.id, canceled.id), eq(subscriptions.licenseId, canceled.licenseId)),
       ),
     )
     .innerJoin(
@@ -244,7 +253,7 @@ async function cancellationStillApplies(ctx: PushContext, row: typeof notificati
         eq(source.provider, "lemonsqueezy"),
       ),
     );
-  return subscriptionRenewability(subs, ctx.now()).renewable;
+  return !subs[0]?.superseded && subscriptionRenewability(subs, ctx.now()).renewable;
 }
 
 async function pushPlan(
@@ -307,11 +316,20 @@ export async function deliverPush(
         )
         .returning()
     : await ctx.db
-        .select()
+        .select({ ...getTableColumns(notifications), canceledAt: lemonCancellationAt })
         .from(notifications)
-        .where(and(eq(notifications.id, message.notificationId), pushDue(startedAt)))
+        .where(eq(notifications.id, message.notificationId))
         .limit(1);
   if (!row) return;
+  if ("canceledAt" in row && typeof row.canceledAt === "string") {
+    const remaining = Date.parse(row.canceledAt) + cancelHoldMs - startedAt.getTime();
+    if (remaining > 0) {
+      await queue.send(message, {
+        delaySeconds: Math.ceil(Math.min(remaining, cancelHoldMs) / 1000),
+      });
+      return;
+    }
+  }
   let plan: Awaited<ReturnType<typeof pushPlan>>;
   try {
     plan = await pushPlan(ctx, row, message.deviceId);
@@ -348,6 +366,7 @@ export async function queuePendingPushes(
   now: Date,
   olderThanMs = 0,
 ): Promise<number> {
+  const oldestHeld = cancellationHoldCutoff(now, pendingWindowMs);
   const rows = await db
     .select({ id: notifications.id })
     .from(notifications)
@@ -355,10 +374,11 @@ export async function queuePendingPushes(
       and(
         sellerId === null ? undefined : eq(notifications.sellerId, sellerId),
         isNull(notifications.pushedAt),
+        gt(notifications.createdAt, oldestHeld),
         pushDue(now),
         or(
           gt(notifications.createdAt, new Date(now.getTime() - pendingWindowMs).toISOString()),
-          sql`${lemonCancellationAt} > ${cancellationHoldCutoff(now, pendingWindowMs)}`,
+          sql`${lemonCancellationAt} > ${oldestHeld}`,
         ),
         olderThanMs === 0
           ? undefined
