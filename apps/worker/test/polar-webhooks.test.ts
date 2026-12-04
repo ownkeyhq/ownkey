@@ -2893,6 +2893,128 @@ describe("review round 2", () => {
 });
 
 describe("provider plan changes", () => {
+  it.each([
+    [
+      "keeps a migrated license's terms through a snapshot and renewal on the repointed product",
+      "Personal",
+      true,
+    ],
+    [
+      "keeps a Polar license's terms when its subscription moves to the repointed product",
+      "Personal",
+      false,
+    ],
+    ["applies a real tier change on a migrated subscription for the same product", "Agency", true],
+  ] as const)("%s", async (_label, tier, migrated) => {
+    const id = ids();
+    const oldProduct = `prod-original-${id.sub}`;
+    const importedProduct = `prod-imported-${id.sub}`;
+    const target = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: tier,
+      activation_limit: 10,
+      interval: "year",
+      price_amount: 9900,
+      renewal_amount: 8900,
+      currency: "EUR",
+    });
+    expect(target.status, target.text).toBe(200);
+    const mapped = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/plans/${target.body.id}/provider-prices`,
+      {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 9900,
+        currency: "EUR",
+        interval: "year",
+        interval_count: 1,
+        external_product_id: oldProduct,
+        external_price_id: `price-${id.sub}`,
+      },
+    );
+    expect(mapped.status, mapped.text).toBe(200);
+    const [mapping] = mapped.body.provider_prices;
+    const sub = subscription(id.sub, { product: migrated ? importedProduct : oldProduct });
+    let licenseId: string;
+    if (migrated) {
+      ({ licenseId } = await importedLicense(3911));
+      const previousId = await lsSubscription(licenseId, "active", false);
+      await deliverPolar(
+        world.connection,
+        event("subscription.migrated", sub, {
+          provider: "lemon_squeezy",
+          provider_subscription_id: previousId,
+        }),
+      );
+    } else {
+      await deliverPolar(
+        world.connection,
+        event(
+          "order.paid",
+          order(id.order, { product: oldProduct, subscription: sub, email: id.email }),
+        ),
+      );
+      licenseId = (await licenseOfOrder(world.seller.sellerId, id.order)).id;
+      await env.DB.prepare(
+        "UPDATE licenses SET activation_limit = 3, locked_renewal_amount = 3911 WHERE id = ?",
+      )
+        .bind(licenseId)
+        .run();
+    }
+
+    const repoint = await api(
+      world.seller.admin,
+      "PATCH",
+      `/v1/plans/${target.body.id}/provider-prices/${mapping.id}`,
+      { revision: mapping.revision, external_product_id: importedProduct },
+    );
+    expect(repoint.status, repoint.text).toBe(200);
+    const snapshot = {
+      ...sub,
+      product_id: importedProduct,
+      modified_at: "2026-12-01T00:00:00Z",
+    };
+    const update = event("subscription.updated", snapshot);
+    await deliverPolar(world.connection, update);
+    expect(
+      await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
+    ).toEqual([{ status: "processed" }]);
+    if (migrated && tier === "Personal") {
+      const renewal = ids().order;
+      await deliverPolar(
+        world.connection,
+        event(
+          "order.paid",
+          order(renewal, {
+            reason: "subscription_cycle",
+            product: importedProduct,
+            subscription: { ...snapshot, modified_at: "2026-12-02T00:00:00Z" },
+            createdAt: "2026-12-02T00:00:00Z",
+          }),
+        ),
+      );
+      expect(
+        await rows("SELECT kind, license_id FROM payments WHERE external_payment_id = ?", renewal),
+      ).toEqual([{ kind: "renewal", license_id: licenseId }]);
+    }
+    expect(
+      await rows(
+        "SELECT product_id, plan_id, activation_limit, locked_renewal_amount, locked_renewal_currency FROM licenses WHERE id = ?",
+        licenseId,
+      ),
+    ).toEqual([
+      {
+        product_id: world.product.id,
+        plan_id: migrated && tier === "Personal" ? world.plan.id : target.body.id,
+        activation_limit: migrated ? (tier === "Personal" ? 1 : 10) : 3,
+        locked_renewal_amount: tier === "Personal" ? 3911 : 8900,
+        locked_renewal_currency: migrated && tier === "Personal" ? "USD" : "EUR",
+      },
+    ]);
+  });
+
   it("keeps the current plan and locked price when a Polar product has another mapping", async () => {
     const { order: orderId, sub, license: before } = await purchase();
     const otherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
