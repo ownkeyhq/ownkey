@@ -142,3 +142,17 @@ it("applies a signed sandbox webhook to staging", async () => {
       .first("amount"),
   ).toBe(4900);
 });
+
+it("refuses to scan receipts from a live connection in staging", async () => {
+  const { connection, seller } = await seedWorld();
+  const response = await worker.fetch(
+    new Request(`${origin}/v1/connections/${connection}/lemon-receipts/scan`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${seller.admin}`, "content-type": "application/json" },
+      body: JSON.stringify({ include_sources: true }),
+    }),
+    staging(),
+    createExecutionContext(),
+  );
+  expect(response.status).toBe(404);
+});

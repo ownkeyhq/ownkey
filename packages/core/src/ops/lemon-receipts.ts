@@ -24,7 +24,13 @@ async function archiveConnection(ctx: OpContext, connectionId: string) {
   const [connection] = await ctx.db
     .select(connectionColumns)
     .from(connections)
-    .where(and(eq(connections.id, connectionId), eq(connections.sellerId, ctx.auth.sellerId)));
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        eq(connections.sellerId, ctx.auth.sellerId),
+        ctx.providerMode ? eq(connections.mode, ctx.providerMode) : undefined,
+      ),
+    );
   const receiptPage = connection && adapterFor(connection).receiptArchive;
   if (!connection || !receiptPage) {
     throw new Refusal("not_found", "No Lemon Squeezy connection", 404);
