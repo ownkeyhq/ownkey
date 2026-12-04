@@ -4,13 +4,19 @@ import worker from "../src/index";
 import { origin } from "./helpers";
 import { order, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
 
-const staging = () => ({ ...env, EMAIL: undefined, PROVIDER_CONNECTION_MODE: "sandbox" });
+function staging() {
+  const { EMAIL: _mailer, ...bindings } = env;
+  return { ...bindings, PROVIDER_CONNECTION_MODE: "sandbox" };
+}
 
 async function post(connection: string, raw: string, bindings: Parameters<typeof worker.fetch>[1]) {
   const response = await worker.fetch(
     new Request(`${origin}/webhooks/lemonsqueezy/${connection}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-signature": await sign(webhookSecret, raw) },
+      headers: {
+        "content-type": "application/json",
+        "x-signature": await sign(webhookSecret, raw),
+      },
       body: raw,
     }),
     bindings,
@@ -41,7 +47,9 @@ it("refuses a signed live webhook and leaves an old pending live event unapplied
   expect(await post(connection, body, { ...env, PROVIDER_CONNECTION_MODE: "all" })).toBe(200);
   const event = (await events()).results[0];
   expect(event?.status).toBe("pending");
-  expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual([]);
+  expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual(
+    [],
+  );
   expect((await events()).results).toEqual([event]);
   expect(
     await env.DB.prepare("SELECT count(*) AS total FROM payments WHERE seller_id = ?")
@@ -64,7 +72,9 @@ it("applies a signed sandbox webhook to staging", async () => {
     .bind(connection)
     .first<{ id: string }>();
   expect(event).toBeTruthy();
-  expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual([]);
+  expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual(
+    [],
+  );
   expect(
     await env.DB.prepare("SELECT status FROM provider_events WHERE id = ?")
       .bind(event?.id)

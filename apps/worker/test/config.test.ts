@@ -20,7 +20,9 @@ function withoutDatabaseIds(block: Block): Record<string, unknown> {
   return {
     ...rest,
     vars: Object.fromEntries(
-      Object.entries(block.vars ?? {}).filter(([name]) => name !== "D1_BACKUP_DATABASE_ID"),
+      Object.entries(block.vars ?? {}).filter(
+        ([name]) => name !== "D1_BACKUP_DATABASE_ID" && name !== "PROVIDER_CONNECTION_MODE",
+      ),
     ),
     d1_databases: block.d1_databases?.map(({ database_id: _, ...rest }) => rest),
     ratelimits: block.ratelimits?.map(({ namespace_id: _, ...rest }) => rest),
@@ -54,8 +56,14 @@ describe("wrangler config", () => {
   });
 
   it("only gives the production Worker a binding that can send external email", () => {
+    expect(config.send_email ?? []).toEqual([]);
     expect(config.env.staging?.send_email ?? []).toEqual([]);
     expect(config.env.production?.send_email).toEqual([{ name: "EMAIL" }]);
+  });
+
+  it("only permits sandbox provider connections in staging dispatch", () => {
+    expect(config.env.staging?.vars?.PROVIDER_CONNECTION_MODE).toBe("sandbox");
+    expect(config.env.production?.vars?.PROVIDER_CONNECTION_MODE).toBeUndefined();
   });
 
   it.each(["staging", "production"])("ships dormant backup wiring for %s", (env) => {
