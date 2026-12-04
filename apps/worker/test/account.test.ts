@@ -721,11 +721,29 @@ describe("the customer account", () => {
         status: 200,
         body: { copied: 0, already_copied: 2, failed: [] },
       });
+      await env.DB.prepare(
+        "DELETE FROM external_refs WHERE connection_id = ? AND kind = 'payment-receipt' AND target_id = ?",
+      )
+        .bind(connectionId, orderId)
+        .run();
+      expect(await copy(true)).toMatchObject({
+        status: 200,
+        body: { missing: 1, already_copied: 1, failed: [] },
+      });
+      expect(await copy()).toMatchObject({
+        status: 200,
+        body: { copied: 0, already_copied: 2, failed: [] },
+      });
       await env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?")
         .bind(connectionId)
         .run();
 
-      const account = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+      const readStorage = vi.spyOn(env.FILES, "head");
+      const account = await api(token, "GET", `/v1/account?brand=${world.brand.id}`).finally(() => {
+        const receiptReads = readStorage.mock.calls.filter(([key]) => key.startsWith("receipts/"));
+        readStorage.mockRestore();
+        expect(receiptReads).toEqual([]);
+      });
       expect(account.status).toBe(200);
       for (const [payment, pdf] of [
         [orderId, orderPdf],
@@ -794,6 +812,9 @@ describe("the customer account", () => {
     } finally {
       if (previous) fetcher.mockImplementation(previous);
       await env.FILES.delete([`receipts/${orderId}.pdf`, `receipts/${renewalId}.pdf`]);
+      await env.DB.prepare("DELETE FROM external_refs WHERE connection_id = ?")
+        .bind(connectionId)
+        .run();
       await env.DB.prepare("DELETE FROM payments WHERE connection_id = ?").bind(connectionId).run();
       await env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(connectionId).run();
     }

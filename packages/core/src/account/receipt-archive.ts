@@ -1,3 +1,5 @@
+import { getTableName, sql } from "drizzle-orm";
+import { externalRefs, payments } from "../db/schema";
 import { signDownload, verifyDownload } from "../downloads/token";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -6,17 +8,17 @@ export function receiptArchiveKey(paymentId: string): string {
   return `receipts/${paymentId}.pdf`;
 }
 
-export async function existingArchivedReceipts(files: R2Bucket, paymentIds: string[]) {
-  const found = new Set<string>();
-  const parallelHeads = 6;
-  for (let start = 0; start < paymentIds.length; start += parallelHeads) {
-    await Promise.allSettled(
-      paymentIds.slice(start, start + parallelHeads).map(async (paymentId) => {
-        if (await files.head(receiptArchiveKey(paymentId))) found.add(paymentId);
-      }),
-    );
-  }
-  return found;
+export const receiptArchiveRefKind = "payment-receipt";
+
+export function hasArchivedReceipt() {
+  const payment = sql.identifier(getTableName(payments));
+  return sql<boolean>`exists (
+    SELECT 1 FROM ${externalRefs}
+    WHERE ${externalRefs.connectionId} = ${payment}.${sql.identifier(payments.connectionId.name)}
+      AND ${externalRefs.sellerId} = ${payment}.${sql.identifier(payments.sellerId.name)}
+      AND ${externalRefs.kind} = ${receiptArchiveRefKind}
+      AND ${externalRefs.targetId} = ${payment}.${sql.identifier(payments.id.name)}
+  )`.mapWith(Boolean);
 }
 
 export async function archivedReceiptLink(ctx: OpContext, paymentId: string) {

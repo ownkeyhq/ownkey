@@ -1,7 +1,12 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
-import { receiptArchiveKey } from "../account/receipt-archive";
-import { connectionColumns, connections, payments } from "../db/schema";
+import {
+  hasArchivedReceipt,
+  receiptArchiveKey,
+  receiptArchiveRefKind,
+} from "../account/receipt-archive";
+import { connectionColumns, connections, externalRefs, payments } from "../db/schema";
+import { newId } from "../ids";
 import { adapterFor } from "../providers/adapter";
 import { defineOp, Refusal } from "./registry";
 import { id } from "./shared";
@@ -43,6 +48,7 @@ export const lemonReceiptsOp = defineOp({
       .select({
         id: payments.id,
         externalPaymentId: payments.externalPaymentId,
+        archived: hasArchivedReceipt(),
       })
       .from(payments)
       .where(
@@ -66,7 +72,7 @@ export const lemonReceiptsOp = defineOp({
         failed.push({ payment: payment.id, code: "storage_error" });
         continue;
       }
-      if (current) {
+      if (current && payment.archived) {
         alreadyCopied++;
         continue;
       }
@@ -74,24 +80,52 @@ export const lemonReceiptsOp = defineOp({
         missing++;
         continue;
       }
-      let pdf: ArrayBuffer;
-      try {
-        pdf = await fetchReceipt(ctx, connection, payment.externalPaymentId);
-      } catch (error) {
-        failed.push({
-          payment: payment.id,
-          code: error instanceof Refusal ? error.code : "provider_error",
-        });
-        continue;
+      let copiedNow = false;
+      if (!current) {
+        let pdf: ArrayBuffer;
+        try {
+          pdf = await fetchReceipt(ctx, connection, payment.externalPaymentId);
+        } catch (error) {
+          failed.push({
+            payment: payment.id,
+            code: error instanceof Refusal ? error.code : "provider_error",
+          });
+          continue;
+        }
+        const stored = await ctx.files
+          .put(key, pdf, {
+            onlyIf: { etagDoesNotMatch: "*" },
+            httpMetadata: { contentType: "application/pdf" },
+          })
+          .catch(() => undefined);
+        if (stored === undefined) {
+          failed.push({ payment: payment.id, code: "storage_error" });
+          continue;
+        }
+        copiedNow = stored !== null;
       }
-      const stored = await ctx.files
-        .put(key, pdf, {
-          onlyIf: { etagDoesNotMatch: "*" },
-          httpMetadata: { contentType: "application/pdf" },
-        })
-        .catch(() => undefined);
-      if (stored === undefined) failed.push({ payment: payment.id, code: "storage_error" });
-      else if (stored) copied++;
+      if (!payment.archived) {
+        const registered = await ctx.db
+          .insert(externalRefs)
+          .values({
+            id: newId("xrf"),
+            sellerId: connection.sellerId,
+            connectionId: connection.id,
+            kind: receiptArchiveRefKind,
+            externalId: key,
+            targetId: payment.id,
+          })
+          .onConflictDoNothing({
+            target: [externalRefs.connectionId, externalRefs.kind, externalRefs.externalId],
+          })
+          .run()
+          .catch(() => null);
+        if (!registered) {
+          failed.push({ payment: payment.id, code: "storage_error" });
+          continue;
+        }
+      }
+      if (copiedNow) copied++;
       else alreadyCopied++;
     }
     return {

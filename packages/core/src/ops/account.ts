@@ -8,7 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
-import { archivedReceiptLink, existingArchivedReceipts } from "../account/receipt-archive";
+import { archivedReceiptLink, hasArchivedReceipt } from "../account/receipt-archive";
 import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
@@ -222,12 +222,18 @@ function legacyReceiptLink(payment: { url: string | null; state: string }) {
 }
 
 function receiptOf(
-  payment: ReceiptPayment & { url: string | null; provider: string; state: string },
-  hasArchive = false,
+  payment: ReceiptPayment & {
+    url: string | null;
+    provider: string;
+    state: string;
+    archived?: boolean;
+  },
 ) {
   const adapter = adapterFor(payment);
   if (adapter.receiptArchive) {
-    return hasArchive || legacyReceiptLink(payment) ? ({ kind: "on_request" } as const) : null;
+    return payment.archived || legacyReceiptLink(payment)
+      ? ({ kind: "on_request" } as const)
+      : null;
   }
   const stored = receiptUrl.safeParse(payment.url);
   if (stored.success) return { kind: "stored", url: stored.data } as const;
@@ -261,6 +267,7 @@ function customerPayments(
       receiptData: {
         provider: connections.provider,
         url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
+        archived: hasArchivedReceipt(),
         state: connections.state,
         externalPaymentId: payments.externalPaymentId,
         externalSubscriptionId: payments.externalSubscriptionId,
@@ -385,15 +392,6 @@ async function loadAccount(
       .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
     customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
   ]);
-  const archivedReceipts = await existingArchivedReceipts(
-    ctx.files,
-    paymentHistory
-      .filter(
-        ({ receiptData }) =>
-          adapterFor(receiptData).receiptArchive && !legacyReceiptLink(receiptData),
-      )
-      .map(({ id }) => id),
-  );
   const now = ctx.now();
   const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
   const out = [];
@@ -452,10 +450,7 @@ async function loadAccount(
       payments: paymentHistory
         .filter((payment) => payment.licenseId === license.id)
         .map(({ licenseId: _, receiptData, ...payment }) => {
-          const receipt = receiptOf(
-            { ...receiptData, kind: payment.kind },
-            archivedReceipts.has(payment.id),
-          );
+          const receipt = receiptOf({ ...receiptData, kind: payment.kind });
           return {
             ...payment,
             receipt:
