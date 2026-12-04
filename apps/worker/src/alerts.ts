@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { type BackupEnv, backupEnabled, backupId } from "./backup";
+import type { WorkerBindings } from "./context";
 
 type DeadLetter = "provider_dlq" | "email_dlq";
 type ObservedSignal = DeadLetter | "d1_backup_failed";
@@ -16,7 +17,7 @@ type Alert =
   | "delivery_usage";
 
 type AlertEnv = Pick<
-  Env,
+  WorkerBindings,
   "DB" | "EMAIL" | "EMAIL_FROM" | "ENVIRONMENT" | "FILES" | "D1_BACKUP_VERSION"
 > & {
   ALERTS_EMAIL_TO?: string;
@@ -54,8 +55,9 @@ function alertConfiguration(env: AlertEnv) {
     ALERTS_CF_ANALYTICS_TOKEN: token,
     ALERTS_PROVIDER_DLQ: providerDlq,
     ALERTS_EMAIL_DLQ: emailDlq,
+    EMAIL: mailer,
   } = env;
-  if (!to || !providerDlq || !emailDlq) return;
+  if (!to || !providerDlq || !emailDlq || !mailer) return;
   const result = settings.safeParse({
     to,
     from: env.EMAIL_FROM,
@@ -64,7 +66,7 @@ function alertConfiguration(env: AlertEnv) {
     scriptName,
     token,
   });
-  if (result.success) return { ...result.data, providerDlq, emailDlq };
+  if (result.success) return { ...result.data, providerDlq, emailDlq, mailer };
 }
 
 const checkpoint = z.object({
@@ -381,7 +383,7 @@ async function paidCheckoutWithoutAccess(
 
 async function alert(
   env: AlertEnv,
-  { to, from, environment }: AlertSettings,
+  { to, from, environment, mailer }: AlertSettings & { mailer: SendEmail },
   source: Alert,
   tick: number,
   now: number,
@@ -421,7 +423,7 @@ async function alert(
 
     try {
       log("warn", "operational_alert", { source, text: message });
-      await env.EMAIL.send({
+      await mailer.send({
         to,
         from,
         subject: `Ownkey ${environment} alert`,

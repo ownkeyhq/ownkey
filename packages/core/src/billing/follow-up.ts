@@ -87,6 +87,9 @@ async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: 
          SELECT p.connection_id, p.external_subscription_id AS sub, min(p.paid_at) AS first_paid
          FROM payments p
          WHERE p.license_id = ? AND p.external_subscription_id IS NOT NULL AND p.kind IN ('new', 'renewal')
+           AND (? IS NULL OR EXISTS (
+             SELECT 1 FROM connections c WHERE c.id = p.connection_id AND c.mode = ?
+           ))
          GROUP BY p.connection_id, p.external_subscription_id)
        SELECT 1 AS later FROM starts other JOIN subscriptions mine ON mine.id = ?
        JOIN starts me ON me.connection_id = mine.connection_id AND me.sub = mine.external_subscription_id
@@ -94,7 +97,7 @@ async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: 
          AND other.first_paid > me.first_paid
        LIMIT 1`,
     )
-    .bind(licenseId, subscriptionId)
+    .bind(licenseId, ctx.providerMode ?? null, ctx.providerMode ?? null, subscriptionId)
     .first<{ later: number }>();
   return row !== null;
 }
@@ -114,6 +117,7 @@ export async function cancelOtherSubscriptions(
         ne(subscriptions.id, keep),
         inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
+        ctx.providerMode === undefined ? undefined : eq(connections.mode, ctx.providerMode),
       ),
     );
   for (const { sub, connection } of others) {

@@ -3493,7 +3493,7 @@ describe("Paddle Classic cancellation", () => {
       providers.calls.filter(
         (call) => call.path === "vendors.paddle.com/api/2.0/subscription/users_cancel",
       );
-    return { classicSub, paid, classic, cancelCalls };
+    return { licenseId, classicSub, paid, classic, cancelCalls };
   }
 
   it("rule-10: a Polar renewal cancels a paused Paddle Classic subscription once", async () => {
@@ -3522,6 +3522,52 @@ describe("Paddle Classic cancellation", () => {
       .run();
     await consumeEvents([stored.id]);
     expect(cancelCalls()).toHaveLength(1);
+  });
+
+  it("renews staging sandbox subscriptions independently of later live payments", async () => {
+    const { licenseId, classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
+    const older = ids().sub;
+    providers.subs.set(older, subscription(older, {}));
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status) VALUES (?, ?, ?, ?, ?, 'active')",
+      ).bind(`sub_${older}`, world.seller.sellerId, licenseId, world.connection, older),
+      ...[
+        [world.connection, older, "2024-01-01T00:00:00.000Z"],
+        [classicConnection, classicSub, "2099-01-01T00:00:00.000Z"],
+      ].map(([connection, external, paidAt]) =>
+        env.DB.prepare(
+          "INSERT INTO payments (id, seller_id, license_id, connection_id, external_payment_id, external_subscription_id, kind, amount, currency, paid_at) VALUES (?, ?, ?, ?, ?, ?, 'renewal', 3900, 'USD', ?)",
+        ).bind(
+          `pay_fixture_${external}`,
+          world.seller.sellerId,
+          licenseId,
+          connection,
+          external,
+          external,
+          paidAt,
+        ),
+      ),
+    ]);
+    expect((await postPolar(world.connection, paid)).status).toBe(200);
+    const [stored] = await rows(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+      world.connection,
+      paid.id,
+    );
+    const result = await consumeEvents([stored.id], {
+      ...env,
+      PROVIDER_CONNECTION_MODE: "sandbox",
+    });
+    expect(result.retryMessages).toEqual([]);
+    expect(await rows("SELECT status FROM provider_events WHERE id = ?", stored.id)).toEqual([
+      { status: "processed" },
+    ]);
+    expect(cancelCalls()).toEqual([]);
+    expect(await classic()).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
+    expect(
+      await rows("SELECT cancel_at_period_end FROM subscriptions WHERE id = ?", `sub_${older}`),
+    ).toEqual([{ cancel_at_period_end: 1 }]);
   });
 
   it("rule-10: retries a failed Classic cancellation and accepts one Paddle already applied", async () => {

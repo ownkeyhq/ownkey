@@ -9,8 +9,10 @@ export default defineConfig(async () => {
         wrangler: { configPath: "./wrangler.jsonc", environment: "staging" },
         miniflare: {
           d1Databases: ["TEST_MIGRATION_DB"],
+          email: { send_email: [{ name: "EMAIL" }] },
           bindings: {
             COMMIT_SHA: "test-commit",
+            PROVIDER_CONNECTION_MODE: "all",
             R2_DIRECT_UPLOAD_SIGNER: JSON.stringify({
               account: "a".repeat(32),
               bucket: "fixture",

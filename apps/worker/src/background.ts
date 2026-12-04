@@ -1,6 +1,6 @@
 import { keyModeFor, type OpContext } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
-import { mailOf, secretsOf, type WorkerBindings } from "./context";
+import { mailOf, sandboxProvidersOnly, secretsOf, type WorkerBindings } from "./context";
 
 export function backgroundContext(
   env: WorkerBindings,
@@ -15,6 +15,7 @@ export function backgroundContext(
     secrets: secretsOf(env),
     apiOrigin: env.API_ORIGIN,
     keyMode: keyModeFor(env.ENVIRONMENT),
+    ...(sandboxProvidersOnly(env) ? { providerMode: "sandbox" } : {}),
     now: () => new Date(),
     fetch: (input, init) => fetch(input, init),
     cache: typeof caches === "undefined" ? null : caches.default,

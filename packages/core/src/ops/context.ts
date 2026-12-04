@@ -26,6 +26,7 @@ export interface OpContext {
   eddLegacyEnabled?: boolean;
   includeKeyVisibility?: boolean;
   keyMode: KeyMode;
+  providerMode?: "sandbox";
   now: () => Date;
   fetch: typeof fetch;
   cache: Cache | null;

@@ -76,7 +76,7 @@ function exchange(code: string, bindings = enabled) {
   return request(exchangePath, JSON.stringify({ code }), bindings);
 }
 
-async function deliver(message: MailMessage, bindings = enabled) {
+async function deliver(message: MailMessage, bindings: Env = enabled) {
   const ctx = createExecutionContext();
   const batch = createMessageBatch(`ownkey-email-${bindings.ENVIRONMENT}`, [
     { id: "signup-mail", timestamp: new Date(), attempts: 1, body: message },
@@ -84,6 +84,17 @@ async function deliver(message: MailMessage, bindings = enabled) {
   await worker.queue(batch, bindings, ctx);
   return getQueueResult(batch, ctx);
 }
+
+it("discards a queued synthetic signup email when the Worker cannot send mail", async () => {
+  expect((await submit("staging-isolation@example.test")).status).toBe(200);
+  const message = queued.at(-1);
+  if (!message) throw new Error("signup did not enqueue a message");
+  const { EMAIL: _mailer, ...bindings } = enabled;
+  const result = await deliver(message, bindings);
+  expect(result.explicitAcks).toEqual(["signup-mail"]);
+  expect(result.retryMessages).toEqual([]);
+  expect(vi.mocked(env.EMAIL.send)).not.toHaveBeenCalled();
+});
 
 async function linkFor(email: string, name?: string) {
   expect(await (await submit(email, name)).json()).toEqual({ sent: true });
