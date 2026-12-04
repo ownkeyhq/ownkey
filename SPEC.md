@@ -701,6 +701,8 @@ Every seller user gets a notification for a new sale (a new or upgrade payment),
 
 Push is web push to the user's devices: a desktop browser, or an iPhone or iPad with the dashboard added to the Home Screen (iOS 16.4 and later). `/settings/notifications` turns push on for this device and turns each event on or off; a turned-off event stays in the list. Pushes leave from the email queue after the provider event is applied, so a push service failure never holds the event back. A push service answer of 404 or 410 removes the device; 429 and 5xx retry that device alone. Payloads are encrypted per RFC 8291 and signed with VAPID (RFC 8292) on WebCrypto; the key is the `VAPID_PRIVATE_KEY` Worker secret, which `scripts/provision.sh secrets` creates when missing. These operations belong to the signed-in user, so they live in the dashboard registry only: an API key has no user.
 
+Ownkey holds a Lemon Squeezy cancellation push for 24 hours from the provider update. At delivery it checks the subscriptions on the license using the same billing rules as the buyer's cancellation email. It skips the push if the license has a subscription that still bills, can resume, or is retrying payment. The dashboard keeps the notification for the provider event.
+
 ## 15. Outgoing webhooks
 
 Events: `license.created`, `license.renewed`, `license.disabled`, `license.expired`, `activation.created`, `activation.deleted`, `customer.updated`. Signed with Standard Webhooks, retried through a Queue with growing delays for up to 24 hours.

@@ -2,10 +2,11 @@ import {
   applyD1Migrations,
   createExecutionContext,
   createMessageBatch,
+  createScheduledController,
   env,
   getQueueResult,
 } from "cloudflare:test";
-import { newId, type OpContext, type PushMessage, queuePendingPushes } from "@ownkey/core";
+import { newId, type OpContext, type PushMessage } from "@ownkey/core";
 import { connectionColumns, connections } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -474,12 +475,15 @@ describe("Lemon Squeezy cancellation pushes", () => {
     const sellerId = world.seller.sellerId;
     const recipient = await member("owner");
     await registerDevice(recipient.cookie, `lemon-cancel-${migrate}`);
-    const paid = await sale();
+    seq += 1;
+    const orderId = `ord_lemon_cancel_${seq}`;
+    await deliverPolar(world.connection, event("order.paid", order(orderId, {})));
     const license = await env.DB.prepare(
       "SELECT license_id FROM payments WHERE external_payment_id = ? AND connection_id = ?",
     )
-      .bind(JSON.parse(paid.raw).data.id, world.connection)
-      .first<{ license_id: string }>();
+      .bind(orderId, world.connection)
+      .first<string>("license_id");
+    expect(license).toMatch(/^lic_/);
     const predecessor = newId("sub");
     const externalId = migrate ? "902" : "903";
     await env.DB.prepare(
@@ -487,7 +491,7 @@ describe("Lemon Squeezy cancellation pushes", () => {
         (id, seller_id, license_id, connection_id, external_subscription_id, status)
        VALUES (?, ?, ?, ?, ?, 'active')`,
     )
-      .bind(predecessor, sellerId, license?.license_id, world.lsConnection, externalId)
+      .bind(predecessor, sellerId, license, world.lsConnection, externalId)
       .run();
 
     const canceledAt = Date.now();
@@ -511,7 +515,7 @@ describe("Lemon Squeezy cancellation pushes", () => {
     const message = { notificationId: canceled?.id ?? "" };
     vi.setSystemTime(dueAt - 1);
     await consumePushes([message]);
-    expect(pushes).toEqual([]);
+    expect(pushes).toHaveLength(0);
     expect(queued).not.toContainEqual(message);
 
     if (migrate) {
@@ -533,13 +537,7 @@ describe("Lemon Squeezy cancellation pushes", () => {
     }
 
     vi.setSystemTime(dueAt + 600_000);
-    await queuePendingPushes(
-      drizzle(env.DB),
-      env.EMAIL_QUEUE as Queue<PushMessage>,
-      null,
-      new Date(),
-      600_000,
-    );
+    await worker.scheduled(createScheduledController({ cron: "*/10 * * * *" }), env);
     expect(queued).toContainEqual(message);
     await consumePushes([message, message]);
     const payloads = await Promise.all(pushes.map(({ body }) => readPush(body)));
