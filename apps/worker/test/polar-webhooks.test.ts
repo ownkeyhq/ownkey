@@ -3006,6 +3006,7 @@ describe("provider plan changes", () => {
         providers.calls.find((call) => call.path.endsWith("/v1/checkouts/"))?.body.products,
       ).toEqual([importedProduct]);
     }
+    let anotherPlanId: string | undefined;
     if (repointMethod === "patch") {
       const anotherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
         product: world.product.id,
@@ -3016,6 +3017,7 @@ describe("provider plan changes", () => {
         currency: "EUR",
       });
       expect(anotherPlan.status, anotherPlan.text).toBe(200);
+      anotherPlanId = anotherPlan.body.id;
       expect(
         await api(world.seller.admin, "POST", `/v1/plans/${anotherPlan.body.id}/provider-prices`, {
           ...price,
@@ -3106,6 +3108,43 @@ describe("provider plan changes", () => {
         locked_renewal_currency: migrated && sameTier ? "USD" : "EUR",
       },
     ]);
+    if (anotherPlanId) {
+      const later = event("subscription.updated", {
+        ...snapshot,
+        status: "active",
+        modified_at: "2026-12-03T00:00:00Z",
+      });
+      expect((await postPolar(world.connection, later)).status).toBe(200);
+      const [{ id: eventId }] = await rows(
+        "SELECT id FROM provider_events WHERE external_event_id = ?",
+        later.id,
+      );
+      const batch = env.DB.batch.bind(env.DB);
+      const beforeCommit = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+        await env.DB.prepare(
+          "UPDATE licenses SET plan_id = ?, activation_limit = 5, locked_renewal_amount = 5900 WHERE id = ?",
+        )
+          .bind(world.plan.id, licenseId)
+          .run();
+        return batch(statements);
+      });
+      try {
+        expect((await consumeEvents([eventId])).retryMessages).toHaveLength(1);
+      } finally {
+        beforeCommit.mockRestore();
+      }
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: world.plan.id,
+        activation_limit: 5,
+        locked_renewal_amount: 5900,
+      });
+      expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: anotherPlanId,
+        activation_limit: 20,
+        locked_renewal_amount: 12900,
+      });
+    }
   });
 
   it.each([

@@ -172,9 +172,9 @@ export async function planOfPolarProduct(
   connectionId: string,
   productId: string,
   currentPlanId?: string,
-): Promise<PlanRef | null> {
+): Promise<(PlanRef & { fromEarlierProduct: boolean }) | null> {
   const query = ctx.db
-    .select({ planId: providerPrices.planId })
+    .select({ planId: providerPrices.planId, kind: providerPrices.kind })
     .from(providerPrices)
     .where(
       and(
@@ -192,13 +192,18 @@ export async function planOfPolarProduct(
     currentPlanId === undefined
       ? await query.limit(1)
       : await query
-          .groupBy(providerPrices.planId)
-          .orderBy(desc(eq(providerPrices.planId, currentPlanId)))
+          .groupBy(providerPrices.planId, providerPrices.kind)
+          .orderBy(
+            desc(eq(providerPrices.planId, currentPlanId)),
+            desc(eq(providerPrices.kind, "new")),
+          )
           .limit(2);
   if (alternative && price?.planId !== currentPlanId) {
     throw new UnmappedPlanError(`Polar product ${productId} maps to more than one plan in Ownkey`);
   }
-  return price ? planRef(ctx, eq(plans.id, price.planId)) : null;
+  if (!price) return null;
+  const plan = await planRef(ctx, eq(plans.id, price.planId));
+  return plan && { ...plan, fromEarlierProduct: price.kind === "renewal" };
 }
 
 type CheckoutRow = typeof checkouts.$inferSelect;
@@ -521,7 +526,7 @@ export interface AppliedEvent {
   statements: Statement[];
   followUp: OrderFollowUp | null;
   failure?: string;
-  processedWhen?: SQL;
+  processedWhen?: SQL | undefined;
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
@@ -907,6 +912,7 @@ export async function applyPolarEvent(
       };
     }
     try {
+      let processedWhen: SQL | undefined;
       const planChange = await planChangeRecords(
         s,
         {
@@ -918,6 +924,14 @@ export async function applyPolarEvent(
         `Polar product ${sub.product_id}`,
         async (planId) => {
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
+          if (mapped?.fromEarlierProduct) {
+            processedWhen = sql`EXISTS (
+              SELECT 1 FROM licenses
+              WHERE id = coalesce(${licenseOfSubscription(s.connectionId, sub.id)}, ${license})
+                AND seller_id = ${s.sellerId} AND plan_id = ${mapped.id}
+            )`;
+            return undefined;
+          }
           const imported = sql`EXISTS (
             SELECT 1 FROM subscriptions target
               JOIN subscriptions source ON source.id = target.migrated_from_id
@@ -953,9 +967,10 @@ export async function applyPolarEvent(
           ...planChange,
           ...cancellation,
           ...notices,
-          ...subscriptionRecords(s, sub, license),
+          ...subscriptionRecords(s, sub, license, processedWhen),
         ],
         followUp: null,
+        processedWhen,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;

@@ -205,7 +205,7 @@ export const polarAdapter: ProviderAdapter = {
           !results.at(-1)?.meta.changes &&
           (await marks.status()) !== "processed"
         ) {
-          throw new Error("Polar migration match changed before linking");
+          throw new Error(`Polar ${event.type} match changed before applying`);
         }
         return;
       }
