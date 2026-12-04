@@ -14,7 +14,7 @@ Run commands from the checkout root with `node .claude/skills/verify-ownkey/veri
 | `signin --seller full\|empty --role owner\|support` | Prints a one-time local dashboard sign-in link, usable for 15 minutes. The empty seller has an owner. |
 | `shot --path '/path?query' --out /tmp/page.png` | Saves a full-page screenshot. Repeat `--click <selector>` to interact with the page first, add `--hover <selector>` to capture a hover state, `--eval '<js expression>'` to print its JSON result, such as element boxes, and repeat `--press <key>` to press keys after it, such as `ArrowLeft` on an element the expression focused. Also accepts `--seller full\|empty`. |
 | `list [--affected <base>]` | Lists features, optionally scoped to changes since the base. Unmapped changed files appear on standard error. |
-| `check <id>...\|--all [--out <dir>] [--block <url glob>]` | Requires seeded fixtures. Walks each feature, checks the URL and visible proof, and saves screenshots. Blocks matching requests when asked. |
+| `check <id>...\|--all [--out <dir>] [--block <url glob>]` | Walks each feature, checks the URL and visible proof, and saves screenshots. Seed fixtures for signed-in and buyer account checks. Blocks matching requests when asked. |
 | `telemetry-startup` | Checks that the compiled dashboard reports a synthetic dependency error to Sentry before React mounts. Chrome intercepts the Sentry request locally. |
 | `map` | Checks route coverage and verifies that each feature's code globs match files. |
 | `stop` | Stops the background process started by `start` and waits for its listener to close. A reused foreground server stays running. |

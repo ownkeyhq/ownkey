@@ -345,7 +345,9 @@ async function check(config) {
         return feature;
       });
   await prepareBrowser(config);
-  await requireSeed(config);
+  if (selected.some((feature) => feature.session !== false || feature.route === buyerRoute)) {
+    await requireSeed(config);
+  }
   const out = values.out ? resolve(values.out) : mkdtempSync(join(config.state, "screenshots-"));
   print(`screenshots ${out}`);
   await withBrowser(config, async (browser) => {
