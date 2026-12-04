@@ -19,16 +19,22 @@ function generic(op: Operation): Command {
   const params = op.pathParams.map((p) => `<${p}>`).join(" ");
   const words = op.name.split(".").map(kebab);
   const directUpload = op.upload && op.name !== "releases.addAsset";
+  const fields: Record<string, JsonSchema> = directUpload
+    ? { ...op.fields, file: { type: "string" } }
+    : op.fields;
   return {
     words,
     usage: [...words, params, directUpload ? "--file <file>" : ""].filter(Boolean).join(" "),
     summary: op.summary,
-    fields: directUpload ? { ...op.fields, file: { type: "string" } } : op.fields,
+    fields,
     required: directUpload ? [...op.required, "file"] : op.required,
     async run(parsed, io) {
-      const { file: [file] = [], ...raw } = parsed.raw;
-      if (directUpload && !file) throw new UsageError("--file is required");
-      const body = input(directUpload ? { ...parsed, raw } : parsed, op.fields);
+      const body = input(parsed, fields);
+      const file = directUpload ? body.file : undefined;
+      if (directUpload && (typeof file !== "string" || !file)) {
+        throw new UsageError("--file is required");
+      }
+      if (directUpload) delete body.file;
       if (parsed.positionals.length > op.pathParams.length) {
         throw new UsageError(`unexpected argument "${parsed.positionals[op.pathParams.length]}"`);
       }
@@ -48,7 +54,7 @@ function generic(op: Operation): Command {
         input: Record<string, unknown>,
         upload?: Upload,
       ) => Promise<unknown>;
-      if (directUpload && file) {
+      if (typeof file === "string") {
         const { stream, size } = await io.openFile(file);
         try {
           print(io, await call(op.name, body, { body: stream, length: size }), parsed.json);
