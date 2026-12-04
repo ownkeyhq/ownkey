@@ -93,6 +93,12 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
           .first("status"),
       ).toBe("failed");
 
+      await env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?")
+        .bind(world.connection)
+        .run();
+      const outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected fetch"));
       const scheduledTime = Date.parse("2026-12-01T03:00:00Z");
       const scheduledContext = SENTRY_DSN ? createExecutionContext() : undefined;
       await worker.scheduled(
@@ -106,6 +112,7 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
           .bind(world.seller.sellerId, "2026-12-01")
           .first("date"),
       ).toBe("2026-12-01");
+      expect(outbound.mock.calls.length).toBe(0);
       await waitOnExecutionContext(context);
     },
   );
