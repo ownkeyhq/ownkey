@@ -6713,6 +6713,15 @@
       "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
     },
     {
+      "id": "customers-search-number",
+      "title": "Open a numeric customer search with an invalid status filter",
+      "path": "/customers?q=993&status=invalid",
+      "route": "/customers",
+      "url": "^/customers(?:\\?.*)?$",
+      "proof": "text=\"No customer matches “993”\"",
+      "code": ["apps/web/src/dashboard/screens/customers/**", "packages/core/src/ops/customers.ts"]
+    },
+    {
       "id": "customers-search-name",
       "title": "Find a customer by a name fragment in another case",
       "path": "/customers",
