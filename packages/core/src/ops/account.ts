@@ -8,6 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
+import { archivedReceiptLink } from "../account/receipt-archive";
 import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
@@ -219,10 +220,12 @@ const machineActivation = eq(activations.kind, "machine");
 function receiptOf(
   payment: ReceiptPayment & { url: string | null; provider: string; state: string },
 ) {
+  const adapter = adapterFor(payment);
+  if (adapter.receiptArchive) return { kind: "on_request" } as const;
   const stored = receiptUrl.safeParse(payment.url);
   if (stored.success) return { kind: "stored", url: stored.data } as const;
   if (payment.state === "closed") return null;
-  return adapterFor(payment).receipt?.available(payment) ? ({ kind: "on_request" } as const) : null;
+  return adapter.receipt?.available(payment) ? ({ kind: "on_request" } as const) : null;
 }
 
 function customerPayments(
@@ -665,10 +668,18 @@ export const accountOps = [
       const unavailable = () =>
         new Refusal("not_found", "No receipt is available for this payment", 404);
       if (!row) throw unavailable();
+      const adapter = adapterFor(row.connection);
+      if (adapter.receiptArchive) {
+        const archived = await archivedReceiptLink(ctx, input.payment);
+        if (archived) return archived;
+        const legacy = receiptUrl.safeParse(row.url);
+        if (row.connection.state !== "closed" && legacy.success) return { url: legacy.data };
+        throw unavailable();
+      }
       const receipt = receiptOf({ ...row, ...row.connection });
       if (receipt === null) throw unavailable();
       if (receipt.kind === "stored") return { url: receipt.url };
-      const fetchReceipt = adapterFor(row.connection).receipt?.fetch;
+      const fetchReceipt = adapter.receipt?.fetch;
       if (!fetchReceipt) throw unavailable();
       return fetchReceipt(ctx, row.connection, row);
     },

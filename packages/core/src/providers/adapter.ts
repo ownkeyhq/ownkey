@@ -127,6 +127,11 @@ export interface ProviderAdapter {
       payment: ReceiptPayment,
     ) => Promise<{ url: string }>;
   };
+  receiptArchive?: (
+    ctx: OpContext,
+    connection: ConnectionRow,
+    externalPaymentId: string,
+  ) => Promise<ArrayBuffer>;
   dashboardLinks?: {
     needsStoreSlug?: true;
     order?: DashboardLink;

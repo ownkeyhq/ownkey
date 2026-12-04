@@ -599,6 +599,170 @@ describe("the customer account", () => {
     }
   });
 
+  it("copies Lemon order and renewal receipts once and opens them after the connection closes", async () => {
+    const connection = await createFixtureConnection(world.seller.admin, {
+      brand: world.brand.id,
+      provider: "lemonsqueezy",
+      mode: "sandbox",
+      api_key: "lsq_synthetic_receipt_archive",
+      store_id: "431",
+    });
+    expect(connection.status).toBe(200);
+    const connectionId = connection.body.id;
+    const orderId = "pay_lemonorder";
+    const renewalId = "pay_lemonrenewal";
+    const legacy = "https://app.lemonsqueezy.com/my-orders/fixture/receipt?signature=test";
+    const invoice =
+      "https://app.lemonsqueezy.com/my-orders/fixture/invoice/download?signature=test";
+    const renewal = "https://app.lemonsqueezy.com/my-orders/fixture/subscription-invoice/302";
+    const orderPdf = "%PDF-1.7\nSynthetic order receipt\n%%EOF";
+    const renewalPdf = "%PDF-1.7\nSynthetic renewal receipt\n%%EOF";
+    const insert = env.DB.prepare(
+      `INSERT INTO payments (id, seller_id, connection_id, customer_id, license_id,
+        external_payment_id, kind, amount, currency, paid_at, receipt_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1200, 'USD', '2026-11-18T00:00:00Z', ?)`,
+    );
+    await env.DB.batch([
+      insert.bind(
+        orderId,
+        world.seller.sellerId,
+        connectionId,
+        license.customer_id,
+        license.id,
+        "301",
+        "new",
+        legacy,
+      ),
+      insert.bind(
+        renewalId,
+        world.seller.sellerId,
+        connectionId,
+        license.customer_id,
+        license.id,
+        "invoice:302",
+        "renewal",
+        renewal,
+      ),
+    ]);
+
+    const token = await embedToken(license.customer_id);
+    const foreignToken = await embedToken(other.customer_id);
+    const receipt = (customerToken: string | null, payment: string) =>
+      api(customerToken, "POST", `/v1/account/payments/${payment}/receipt-link`);
+    const path = `/v1/connections/${connectionId}/lemon-receipts`;
+    const copy = (dry_run = false) => api(world.seller.admin, "POST", path, { dry_run });
+    const fetcher = vi.mocked(fetch);
+    let orderResponse = "<html>Download unavailable</html>";
+    const previous = fetcher.getMockImplementation();
+    fetcher.mockImplementation(async (input, init) => {
+      const request = String(input);
+      if (request === invoice) return new Response(orderResponse);
+      if (request === renewal) return new Response(renewalPdf);
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        "Bearer lsq_synthetic_receipt_archive",
+      );
+      if (request === "https://api.lemonsqueezy.com/v1/orders/301/generate-invoice") {
+        expect(init?.method).toBe("POST");
+        return Response.json({ meta: { urls: { download_invoice: invoice } } });
+      }
+      if (request === "https://api.lemonsqueezy.com/v1/orders/301") {
+        return Response.json({
+          data: { id: "301", type: "orders", attributes: { store_id: 431, test_mode: true } },
+        });
+      }
+      expect(request).toBe("https://api.lemonsqueezy.com/v1/subscription-invoices/302");
+      return Response.json({
+        data: {
+          id: "302",
+          type: "subscription-invoices",
+          attributes: { store_id: 431, test_mode: true, urls: { invoice_url: renewal } },
+        },
+      });
+    });
+    try {
+      const before = fetcher.mock.calls.length;
+      expect((await api(world.seller.read, "POST", path, {})).status).toBe(403);
+      expect(await api(world.seller.admin, "POST", path, {})).toMatchObject({
+        status: 200,
+        body: { dry_run: true, checked: 2, missing: 2, copied: 0, failed: [], next_after: null },
+      });
+      expect((await receipt(token, orderId)).body).toEqual({ url: legacy });
+      expect(fetcher.mock.calls).toHaveLength(before);
+
+      expect(await copy()).toMatchObject({
+        status: 200,
+        body: { copied: 1, failed: [{ payment: orderId, code: "receipt_pdf_unavailable" }] },
+      });
+      orderResponse = orderPdf;
+      expect(await copy()).toMatchObject({
+        status: 200,
+        body: { copied: 1, already_copied: 1, failed: [] },
+      });
+      const archived = fetcher.mock.calls.length;
+      expect(await copy()).toMatchObject({
+        status: 200,
+        body: { copied: 0, already_copied: 2, failed: [] },
+      });
+      await env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?")
+        .bind(connectionId)
+        .run();
+
+      const account = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+      expect(account.status).toBe(200);
+      for (const [payment, pdf] of [
+        [orderId, orderPdf],
+        [renewalId, renewalPdf],
+      ] as const) {
+        expect(
+          account.body.licenses[0].payments.find((row: Json) => row.id === payment),
+        ).toMatchObject({ provider: "lemonsqueezy", receipt: "on_request" });
+        expect((await receipt(null, payment)).status).toBe(401);
+        expect((await receipt(foreignToken, payment)).status).toBe(404);
+        const link = await receipt(token, payment);
+        expect(link.status).toBe(200);
+        expect(new URL(link.body.url).origin).toBe(origin);
+        expect(new URL(link.body.url).pathname).toMatch(/^\/download\/receipt\//);
+        const response = await SELF.fetch(link.body.url);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("application/pdf");
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(pdf);
+        expect((await SELF.fetch(`${link.body.url}x`)).status).toBe(403);
+      }
+      expect(account.text).not.toContain("lemonsqueezy.com");
+      expect(fetcher.mock.calls).toHaveLength(archived);
+
+      await env.DB.batch(
+        Array.from({ length: 9 }, (_, i) =>
+          insert.bind(
+            `pay_page${i}`,
+            world.seller.sellerId,
+            connectionId,
+            license.customer_id,
+            license.id,
+            String(400 + i),
+            "new",
+            null,
+          ),
+        ),
+      );
+      expect(await copy(true)).toMatchObject({
+        status: 200,
+        body: { checked: 10, already_copied: 2, missing: 8, next_after: "pay_page7" },
+      });
+      expect(await api(world.seller.admin, "POST", path, { after: "pay_page7" })).toMatchObject({
+        status: 200,
+        body: { checked: 1, missing: 1, next_after: null },
+      });
+      expect(fetcher.mock.calls).toHaveLength(archived);
+    } finally {
+      if (previous) fetcher.mockImplementation(previous);
+      await env.FILES.delete([`receipts/${orderId}.pdf`, `receipts/${renewalId}.pdf`]);
+      await env.DB.prepare("DELETE FROM payments WHERE connection_id = ?").bind(connectionId).run();
+      await env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(connectionId).run();
+    }
+  });
+
   it("lists stable plan releases and issues only a selected version that the buyer may download", async () => {
     const token = await embedToken(license.customer_id);
     async function release(version: string, channel: "stable" | "beta" = "stable") {

@@ -115,6 +115,27 @@ export class LemonSqueezy {
     return link.data;
   }
 
+  async orderInvoice(id: string): Promise<unknown> {
+    const res = await this.fetcher(
+      `${apiBase}/v1/orders/${encodeURIComponent(id)}/generate-invoice`,
+      {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          Accept: "application/vnd.api+json",
+        },
+      },
+    );
+    if (res.ok) return res.json();
+    await res.body?.cancel();
+    throw new Refusal(
+      "provider_error",
+      `Lemon Squeezy answered ${res.status} for invoice generation`,
+      502,
+    );
+  }
+
   // DELETE /v1/subscriptions/{id} cancels at the end of the period; Lemon Squeezy keeps it active
   // until ends_at.
   async cancelSubscription(id: string): Promise<void> {

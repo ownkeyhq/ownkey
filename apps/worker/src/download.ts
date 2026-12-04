@@ -6,6 +6,7 @@ import {
   log,
   openEddDownloadGrant,
   Refusal,
+  readArchivedReceipt,
   verifyDownload,
 } from "@ownkey/core";
 import { captureException } from "@sentry/cloudflare";
@@ -46,6 +47,30 @@ export function eddDownload(c: Context<AppEnv>) {
       buyer: grant.activationId,
     };
   });
+}
+
+export async function receiptDownload(c: Context<AppEnv>) {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const object = await readArchivedReceipt(
+      c.env.FILES,
+      secretsOf(c.env).downloadHmacKey,
+      c.req.param("token") ?? "",
+      new Date(),
+    );
+    return new Response(object.body, {
+      headers: {
+        "Cache-Control": "private, no-store",
+        "Content-Type": "application/pdf",
+        "Content-Disposition": 'inline; filename="receipt.pdf"',
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (error) {
+    if (error instanceof Refusal) return refusal(c, error);
+    throw error;
+  }
 }
 
 async function deliver(

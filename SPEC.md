@@ -616,6 +616,12 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?, page?}`, a same-origin return URL if supplied, and one of the subscription's `manage_pages` |
 
+Copied Lemon Squeezy receipts open from private storage through a temporary Ownkey URL, including
+after the connection closes. Until a receipt is copied, an open connection can still return its
+stored Lemon Squeezy link. A seller can run `lemonReceipts.copy` for one connection, following
+`next_after` with `after` until it is null. The default dry run checks for missing copies without
+calling Lemon Squeezy. A copy run preserves earlier copies and reports failed payments for retry.
+
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
 where the return URL is on the brand's registered storefront origin. This route uses the
