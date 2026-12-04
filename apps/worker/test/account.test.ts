@@ -612,8 +612,6 @@ describe("the customer account", () => {
     const orderId = "pay_lemonorder";
     const renewalId = "pay_lemonrenewal";
     const legacy = "https://app.lemonsqueezy.com/my-orders/fixture/receipt?signature=test";
-    const invoice =
-      "https://app.lemonsqueezy.com/my-orders/fixture/invoice/download?signature=test";
     const renewal = "https://app.lemonsqueezy.com/my-orders/fixture/subscription-invoice/302";
     const orderPdf = "%PDF-1.7\nSynthetic order receipt\n%%EOF";
     const renewalPdf = "%PDF-1.7\nSynthetic renewal receipt\n%%EOF";
@@ -650,24 +648,31 @@ describe("the customer account", () => {
     const receipt = (customerToken: string | null, payment: string) =>
       api(customerToken, "POST", `/v1/account/payments/${payment}/receipt-link`);
     const path = `/v1/connections/${connectionId}/lemon-receipts`;
-    const copy = (dry_run = false) => api(world.seller.admin, "POST", path, { dry_run });
+    const list = (include_sources = false) =>
+      api(world.seller.admin, "POST", path, { include_sources });
+    const uploadReceipt = (payment: string, pdf?: string) =>
+      api(world.seller.admin, "PUT", `${path}/${payment}`, {
+        pdf: pdf === undefined ? undefined : btoa(pdf),
+      });
     const fetcher = vi.mocked(fetch);
-    let orderResponse = "<html>Download unavailable</html>";
     const previous = fetcher.getMockImplementation();
     fetcher.mockImplementation(async (input, init) => {
       const request = String(input);
-      if (request === invoice) return new Response(orderResponse);
-      if (request === renewal) return new Response(renewalPdf);
       expect(new Headers(init?.headers).get("authorization")).toBe(
         "Bearer lsq_synthetic_receipt_archive",
       );
-      if (request === "https://api.lemonsqueezy.com/v1/orders/301/generate-invoice") {
-        expect(init?.method).toBe("POST");
-        return Response.json({ meta: { urls: { download_invoice: invoice } } });
-      }
       if (request === "https://api.lemonsqueezy.com/v1/orders/301") {
         return Response.json({
-          data: { id: "301", type: "orders", attributes: { store_id: 431, test_mode: true } },
+          data: {
+            id: "301",
+            type: "orders",
+            attributes: {
+              store_id: 431,
+              test_mode: true,
+              order_number: 1234,
+              urls: { receipt: legacy },
+            },
+          },
         });
       }
       expect(request).toBe("https://api.lemonsqueezy.com/v1/subscription-invoices/302");
@@ -675,65 +680,90 @@ describe("the customer account", () => {
         data: {
           id: "302",
           type: "subscription-invoices",
-          attributes: { store_id: 431, test_mode: true, urls: { invoice_url: renewal } },
+          attributes: {
+            store_id: 431,
+            test_mode: true,
+            total_formatted: "$12.00",
+            urls: { invoice_url: renewal },
+          },
         },
       });
     });
     try {
       const before = fetcher.mock.calls.length;
       expect((await api(world.seller.read, "POST", path, {})).status).toBe(403);
-      expect(await api(world.seller.admin, "POST", path, {})).toMatchObject({
+      expect((await api(world.seller.read, "PUT", `${path}/${orderId}`, {})).status).toBe(403);
+      expect(await list()).toMatchObject({
         status: 200,
-        body: { dry_run: true, checked: 2, missing: 2, copied: 0, failed: [], next_after: null },
+        body: {
+          checked: 2,
+          missing: [
+            { payment: orderId, source: null },
+            { payment: renewalId, source: null },
+          ],
+          already_copied: 0,
+          failed: [],
+          next_after: null,
+        },
       });
       expect((await receipt(token, orderId)).body).toEqual({ url: legacy });
       expect(fetcher.mock.calls).toHaveLength(before);
+
+      expect(await list(true)).toMatchObject({
+        status: 200,
+        body: {
+          missing: [
+            { payment: orderId, source: { url: legacy, kind: "order", text: "1234" } },
+            { payment: renewalId, source: { url: renewal, kind: "invoice", text: "$12.00" } },
+          ],
+          failed: [],
+        },
+      });
+      expect((await uploadReceipt("pay_absent", orderPdf)).status).toBe(404);
+      expect(await uploadReceipt(orderId, "<html>Download unavailable</html>")).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid_receipt_pdf" } },
+      });
 
       const storage = vi
         .spyOn(env.FILES, "put")
         .mockRejectedValueOnce(new Error("Fixture failure"));
       try {
-        expect(await copy()).toMatchObject({
-          status: 200,
-          body: {
-            copied: 0,
-            failed: [
-              { payment: orderId, code: "receipt_pdf_unavailable" },
-              { payment: renewalId, code: "storage_error" },
-            ],
-          },
+        expect(await uploadReceipt(orderId, orderPdf)).toMatchObject({
+          status: 503,
+          body: { error: { code: "storage_error" } },
         });
       } finally {
         storage.mockRestore();
       }
 
-      expect(await copy()).toMatchObject({
+      expect(await uploadReceipt(renewalId, renewalPdf)).toMatchObject({
         status: 200,
-        body: { copied: 1, failed: [{ payment: orderId, code: "receipt_pdf_unavailable" }] },
+        body: { copied: true },
       });
-      orderResponse = orderPdf;
-      expect(await copy()).toMatchObject({
+      expect(await uploadReceipt(orderId, orderPdf)).toMatchObject({
         status: 200,
-        body: { copied: 1, already_copied: 1, failed: [] },
+        body: { copied: true },
       });
       const archived = fetcher.mock.calls.length;
-      expect(await copy()).toMatchObject({
+      expect(await uploadReceipt(orderId, renewalPdf)).toMatchObject({
         status: 200,
-        body: { copied: 0, already_copied: 2, failed: [] },
+        body: { copied: false },
+      });
+      expect(await list(true)).toMatchObject({
+        status: 200,
+        body: { already_copied: 2, missing: [], failed: [] },
       });
       await env.DB.prepare(
         "DELETE FROM external_refs WHERE connection_id = ? AND kind = 'payment-receipt' AND target_id = ?",
       )
         .bind(connectionId, orderId)
         .run();
-      expect(await copy(true)).toMatchObject({
+      expect(await list(true)).toMatchObject({
         status: 200,
-        body: { missing: 1, already_copied: 1, failed: [] },
+        body: { missing: [{ payment: orderId, source: null }], already_copied: 1, failed: [] },
       });
-      expect(await copy()).toMatchObject({
-        status: 200,
-        body: { copied: 0, already_copied: 2, failed: [] },
-      });
+      expect(await uploadReceipt(orderId)).toMatchObject({ status: 200, body: { copied: false } });
       await env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?")
         .bind(connectionId)
         .run();
@@ -796,13 +826,15 @@ describe("the customer account", () => {
           ),
         ),
       );
-      expect(await copy(true)).toMatchObject({
+      const firstPage = await list();
+      expect(firstPage).toMatchObject({
         status: 200,
-        body: { checked: 10, already_copied: 2, missing: 8, next_after: "pay_page7" },
+        body: { checked: 10, already_copied: 2, next_after: "pay_page7" },
       });
+      expect(firstPage.body.missing).toHaveLength(8);
       expect(await api(world.seller.admin, "POST", path, { after: "pay_page7" })).toMatchObject({
         status: 200,
-        body: { checked: 1, missing: 1, next_after: null },
+        body: { checked: 1, missing: [{ payment: "pay_page8", source: null }], next_after: null },
       });
       const updatedAccount = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
       expect(updatedAccount.body.licenses[0].payments).toContainEqual(

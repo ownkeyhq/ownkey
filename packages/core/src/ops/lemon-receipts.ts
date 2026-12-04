@@ -6,44 +6,52 @@ import {
   receiptArchiveRefKind,
 } from "../account/receipt-archive";
 import { connectionColumns, connections, externalRefs, payments } from "../db/schema";
+import { fromBase64 } from "../encoding";
 import { newId } from "../ids";
 import { adapterFor } from "../providers/adapter";
+import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import { id } from "./shared";
 
 const pageSize = 10;
+const maxPdfBytes = 5 * 1024 * 1024;
+const pageSchema = z.object({
+  url: z.string().url(),
+  kind: z.enum(["order", "invoice"]),
+  text: z.string(),
+});
 
-export const lemonReceiptsOp = defineOp({
-  name: "lemonReceipts.copy",
-  summary: "Copy a page of Lemon Squeezy receipts into private storage, or preview missing copies.",
+async function archiveConnection(ctx: OpContext, connectionId: string) {
+  const [connection] = await ctx.db
+    .select(connectionColumns)
+    .from(connections)
+    .where(and(eq(connections.id, connectionId), eq(connections.sellerId, ctx.auth.sellerId)));
+  const receiptPage = connection && adapterFor(connection).receiptArchive;
+  if (!connection || !receiptPage) {
+    throw new Refusal("not_found", "No Lemon Squeezy connection", 404);
+  }
+  return { connection, receiptPage };
+}
+
+export const lemonReceiptsListOp = defineOp({
+  name: "lemonReceipts.list",
+  summary: "Find missing receipt copies and optionally retrieve their Lemon Squeezy pages.",
   scope: "admin",
   input: z.object({
     connection: id("connection"),
     after: id("payment").optional(),
-    dry_run: z.boolean().default(true),
+    include_sources: z.boolean().default(false),
   }),
   output: z.object({
-    dry_run: z.boolean(),
     checked: z.int().nonnegative(),
     already_copied: z.int().nonnegative(),
-    copied: z.int().nonnegative(),
-    missing: z.int().nonnegative(),
+    missing: z.array(z.object({ payment: id("payment"), source: pageSchema.nullable() })),
     failed: z.array(z.object({ payment: id("payment"), code: z.string() })),
     next_after: id("payment").nullable(),
   }),
   http: { method: "POST", path: "/v1/connections/{connection}/lemon-receipts" },
   handler: async (ctx, input) => {
-    const [connection] = await ctx.db
-      .select(connectionColumns)
-      .from(connections)
-      .where(
-        and(eq(connections.id, input.connection), eq(connections.sellerId, ctx.auth.sellerId)),
-      );
-    const fetchReceipt = connection && adapterFor(connection).receiptArchive;
-    if (!connection || !fetchReceipt) {
-      throw new Refusal("not_found", "No Lemon Squeezy connection", 404);
-    }
-
+    const { connection, receiptPage } = await archiveConnection(ctx, input.connection);
     const rows = await ctx.db
       .select({
         id: payments.id,
@@ -61,81 +69,112 @@ export const lemonReceiptsOp = defineOp({
       .orderBy(asc(payments.id))
       .limit(pageSize + 1);
     const page = rows.slice(0, pageSize);
-    let alreadyCopied = 0;
-    let copied = 0;
-    let missing = 0;
+    const missing: { payment: string; source: z.infer<typeof pageSchema> | null }[] = [];
     const failed: { payment: string; code: string }[] = [];
+    let alreadyCopied = 0;
     for (const payment of page) {
-      const key = receiptArchiveKey(payment.id);
-      const current = await ctx.files.head(key).catch(() => undefined);
+      const current = await ctx.files.head(receiptArchiveKey(payment.id)).catch(() => undefined);
       if (current === undefined) {
         failed.push({ payment: payment.id, code: "storage_error" });
-        continue;
-      }
-      if (current && payment.archived) {
+      } else if (current && payment.archived) {
         alreadyCopied++;
-        continue;
-      }
-      if (input.dry_run) {
-        missing++;
-        continue;
-      }
-      let copiedNow = false;
-      if (!current) {
-        let pdf: ArrayBuffer;
+      } else {
         try {
-          pdf = await fetchReceipt(ctx, connection, payment.externalPaymentId);
+          const source =
+            input.include_sources && !current
+              ? await receiptPage(ctx, connection, payment.externalPaymentId)
+              : null;
+          missing.push({ payment: payment.id, source });
         } catch (error) {
           failed.push({
             payment: payment.id,
             code: error instanceof Refusal ? error.code : "provider_error",
           });
-          continue;
-        }
-        const stored = await ctx.files
-          .put(key, pdf, {
-            onlyIf: { etagDoesNotMatch: "*" },
-            httpMetadata: { contentType: "application/pdf" },
-          })
-          .catch(() => undefined);
-        if (stored === undefined) {
-          failed.push({ payment: payment.id, code: "storage_error" });
-          continue;
-        }
-        copiedNow = stored !== null;
-      }
-      if (!payment.archived) {
-        const registered = await ctx.db
-          .insert(externalRefs)
-          .values({
-            id: newId("xrf"),
-            sellerId: connection.sellerId,
-            connectionId: connection.id,
-            kind: receiptArchiveRefKind,
-            externalId: key,
-            targetId: payment.id,
-          })
-          .onConflictDoNothing({
-            target: [externalRefs.connectionId, externalRefs.kind, externalRefs.externalId],
-          })
-          .run()
-          .catch(() => null);
-        if (!registered) {
-          failed.push({ payment: payment.id, code: "storage_error" });
-          continue;
         }
       }
-      if (copiedNow) copied++;
-      else alreadyCopied++;
     }
     return {
-      dry_run: input.dry_run,
       checked: page.length,
       already_copied: alreadyCopied,
-      copied,
       missing,
       failed,
       next_after: rows.length > pageSize ? (page.at(-1)?.id ?? null) : null,
     };
+  },
+});
+
+export const lemonReceiptsUploadOp = defineOp({
+  name: "lemonReceipts.upload",
+  summary: "Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy.",
+  scope: "admin",
+  input: z.object({
+    connection: id("connection"),
+    payment: id("payment"),
+    pdf: z
+      .string()
+      .max(Math.ceil(maxPdfBytes / 3) * 4)
+      .optional(),
+  }),
+  output: z.object({ copied: z.boolean() }),
+  http: { method: "PUT", path: "/v1/connections/{connection}/lemon-receipts/{payment}" },
+  handler: async (ctx, input) => {
+    const { connection } = await archiveConnection(ctx, input.connection);
+    const [payment] = await ctx.db
+      .select({ id: payments.id, archived: hasArchivedReceipt() })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.id, input.payment),
+          eq(payments.sellerId, ctx.auth.sellerId),
+          eq(payments.connectionId, connection.id),
+        ),
+      );
+    if (!payment) throw new Refusal("not_found", "No payment on this connection", 404);
+
+    const key = receiptArchiveKey(payment.id);
+    const storageError = () =>
+      new Refusal("storage_error", "Could not store the receipt archive", 503);
+    const current = await ctx.files.head(key).catch(() => undefined);
+    if (current === undefined) throw storageError();
+
+    let copied = false;
+    if (!current) {
+      const pdf = input.pdf && fromBase64(input.pdf);
+      if (
+        !pdf ||
+        pdf.length > maxPdfBytes ||
+        new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-"
+      ) {
+        throw new Refusal("invalid_receipt_pdf", "A receipt PDF is required", 400);
+      }
+      const stored = await ctx.files
+        .put(key, pdf, {
+          onlyIf: { etagDoesNotMatch: "*" },
+          httpMetadata: { contentType: "application/pdf" },
+        })
+        .catch(() => undefined);
+      if (stored === undefined) throw storageError();
+      copied = stored !== null;
+    }
+
+    if (!payment.archived) {
+      const registered = await ctx.db
+        .insert(externalRefs)
+        .values({
+          id: newId("xrf"),
+          sellerId: connection.sellerId,
+          connectionId: connection.id,
+          kind: receiptArchiveRefKind,
+          externalId: key,
+          targetId: payment.id,
+        })
+        .onConflictDoNothing({
+          target: [externalRefs.connectionId, externalRefs.kind, externalRefs.externalId],
+        })
+        .run()
+        .catch(() => null);
+      if (!registered) throw storageError();
+    }
+    return { copied };
   },
 });

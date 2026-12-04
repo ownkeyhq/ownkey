@@ -4,39 +4,37 @@ import { Refusal } from "../../ops/registry";
 import { receiptUrl } from "../receipt-url";
 import type { LemonSqueezy } from "./client";
 
-const invoiceLink = z.object({
-  meta: z.object({ urls: z.object({ download_invoice: receiptUrl }) }),
-});
-
-const receiptSource = z.object({
+const source = z.object({
   data: z.object({
     id: z.string(),
     type: z.enum(["orders", "subscription-invoices"]),
     attributes: z.object({
       store_id: z.number(),
       test_mode: z.boolean(),
-      urls: z.object({ invoice_url: receiptUrl.nullish() }).optional(),
+      order_number: z.int().positive().optional(),
+      total_formatted: z.string().min(1).optional(),
+      urls: z.object({
+        receipt: receiptUrl.nullish(),
+        invoice_url: receiptUrl.nullish(),
+      }),
     }),
   }),
 });
 
-const maxReceiptBytes = 5 * 1024 * 1024;
-const unavailable = () =>
-  new Refusal("receipt_pdf_unavailable", "Lemon Squeezy did not return a receipt PDF", 502);
-
-export async function receiptPdf(
-  fetcher: typeof fetch,
+export async function receiptPage(
   client: LemonSqueezy,
   connection: ConnectionRow,
   externalPaymentId: string,
-): Promise<ArrayBuffer> {
+): Promise<{ url: string; kind: "order" | "invoice"; text: string }> {
+  const unavailable = () =>
+    new Refusal("receipt_page_unavailable", "Lemon Squeezy did not return a receipt page", 502);
   const isInvoice = externalPaymentId.startsWith("invoice:");
   const id = isInvoice ? externalPaymentId.slice("invoice:".length) : externalPaymentId;
   const type = isInvoice ? "subscription-invoices" : "orders";
   if (!/^\d+$/.test(id)) throw unavailable();
-  const source = receiptSource.safeParse(await client.get<unknown>(`/v1/${type}/${id}`));
-  if (!source.success) throw unavailable();
-  const { data } = source.data;
+  const response = source.safeParse(await client.get<unknown>(`/v1/${type}/${id}`));
+  if (!response.success) throw unavailable();
+  const { data } = response.data;
   if (
     data.id !== id ||
     data.type !== type ||
@@ -46,31 +44,19 @@ export async function receiptPdf(
     throw unavailable();
   }
 
-  const link = isInvoice
-    ? data.attributes.urls?.invoice_url
-    : invoiceLink.safeParse(await client.orderInvoice(id)).data?.meta.urls.download_invoice;
-  if (!link || new URL(link).origin !== "https://app.lemonsqueezy.com") throw unavailable();
-  const response = await fetcher(link, {
-    headers: { Accept: "application/pdf" },
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
+  const { urls, order_number, total_formatted } = data.attributes;
+  const url = isInvoice ? urls.invoice_url : urls.receipt;
+  const text = isInvoice ? total_formatted : order_number?.toString();
+  if (!url || !text) throw unavailable();
+  const parsed = new URL(url);
+  if (
+    parsed.origin !== "https://app.lemonsqueezy.com" ||
+    parsed.username ||
+    parsed.password ||
+    !parsed.pathname.startsWith("/my-orders/") ||
+    (isInvoice && !parsed.pathname.includes("/subscription-invoice/"))
+  ) {
     throw unavailable();
   }
-
-  let bytes = 0;
-  const bounded = response.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        bytes += chunk.byteLength;
-        if (bytes > maxReceiptBytes) throw unavailable();
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  const pdf = await new Response(bounded).arrayBuffer();
-  if (new TextDecoder().decode(pdf.slice(0, 5)) !== "%PDF-") throw unavailable();
-  return pdf;
+  return { url, kind: isInvoice ? "invoice" : "order", text };
 }

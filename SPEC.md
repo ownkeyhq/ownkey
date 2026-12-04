@@ -618,11 +618,13 @@ each operation's input. It supplies the brand from the route. Allowed operations
 
 Copied Lemon Squeezy receipts open from private storage through a temporary Ownkey URL, including
 after the connection closes. Until a receipt is copied, an open connection can still return its
-stored Lemon Squeezy link. A seller can run `lemonReceipts.copy` for one connection, following
-`next_after` with `after` until it is null. The default dry run checks for missing copies without
-calling Lemon Squeezy. A copy run preserves earlier copies and reports failed payments for retry.
-After the last provider payment is imported, repeat from the first page before closing the
-connection. Every page of the final dry run must report zero missing copies and zero failures.
+stored Lemon Squeezy link. An admin can run the
+[receipt backfill](docs/runbooks/receipt-backfill.md) for one connection. It prints each Lemon
+Squeezy receipt page to PDF in local headless Chrome and uploads missing copies through
+`lemonReceipts.upload`. The default dry run uses `lemonReceipts.list` to check for missing copies
+without calling Lemon Squeezy. After the last payment is imported, repeat from the first page
+and require zero missing receipts and zero failures in the final dry run before closing the
+connection.
 
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,

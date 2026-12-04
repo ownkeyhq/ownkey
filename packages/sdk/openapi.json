@@ -6206,8 +6206,8 @@
     },
     "/v1/connections/{connection}/lemon-receipts": {
       "post": {
-        "operationId": "lemonReceipts.copy",
-        "summary": "Copy a page of Lemon Squeezy receipts into private storage, or preview missing copies.",
+        "operationId": "lemonReceipts.list",
+        "summary": "Find missing receipt copies and optionally retrieve their Lemon Squeezy pages.",
         "tags": [
           "lemonReceipts"
         ],
@@ -6238,8 +6238,8 @@
                     "maxLength": 80,
                     "description": "payment id"
                   },
-                  "dry_run": {
-                    "default": true,
+                  "include_sources": {
+                    "default": false,
                     "type": "boolean"
                   }
                 },
@@ -6256,9 +6256,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "dry_run": {
-                      "type": "boolean"
-                    },
                     "checked": {
                       "type": "integer",
                       "minimum": 0,
@@ -6269,15 +6266,56 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "copied": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
                     "missing": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "payment": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80,
+                            "description": "payment id"
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "url": {
+                                    "type": "string",
+                                    "format": "uri"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "order",
+                                      "invoice"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "url",
+                                  "kind",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "payment",
+                          "source"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "failed": {
                       "type": "array",
@@ -6316,13 +6354,113 @@
                     }
                   },
                   "required": [
-                    "dry_run",
                     "checked",
                     "already_copied",
-                    "copied",
                     "missing",
                     "failed",
                     "next_after"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection}/lemon-receipts/{payment}": {
+      "put": {
+        "operationId": "lemonReceipts.upload",
+        "summary": "Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy.",
+        "tags": [
+          "lemonReceipts"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "connection id"
+            }
+          },
+          {
+            "name": "payment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "payment id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pdf": {
+                    "type": "string",
+                    "maxLength": 6990508
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "copied": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "copied"
                   ],
                   "additionalProperties": false
                 }

@@ -131,7 +131,7 @@ export interface ProviderAdapter {
     ctx: OpContext,
     connection: ConnectionRow,
     externalPaymentId: string,
-  ) => Promise<ArrayBuffer>;
+  ) => Promise<{ url: string; kind: "order" | "invoice"; text: string }>;
   dashboardLinks?: {
     needsStoreSlug?: true;
     order?: DashboardLink;

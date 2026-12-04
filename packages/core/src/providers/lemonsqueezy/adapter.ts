@@ -5,7 +5,7 @@ import { Refusal } from "../../ops/registry";
 import type { ProviderAdapter } from "../adapter";
 import { PermanentError } from "../plan-changes";
 import { applyWebhook, eventIdOf, parseWebhook, verifySignature } from "./events";
-import { receiptPdf } from "./receipt";
+import { receiptPage } from "./receipt";
 
 const accountLinks = new Set([
   "update_payment_method",
@@ -59,7 +59,7 @@ export const lemonSqueezyAdapter: ProviderAdapter = {
     await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(externalSubscriptionId);
   },
   receiptArchive: async (ctx, connection, externalPaymentId) =>
-    receiptPdf(ctx.fetch, await lemonSqueezyFor(ctx, connection), connection, externalPaymentId),
+    receiptPage(await lemonSqueezyFor(ctx, connection), connection, externalPaymentId),
   manage: {
     pages: (sub, connection) =>
       connection.state === "closed" || sub.status === "ended" ? [] : ["portal"],

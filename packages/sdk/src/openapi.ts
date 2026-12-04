@@ -380,8 +380,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Copy a page of Lemon Squeezy receipts into private storage, or preview missing copies. */
-        post: operations["lemonReceipts.copy"];
+        /** Find missing receipt copies and optionally retrieve their Lemon Squeezy pages. */
+        post: operations["lemonReceipts.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection}/lemon-receipts/{payment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy. */
+        put: operations["lemonReceipts.upload"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3674,7 +3691,7 @@ export interface operations {
             };
         };
     };
-    "lemonReceipts.copy": {
+    "lemonReceipts.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -3688,8 +3705,8 @@ export interface operations {
                 "application/json": {
                     /** @description payment id */
                     after?: string;
-                    /** @default true */
-                    dry_run?: boolean;
+                    /** @default false */
+                    include_sources?: boolean;
                 };
             };
         };
@@ -3701,17 +3718,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        dry_run: boolean;
                         checked: number;
                         already_copied: number;
-                        copied: number;
-                        missing: number;
+                        missing: {
+                            /** @description payment id */
+                            payment: string;
+                            source: {
+                                /** Format: uri */
+                                url: string;
+                                /** @enum {string} */
+                                kind: "order" | "invoice";
+                                text: string;
+                            } | null;
+                        }[];
                         failed: {
                             /** @description payment id */
                             payment: string;
                             code: string;
                         }[];
                         next_after: string | null;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "lemonReceipts.upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+                payment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pdf?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        copied: boolean;
                     };
                 };
             };
