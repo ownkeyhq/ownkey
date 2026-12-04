@@ -1,8 +1,9 @@
 import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { origin } from "./helpers";
 import { order, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
+import { fakeProviders, seedPolarWorld } from "./polar";
 
 function staging() {
   const { EMAIL: _mailer, ...bindings } = env;
@@ -47,6 +48,24 @@ it("refuses a signed live webhook and leaves an old pending live event unapplied
   expect(await post(connection, body, { ...env, PROVIDER_CONNECTION_MODE: "all" })).toBe(200);
   const event = (await events()).results[0];
   expect(event?.status).toBe("pending");
+  const sandbox = await seedPolarWorld();
+  const failedEvent = "evt_stagingfixture";
+  await env.DB.prepare(
+    `INSERT INTO provider_events
+      (id, seller_id, connection_id, external_event_id, type, status, received_at, error)
+      VALUES (?, ?, ?, 'fixture', 'order.paid', 'pending', CURRENT_TIMESTAMP, 'synthetic failure')`,
+  )
+    .bind(failedEvent, sandbox.seller.sellerId, sandbox.connection)
+    .run();
+  const replay = await worker.fetch(
+    new Request(`${origin}/v1/provider-events/${event?.id}/replay`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${seller.admin}` },
+    }),
+    staging(),
+    createExecutionContext(),
+  );
+  expect(replay.status).toBe(409);
   expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual(
     [],
   );
@@ -54,11 +73,45 @@ it("refuses a signed live webhook and leaves an old pending live event unapplied
     ["synthetic-message"],
   );
   expect((await events()).results).toEqual([event]);
+  await consume("ownkey-events-dlq-staging", { eventId: failedEvent });
+  expect(
+    await env.DB.prepare("SELECT status, error FROM provider_events WHERE id = ?")
+      .bind(failedEvent)
+      .first(),
+  ).toEqual({ status: "failed", error: "synthetic failure" });
   expect(
     await env.DB.prepare("SELECT count(*) AS total FROM payments WHERE seller_id = ?")
       .bind(seller.sellerId)
       .first("total"),
   ).toBe(0);
+});
+
+it("creates sandbox checkouts and refuses live checkout creation in staging", async () => {
+  const { connection, plan, seller } = await seedPolarWorld();
+  fakeProviders();
+  const checkout = () =>
+    worker.fetch(
+      new Request(`${origin}/v1/plans/${plan.id}/checkouts`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${seller.admin}` },
+      }),
+      staging(),
+      createExecutionContext(),
+    );
+  try {
+    expect((await checkout()).status).toBe(200);
+    await env.DB.prepare("UPDATE connections SET mode = 'live' WHERE id = ?")
+      .bind(connection)
+      .run();
+    expect((await checkout()).status).toBe(409);
+    expect(
+      await env.DB.prepare("SELECT count(*) AS total FROM checkouts WHERE connection_id = ?")
+        .bind(connection)
+        .first("total"),
+    ).toBe(1);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });
 
 it("applies a signed sandbox webhook to staging", async () => {

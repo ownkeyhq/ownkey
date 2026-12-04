@@ -102,6 +102,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     includeKeyVisibility:
       c.req.path.startsWith("/app/ops/") || c.req.header("X-Ownkey-Key-Visibility") === "1",
     keyMode: keyModeFor(c.env.ENVIRONMENT),
+    ...(sandboxProvidersOnly(c.env) ? { providerMode: "sandbox" } : {}),
     now: () => new Date(),
     fetch: (input, init) => fetch(input, init),
     cache: typeof caches === "undefined" ? null : caches.default,

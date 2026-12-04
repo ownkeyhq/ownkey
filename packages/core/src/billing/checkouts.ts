@@ -211,7 +211,13 @@ async function connectionRow(ctx: OpContext, where: SQL) {
         : sql<null>`null`,
     })
     .from(connections)
-    .where(and(eq(connections.sellerId, ctx.auth.sellerId), where))
+    .where(
+      and(
+        eq(connections.sellerId, ctx.auth.sellerId),
+        ctx.providerMode === undefined ? undefined : eq(connections.mode, ctx.providerMode),
+        where,
+      ),
+    )
     .limit(1);
   return connection;
 }
