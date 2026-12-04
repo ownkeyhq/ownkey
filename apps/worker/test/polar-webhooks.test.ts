@@ -2899,31 +2899,39 @@ describe("provider plan changes", () => {
       "Personal",
       true,
       false,
-      false,
+      null,
     ],
     [
       "keeps a Polar license's terms when its subscription moves to the repointed product",
       "Personal",
       false,
       false,
-      false,
+      null,
     ],
     [
       "applies a real tier change on a migrated subscription for the same product",
       "Agency",
       true,
       false,
-      false,
+      null,
     ],
-    ["compares the migrated plan at write time", "Personal", true, true, false],
+    ["compares the migrated plan at write time", "Personal", true, true, null],
     [
-      "processes updates for a Polar subscription that stays on the earlier product",
+      "processes earlier-product subscription updates after correcting the current mapping",
       "Personal",
       false,
       false,
-      true,
+      "patch",
     ],
-  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite, staysOnEarlierProduct) => {
+    [
+      "processes earlier-product subscription updates after upserting the current mapping",
+      "Personal",
+      false,
+      false,
+      "upsert",
+    ],
+  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite, repointMethod) => {
+    const staysOnEarlierProduct = repointMethod !== null;
     const id = ids();
     const oldProduct = `prod-original-${id.sub}`;
     const importedProduct = `prod-imported-${id.sub}`;
@@ -2937,21 +2945,18 @@ describe("provider plan changes", () => {
       currency: "EUR",
     });
     expect(target.status, target.text).toBe(200);
-    const mapped = await api(
-      world.seller.admin,
-      "POST",
-      `/v1/plans/${target.body.id}/provider-prices`,
-      {
-        connection_id: world.connection,
-        kind: "new",
-        amount: 9900,
-        currency: "EUR",
-        interval: "year",
-        interval_count: 1,
-        external_product_id: oldProduct,
-        external_price_id: `price-${id.sub}`,
-      },
-    );
+    const mappings = `/v1/plans/${target.body.id}/provider-prices`;
+    const price = {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 9900,
+      currency: "EUR",
+      interval: "year",
+      interval_count: 1,
+      external_product_id: oldProduct,
+      external_price_id: `price-${id.sub}`,
+    };
+    const mapped = await api(world.seller.admin, "POST", mappings, price);
     expect(mapped.status, mapped.text).toBe(200);
     const [mapping] = mapped.body.provider_prices;
     const sub = subscription(id.sub, { product: migrated ? importedProduct : oldProduct });
@@ -2982,12 +2987,16 @@ describe("provider plan changes", () => {
         .run();
     }
 
-    const repoint = await api(
-      world.seller.admin,
-      "PATCH",
-      `/v1/plans/${target.body.id}/provider-prices/${mapping.id}`,
-      { revision: mapping.revision, external_product_id: importedProduct },
-    );
+    const repoint =
+      repointMethod === "upsert"
+        ? await api(world.seller.admin, "POST", mappings, {
+            ...price,
+            external_product_id: importedProduct,
+          })
+        : await api(world.seller.admin, "PATCH", `${mappings}/${mapping.id}`, {
+            revision: mapping.revision,
+            external_product_id: importedProduct,
+          });
     expect(repoint.status, repoint.text).toBe(200);
     if (staysOnEarlierProduct) {
       expect(
@@ -2996,6 +3005,23 @@ describe("provider plan changes", () => {
       expect(
         providers.calls.find((call) => call.path.endsWith("/v1/checkouts/"))?.body.products,
       ).toEqual([importedProduct]);
+    }
+    if (repointMethod === "patch") {
+      const anotherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Separate Polar plan",
+        activation_limit: 20,
+        interval: "year",
+        renewal_amount: 12900,
+        currency: "EUR",
+      });
+      expect(anotherPlan.status, anotherPlan.text).toBe(200);
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${anotherPlan.body.id}/provider-prices`, {
+          ...price,
+          external_price_id: `shared-price-${id.sub}`,
+        }),
+      ).toMatchObject({ status: 200 });
     }
     const snapshot = {
       ...sub,
@@ -3082,7 +3108,14 @@ describe("provider plan changes", () => {
     ]);
   });
 
-  it("keeps the current plan and locked price when a Polar product has another mapping", async () => {
+  it.each([
+    ["keeps the current plan when a Polar product has another new mapping", "new", "processed"],
+    [
+      "keeps the current plan when only another plan's earlier Polar product matches",
+      "renewal",
+      "failed",
+    ],
+  ] as const)("%s", async (_label, kind, eventStatus) => {
     const { order: orderId, sub, license: before } = await purchase();
     const otherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
       product: world.product.id,
@@ -3094,26 +3127,29 @@ describe("provider plan changes", () => {
       currency: "USD",
     });
     expect(otherPlan.status).toBe(200);
+    const externalProduct = kind === "new" ? sub.product_id : `earlier-shared-product-${sub.id}`;
     expect(
       await api(world.seller.admin, "POST", `/v1/plans/${otherPlan.body.id}/provider-prices`, {
         connection_id: world.connection,
-        kind: "new",
+        kind,
         amount: 1000,
         currency: "USD",
         interval: "month",
         interval_count: 1,
-        external_product_id: sub.product_id,
+        external_product_id: externalProduct,
         external_price_id: "00-shared-price",
       }),
     ).toMatchObject({ status: 200 });
-    await deliverPolar(
-      world.connection,
-      event("subscription.updated", {
-        ...sub,
-        status: "past_due",
-        modified_at: "2026-11-19T00:00:00Z",
-      }),
-    );
+    const update = event("subscription.updated", {
+      ...sub,
+      product_id: externalProduct,
+      status: "past_due",
+      modified_at: "2026-11-19T00:00:00Z",
+    });
+    await deliverPolar(world.connection, update);
+    expect(
+      await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
+    ).toEqual([{ status: eventStatus }]);
     expect(await licenseOfOrder(world.seller.sellerId, orderId)).toEqual(before);
     expect(
       await rows(

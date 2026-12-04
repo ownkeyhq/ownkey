@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
 import { subscriptionLinkEligibility } from "../../billing/subscription-link";
@@ -174,14 +174,17 @@ export async function planOfPolarProduct(
   currentPlanId?: string,
 ): Promise<PlanRef | null> {
   const query = ctx.db
-    .select({ planId: providerPrices.planId, kind: providerPrices.kind })
+    .select({ planId: providerPrices.planId })
     .from(providerPrices)
     .where(
       and(
         eq(providerPrices.connectionId, connectionId),
         currentPlanId === undefined
           ? eq(providerPrices.kind, "new")
-          : inArray(providerPrices.kind, ["new", "renewal"]),
+          : or(
+              eq(providerPrices.kind, "new"),
+              and(eq(providerPrices.kind, "renewal"), eq(providerPrices.planId, currentPlanId)),
+            ),
         eq(providerPrices.externalProductId, productId),
       ),
     );
@@ -189,13 +192,10 @@ export async function planOfPolarProduct(
     currentPlanId === undefined
       ? await query.limit(1)
       : await query
-          .groupBy(providerPrices.kind, providerPrices.planId)
-          .orderBy(
-            desc(eq(providerPrices.kind, "new")),
-            desc(eq(providerPrices.planId, currentPlanId)),
-          )
+          .groupBy(providerPrices.planId)
+          .orderBy(desc(eq(providerPrices.planId, currentPlanId)))
           .limit(2);
-  if (alternative && price?.kind === alternative.kind && price.planId !== currentPlanId) {
+  if (alternative && price?.planId !== currentPlanId) {
     throw new UnmappedPlanError(`Polar product ${productId} maps to more than one plan in Ownkey`);
   }
   return price ? planRef(ctx, eq(plans.id, price.planId)) : null;
