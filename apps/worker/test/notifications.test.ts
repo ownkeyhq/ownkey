@@ -5,11 +5,11 @@ import {
   env,
   getQueueResult,
 } from "cloudflare:test";
-import { newId, type OpContext, type PushMessage } from "@ownkey/core";
+import { newId, type OpContext, type PushMessage, queuePendingPushes } from "@ownkey/core";
 import { connectionColumns, connections } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fromBase64Url, toBase64Url } from "../../../packages/core/src/encoding";
 import { noticesReady } from "../../../packages/core/src/notifications/notices";
 import {
@@ -464,6 +464,86 @@ describe("seller notifications", () => {
         }),
       ]),
     );
+  });
+});
+
+describe("Lemon Squeezy cancellation pushes", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([true, false])("holds the push for 24 hours (Polar successor: %s)", async (migrate) => {
+    const sellerId = world.seller.sellerId;
+    const recipient = await member("owner");
+    await registerDevice(recipient.cookie, `lemon-cancel-${migrate}`);
+    const paid = await sale();
+    const license = await env.DB.prepare(
+      "SELECT license_id FROM payments WHERE external_payment_id = ? AND connection_id = ?",
+    )
+      .bind(JSON.parse(paid.raw).data.id, world.connection)
+      .first<{ license_id: string }>();
+    const predecessor = newId("sub");
+    const externalId = migrate ? "902" : "903";
+    await env.DB.prepare(
+      `INSERT INTO subscriptions
+        (id, seller_id, license_id, connection_id, external_subscription_id, status)
+       VALUES (?, ?, ?, ?, ?, 'active')`,
+    )
+      .bind(predecessor, sellerId, license?.license_id, world.lsConnection, externalId)
+      .run();
+
+    const canceledAt = Date.now();
+    const dueAt = canceledAt + 86_400_000;
+    const body = webhookBody(
+      "subscription_cancelled",
+      "subscriptions",
+      externalId,
+      lemonSubscription(externalId, {
+        status: "cancelled",
+        updatedAt: new Date(canceledAt).toISOString(),
+        endsAt: new Date(canceledAt + 3_600_000).toISOString(),
+      }),
+    );
+    expect((await postLemon(world.lsConnection, body)).status).toBe(200);
+    await drain(world.lsConnection);
+    const canceled = (await notices(recipient.userId)).find(
+      (n) => n.kind === "subscription_canceled",
+    );
+    expect(canceled?.pushed_at).toBeNull();
+    const message = { notificationId: canceled?.id ?? "" };
+    vi.setSystemTime(dueAt - 1);
+    await consumePushes([message]);
+    expect(pushes).toEqual([]);
+    expect(queued).not.toContainEqual(message);
+
+    if (migrate) {
+      const successor = subscription("sub_push_migrated", {});
+      await deliverPolar(
+        world.connection,
+        event("subscription.migrated", successor, {
+          provider: "Lemon Squeezy",
+          provider_subscription_id: externalId,
+        }),
+      );
+      expect(
+        await env.DB.prepare(
+          "SELECT migrated_from_id FROM subscriptions WHERE external_subscription_id = ?",
+        )
+          .bind(successor.id)
+          .first("migrated_from_id"),
+      ).toBe(predecessor);
+    }
+
+    vi.setSystemTime(dueAt + 600_000);
+    await queuePendingPushes(
+      drizzle(env.DB),
+      env.EMAIL_QUEUE as Queue<PushMessage>,
+      null,
+      new Date(),
+      600_000,
+    );
+    expect(queued).toContainEqual(message);
+    await consumePushes([message, message]);
+    const payloads = await Promise.all(pushes.map(({ body }) => readPush(body)));
+    expect(payloads.map(({ title }) => title)).toEqual(migrate ? [] : ["Subscription canceled"]);
   });
 });
 
