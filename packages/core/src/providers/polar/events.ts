@@ -317,7 +317,7 @@ function snapshotTime(sub: PolarSubscription): string {
   return isoOf(sub.modified_at ?? sub.created_at);
 }
 
-function polarSubscriptionNotices(s: Scope, sub: PolarSubscription) {
+function polarSubscriptionNotices(s: Scope, sub: PolarSubscription, onlyIf?: SQL) {
   return subscriptionNotices(
     s,
     sub.id,
@@ -326,6 +326,7 @@ function polarSubscriptionNotices(s: Scope, sub: PolarSubscription) {
       failed: sub.status === "past_due" || sub.status === "unpaid",
     },
     snapshotTime(sub),
+    onlyIf,
   );
 }
 
@@ -894,20 +895,22 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
-    const cancellation =
-      statusOf(sub) === "canceled" || sub.status === "canceled"
+    const notices = async (onlyIf?: SQL) => [
+      ...(statusOf(sub) === "canceled" || sub.status === "canceled"
         ? await cancellationNotice(
             ctx,
             connection.id,
             sub.id,
             snapshotTime(sub),
             sub.status === "canceled",
+            onlyIf,
           )
-        : [];
-    const notices = polarSubscriptionNotices(s, sub);
+        : []),
+      ...polarSubscriptionNotices(s, sub, onlyIf),
+    ];
     if (event.type !== "subscription.updated") {
       return {
-        statements: [...cancellation, ...notices, ...subscriptionRecords(s, sub, license)],
+        statements: [...(await notices()), ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     }
@@ -965,8 +968,7 @@ export async function applyPolarEvent(
       return {
         statements: [
           ...planChange,
-          ...cancellation,
-          ...notices,
+          ...(await notices(processedWhen)),
           ...subscriptionRecords(s, sub, license, processedWhen),
         ],
         followUp: null,
@@ -975,7 +977,7 @@ export async function applyPolarEvent(
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [...cancellation, ...notices, subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...(await notices()), subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

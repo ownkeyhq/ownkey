@@ -3109,9 +3109,26 @@ describe("provider plan changes", () => {
       },
     ]);
     if (anotherPlanId) {
+      const owner = `usr_${id.sub}`;
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+          owner,
+          `${owner}@example.test`,
+        ),
+        env.DB.prepare(
+          "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+        ).bind(`sus_${id.sub}`, world.seller.sellerId, owner),
+      ]);
+      await deliverPolar(
+        world.connection,
+        event("subscription.active", {
+          ...snapshot,
+          status: "active",
+          modified_at: "2026-12-02T00:00:00Z",
+        }),
+      );
       const later = event("subscription.updated", {
         ...snapshot,
-        status: "active",
         modified_at: "2026-12-03T00:00:00Z",
       });
       expect((await postPolar(world.connection, later)).status).toBe(200);
@@ -3138,12 +3155,15 @@ describe("provider plan changes", () => {
         activation_limit: 5,
         locked_renewal_amount: 5900,
       });
+      const notices = () => rows("SELECT kind FROM notifications WHERE user_id = ?", owner);
+      expect(await notices()).toEqual([]);
       expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
       expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
         plan_id: anotherPlanId,
         activation_limit: 20,
         locked_renewal_amount: 12900,
       });
+      expect(await notices()).toEqual([{ kind: "renewal_failed" }]);
     }
   });
 
