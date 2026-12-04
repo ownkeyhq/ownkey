@@ -935,7 +935,7 @@ export async function applyPolarEvent(
               JOIN plans mapped_plan ON mapped_plan.id = ${mapped.id}
               WHERE current_plan.id = licenses.plan_id
                 AND current_plan.product_id = mapped_plan.product_id
-                AND trim(current_plan.name) = trim(mapped_plan.name) COLLATE NOCASE
+                AND lower(trim(current_plan.name)) = lower(trim(mapped_plan.name))
                 AND current_plan.kind = mapped_plan.kind
                 AND current_plan.interval IS mapped_plan.interval
                 AND current_plan.interval_count = mapped_plan.interval_count
