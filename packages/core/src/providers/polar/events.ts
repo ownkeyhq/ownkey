@@ -134,6 +134,8 @@ interface Scope {
 interface PlanRef {
   id: string;
   productId: string;
+  name: string;
+  kind: "single" | "bundle";
   brandId: string;
   keyPrefix: string | null;
   activationLimit: number | null;
@@ -150,6 +152,8 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
     .select({
       id: plans.id,
       productId: plans.productId,
+      name: plans.name,
+      kind: plans.kind,
       brandId: products.brandId,
       keyPrefix: products.keyPrefix,
       activationLimit: plans.activationLimit,
@@ -913,7 +917,18 @@ export async function applyPolarEvent(
         `Polar product ${sub.product_id}`,
         async (planId) => {
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
-          if (mapped !== null) return mapped;
+          if (mapped?.id === planId) return undefined;
+          if (mapped !== null) {
+            const current = await planRef(ctx, eq(plans.id, planId));
+            const sameTier =
+              current &&
+              current.productId === mapped.productId &&
+              current.name.trim().toLowerCase() === mapped.name.trim().toLowerCase() &&
+              current.kind === mapped.kind &&
+              current.interval === mapped.interval &&
+              current.intervalCount === mapped.intervalCount;
+            if (!sameTier) return mapped;
+          }
           const imported = await statement(
             s.d1,
             sql`SELECT 1 FROM subscriptions target
@@ -926,7 +941,7 @@ export async function applyPolarEvent(
                 AND target.license_id IS NOT NULL
                 AND connections.provider = 'lemonsqueezy'`,
           ).first();
-          return imported ? undefined : null;
+          return imported ? undefined : mapped;
         },
       );
       return {
