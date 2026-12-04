@@ -114,6 +114,7 @@ export async function cancelOtherSubscriptions(
         ne(subscriptions.id, keep),
         inArray(subscriptions.status, ["active", "past_due", "paused"]),
         eq(subscriptions.cancelAtPeriodEnd, false),
+        ctx.providerMode === undefined ? undefined : eq(connections.mode, ctx.providerMode),
       ),
     );
   for (const { sub, connection } of others) {

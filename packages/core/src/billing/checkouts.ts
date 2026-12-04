@@ -102,10 +102,14 @@ export function subscriptionRenewability(subs: RenewalSubscription[], now: Date)
     : { renewable: true, reason: null };
 }
 
-export async function renewability(ctx: OpContext, licenseId: string): Promise<Renewability> {
+export async function renewability(
+  ctx: OpContext,
+  licenseId: string,
+): Promise<Renewability | { renewable: false; reason: null }> {
   const [license] = await ctx.db
     .select({
       disabledAt: licenses.disabledAt,
+      productId: licenses.productId,
       interval: plans.interval,
       eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
     })
@@ -114,7 +118,15 @@ export async function renewability(ctx: OpContext, licenseId: string): Promise<R
     .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
     .limit(1);
   if (!license) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  return renewabilityFor(ctx, licenseId, license);
+  const result = await renewabilityFor(ctx, licenseId, license);
+  if (!result.renewable || ctx.providerMode === undefined || license.eddBound) return result;
+  try {
+    await checkoutConnection(ctx, await brandOfProduct(ctx, license.productId), "renewal");
+    return result;
+  } catch (error) {
+    if (!(error instanceof Refusal) || error.code !== "no_checkout_connection") throw error;
+    return { renewable: false, reason: null };
+  }
 }
 
 type RenewalLicense = {
@@ -384,6 +396,9 @@ async function findEddRenewalRoute(ctx: OpContext, licenseId: string) {
   const billing =
     (await lastBillingConnection(ctx, licenseId)) ?? (await eddBillingConnection(ctx, licenseId));
   if (price === null || billing === null) return null;
+  if (ctx.providerMode !== undefined && !(await connectionRow(ctx, eq(connections.id, billing)))) {
+    return null;
+  }
   const brand = await brandRow(ctx, row.brandId);
   const route =
     (await renewalConnection(ctx, eq(connections.id, billing))) ??

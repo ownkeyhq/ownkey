@@ -3485,6 +3485,26 @@ describe("Paddle Classic cancellation", () => {
     expect(cancelCalls()).toHaveLength(1);
   });
 
+  it("keeps a live subscription intact after a staging sandbox renewal", async () => {
+    const { paid, classic, cancelCalls } = await renewalWithPausedClassic();
+    expect((await postPolar(world.connection, paid)).status).toBe(200);
+    const [stored] = await rows(
+      "SELECT id FROM provider_events WHERE connection_id = ? AND external_event_id = ?",
+      world.connection,
+      paid.id,
+    );
+    const result = await consumeEvents([stored.id], {
+      ...env,
+      PROVIDER_CONNECTION_MODE: "sandbox",
+    });
+    expect(result.retryMessages).toEqual([]);
+    expect(await rows("SELECT status FROM provider_events WHERE id = ?", stored.id)).toEqual([
+      { status: "processed" },
+    ]);
+    expect(cancelCalls()).toEqual([]);
+    expect(await classic()).toEqual([{ status: "paused", cancel_at_period_end: 0 }]);
+  });
+
   it("rule-10: retries a failed Classic cancellation and accepts one Paddle already applied", async () => {
     const { classicSub, paid, classic, cancelCalls } = await renewalWithPausedClassic();
     providers.classic["/api/2.0/subscription/users_cancel"] = () =>
