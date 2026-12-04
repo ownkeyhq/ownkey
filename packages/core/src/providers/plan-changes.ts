@@ -11,6 +11,7 @@ interface Plan {
   activationLimit: number | null;
   renewalAmount: number | null;
   currency: string | null;
+  preserveCurrentPlanWhen?: SQL;
 }
 
 interface Scope {
@@ -60,7 +61,8 @@ export async function planChangeRecords(
       sql`UPDATE licenses SET product_id = ${plan.productId}, plan_id = ${plan.id},
         activation_limit = ${plan.activationLimit}, locked_renewal_amount = ${plan.renewalAmount},
         locked_renewal_currency = ${plan.currency}, updated_at = ${s.now}
-        WHERE id = (${license}) AND seller_id = ${s.sellerId} AND plan_id <> ${plan.id}`,
+        WHERE id = (${license}) AND seller_id = ${s.sellerId} AND plan_id <> ${plan.id}
+          ${plan.preserveCurrentPlanWhen ? sql`AND NOT (${plan.preserveCurrentPlanWhen})` : sql``}`,
     ),
   ];
 }

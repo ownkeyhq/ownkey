@@ -230,7 +230,7 @@ An EDD-bound license's renewal route:
 
 An upgrade (for example Personal to Agency) changes the plan on the same key. The provider's subscription changes product with proration where the provider supports it, otherwise the customer pays the prorated difference as a one-time `upgrade` checkout. An upgrade payment adds no time: `paid_until` stays, the new activation limit applies at once, and the locked price becomes the new plan's `renewal_amount`.
 
-A Polar product switch that resolves to the license's current plan keeps the license's terms. For a Polar subscription linked to its Lemon Squeezy predecessor, an equivalent plan also keeps the existing plan, activation limit and locked renewal amount and currency. Plans are equivalent here when they belong to the same Ownkey product and have the same plan name (ignoring case and surrounding whitespace), kind and billing interval including its count.
+A Polar product switch that resolves to the license's current plan keeps the license's terms. For a Polar subscription linked to its Lemon Squeezy predecessor, an equivalent plan also keeps the existing plan, activation limit and locked renewal amount and currency. Plans are equivalent here when they belong to the same Ownkey product and have the same plan name (ignoring ASCII letter case and surrounding spaces), kind and billing interval including its count.
 
 ### Refunds and chargebacks
 

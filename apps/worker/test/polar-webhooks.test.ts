@@ -2911,7 +2911,7 @@ describe("provider plan changes", () => {
     const importedProduct = `prod-imported-${id.sub}`;
     const target = await api(world.seller.admin, "POST", "/v1/plans", {
       product: world.product.id,
-      name: tier,
+      name: migrated && tier === "Personal" ? " personal " : tier,
       activation_limit: 10,
       interval: "year",
       price_amount: 9900,
@@ -3217,6 +3217,64 @@ describe("provider plan changes", () => {
       });
     },
   );
+
+  it("applies the newest Polar plan when an older update commits during its processing", async () => {
+    const { order: orderId, sub, license: before } = await purchase();
+    const agencyProduct = "prod-agency-overlap";
+    const agency = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: world.product.id,
+      name: "Agency",
+      activation_limit: 10,
+      interval: "year",
+      price_amount: 9900,
+      renewal_amount: 8900,
+      currency: "USD",
+    });
+    expect(agency.status, agency.text).toBe(200);
+    expect(
+      await api(world.seller.admin, "POST", `/v1/plans/${agency.body.id}/provider-prices`, {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 9900,
+        currency: "USD",
+        interval: "year",
+        interval_count: 1,
+        external_product_id: agencyProduct,
+        external_price_id: "price-agency-overlap",
+      }),
+    ).toMatchObject({ status: 200 });
+    const older = event("subscription.updated", {
+      ...sub,
+      product_id: agencyProduct,
+      modified_at: "2026-12-01T00:00:00Z",
+    });
+    const newer = event("subscription.updated", { ...sub, modified_at: "2026-12-02T00:00:00Z" });
+    expect((await postPolar(world.connection, newer)).status).toBe(200);
+    const [{ id: eventId }] = await rows(
+      "SELECT id FROM provider_events WHERE external_event_id = ?",
+      newer.id,
+    );
+    const batch = env.DB.batch.bind(env.DB);
+    const beforeCommit = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+      await deliverPolar(world.connection, older);
+      expect(await licenseOfOrder(world.seller.sellerId, orderId)).toMatchObject({
+        plan_id: agency.body.id,
+        activation_limit: 10,
+        locked_renewal_amount: 8900,
+      });
+      return batch(statements);
+    });
+    try {
+      expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
+    } finally {
+      beforeCommit.mockRestore();
+    }
+    expect(await licenseOfOrder(world.seller.sellerId, orderId)).toMatchObject({
+      plan_id: before.plan_id,
+      activation_limit: before.activation_limit,
+      locked_renewal_amount: before.locked_renewal_amount,
+    });
+  });
 
   it("fails an unmapped Polar product change", async () => {
     const { order: orderId, sub, license: before } = await purchase();

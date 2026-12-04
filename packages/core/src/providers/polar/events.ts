@@ -134,8 +134,6 @@ interface Scope {
 interface PlanRef {
   id: string;
   productId: string;
-  name: string;
-  kind: "single" | "bundle";
   brandId: string;
   keyPrefix: string | null;
   activationLimit: number | null;
@@ -152,8 +150,6 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
     .select({
       id: plans.id,
       productId: plans.productId,
-      name: plans.name,
-      kind: plans.kind,
       brandId: products.brandId,
       keyPrefix: products.keyPrefix,
       activationLimit: plans.activationLimit,
@@ -917,21 +913,8 @@ export async function applyPolarEvent(
         `Polar product ${sub.product_id}`,
         async (planId) => {
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
-          if (mapped?.id === planId) return undefined;
-          if (mapped !== null) {
-            const current = await planRef(ctx, eq(plans.id, planId));
-            const sameTier =
-              current &&
-              current.productId === mapped.productId &&
-              current.name.trim().toLowerCase() === mapped.name.trim().toLowerCase() &&
-              current.kind === mapped.kind &&
-              current.interval === mapped.interval &&
-              current.intervalCount === mapped.intervalCount;
-            if (!sameTier) return mapped;
-          }
-          const imported = await statement(
-            s.d1,
-            sql`SELECT 1 FROM subscriptions target
+          const imported = sql`EXISTS (
+            SELECT 1 FROM subscriptions target
               JOIN subscriptions source ON source.id = target.migrated_from_id
                 AND source.seller_id = target.seller_id
               JOIN connections ON connections.id = source.connection_id
@@ -939,9 +922,25 @@ export async function applyPolarEvent(
                 AND target.external_subscription_id = ${sub.id}
                 AND target.seller_id = ${s.sellerId}
                 AND target.license_id IS NOT NULL
-                AND connections.provider = 'lemonsqueezy'`,
-          ).first();
-          return imported ? undefined : mapped;
+                AND connections.provider = 'lemonsqueezy'
+          )`;
+          if (mapped === null) {
+            const linked = await statement(s.d1, sql`SELECT 1 WHERE ${imported}`).first();
+            return linked ? undefined : null;
+          }
+          return {
+            ...mapped,
+            preserveCurrentPlanWhen: sql`${imported} AND EXISTS (
+              SELECT 1 FROM plans current_plan
+              JOIN plans mapped_plan ON mapped_plan.id = ${mapped.id}
+              WHERE current_plan.id = licenses.plan_id
+                AND current_plan.product_id = mapped_plan.product_id
+                AND trim(current_plan.name) = trim(mapped_plan.name) COLLATE NOCASE
+                AND current_plan.kind = mapped_plan.kind
+                AND current_plan.interval IS mapped_plan.interval
+                AND current_plan.interval_count = mapped_plan.interval_count
+            )`,
+          };
         },
       );
       return {
