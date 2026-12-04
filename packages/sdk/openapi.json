@@ -6204,7 +6204,7 @@
         }
       }
     },
-    "/v1/connections/{connection}/lemon-receipts": {
+    "/v1/connections/{connection}/lemon-receipts/scan": {
       "post": {
         "operationId": "lemonReceipts.list",
         "summary": "Find missing receipt copies and optionally retrieve their Lemon Squeezy pages.",
@@ -6401,7 +6401,7 @@
     "/v1/connections/{connection}/lemon-receipts/{payment}": {
       "put": {
         "operationId": "lemonReceipts.upload",
-        "summary": "Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy.",
+        "summary": "Store a Lemon Squeezy receipt PDF up to 5 MiB without replacing an earlier copy. An empty upload repairs the reference to an existing PDF.",
         "tags": [
           "lemonReceipts"
         ],
@@ -6428,21 +6428,24 @@
               "maxLength": 80,
               "description": "payment id"
             }
+          },
+          {
+            "name": "pdf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 6990508
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/octet-stream": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "pdf": {
-                    "type": "string",
-                    "maxLength": 6990508
-                  }
-                },
-                "required": []
+                "type": "string",
+                "format": "binary"
               }
             }
           }

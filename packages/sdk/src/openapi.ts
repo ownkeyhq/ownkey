@@ -371,7 +371,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/connections/{connection}/lemon-receipts": {
+    "/v1/connections/{connection}/lemon-receipts/scan": {
         parameters: {
             query?: never;
             header?: never;
@@ -396,7 +396,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy. */
+        /** Store a Lemon Squeezy receipt PDF up to 5 MiB without replacing an earlier copy. An empty upload repairs the reference to an existing PDF. */
         put: operations["lemonReceipts.upload"];
         post?: never;
         delete?: never;
@@ -3758,7 +3758,9 @@ export interface operations {
     };
     "lemonReceipts.upload": {
         parameters: {
-            query?: never;
+            query?: {
+                pdf?: string;
+            };
             header?: never;
             path: {
                 connection: string;
@@ -3768,9 +3770,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    pdf?: string;
-                };
+                "application/octet-stream": string;
             };
         };
         responses: {

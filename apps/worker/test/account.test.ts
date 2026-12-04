@@ -614,7 +614,7 @@ describe("the customer account", () => {
     const legacy = "https://app.lemonsqueezy.com/my-orders/fixture/receipt?signature=test";
     const renewal = "https://app.lemonsqueezy.com/my-orders/fixture/subscription-invoice/302";
     const orderPdf = "%PDF-1.7\nSynthetic order receipt\n%%EOF";
-    const renewalPdf = "%PDF-1.7\nSynthetic renewal receipt\n%%EOF";
+    const renewalPdf = `%PDF-1.7\nSynthetic renewal receipt\n${" ".repeat(1_000_000)}\n%%EOF`;
     const insert = env.DB.prepare(
       `INSERT INTO payments (id, seller_id, connection_id, customer_id, license_id,
         external_payment_id, kind, amount, currency, paid_at, receipt_url)
@@ -649,11 +649,15 @@ describe("the customer account", () => {
       api(customerToken, "POST", `/v1/account/payments/${payment}/receipt-link`);
     const path = `/v1/connections/${connectionId}/lemon-receipts`;
     const list = (include_sources = false) =>
-      api(world.seller.admin, "POST", path, { include_sources });
-    const uploadReceipt = (payment: string, pdf?: string) =>
-      api(world.seller.admin, "PUT", `${path}/${payment}`, {
-        pdf: pdf === undefined ? undefined : btoa(pdf),
+      api(world.seller.admin, "POST", `${path}/scan`, { include_sources });
+    const uploadReceipt = async (payment: string, pdf = "", key = world.seller.admin) => {
+      const response = await SELF.fetch(`${origin}${path}/${payment}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/pdf" },
+        body: new TextEncoder().encode(pdf),
       });
+      return { status: response.status, body: await response.json() };
+    };
     const fetcher = vi.mocked(fetch);
     const previous = fetcher.getMockImplementation();
     fetcher.mockImplementation(async (input, init) => {
@@ -691,8 +695,9 @@ describe("the customer account", () => {
     });
     try {
       const before = fetcher.mock.calls.length;
-      expect((await api(world.seller.read, "POST", path, {})).status).toBe(403);
-      expect((await api(world.seller.read, "PUT", `${path}/${orderId}`, {})).status).toBe(403);
+      expect((await api(world.seller.admin, "POST", path, { dry_run: false })).status).toBe(404);
+      expect((await api(world.seller.read, "POST", `${path}/scan`, {})).status).toBe(403);
+      expect((await uploadReceipt(orderId, orderPdf, world.seller.read)).status).toBe(403);
       expect(await list()).toMatchObject({
         status: 200,
         body: {
@@ -832,7 +837,9 @@ describe("the customer account", () => {
         body: { checked: 10, already_copied: 2, next_after: "pay_page7" },
       });
       expect(firstPage.body.missing).toHaveLength(8);
-      expect(await api(world.seller.admin, "POST", path, { after: "pay_page7" })).toMatchObject({
+      expect(
+        await api(world.seller.admin, "POST", `${path}/scan`, { after: "pay_page7" }),
+      ).toMatchObject({
         status: 200,
         body: { checked: 1, missing: [{ payment: "pay_page8", source: null }], next_after: null },
       });

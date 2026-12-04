@@ -6,11 +6,10 @@ import {
   receiptArchiveRefKind,
 } from "../account/receipt-archive";
 import { connectionColumns, connections, externalRefs, payments } from "../db/schema";
-import { fromBase64 } from "../encoding";
 import { newId } from "../ids";
 import { adapterFor } from "../providers/adapter";
 import type { OpContext } from "./context";
-import { defineOp, Refusal } from "./registry";
+import { defineOp, Refusal, type Upload } from "./registry";
 import { id } from "./shared";
 
 const pageSize = 10;
@@ -49,7 +48,7 @@ export const lemonReceiptsListOp = defineOp({
     failed: z.array(z.object({ payment: id("payment"), code: z.string() })),
     next_after: id("payment").nullable(),
   }),
-  http: { method: "POST", path: "/v1/connections/{connection}/lemon-receipts" },
+  http: { method: "POST", path: "/v1/connections/{connection}/lemon-receipts/scan" },
   handler: async (ctx, input) => {
     const { connection, receiptPage } = await archiveConnection(ctx, input.connection);
     const rows = await ctx.db
@@ -103,9 +102,40 @@ export const lemonReceiptsListOp = defineOp({
   },
 });
 
+async function readReceiptPdf(upload: Upload | null) {
+  const invalid = () => new Refusal("invalid_receipt_pdf", "A receipt PDF is required", 400);
+  if (!upload || upload.length < 5) throw invalid();
+  if (upload.length > maxPdfBytes) {
+    throw new Refusal("too_large", "The receipt PDF is over 5 MiB", 413);
+  }
+  const bytes = new Uint8Array(upload.length);
+  const reader = upload.stream.getReader();
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (offset + value.byteLength > bytes.length) throw invalid();
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  if (offset !== bytes.length || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") {
+    throw invalid();
+  }
+  return bytes;
+}
+
 export const lemonReceiptsUploadOp = defineOp({
   name: "lemonReceipts.upload",
-  summary: "Store a rendered Lemon Squeezy receipt PDF without replacing an earlier copy.",
+  summary:
+    "Store a Lemon Squeezy receipt PDF up to 5 MiB without replacing an earlier copy. An empty upload repairs the reference to an existing PDF.",
+  upload: true,
   scope: "admin",
   input: z.object({
     connection: id("connection"),
@@ -117,7 +147,7 @@ export const lemonReceiptsUploadOp = defineOp({
   }),
   output: z.object({ copied: z.boolean() }),
   http: { method: "PUT", path: "/v1/connections/{connection}/lemon-receipts/{payment}" },
-  handler: async (ctx, input) => {
+  handler: async (ctx, input, upload) => {
     const { connection } = await archiveConnection(ctx, input.connection);
     const [payment] = await ctx.db
       .select({ id: payments.id, archived: hasArchivedReceipt() })
@@ -139,14 +169,7 @@ export const lemonReceiptsUploadOp = defineOp({
 
     let copied = false;
     if (!current) {
-      const pdf = input.pdf && fromBase64(input.pdf);
-      if (
-        !pdf ||
-        pdf.length > maxPdfBytes ||
-        new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-"
-      ) {
-        throw new Refusal("invalid_receipt_pdf", "A receipt PDF is required", 400);
-      }
+      const pdf = await readReceiptPdf(upload);
       const stored = await ctx.files
         .put(key, pdf, {
           onlyIf: { etagDoesNotMatch: "*" },

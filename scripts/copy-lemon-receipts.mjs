@@ -8,15 +8,45 @@ import { parseArgs } from "node:util";
 
 const defaultChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-async function printReceipt(chromePath, source) {
+async function loadReceipt(chromePath, source) {
   const target = new URL(source.url);
   if (
     target.origin !== "https://app.lemonsqueezy.com" ||
+    target.username ||
+    target.password ||
     !target.pathname.startsWith("/my-orders/")
   ) {
     throw new Error("unsafe_receipt_url");
   }
+  if (source.kind === "invoice") {
+    const response = await fetch(target, {
+      headers: { Accept: "application/pdf" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    const type = response?.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (
+      response?.ok &&
+      response.body &&
+      ["application/pdf", "application/octet-stream"].includes(type)
+    ) {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > 5 * 1024 * 1024) throw new Error("receipt_pdf_too_large");
+        chunks.push(chunk);
+      }
+      const pdf = Buffer.concat(chunks, size);
+      if (pdf.subarray(0, 5).toString() === "%PDF-") return pdf;
+    } else {
+      await response?.body?.cancel();
+    }
+  }
+  return printReceipt(chromePath, target, source);
+}
 
+async function printReceipt(chromePath, target, source) {
   const profile = await mkdtemp(join(tmpdir(), "ownkey-receipt-"));
   const chrome = spawn(
     chromePath,
@@ -83,7 +113,7 @@ async function printReceipt(chromePath, source) {
       const matches = isOrder ? matchesOrder.test(page.body) : page.body.includes(source.text);
       if (!matches) continue;
       const { data } = await call("Page.printToPDF", { printBackground: true });
-      return data;
+      return Buffer.from(data, "base64");
     }
     throw new Error("receipt_not_rendered");
   } finally {
@@ -116,11 +146,11 @@ async function main() {
   }
 
   const path = `/v1/connections/${encodeURIComponent(values.connection)}/lemon-receipts`;
-  async function request(method, endpoint, input) {
+  async function request(method, endpoint, body, contentType) {
     const response = await fetch(new URL(endpoint, origin), {
       method,
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": contentType },
+      body,
       redirect: "error",
       signal: AbortSignal.timeout(60000),
     });
@@ -132,7 +162,12 @@ async function main() {
   const totals = { checked: 0, already_copied: 0, missing: 0, copied: 0, failed: 0 };
   let after;
   do {
-    const page = await request("POST", path, { after, include_sources: values.apply });
+    const page = await request(
+      "POST",
+      `${path}/scan`,
+      JSON.stringify({ after, include_sources: values.apply }),
+      "application/json",
+    );
     totals.checked += page.checked;
     totals.already_copied += page.already_copied;
     totals.missing += page.missing.length;
@@ -140,8 +175,13 @@ async function main() {
     if (values.apply) {
       for (const { payment, source } of page.missing) {
         try {
-          const pdf = source ? await printReceipt(values.chrome, source) : undefined;
-          const result = await request("PUT", `${path}/${encodeURIComponent(payment)}`, { pdf });
+          const pdf = source ? await loadReceipt(values.chrome, source) : Buffer.alloc(0);
+          const result = await request(
+            "PUT",
+            `${path}/${encodeURIComponent(payment)}`,
+            pdf,
+            "application/pdf",
+          );
           if (result.copied) totals.copied++;
           else totals.already_copied++;
           totals.missing--;

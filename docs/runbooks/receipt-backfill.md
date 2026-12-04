@@ -21,8 +21,8 @@ node scripts/copy-lemon-receipts.mjs --origin <api-origin> --connection <connect
 node scripts/copy-lemon-receipts.mjs --origin <api-origin> --connection <connection-id> --apply
 ```
 
-The first command reports existing and missing copies. The second prints missing receipts to
-PDF using local headless Chrome and uploads them to private Ownkey storage. Use
+The first command reports existing and missing copies. The second copies PDF receipts from Lemon Squeezy to private Ownkey storage. It uses local
+headless Chrome to print receipts Lemon Squeezy serves as web pages. Use
 `--chrome /path/to/chrome` if Chrome is installed somewhere other than its default macOS path.
 The script reports counts and exits with an error if any receipt could not be copied.
 An interrupted run can be restarted with the same command. Existing copies stay in place.
