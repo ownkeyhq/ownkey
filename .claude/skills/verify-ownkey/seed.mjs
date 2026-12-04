@@ -1155,6 +1155,16 @@ export async function seed(config) {
   }
 }
 
+export async function requireSeed(config) {
+  const { stdout } = await d1(config, [
+    "--command",
+    `SELECT count(*) AS sellers FROM sellers WHERE id IN (${quote(fullSeller)}, ${quote(emptySeller)})`,
+  ]);
+  if (JSON.parse(stdout)[0].results[0].sellers !== 2) {
+    throw new Error("Missing local fixtures; run verify.mjs seed first");
+  }
+}
+
 export function seedUser(seller, role) {
   const sellerId = seller === "full" ? fullSeller : emptySeller;
   const row = users.find(([id, fixtureRole]) => id === sellerId && fixtureRole === role);

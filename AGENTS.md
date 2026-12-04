@@ -23,6 +23,7 @@ change updates it.
   differ.
 - Money is an integer in minor units with a currency. Times are ISO 8601 UTC strings.
 - Write tests that touch D1, R2, Queues or the Worker in `apps/worker/test` (Vitest in the Workers
-  runtime); pure modules are tested in their own package.
+  runtime); pure modules are tested in their own package. For parameterized Worker tests,
+  generate separate D1 primary keys for each case with the existing fixture helpers or `newId()`.
 - Production deploys only from CI on `main`. Staging deploys with `pnpm deploy:staging` from a
   clean tree.

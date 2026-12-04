@@ -28,7 +28,7 @@ import {
   start,
   stop,
 } from "./local.mjs";
-import { buyerSignInLink, seed, signInLink } from "./seed.mjs";
+import { buyerSignInLink, requireSeed, seed, signInLink } from "./seed.mjs";
 
 const featureMap = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
 const { features, shared, routeSource, routes, omit } = featureMap;
@@ -46,6 +46,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   list [--affected <base>]
   check <id>...|--all [--out <dir>] [--block <url glob>]
   buyer-instructions --out <dir>
+  telemetry-startup
   map
   shot and check accept --width <px> --theme light|dark --role owner|support.
   shot also accepts --seller full|empty.
@@ -344,6 +345,9 @@ async function check(config) {
         return feature;
       });
   await prepareBrowser(config);
+  if (selected.some((feature) => feature.session !== false || feature.route === buyerRoute)) {
+    await requireSeed(config);
+  }
   const out = values.out ? resolve(values.out) : mkdtempSync(join(config.state, "screenshots-"));
   print(`screenshots ${out}`);
   await withBrowser(config, async (browser) => {
@@ -428,6 +432,12 @@ async function main() {
     }
     case "check":
       return check(config);
+    case "telemetry-startup": {
+      const { checkTelemetryStartup } = await import("./telemetry.mjs");
+      await checkTelemetryStartup(config);
+      print("ok dashboard dependency error reached Sentry before React mounted");
+      return;
+    }
     case "buyer-instructions":
       if (!values.out) throw new Error("buyer-instructions requires --out");
       await prepareBrowser(config);

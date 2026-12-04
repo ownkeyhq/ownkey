@@ -66,10 +66,10 @@ type CustomerSearch = {
 };
 
 function customerSearch(search: Search): CustomerSearch {
-  const q = typeof search.q === "string" ? search.q.trim() : "";
+  const q = querySearch(search.q);
   const tab = oneOf(search.tab, ["licenses", "payments", "emails", "profile"]);
   const license = identifier(search.license);
-  const payment = !license && identifier(search.payment);
+  const payment = license === undefined ? identifier(search.payment) : undefined;
   const product = identifier(search.product);
   const status = parseSubscriptionStatus(search.status);
   const currency = currencySearch(search.currency);
@@ -78,15 +78,15 @@ function customerSearch(search: Search): CustomerSearch {
     currency ? ["payments", "licenses", "revenue"] : ["payments", "licenses"],
   );
   return {
-    ...(q && { q }),
-    ...(tab && { tab }),
-    ...(license && { license }),
-    ...(payment && { payment }),
-    ...(product && { product }),
-    ...(status && { status }),
-    ...(sort && { sort }),
-    ...(sort === "revenue" && { currency }),
-  };
+    q,
+    tab,
+    license,
+    payment,
+    product,
+    status,
+    sort,
+    currency: sort === "revenue" ? currency : undefined,
+  } satisfies Required<CustomerSearch>;
 }
 
 type LicenseSearch = {
