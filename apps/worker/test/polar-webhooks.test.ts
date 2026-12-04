@@ -2898,14 +2898,22 @@ describe("provider plan changes", () => {
       "keeps a migrated license's terms through a snapshot and renewal on the repointed product",
       "Personal",
       true,
+      false,
     ],
     [
       "keeps a Polar license's terms when its subscription moves to the repointed product",
       "Personal",
       false,
+      false,
     ],
-    ["applies a real tier change on a migrated subscription for the same product", "Agency", true],
-  ] as const)("%s", async (_label, tier, migrated) => {
+    [
+      "applies a real tier change on a migrated subscription for the same product",
+      "Agency",
+      true,
+      false,
+    ],
+    ["compares the migrated plan at write time", "Personal", true, true],
+  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite) => {
     const id = ids();
     const oldProduct = `prod-original-${id.sub}`;
     const importedProduct = `prod-imported-${id.sub}`;
@@ -2977,11 +2985,42 @@ describe("provider plan changes", () => {
       modified_at: "2026-12-01T00:00:00Z",
     };
     const update = event("subscription.updated", snapshot);
-    await deliverPolar(world.connection, update);
+    if (changeDuringWrite) {
+      const interim = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Agency",
+        activation_limit: 5,
+        interval: "year",
+        price_amount: 5900,
+        renewal_amount: 5900,
+        currency: "USD",
+      });
+      expect(interim.status, interim.text).toBe(200);
+      expect((await postPolar(world.connection, update)).status).toBe(200);
+      const [{ id: eventId }] = await rows(
+        "SELECT id FROM provider_events WHERE external_event_id = ?",
+        update.id,
+      );
+      const batch = env.DB.batch.bind(env.DB);
+      const beforeCommit = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+        await env.DB.prepare(
+          "UPDATE licenses SET plan_id = ?, activation_limit = 5, locked_renewal_amount = 5900 WHERE id = ?",
+        )
+          .bind(interim.body.id, licenseId)
+          .run();
+        return batch(statements);
+      });
+      try {
+        expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
+      } finally {
+        beforeCommit.mockRestore();
+      }
+    } else await deliverPolar(world.connection, update);
     expect(
       await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
     ).toEqual([{ status: "processed" }]);
-    if (migrated && tier === "Personal") {
+    const sameTier = tier === "Personal" && !changeDuringWrite;
+    if (migrated && sameTier) {
       const renewal = ids().order;
       await deliverPolar(
         world.connection,
@@ -3007,10 +3046,10 @@ describe("provider plan changes", () => {
     ).toEqual([
       {
         product_id: world.product.id,
-        plan_id: migrated && tier === "Personal" ? world.plan.id : target.body.id,
-        activation_limit: migrated ? (tier === "Personal" ? 1 : 10) : 3,
-        locked_renewal_amount: tier === "Personal" ? 3911 : 8900,
-        locked_renewal_currency: migrated && tier === "Personal" ? "USD" : "EUR",
+        plan_id: migrated && sameTier ? world.plan.id : target.body.id,
+        activation_limit: migrated ? (sameTier ? 1 : 10) : 3,
+        locked_renewal_amount: sameTier ? 3911 : 8900,
+        locked_renewal_currency: migrated && sameTier ? "USD" : "EUR",
       },
     ]);
   });
