@@ -50,6 +50,9 @@ it("refuses a signed live webhook and leaves an old pending live event unapplied
   expect((await consume("ownkey-events-staging", { eventId: event?.id })).retryMessages).toEqual(
     [],
   );
+  expect((await consume("ownkey-events-dlq-staging", { eventId: event?.id })).explicitAcks).toEqual(
+    ["synthetic-message"],
+  );
   expect((await events()).results).toEqual([event]);
   expect(
     await env.DB.prepare("SELECT count(*) AS total FROM payments WHERE seller_id = ?")

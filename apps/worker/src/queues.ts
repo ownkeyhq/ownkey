@@ -21,7 +21,7 @@ import {
   sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
-import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
@@ -146,6 +146,10 @@ async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContex
 
 async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
   const db = drizzle(env.DB);
+  const sandboxConnection = db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(and(eq(connections.id, providerEvents.connectionId), eq(connections.mode, "sandbox")));
   for (const message of batch.messages) {
     if (!isEventMessage(message.body)) {
       log("error", "malformed dead-lettered event message", {
@@ -163,7 +167,11 @@ async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
         updatedAt: new Date().toISOString(),
       })
       .where(
-        and(eq(providerEvents.id, message.body.eventId), ne(providerEvents.status, "processed")),
+        and(
+          eq(providerEvents.id, message.body.eventId),
+          ne(providerEvents.status, "processed"),
+          sandboxProvidersOnly(env) ? exists(sandboxConnection) : undefined,
+        ),
       );
     message.ack();
   }
