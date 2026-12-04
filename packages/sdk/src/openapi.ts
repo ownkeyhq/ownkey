@@ -3758,9 +3758,7 @@ export interface operations {
     };
     "lemonReceipts.upload": {
         parameters: {
-            query?: {
-                pdf?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 connection: string;

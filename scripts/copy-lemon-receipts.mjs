@@ -26,7 +26,8 @@ async function loadReceipt(chromePath, source) {
     }).catch(() => null);
     const type = response?.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     if (
-      response?.ok &&
+      response?.status === 200 &&
+      !response.headers.has("content-range") &&
       response.body &&
       ["application/pdf", "application/octet-stream"].includes(type)
     ) {
@@ -38,7 +39,12 @@ async function loadReceipt(chromePath, source) {
         chunks.push(chunk);
       }
       const pdf = Buffer.concat(chunks, size);
-      if (pdf.subarray(0, 5).toString() === "%PDF-") return pdf;
+      if (
+        pdf.subarray(0, 5).toString() === "%PDF-" &&
+        /%%EOF\s*$/.test(pdf.subarray(-1024).toString())
+      ) {
+        return pdf;
+      }
     } else {
       await response?.body?.cancel();
     }

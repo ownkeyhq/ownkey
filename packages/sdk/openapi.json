@@ -6428,15 +6428,6 @@
               "maxLength": 80,
               "description": "payment id"
             }
-          },
-          {
-            "name": "pdf",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 6990508
-            }
           }
         ],
         "requestBody": {

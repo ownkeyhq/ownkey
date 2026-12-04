@@ -140,10 +140,6 @@ export const lemonReceiptsUploadOp = defineOp({
   input: z.object({
     connection: id("connection"),
     payment: id("payment"),
-    pdf: z
-      .string()
-      .max(Math.ceil(maxPdfBytes / 3) * 4)
-      .optional(),
   }),
   output: z.object({ copied: z.boolean() }),
   http: { method: "PUT", path: "/v1/connections/{connection}/lemon-receipts/{payment}" },

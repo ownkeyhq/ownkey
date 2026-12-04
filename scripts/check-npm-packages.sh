@@ -65,6 +65,30 @@ const seller = createClient({
 assert.equal(typeof run, 'function');
 assert.deepEqual(await seller.call('brands.list', {}), { brands: [] });
 
+const receiptBytes = new TextEncoder().encode('%PDF-1.7\nSynthetic receipt\n%%EOF');
+const cliOutput = [];
+assert.equal(await run(['lemon-receipts', 'upload', 'con_fixture', 'pay_fixture', '--file', 'receipt.pdf', '--json'], {
+  env: { OWNKEY_API_URL: baseUrl, OWNKEY_API_KEY: 'synthetic-seller-key' },
+  readConfig: async () => null,
+  writeConfig: async () => assert.fail('upload does not write config'),
+  openFile: async (path) => {
+    assert.equal(path, 'receipt.pdf');
+    return { stream: new Blob([receiptBytes]).stream(), size: receiptBytes.length };
+  },
+  fetch: async (url, init) => {
+    assert.equal(url, `${baseUrl}/v1/connections/con_fixture/lemon-receipts/pay_fixture`);
+    const request = new Request(url, init);
+    assert.equal(request.method, 'PUT');
+    assert.equal(request.headers.get('content-length'), String(receiptBytes.length));
+    assert.deepEqual(new Uint8Array(await request.arrayBuffer()), receiptBytes);
+    return Response.json({ copied: true });
+  },
+  stdout: (text) => cliOutput.push(text),
+  stderr: (text) => assert.fail(text),
+  sleep: async () => {},
+}), 0);
+assert.deepEqual(JSON.parse(cliOutput.join('')), { copied: true });
+
 const publicUpdate = '/v1/products/{product_id}/update';
 assert.equal(spec.paths[publicUpdate].post.operationId, 'releases.checkUpdate');
 assert.deepEqual(spec.paths[publicUpdate].post.security, []);
