@@ -2913,7 +2913,14 @@ describe("provider plan changes", () => {
       false,
     ],
     ["compares the migrated plan at write time", "Personal", true, true],
-  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite) => {
+    [
+      "processes updates for a Polar subscription that stays on the earlier product",
+      "Personal",
+      false,
+      false,
+      true,
+    ],
+  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite, staysOnEarlierProduct) => {
     const id = ids();
     const oldProduct = `prod-original-${id.sub}`;
     const importedProduct = `prod-imported-${id.sub}`;
@@ -2923,7 +2930,7 @@ describe("provider plan changes", () => {
       activation_limit: 10,
       interval: "year",
       price_amount: 9900,
-      renewal_amount: 8900,
+      renewal_amount: staysOnEarlierProduct ? 9900 : 8900,
       currency: "EUR",
     });
     expect(target.status, target.text).toBe(200);
@@ -2979,9 +2986,17 @@ describe("provider plan changes", () => {
       { revision: mapping.revision, external_product_id: importedProduct },
     );
     expect(repoint.status, repoint.text).toBe(200);
+    if (staysOnEarlierProduct) {
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${target.body.id}/checkouts`),
+      ).toMatchObject({ status: 200 });
+      expect(
+        providers.calls.find((call) => call.path.endsWith("/v1/checkouts/"))?.body.products,
+      ).toEqual([importedProduct]);
+    }
     const snapshot = {
       ...sub,
-      product_id: importedProduct,
+      product_id: staysOnEarlierProduct ? oldProduct : importedProduct,
       modified_at: "2026-12-01T00:00:00Z",
     };
     const update = event("subscription.updated", snapshot);
