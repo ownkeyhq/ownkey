@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fromBase64Url, toBase64Url } from "../../../packages/core/src/encoding";
+import { queuePendingPushes } from "../../../packages/core/src/notifications/delivery";
 import { noticesReady } from "../../../packages/core/src/notifications/notices";
 import {
   applyWebhook,
@@ -44,6 +45,31 @@ const device = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`;
 const p256dh =
   "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
 const auth = "BTBZMqHH6r4Tts7J_aSIgg";
+
+it("bounds the pending push sweep by creation time on the pending index", async () => {
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const db = drizzle(env.DB, {
+    logger: {
+      logQuery(sql, params) {
+        queries.push({ sql, params });
+      },
+    },
+  });
+  await queuePendingPushes(db, env.EMAIL_QUEUE, null, new Date("2000-01-02T00:00:00Z"), 600_000);
+  expect(queries).toHaveLength(1);
+  const [query] = queries;
+  if (!query) throw new Error("Missing pending push sweep query");
+  const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+    .bind(...query.params)
+    .all<{ detail: string }>();
+  expect(results.map(({ detail }) => detail)).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(
+        /SEARCH notifications USING (?:COVERING )?INDEX notifications_pushed_created_idx \(pushed_at=\? AND created_at>\? AND created_at<\?\)/,
+      ),
+    ]),
+  );
+});
 
 let world: PolarWorld;
 let owner: { userId: string; cookie: string };
