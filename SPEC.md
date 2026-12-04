@@ -616,6 +616,16 @@ each operation's input. It supplies the brand from the route. Allowed operations
 | `account.renew` | `{license}` |
 | `account.manageSubscription` | `{license, return_url?, page?}`, a same-origin return URL if supplied, and one of the subscription's `manage_pages` |
 
+Copied Lemon Squeezy receipts open from private storage through a temporary Ownkey URL, including
+after the connection closes. Until a receipt is copied, an open connection can still return its
+stored Lemon Squeezy link. An admin can run the
+[receipt backfill](docs/runbooks/receipt-backfill.md) for one connection. It prints each Lemon
+Squeezy receipt page to PDF in local headless Chrome and uploads missing copies through
+`lemonReceipts.upload`. The default dry run uses `lemonReceipts.list` to check for missing copies
+without calling Lemon Squeezy. After the last payment is imported, repeat from the first page
+and require zero missing receipts and zero failures in the final dry run before closing the
+connection.
+
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
 where the return URL is on the brand's registered storefront origin. This route uses the

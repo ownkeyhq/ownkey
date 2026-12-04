@@ -8,6 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
+import { archivedReceiptLink, hasArchivedReceipt } from "../account/receipt-archive";
 import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
@@ -216,13 +217,28 @@ function renewPageOf(live: NonNullable<Awaited<ReturnType<typeof liveSubscriptio
 
 const machineActivation = eq(activations.kind, "machine");
 
+function legacyReceiptLink(payment: { url: string | null; state: string }) {
+  return payment.state === "closed" ? undefined : receiptUrl.safeParse(payment.url).data;
+}
+
 function receiptOf(
-  payment: ReceiptPayment & { url: string | null; provider: string; state: string },
+  payment: ReceiptPayment & {
+    url: string | null;
+    provider: string;
+    state: string;
+    archived?: boolean;
+  },
 ) {
+  const adapter = adapterFor(payment);
+  if (adapter.receiptArchive) {
+    return payment.archived || legacyReceiptLink(payment)
+      ? ({ kind: "on_request" } as const)
+      : null;
+  }
   const stored = receiptUrl.safeParse(payment.url);
   if (stored.success) return { kind: "stored", url: stored.data } as const;
   if (payment.state === "closed") return null;
-  return adapterFor(payment).receipt?.available(payment) ? ({ kind: "on_request" } as const) : null;
+  return adapter.receipt?.available(payment) ? ({ kind: "on_request" } as const) : null;
 }
 
 function customerPayments(
@@ -251,6 +267,7 @@ function customerPayments(
       receiptData: {
         provider: connections.provider,
         url: receiptColumn ? payments.receiptUrl : sql<null>`NULL`,
+        archived: hasArchivedReceipt(),
         state: connections.state,
         externalPaymentId: payments.externalPaymentId,
         externalSubscriptionId: payments.externalSubscriptionId,
@@ -433,10 +450,7 @@ async function loadAccount(
       payments: paymentHistory
         .filter((payment) => payment.licenseId === license.id)
         .map(({ licenseId: _, receiptData, ...payment }) => {
-          const receipt = receiptOf({
-            ...receiptData,
-            kind: payment.kind,
-          });
+          const receipt = receiptOf({ ...receiptData, kind: payment.kind });
           return {
             ...payment,
             receipt:
@@ -621,7 +635,7 @@ export const accountOps = [
     summary: "Get a receipt link for a payment belonging to the signed-in customer.",
     scope: "customer",
     input: z.object({ payment: id("payment") }),
-    output: z.object({ url: receiptUrl }),
+    output: z.object({ url: z.url({ protocol: /^https?$/ }) }),
     http: { method: "POST", path: "/v1/account/payments/{payment}/receipt-link" },
     handler: async (ctx, input) => {
       const owner = customerId(ctx);
@@ -665,10 +679,21 @@ export const accountOps = [
       const unavailable = () =>
         new Refusal("not_found", "No receipt is available for this payment", 404);
       if (!row) throw unavailable();
+      const adapter = adapterFor(row.connection);
+      if (adapter.receiptArchive) {
+        const legacy = legacyReceiptLink({ url: row.url, state: row.connection.state });
+        const archived = await archivedReceiptLink(ctx, input.payment).catch((error: unknown) => {
+          if (!legacy) throw error;
+          return null;
+        });
+        if (archived) return archived;
+        if (legacy) return { url: legacy };
+        throw unavailable();
+      }
       const receipt = receiptOf({ ...row, ...row.connection });
       if (receipt === null) throw unavailable();
       if (receipt.kind === "stored") return { url: receipt.url };
-      const fetchReceipt = adapterFor(row.connection).receipt?.fetch;
+      const fetchReceipt = adapter.receipt?.fetch;
       if (!fetchReceipt) throw unavailable();
       return fetchReceipt(ctx, row.connection, row);
     },

@@ -3,7 +3,7 @@ import { captureException } from "@sentry/cloudflare";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
-import { download, eddDownload } from "./download";
+import { download, eddDownload, receiptDownload } from "./download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
@@ -74,6 +74,7 @@ ${activated ? html`<script nonce="${nonce}">document.getElementById("stop-remind
 
 app.get("/download/:token", download);
 app.get("/download/edd/:token", eddDownload);
+app.get("/download/receipt/:token", receiptDownload);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
 for (const { provider, webhook } of webhookAdapters()) {

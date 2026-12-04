@@ -9,3 +9,24 @@ pnpm --filter @ownkey/worker exec wrangler d1 execute ownkey-staging --env stagi
 For a separately authorized remote run, supply the target D1 binding, the matching Wrangler environment, and `--remote` in place of `--local`.
 
 The script fills blank receipt URLs from processed Lemon Squeezy events whose payment belongs to the same connection and seller. It accepts the provider's HTTPS My Orders links and prefers the order receipt for the initial payment. It leaves existing URLs in place. Run it again safely after an interruption. Payments whose receipt events are past the retention window can get their URLs from a new Lemon Squeezy payments import.
+
+## Archive the receipts before closing a connection
+
+Run the local script from the repository root with Node and Google Chrome installed. Set
+`OWNKEY_API_KEY` from the admin key for the target environment. Pass the environment's Ownkey
+API origin and the ID of the Lemon Squeezy connection you intend to archive.
+
+```sh
+node scripts/copy-lemon-receipts.mjs --origin <api-origin> --connection <connection-id>
+node scripts/copy-lemon-receipts.mjs --origin <api-origin> --connection <connection-id> --apply
+```
+
+The first command reports existing and missing copies. The second copies PDF receipts from Lemon Squeezy to private Ownkey storage. It uses local
+headless Chrome to print receipts Lemon Squeezy serves as web pages. Use
+`--chrome /path/to/chrome` if Chrome is installed somewhere other than its default macOS path.
+The script reports counts and exits with an error if any receipt could not be copied.
+An interrupted run can be restarted with the same command. Existing copies stay in place.
+
+After the final Lemon Squeezy payment import, run the copy again from the beginning. Before
+closing the connection, verify that another dry run reports zero missing receipts and zero
+failures, then open a receipt from the Ownkey buyer account.

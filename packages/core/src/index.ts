@@ -1,4 +1,5 @@
 export { buyerStorefront, publicBrand, purchaseAccountUrl } from "./account/brand";
+export { readArchivedReceipt } from "./account/receipt-archive";
 export { authenticate, bearerKey, generateApiKey, hashApiKey, keyModeFor } from "./auth/api-keys";
 export { browserSessionSeconds } from "./auth/browser-sessions";
 export { endSession, findSession } from "./auth/sessions";

@@ -1,4 +1,10 @@
-import { type JsonSchema, type Operation, OwnkeyError, operations } from "@ownkeyhq/sdk";
+import {
+  type JsonSchema,
+  type Operation,
+  OwnkeyError,
+  operations,
+  type Upload,
+} from "@ownkeyhq/sdk";
 import { flagOf, input, type Parsed, parse, typeLabel, UsageError } from "./args.ts";
 import { type Command, commands } from "./commands.ts";
 import { clientFor, Failure, type Io, print } from "./context.ts";
@@ -12,34 +18,52 @@ function kebab(word: string): string {
 function generic(op: Operation): Command {
   const params = op.pathParams.map((p) => `<${p}>`).join(" ");
   const words = op.name.split(".").map(kebab);
+  const directUpload = op.upload && op.name !== "releases.addAsset";
+  const fields: Record<string, JsonSchema> = directUpload
+    ? { ...op.fields, file: { type: "string" } }
+    : op.fields;
   return {
     words,
-    usage: [...words, params].filter(Boolean).join(" "),
+    usage: [...words, params, directUpload ? "--file <file>" : ""].filter(Boolean).join(" "),
     summary: op.summary,
-    fields: op.fields,
-    required: op.required,
+    fields,
+    required: directUpload ? [...op.required, "file"] : op.required,
     async run(parsed, io) {
-      const body = input(parsed, op.fields);
-      const [param] = op.pathParams;
-      if (parsed.positionals.length > 0) {
-        const [first, extra] = parsed.positionals;
-        if (op.pathParams.length !== 1 || extra !== undefined || param === undefined) {
-          throw new UsageError(`unexpected argument "${extra ?? first}"`);
+      const body = input(parsed, fields);
+      const file = directUpload ? body.file : undefined;
+      if (directUpload && (typeof file !== "string" || !file)) {
+        throw new UsageError("--file is required");
+      }
+      if (directUpload) delete body.file;
+      if (parsed.positionals.length > op.pathParams.length) {
+        throw new UsageError(`unexpected argument "${parsed.positionals[op.pathParams.length]}"`);
+      }
+      for (const [index, param] of op.pathParams.entries()) {
+        const value = parsed.positionals[index];
+        if (value !== undefined) {
+          if (body[param] !== undefined) throw new UsageError(`<${param}> is given twice`);
+          body[param] = value;
         }
-        if (body[param] !== undefined) throw new UsageError(`<${param}> is given twice`);
-        body[param] = first;
+        if (body[param] === undefined) throw new UsageError(`<${param}> is required`);
       }
-      for (const p of op.pathParams) {
-        if (body[p] === undefined) throw new UsageError(`<${p}> is required`);
-      }
-      if (op.upload || op.name === "releases.prepareUpload")
+      if (op.name === "releases.addAsset" || op.name === "releases.prepareUpload")
         throw new UsageError("this sends a file: use ownkey releases push");
       const client = await clientFor(io);
       const call = client.call as (
         name: string,
         input: Record<string, unknown>,
+        upload?: Upload,
       ) => Promise<unknown>;
-      print(io, await call(op.name, body), parsed.json);
+      if (typeof file === "string") {
+        const { stream, size } = await io.openFile(file);
+        try {
+          print(io, await call(op.name, body, { body: stream, length: size }), parsed.json);
+        } finally {
+          await stream.cancel().catch(() => {});
+        }
+      } else {
+        print(io, await call(op.name, body), parsed.json);
+      }
       return 0;
     },
   };
