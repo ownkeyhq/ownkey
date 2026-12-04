@@ -1,15 +1,25 @@
 import {
   createExecutionContext,
   createMessageBatch,
+  createScheduledController,
   env,
+  getQueueResult,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { hashApiKey, log } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { dashboard, seedDashboardUser, signIn } from "./dashboard-keys";
-import { api, seedSeller, upload } from "./helpers";
-import { order, seedLicense, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
+import { api, clientIp, origin, seedSeller, upload } from "./helpers";
+import {
+  order,
+  post,
+  seedLicense,
+  seedWorld,
+  sign,
+  webhookBody,
+  webhookSecret,
+} from "./lemonsqueezy";
 
 const token = "eyJhc3NldCI6ImFzdF8xIn0.c2lnbmF0dXJlLXNlY3JldA";
 const licenseKey = "LZB-7K2M-9XQ4-T8VN-3HRA";
@@ -38,6 +48,74 @@ async function captureExchange(
 
 describe("rule-14: keys, tokens and secrets never reach logs, including request URLs", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it.each(["", "https://public@ingest.example.test/42"])(
+    "keeps D1 usable through fetch, queue and scheduled with DSN %j",
+    async (SENTRY_DSN) => {
+      const world = await seedWorld();
+      const workerEnv = { ...env, SENTRY_DSN };
+      const context = createExecutionContext();
+      const response = await worker.fetch(
+        new Request(`${origin}/v1/brands`, {
+          headers: {
+            Authorization: `Bearer ${world.seller.admin}`,
+            "CF-Connecting-IP": clientIp(),
+          },
+        }),
+        workerEnv,
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ brands: [{ slug: "lazy-blocks" }] });
+
+      const raw = webhookBody("order_created", "orders", "100", order("100"));
+      expect((await post(world.connection, raw)).status).toBe(200);
+      const stored = await env.DB.prepare(
+        "SELECT id FROM provider_events WHERE connection_id = ? AND status = 'pending'",
+      )
+        .bind(world.connection)
+        .first<{ id: string }>();
+      if (!stored) throw new Error("Missing pending webhook fixture");
+      const batch = createMessageBatch(`ownkey-events-dlq-${env.ENVIRONMENT}`, [
+        {
+          id: "synthetic-event",
+          timestamp: new Date(0),
+          attempts: 1,
+          body: { eventId: stored.id },
+        },
+      ]);
+      const queueContext = createExecutionContext();
+      await worker.queue(batch, workerEnv, queueContext);
+      expect((await getQueueResult(batch, queueContext)).retryMessages).toEqual([]);
+      expect(
+        await env.DB.prepare("SELECT status FROM provider_events WHERE id = ?")
+          .bind(stored.id)
+          .first("status"),
+      ).toBe("failed");
+
+      await env.DB.prepare("UPDATE connections SET state = 'closed' WHERE id = ?")
+        .bind(world.connection)
+        .run();
+      const outbound = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected fetch"));
+      const scheduledTime = Date.parse("2026-12-01T03:00:00Z");
+      const scheduledContext = SENTRY_DSN ? createExecutionContext() : undefined;
+      await worker.scheduled(
+        createScheduledController({ cron: "0 3 * * *", scheduledTime }),
+        workerEnv,
+        scheduledContext,
+      );
+      if (scheduledContext) await waitOnExecutionContext(scheduledContext);
+      expect(
+        await env.DB.prepare("SELECT date FROM usage_daily WHERE seller_id = ? AND date = ?")
+          .bind(world.seller.sellerId, "2026-12-01")
+          .first("date"),
+      ).toBe("2026-12-01");
+      expect(outbound.mock.calls.length).toBe(0);
+      await waitOnExecutionContext(context);
+    },
+  );
 
   it("sends no telemetry for an expected download refusal with a sampled parent", async () => {
     const request = new Request(`https://api.ownkey.dev/download/${token}`, {

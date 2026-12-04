@@ -98,7 +98,7 @@ export function wrangler(config, args) {
 
 export async function d1(config, input) {
   mkdirSync(config.state, { recursive: true, mode: 0o700 });
-  await wrangler(config, ["d1", "execute", "ownkey-staging", "--local", "--json", ...input]);
+  return wrangler(config, ["d1", "execute", "ownkey-staging", "--local", "--json", ...input]);
 }
 
 export async function build() {
