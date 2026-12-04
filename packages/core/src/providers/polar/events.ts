@@ -1,4 +1,4 @@
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
 import { subscriptionLinkEligibility } from "../../billing/subscription-link";
@@ -172,14 +172,19 @@ export async function planOfPolarProduct(
   connectionId: string,
   productId: string,
   currentPlanId?: string,
-): Promise<PlanRef | null> {
+): Promise<(PlanRef & { fromEarlierProduct: boolean }) | null> {
   const query = ctx.db
-    .select({ planId: providerPrices.planId })
+    .select({ planId: providerPrices.planId, kind: providerPrices.kind })
     .from(providerPrices)
     .where(
       and(
         eq(providerPrices.connectionId, connectionId),
-        eq(providerPrices.kind, "new"),
+        currentPlanId === undefined
+          ? eq(providerPrices.kind, "new")
+          : or(
+              eq(providerPrices.kind, "new"),
+              and(eq(providerPrices.kind, "renewal"), eq(providerPrices.planId, currentPlanId)),
+            ),
         eq(providerPrices.externalProductId, productId),
       ),
     );
@@ -187,13 +192,18 @@ export async function planOfPolarProduct(
     currentPlanId === undefined
       ? await query.limit(1)
       : await query
-          .groupBy(providerPrices.planId)
-          .orderBy(desc(eq(providerPrices.planId, currentPlanId)))
+          .groupBy(providerPrices.planId, providerPrices.kind)
+          .orderBy(
+            desc(eq(providerPrices.planId, currentPlanId)),
+            desc(eq(providerPrices.kind, "new")),
+          )
           .limit(2);
   if (alternative && price?.planId !== currentPlanId) {
     throw new UnmappedPlanError(`Polar product ${productId} maps to more than one plan in Ownkey`);
   }
-  return price ? planRef(ctx, eq(plans.id, price.planId)) : null;
+  if (!price) return null;
+  const plan = await planRef(ctx, eq(plans.id, price.planId));
+  return plan && { ...plan, fromEarlierProduct: price.kind === "renewal" };
 }
 
 type CheckoutRow = typeof checkouts.$inferSelect;
@@ -307,7 +317,7 @@ function snapshotTime(sub: PolarSubscription): string {
   return isoOf(sub.modified_at ?? sub.created_at);
 }
 
-function polarSubscriptionNotices(s: Scope, sub: PolarSubscription) {
+function polarSubscriptionNotices(s: Scope, sub: PolarSubscription, onlyIf?: SQL) {
   return subscriptionNotices(
     s,
     sub.id,
@@ -316,6 +326,7 @@ function polarSubscriptionNotices(s: Scope, sub: PolarSubscription) {
       failed: sub.status === "past_due" || sub.status === "unpaid",
     },
     snapshotTime(sub),
+    onlyIf,
   );
 }
 
@@ -516,7 +527,7 @@ export interface AppliedEvent {
   statements: Statement[];
   followUp: OrderFollowUp | null;
   failure?: string;
-  processedWhen?: SQL;
+  processedWhen?: SQL | undefined;
 }
 
 const paidReasons = new Set(["purchase", "subscription_create", "subscription_cycle"]);
@@ -884,24 +895,27 @@ export async function applyPolarEvent(
       checkout?.licenseId != null
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
-    const cancellation =
-      statusOf(sub) === "canceled" || sub.status === "canceled"
+    const notices = async (onlyIf?: SQL) => [
+      ...(statusOf(sub) === "canceled" || sub.status === "canceled"
         ? await cancellationNotice(
             ctx,
             connection.id,
             sub.id,
             snapshotTime(sub),
             sub.status === "canceled",
+            onlyIf,
           )
-        : [];
-    const notices = polarSubscriptionNotices(s, sub);
+        : []),
+      ...polarSubscriptionNotices(s, sub, onlyIf),
+    ];
     if (event.type !== "subscription.updated") {
       return {
-        statements: [...cancellation, ...notices, ...subscriptionRecords(s, sub, license)],
+        statements: [...(await notices()), ...subscriptionRecords(s, sub, license)],
         followUp: null,
       };
     }
     try {
+      let processedWhen: SQL | undefined;
       const planChange = await planChangeRecords(
         s,
         {
@@ -913,6 +927,14 @@ export async function applyPolarEvent(
         `Polar product ${sub.product_id}`,
         async (planId) => {
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
+          if (mapped?.fromEarlierProduct) {
+            processedWhen = sql`EXISTS (
+              SELECT 1 FROM licenses
+              WHERE id = coalesce(${licenseOfSubscription(s.connectionId, sub.id)}, ${license})
+                AND seller_id = ${s.sellerId} AND plan_id = ${mapped.id}
+            )`;
+            return undefined;
+          }
           const imported = sql`EXISTS (
             SELECT 1 FROM subscriptions target
               JOIN subscriptions source ON source.id = target.migrated_from_id
@@ -946,16 +968,16 @@ export async function applyPolarEvent(
       return {
         statements: [
           ...planChange,
-          ...cancellation,
-          ...notices,
-          ...subscriptionRecords(s, sub, license),
+          ...(await notices(processedWhen)),
+          ...subscriptionRecords(s, sub, license, processedWhen),
         ],
         followUp: null,
+        processedWhen,
       };
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [...cancellation, ...notices, subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...(await notices()), subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

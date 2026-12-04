@@ -251,6 +251,23 @@ export interface paths {
         patch: operations["plans.correctProviderPriceIds"];
         trace?: never;
     };
+    "/v1/plans/{plan}/provider-prices/{mapping}/earlier-polar-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore the link from an earlier Polar product to its plan for subscription events. */
+        post: operations["plans.rememberPolarProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plans/{plan}/provider-prices/{mapping}/plan": {
         parameters: {
             query?: never;
@@ -3245,6 +3262,56 @@ export interface operations {
                 content: {
                     "application/json": {
                         updated: boolean;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "plans.rememberPolarProduct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan: string;
+                mapping: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description revision from plans.list */
+                    revision: string;
+                    external_product_id: string;
+                    /** @default true */
+                    dry_run?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "would_add" | "added" | "already_mapped";
                     };
                 };
             };

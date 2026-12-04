@@ -480,6 +480,61 @@ describe("provider price corrections", () => {
     });
   });
 
+  it("restores an earlier Polar product only on apply, with one mapping across retries", async () => {
+    const { plan, target, map } = await fixture("-mapping-earlier");
+    const current = await map(plan.id, "fixture-current-price", "fixture-current-product");
+    await map(target.id, "fixture-other-price", "fixture-other-product");
+    const endpoint = `/v1/plans/${plan.id}/provider-prices/${current.id}/earlier-polar-product`;
+    const input = {
+      revision: current.revision,
+      external_product_id: "fixture-earlier-product",
+    };
+    const restore = (dry_run?: boolean) =>
+      api(seller.admin, "POST", endpoint, { ...input, dry_run });
+    expect(await api(seller.read, "POST", endpoint, input)).toMatchObject({ status: 403 });
+    expect(
+      await api(seller.admin, "POST", endpoint, { ...input, revision: "0".repeat(64) }),
+    ).toMatchObject({ status: 409, body: { error: { code: "mapping_changed" } } });
+    expect(await restore()).toMatchObject({ status: 200, body: { status: "would_add" } });
+    expect(await restore()).toMatchObject({ status: 200, body: { status: "would_add" } });
+    expect(
+      await api(seller.admin, "POST", endpoint, {
+        ...input,
+        external_product_id: "fixture-other-product",
+        dry_run: false,
+      }),
+    ).toMatchObject({ status: 409, body: { error: { code: "duplicate_product_id" } } });
+
+    const results = await Promise.all([restore(false), restore(false)]);
+    expect(results.map(({ body }) => body.status).sort()).toEqual(["added", "already_mapped"]);
+    expect(await restore()).toMatchObject({ status: 200, body: { status: "already_mapped" } });
+    const prices = await env.DB.prepare(
+      "SELECT kind, external_price_id FROM provider_prices WHERE plan_id = ? AND external_product_id = ?",
+    )
+      .bind(plan.id, input.external_product_id)
+      .all();
+    expect(prices.results).toEqual([{ kind: "renewal", external_price_id: null }]);
+  });
+
+  it("rolls back the earlier Polar product if the current mapping cannot be changed", async () => {
+    const { plan, target, map } = await fixture("-mapping-earlier-rollback");
+    const current = await map(plan.id, "fixture-current-price", "fixture-current-product");
+    const other = await map(target.id, "fixture-other-price", "fixture-other-product");
+    expect(
+      await api(seller.admin, "PATCH", `/v1/plans/${plan.id}/provider-prices/${current.id}`, {
+        revision: current.revision,
+        external_product_id: "fixture-next-product",
+        external_price_id: other.external_price_id,
+      }),
+    ).toMatchObject({ status: 409, body: { error: { code: "duplicate_price_id" } } });
+    const prices = await env.DB.prepare(
+      "SELECT kind FROM provider_prices WHERE plan_id = ? AND external_product_id = ?",
+    )
+      .bind(plan.id, current.external_product_id)
+      .all();
+    expect(prices.results).toEqual([{ kind: "new" }]);
+  });
+
   it("refuses read keys and plans outside the owning seller and brand", async () => {
     const { plan, target, mapping, path } = await fixture("-mapping-scope");
     const outsider = await seedSeller("Other synthetic seller");

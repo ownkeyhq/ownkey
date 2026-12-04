@@ -2899,21 +2899,39 @@ describe("provider plan changes", () => {
       "Personal",
       true,
       false,
+      null,
     ],
     [
       "keeps a Polar license's terms when its subscription moves to the repointed product",
       "Personal",
       false,
       false,
+      null,
     ],
     [
       "applies a real tier change on a migrated subscription for the same product",
       "Agency",
       true,
       false,
+      null,
     ],
-    ["compares the migrated plan at write time", "Personal", true, true],
-  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite) => {
+    ["compares the migrated plan at write time", "Personal", true, true, null],
+    [
+      "processes earlier-product subscription updates after correcting the current mapping",
+      "Personal",
+      false,
+      false,
+      "patch",
+    ],
+    [
+      "processes earlier-product subscription updates after upserting the current mapping",
+      "Personal",
+      false,
+      false,
+      "upsert",
+    ],
+  ] as const)("%s", async (_label, tier, migrated, changeDuringWrite, repointMethod) => {
+    const staysOnEarlierProduct = repointMethod !== null;
     const id = ids();
     const oldProduct = `prod-original-${id.sub}`;
     const importedProduct = `prod-imported-${id.sub}`;
@@ -2923,25 +2941,22 @@ describe("provider plan changes", () => {
       activation_limit: 10,
       interval: "year",
       price_amount: 9900,
-      renewal_amount: 8900,
+      renewal_amount: staysOnEarlierProduct ? 9900 : 8900,
       currency: "EUR",
     });
     expect(target.status, target.text).toBe(200);
-    const mapped = await api(
-      world.seller.admin,
-      "POST",
-      `/v1/plans/${target.body.id}/provider-prices`,
-      {
-        connection_id: world.connection,
-        kind: "new",
-        amount: 9900,
-        currency: "EUR",
-        interval: "year",
-        interval_count: 1,
-        external_product_id: oldProduct,
-        external_price_id: `price-${id.sub}`,
-      },
-    );
+    const mappings = `/v1/plans/${target.body.id}/provider-prices`;
+    const price = {
+      connection_id: world.connection,
+      kind: "new",
+      amount: 9900,
+      currency: "EUR",
+      interval: "year",
+      interval_count: 1,
+      external_product_id: oldProduct,
+      external_price_id: `price-${id.sub}`,
+    };
+    const mapped = await api(world.seller.admin, "POST", mappings, price);
     expect(mapped.status, mapped.text).toBe(200);
     const [mapping] = mapped.body.provider_prices;
     const sub = subscription(id.sub, { product: migrated ? importedProduct : oldProduct });
@@ -2972,16 +2987,48 @@ describe("provider plan changes", () => {
         .run();
     }
 
-    const repoint = await api(
-      world.seller.admin,
-      "PATCH",
-      `/v1/plans/${target.body.id}/provider-prices/${mapping.id}`,
-      { revision: mapping.revision, external_product_id: importedProduct },
-    );
+    const repoint =
+      repointMethod === "upsert"
+        ? await api(world.seller.admin, "POST", mappings, {
+            ...price,
+            external_product_id: importedProduct,
+          })
+        : await api(world.seller.admin, "PATCH", `${mappings}/${mapping.id}`, {
+            revision: mapping.revision,
+            external_product_id: importedProduct,
+          });
     expect(repoint.status, repoint.text).toBe(200);
+    if (staysOnEarlierProduct) {
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${target.body.id}/checkouts`),
+      ).toMatchObject({ status: 200 });
+      expect(
+        providers.calls.find((call) => call.path.endsWith("/v1/checkouts/"))?.body.products,
+      ).toEqual([importedProduct]);
+    }
+    let anotherPlanId: string | undefined;
+    if (repointMethod === "patch") {
+      const anotherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Separate Polar plan",
+        activation_limit: 20,
+        interval: "year",
+        renewal_amount: 12900,
+        currency: "EUR",
+      });
+      expect(anotherPlan.status, anotherPlan.text).toBe(200);
+      anotherPlanId = anotherPlan.body.id;
+      expect(
+        await api(world.seller.admin, "POST", `/v1/plans/${anotherPlan.body.id}/provider-prices`, {
+          ...price,
+          external_price_id: `shared-price-${id.sub}`,
+        }),
+      ).toMatchObject({ status: 200 });
+    }
     const snapshot = {
       ...sub,
-      product_id: importedProduct,
+      product_id: staysOnEarlierProduct ? oldProduct : importedProduct,
+      status: staysOnEarlierProduct ? "past_due" : sub.status,
       modified_at: "2026-12-01T00:00:00Z",
     };
     const update = event("subscription.updated", snapshot);
@@ -3019,6 +3066,15 @@ describe("provider plan changes", () => {
     expect(
       await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
     ).toEqual([{ status: "processed" }]);
+    if (staysOnEarlierProduct) {
+      expect(
+        await rows(
+          "SELECT license_id, status FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+          world.connection,
+          sub.id,
+        ),
+      ).toEqual([{ license_id: licenseId, status: "past_due" }]);
+    }
     const sameTier = tier === "Personal" && !changeDuringWrite;
     if (migrated && sameTier) {
       const renewal = ids().order;
@@ -3052,9 +3108,73 @@ describe("provider plan changes", () => {
         locked_renewal_currency: migrated && sameTier ? "USD" : "EUR",
       },
     ]);
+    if (anotherPlanId) {
+      const owner = `usr_${id.sub}`;
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+          owner,
+          `${owner}@example.test`,
+        ),
+        env.DB.prepare(
+          "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+        ).bind(`sus_${id.sub}`, world.seller.sellerId, owner),
+      ]);
+      await deliverPolar(
+        world.connection,
+        event("subscription.active", {
+          ...snapshot,
+          status: "active",
+          modified_at: "2026-12-02T00:00:00Z",
+        }),
+      );
+      const later = event("subscription.updated", {
+        ...snapshot,
+        modified_at: "2026-12-03T00:00:00Z",
+      });
+      expect((await postPolar(world.connection, later)).status).toBe(200);
+      const [{ id: eventId }] = await rows(
+        "SELECT id FROM provider_events WHERE external_event_id = ?",
+        later.id,
+      );
+      const batch = env.DB.batch.bind(env.DB);
+      const beforeCommit = vi.spyOn(env.DB, "batch").mockImplementationOnce(async (statements) => {
+        await env.DB.prepare(
+          "UPDATE licenses SET plan_id = ?, activation_limit = 5, locked_renewal_amount = 5900 WHERE id = ?",
+        )
+          .bind(world.plan.id, licenseId)
+          .run();
+        return batch(statements);
+      });
+      try {
+        expect((await consumeEvents([eventId])).retryMessages).toHaveLength(1);
+      } finally {
+        beforeCommit.mockRestore();
+      }
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: world.plan.id,
+        activation_limit: 5,
+        locked_renewal_amount: 5900,
+      });
+      const notices = () => rows("SELECT kind FROM notifications WHERE user_id = ?", owner);
+      expect(await notices()).toEqual([]);
+      expect((await consumeEvents([eventId])).retryMessages).toEqual([]);
+      expect(await licenseOfOrder(world.seller.sellerId, id.order)).toMatchObject({
+        plan_id: anotherPlanId,
+        activation_limit: 20,
+        locked_renewal_amount: 12900,
+      });
+      expect(await notices()).toEqual([{ kind: "renewal_failed" }]);
+    }
   });
 
-  it("keeps the current plan and locked price when a Polar product has another mapping", async () => {
+  it.each([
+    ["keeps the current plan when a Polar product has another new mapping", "new", "processed"],
+    [
+      "keeps the current plan when only another plan's earlier Polar product matches",
+      "renewal",
+      "failed",
+    ],
+  ] as const)("%s", async (_label, kind, eventStatus) => {
     const { order: orderId, sub, license: before } = await purchase();
     const otherPlan = await api(world.seller.admin, "POST", "/v1/plans", {
       product: world.product.id,
@@ -3066,26 +3186,29 @@ describe("provider plan changes", () => {
       currency: "USD",
     });
     expect(otherPlan.status).toBe(200);
+    const externalProduct = kind === "new" ? sub.product_id : `earlier-shared-product-${sub.id}`;
     expect(
       await api(world.seller.admin, "POST", `/v1/plans/${otherPlan.body.id}/provider-prices`, {
         connection_id: world.connection,
-        kind: "new",
+        kind,
         amount: 1000,
         currency: "USD",
         interval: "month",
         interval_count: 1,
-        external_product_id: sub.product_id,
+        external_product_id: externalProduct,
         external_price_id: "00-shared-price",
       }),
     ).toMatchObject({ status: 200 });
-    await deliverPolar(
-      world.connection,
-      event("subscription.updated", {
-        ...sub,
-        status: "past_due",
-        modified_at: "2026-11-19T00:00:00Z",
-      }),
-    );
+    const update = event("subscription.updated", {
+      ...sub,
+      product_id: externalProduct,
+      status: "past_due",
+      modified_at: "2026-11-19T00:00:00Z",
+    });
+    await deliverPolar(world.connection, update);
+    expect(
+      await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
+    ).toEqual([{ status: eventStatus }]);
     expect(await licenseOfOrder(world.seller.sellerId, orderId)).toEqual(before);
     expect(
       await rows(

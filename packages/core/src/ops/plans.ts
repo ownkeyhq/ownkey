@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { planGrants, plans, products, providerPrices } from "../db/schema";
@@ -220,6 +220,66 @@ function sameMapping(row: PriceRow) {
   );
 }
 
+function earlierPolarProduct(ctx: OpContext, row: PriceRow, productId: string) {
+  const price = alias(providerPrices, "earlier_price");
+  return ctx.db
+    .select({ planId: price.planId })
+    .from(price)
+    .where(
+      and(
+        eq(price.sellerId, row.sellerId),
+        eq(price.connectionId, row.connectionId),
+        eq(price.externalProductId, productId),
+        inArray(price.kind, ["new", "renewal"]),
+      ),
+    );
+}
+
+function rememberPolarProduct(ctx: OpContext, where: SQL | undefined, productId?: string) {
+  const now = nowIso(ctx);
+  return ctx.db.insert(providerPrices).select(
+    ctx.db
+      .select({
+        id: sql<string>`${newId("ppr")}`.as("new_id"),
+        sellerId: providerPrices.sellerId,
+        createdAt: sql<string>`${now}`.as("new_created_at"),
+        updatedAt: sql<string>`${now}`.as("new_updated_at"),
+        connectionId: providerPrices.connectionId,
+        planId: providerPrices.planId,
+        kind: sql<"renewal">`'renewal'`.as("new_kind"),
+        amount: providerPrices.amount,
+        currency: providerPrices.currency,
+        interval: providerPrices.interval,
+        intervalCount: providerPrices.intervalCount,
+        externalProductId: sql<string>`${productId ?? providerPrices.externalProductId}`.as(
+          "new_product_id",
+        ),
+        externalPriceId: sql<null>`NULL`.as("new_price_id"),
+      })
+      .from(providerPrices)
+      .where(where),
+  );
+}
+
+function rememberCurrentPolarProduct(ctx: OpContext, where: SQL | undefined) {
+  const history = alias(providerPrices, "history");
+  const remembered = ctx.db
+    .select({ id: history.id })
+    .from(history)
+    .where(
+      and(
+        eq(history.connectionId, providerPrices.connectionId),
+        eq(history.planId, providerPrices.planId),
+        eq(history.kind, "renewal"),
+        eq(history.externalProductId, providerPrices.externalProductId),
+      ),
+    );
+  return rememberPolarProduct(
+    ctx,
+    and(where, isNotNull(providerPrices.externalProductId), notExists(remembered)),
+  );
+}
+
 function mappingChanged() {
   return new Refusal("mapping_changed", "The mapping changed. Refresh and try again.", 409);
 }
@@ -262,8 +322,9 @@ async function changeMapping(
 
   const otherPrice = alias(providerPrices, "other_price");
   const moving = planId !== row.planId;
+  const productMapping = adapterFor(connection).priceKey === "product";
   const productConflict =
-    adapterFor(connection).priceKey === "product" &&
+    productMapping &&
     row.kind === "new" &&
     (moving || (productId !== null && productId !== row.externalProductId))
       ? ctx.db
@@ -284,17 +345,26 @@ async function changeMapping(
             ),
           )
       : undefined;
+  const where = and(sameMapping(row), productConflict ? notExists(productConflict) : undefined);
+  const update = ctx.db
+    .update(providerPrices)
+    .set({
+      ...change,
+      updatedAt: new Date(
+        Math.max(ctx.now().getTime(), Date.parse(row.updatedAt) + 1),
+      ).toISOString(),
+    })
+    .where(where)
+    .returning({ id: providerPrices.id });
   try {
-    const [updated] = await ctx.db
-      .update(providerPrices)
-      .set({
-        ...change,
-        updatedAt: new Date(
-          Math.max(ctx.now().getTime(), Date.parse(row.updatedAt) + 1),
-        ).toISOString(),
-      })
-      .where(and(sameMapping(row), productConflict ? notExists(productConflict) : undefined))
-      .returning({ id: providerPrices.id });
+    const previous = row.externalProductId;
+    const [updated] =
+      connection.provider === "polar" &&
+      row.kind === "new" &&
+      previous !== null &&
+      previous !== productId
+        ? (await ctx.db.batch([rememberCurrentPolarProduct(ctx, where), update]))[1]
+        : await update;
     if (updated) return { updated: true };
   } catch (error) {
     if (!isUniqueViolation(error) || priceId === null) throw error;
@@ -535,25 +605,40 @@ export const planOps = [
         intervalCount: input.interval_count,
         externalProductId: input.external_product_id,
       };
-      await unique(
-        ctx.db
-          .insert(providerPrices)
-          .values({
-            id: newId("ppr"),
-            sellerId: ctx.auth.sellerId,
-            connectionId: connection.id,
-            kind: input.kind,
-            externalPriceId: input.external_price_id,
-            ...values,
-          })
-          .onConflictDoUpdate({
-            target: [
-              providerPrices.connectionId,
-              providerPrices.kind,
-              providerPrices.externalPriceId,
-            ],
-            set: { ...values, updatedAt: nowIso(ctx) },
-          }),
+      const upsert = ctx.db
+        .insert(providerPrices)
+        .values({
+          id: newId("ppr"),
+          sellerId: ctx.auth.sellerId,
+          connectionId: connection.id,
+          kind: input.kind,
+          externalPriceId: input.external_price_id,
+          ...values,
+        })
+        .onConflictDoUpdate({
+          target: [
+            providerPrices.connectionId,
+            providerPrices.kind,
+            providerPrices.externalPriceId,
+          ],
+          set: { ...values, updatedAt: nowIso(ctx) },
+        });
+      await unique<unknown>(
+        connection.provider === "polar" && input.kind === "new" && input.external_price_id !== null
+          ? ctx.db.batch([
+              rememberCurrentPolarProduct(
+                ctx,
+                and(
+                  eq(providerPrices.sellerId, ctx.auth.sellerId),
+                  eq(providerPrices.connectionId, connection.id),
+                  eq(providerPrices.kind, input.kind),
+                  eq(providerPrices.externalPriceId, input.external_price_id),
+                  sql`${providerPrices.externalProductId} IS NOT ${input.external_product_id}`,
+                ),
+              ),
+              upsert,
+            ])
+          : upsert,
         "This provider price is mapped already",
       );
       return loadPlan(ctx, plan.id);
@@ -580,6 +665,53 @@ export const planOps = [
         externalProductId: input.external_product_id,
         externalPriceId: input.external_price_id,
       }),
+  }),
+  defineOp({
+    name: "plans.rememberPolarProduct",
+    summary: "Restore the link from an earlier Polar product to its plan for subscription events.",
+    scope: "admin",
+    input: z.object({
+      ...mappingInput,
+      external_product_id: correctedProviderId,
+      dry_run: z.boolean().default(true),
+    }),
+    output: z.object({ status: z.enum(["would_add", "added", "already_mapped"]) }),
+    http: { method: "POST", path: `${mappingPath}/earlier-polar-product` },
+    handler: async (ctx, input) => {
+      const row = await findMapping(ctx, input.mapping);
+      if (!row) throw new Refusal("not_found", "No provider price mapping", 404);
+      const plan = await findPlan(ctx, input.plan);
+      const connection = await findPaymentConnection(ctx, row.connectionId);
+      await checkMappingBrand(ctx, plan, connection);
+      await requireMappingRevision(row, input);
+      if (connection.provider !== "polar" || row.kind !== "new" || row.externalProductId === null) {
+        throw new Refusal("invalid_input", "Give the current Polar product mapping", 400);
+      }
+
+      const product = earlierPolarProduct(ctx, row, input.external_product_id);
+      async function alreadyMapped() {
+        const prices = await product;
+        if (prices.some(({ planId }) => planId !== plan.id)) {
+          throw new Refusal(
+            "duplicate_product_id",
+            "This Polar product is already mapped to another plan.",
+            409,
+          );
+        }
+        return prices.length > 0;
+      }
+      if (await alreadyMapped()) return { status: "already_mapped" as const };
+      if (input.dry_run) return { status: "would_add" as const };
+
+      const result = await rememberPolarProduct(
+        ctx,
+        sql`${sameMapping(row)} AND ${notExists(product)}`,
+        input.external_product_id,
+      ).run();
+      if (result.meta.changes) return { status: "added" as const };
+      if (await alreadyMapped()) return { status: "already_mapped" as const };
+      throw mappingChanged();
+    },
   }),
   defineOp({
     name: "plans.replaceProviderPricePlan",
