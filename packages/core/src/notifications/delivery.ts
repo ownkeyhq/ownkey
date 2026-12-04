@@ -1,8 +1,17 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { notifications, pushSubscriptions, sellerUsers } from "../db/schema";
+import { and, eq, getTableColumns, gt, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { subscriptionRenewability } from "../billing/checkouts";
+import {
+  connections,
+  notifications,
+  pushSubscriptions,
+  sellerUsers,
+  subscriptions,
+} from "../db/schema";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { Db, OpContext } from "../ops/context";
+import { lemonSqueezyAdapter } from "../providers/lemonsqueezy/adapter";
 import { type PushResult, type PushTarget, sendPush, type VapidKeys, vapidKeys } from "./web-push";
 
 export type NotificationKind = (typeof notifications.$inferSelect)["kind"];
@@ -180,6 +189,73 @@ export async function pushTo(
   return sent;
 }
 
+const lemonCancellationAt = sql<
+  string | null
+>`CASE WHEN ${notifications.kind} = 'subscription_canceled' AND EXISTS (
+  SELECT 1 FROM subscriptions sub JOIN connections con
+    ON con.id = sub.connection_id AND con.seller_id = sub.seller_id
+  WHERE sub.id = notifications.subject_id AND sub.seller_id = notifications.seller_id
+    AND con.provider = 'lemonsqueezy'
+) THEN substr(${notifications.dedupeKey}, length('subscription_canceled:' || ${notifications.subjectId} || ':') + 1) END`;
+
+const { cancelHoldMs } = lemonSqueezyAdapter.subscriptionRules;
+
+function cancellationHoldCutoff(now: Date, extraMs = 0): string {
+  return new Date(now.getTime() - cancelHoldMs - extraMs).toISOString();
+}
+
+function pushDue(now: Date) {
+  return sql`coalesce(${lemonCancellationAt} <= ${cancellationHoldCutoff(now)}, 1)`;
+}
+
+async function cancellationStillApplies(ctx: PushContext, row: typeof notifications.$inferSelect) {
+  const canceled = alias(subscriptions, "canceled");
+  const source = alias(connections, "source");
+  const superseded = sql`EXISTS (
+    SELECT 1 FROM notifications later
+    WHERE later.user_id = ${row.userId} AND later.seller_id = ${row.sellerId}
+      AND later.kind = ${row.kind} AND later.subject_id = ${row.subjectId}
+      AND later.dedupe_key > ${row.dedupeKey}
+  )`.mapWith(Boolean);
+  const subs = await ctx.db
+    .select({
+      status: subscriptions.status,
+      cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+      currentPeriodEnd: subscriptions.currentPeriodEnd,
+      provider: connections.provider,
+      closesAt: connections.closesAt,
+      state: connections.state,
+      superseded,
+    })
+    .from(canceled)
+    .innerJoin(
+      source,
+      and(eq(source.id, canceled.connectionId), eq(source.sellerId, canceled.sellerId)),
+    )
+    .innerJoin(
+      subscriptions,
+      and(
+        eq(subscriptions.sellerId, canceled.sellerId),
+        or(eq(subscriptions.id, canceled.id), eq(subscriptions.licenseId, canceled.licenseId)),
+      ),
+    )
+    .innerJoin(
+      connections,
+      and(
+        eq(connections.id, subscriptions.connectionId),
+        eq(connections.sellerId, subscriptions.sellerId),
+      ),
+    )
+    .where(
+      and(
+        eq(canceled.id, row.subjectId),
+        eq(canceled.sellerId, row.sellerId),
+        eq(source.provider, "lemonsqueezy"),
+      ),
+    );
+  return !subs[0]?.superseded && subscriptionRenewability(subs, ctx.now()).renewable;
+}
+
 async function pushPlan(
   ctx: PushContext,
   row: typeof notifications.$inferSelect,
@@ -204,6 +280,9 @@ async function pushPlan(
       ),
     );
   if (devices.length === 0) return null;
+  if (row.kind === "subscription_canceled" && !(await cancellationStillApplies(ctx, row))) {
+    return null;
+  }
   const [view] = await notificationViews(
     ctx.d1,
     { sellerId: row.sellerId, userId: row.userId, ids: [row.id] },
@@ -221,20 +300,36 @@ export async function deliverPush(
   queue: Queue<PushMessage>,
   message: PushMessage,
 ): Promise<void> {
-  const now = ctx.now().toISOString();
+  const startedAt = ctx.now();
+  const now = startedAt.toISOString();
   const fanOut = message.deviceId === undefined;
   const [row] = fanOut
     ? await ctx.db
         .update(notifications)
         .set({ pushedAt: now, updatedAt: now })
-        .where(and(eq(notifications.id, message.notificationId), isNull(notifications.pushedAt)))
+        .where(
+          and(
+            eq(notifications.id, message.notificationId),
+            isNull(notifications.pushedAt),
+            pushDue(startedAt),
+          ),
+        )
         .returning()
     : await ctx.db
-        .select()
+        .select({ ...getTableColumns(notifications), canceledAt: lemonCancellationAt })
         .from(notifications)
         .where(eq(notifications.id, message.notificationId))
         .limit(1);
   if (!row) return;
+  if ("canceledAt" in row && typeof row.canceledAt === "string") {
+    const remaining = Date.parse(row.canceledAt) + cancelHoldMs - startedAt.getTime();
+    if (remaining > 0) {
+      await queue.send(message, {
+        delaySeconds: Math.ceil(Math.min(remaining, cancelHoldMs) / 1000),
+      });
+      return;
+    }
+  }
   let plan: Awaited<ReturnType<typeof pushPlan>>;
   try {
     plan = await pushPlan(ctx, row, message.deviceId);
@@ -271,6 +366,7 @@ export async function queuePendingPushes(
   now: Date,
   olderThanMs = 0,
 ): Promise<number> {
+  const oldestHeld = cancellationHoldCutoff(now, pendingWindowMs);
   const rows = await db
     .select({ id: notifications.id })
     .from(notifications)
@@ -278,7 +374,12 @@ export async function queuePendingPushes(
       and(
         sellerId === null ? undefined : eq(notifications.sellerId, sellerId),
         isNull(notifications.pushedAt),
-        gt(notifications.createdAt, new Date(now.getTime() - pendingWindowMs).toISOString()),
+        gt(notifications.createdAt, oldestHeld),
+        pushDue(now),
+        or(
+          gt(notifications.createdAt, new Date(now.getTime() - pendingWindowMs).toISOString()),
+          sql`${lemonCancellationAt} > ${oldestHeld}`,
+        ),
         olderThanMs === 0
           ? undefined
           : sql`${notifications.createdAt} < ${new Date(now.getTime() - olderThanMs).toISOString()}`,
