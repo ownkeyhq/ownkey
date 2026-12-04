@@ -8,7 +8,7 @@ import {
   downloadUrl,
 } from "../account/downloads";
 import { purchaseSignInReference } from "../account/purchase";
-import { archivedReceiptLink } from "../account/receipt-archive";
+import { archivedReceiptLink, existingArchivedReceipts } from "../account/receipt-archive";
 import { browserAudienceParts } from "../auth/browser-sessions";
 import {
   claimSignInCode,
@@ -217,11 +217,18 @@ function renewPageOf(live: NonNullable<Awaited<ReturnType<typeof liveSubscriptio
 
 const machineActivation = eq(activations.kind, "machine");
 
+function legacyReceiptLink(payment: { url: string | null; state: string }) {
+  return payment.state === "closed" ? undefined : receiptUrl.safeParse(payment.url).data;
+}
+
 function receiptOf(
   payment: ReceiptPayment & { url: string | null; provider: string; state: string },
+  hasArchive = false,
 ) {
   const adapter = adapterFor(payment);
-  if (adapter.receiptArchive) return { kind: "on_request" } as const;
+  if (adapter.receiptArchive) {
+    return hasArchive || legacyReceiptLink(payment) ? ({ kind: "on_request" } as const) : null;
+  }
   const stored = receiptUrl.safeParse(payment.url);
   if (stored.success) return { kind: "stored", url: stored.data } as const;
   if (payment.state === "closed") return null;
@@ -378,6 +385,15 @@ async function loadAccount(
       .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
     customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
   ]);
+  const archivedReceipts = await existingArchivedReceipts(
+    ctx.files,
+    paymentHistory
+      .filter(
+        ({ receiptData }) =>
+          adapterFor(receiptData).receiptArchive && !legacyReceiptLink(receiptData),
+      )
+      .map(({ id }) => id),
+  );
   const now = ctx.now();
   const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
   const out = [];
@@ -436,10 +452,10 @@ async function loadAccount(
       payments: paymentHistory
         .filter((payment) => payment.licenseId === license.id)
         .map(({ licenseId: _, receiptData, ...payment }) => {
-          const receipt = receiptOf({
-            ...receiptData,
-            kind: payment.kind,
-          });
+          const receipt = receiptOf(
+            { ...receiptData, kind: payment.kind },
+            archivedReceipts.has(payment.id),
+          );
           return {
             ...payment,
             receipt:
@@ -624,7 +640,7 @@ export const accountOps = [
     summary: "Get a receipt link for a payment belonging to the signed-in customer.",
     scope: "customer",
     input: z.object({ payment: id("payment") }),
-    output: z.object({ url: receiptUrl }),
+    output: z.object({ url: z.url({ protocol: /^https?$/ }) }),
     http: { method: "POST", path: "/v1/account/payments/{payment}/receipt-link" },
     handler: async (ctx, input) => {
       const owner = customerId(ctx);
@@ -670,10 +686,13 @@ export const accountOps = [
       if (!row) throw unavailable();
       const adapter = adapterFor(row.connection);
       if (adapter.receiptArchive) {
-        const archived = await archivedReceiptLink(ctx, input.payment);
+        const legacy = legacyReceiptLink({ url: row.url, state: row.connection.state });
+        const archived = await archivedReceiptLink(ctx, input.payment).catch((error: unknown) => {
+          if (!legacy) throw error;
+          return null;
+        });
         if (archived) return archived;
-        const legacy = receiptUrl.safeParse(row.url);
-        if (row.connection.state !== "closed" && legacy.success) return { url: legacy.data };
+        if (legacy) return { url: legacy };
         throw unavailable();
       }
       const receipt = receiptOf({ ...row, ...row.connection });

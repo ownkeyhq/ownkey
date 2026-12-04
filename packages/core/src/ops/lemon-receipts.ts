@@ -61,7 +61,12 @@ export const lemonReceiptsOp = defineOp({
     const failed: { payment: string; code: string }[] = [];
     for (const payment of page) {
       const key = receiptArchiveKey(payment.id);
-      if (await ctx.files.head(key)) {
+      const current = await ctx.files.head(key).catch(() => undefined);
+      if (current === undefined) {
+        failed.push({ payment: payment.id, code: "storage_error" });
+        continue;
+      }
+      if (current) {
         alreadyCopied++;
         continue;
       }
@@ -79,11 +84,14 @@ export const lemonReceiptsOp = defineOp({
         });
         continue;
       }
-      const stored = await ctx.files.put(key, pdf, {
-        onlyIf: { etagDoesNotMatch: "*" },
-        httpMetadata: { contentType: "application/pdf" },
-      });
-      if (stored) copied++;
+      const stored = await ctx.files
+        .put(key, pdf, {
+          onlyIf: { etagDoesNotMatch: "*" },
+          httpMetadata: { contentType: "application/pdf" },
+        })
+        .catch(() => undefined);
+      if (stored === undefined) failed.push({ payment: payment.id, code: "storage_error" });
+      else if (stored) copied++;
       else alreadyCopied++;
     }
     return {

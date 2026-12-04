@@ -6,6 +6,19 @@ export function receiptArchiveKey(paymentId: string): string {
   return `receipts/${paymentId}.pdf`;
 }
 
+export async function existingArchivedReceipts(files: R2Bucket, paymentIds: string[]) {
+  const found = new Set<string>();
+  const parallelHeads = 6;
+  for (let start = 0; start < paymentIds.length; start += parallelHeads) {
+    await Promise.allSettled(
+      paymentIds.slice(start, start + parallelHeads).map(async (paymentId) => {
+        if (await files.head(receiptArchiveKey(paymentId))) found.add(paymentId);
+      }),
+    );
+  }
+  return found;
+}
+
 export async function archivedReceiptLink(ctx: OpContext, paymentId: string) {
   if (!(await ctx.files.head(receiptArchiveKey(paymentId)))) return null;
   const token = await signDownload(`receipt:${ctx.secrets.downloadHmacKey}`, {

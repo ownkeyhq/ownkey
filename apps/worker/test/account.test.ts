@@ -689,6 +689,24 @@ describe("the customer account", () => {
       expect((await receipt(token, orderId)).body).toEqual({ url: legacy });
       expect(fetcher.mock.calls).toHaveLength(before);
 
+      const storage = vi
+        .spyOn(env.FILES, "put")
+        .mockRejectedValueOnce(new Error("Fixture failure"));
+      try {
+        expect(await copy()).toMatchObject({
+          status: 200,
+          body: {
+            copied: 0,
+            failed: [
+              { payment: orderId, code: "receipt_pdf_unavailable" },
+              { payment: renewalId, code: "storage_error" },
+            ],
+          },
+        });
+      } finally {
+        storage.mockRestore();
+      }
+
       expect(await copy()).toMatchObject({
         status: 200,
         body: { copied: 1, failed: [{ payment: orderId, code: "receipt_pdf_unavailable" }] },
@@ -732,6 +750,20 @@ describe("the customer account", () => {
       expect(account.text).not.toContain("lemonsqueezy.com");
       expect(fetcher.mock.calls).toHaveLength(archived);
 
+      const localOrigin = "http://api.localhost:3705";
+      const localReceipt = await worker.fetch(
+        new Request(`${localOrigin}/v1/account/payments/${orderId}/receipt-link`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "CF-Connecting-IP": clientIp() },
+        }),
+        { ...env, API_ORIGIN: localOrigin },
+        createExecutionContext(),
+      );
+      expect(localReceipt.status).toBe(200);
+      expect(new URL(((await localReceipt.json()) as { url: string }).url).origin).toBe(
+        localOrigin,
+      );
+
       await env.DB.batch(
         Array.from({ length: 9 }, (_, i) =>
           insert.bind(
@@ -754,6 +786,10 @@ describe("the customer account", () => {
         status: 200,
         body: { checked: 1, missing: 1, next_after: null },
       });
+      const updatedAccount = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+      expect(updatedAccount.body.licenses[0].payments).toContainEqual(
+        expect.objectContaining({ id: "pay_page8", provider: "lemonsqueezy", receipt: null }),
+      );
       expect(fetcher.mock.calls).toHaveLength(archived);
     } finally {
       if (previous) fetcher.mockImplementation(previous);

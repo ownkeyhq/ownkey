@@ -621,6 +621,8 @@ after the connection closes. Until a receipt is copied, an open connection can s
 stored Lemon Squeezy link. A seller can run `lemonReceipts.copy` for one connection, following
 `next_after` with `after` until it is null. The default dry run checks for missing copies without
 calling Lemon Squeezy. A copy run preserves earlier copies and reports failed payments for retry.
+After the last provider payment is imported, repeat from the first page before closing the
+connection. Every page of the final dry run must report zero missing copies and zero failures.
 
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,
