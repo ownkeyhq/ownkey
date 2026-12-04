@@ -325,3 +325,16 @@ provider's own records agree with Ownkey.
 9. Write backfills as admin operations with exact provider evidence, idempotent on the
    provider's ids, with a dry run and a one-buyer canary before the full run, and rerun the
    reconciliation afterwards.
+
+### Restore an earlier Polar product mapping
+
+For a Polar product replaced before Ownkey kept the link automatically, verify the earlier
+product ID and its plan against the store's cutover records. Read the plan's current `new`
+mapping and revision with `plans.list`. Then call `plans.rememberPolarProduct` as an admin
+with the plan ID, the current mapping ID and revision, the earlier `external_product_id`,
+and `dry_run: true`.
+
+A dry run returns `would_add` or `already_mapped`. For `would_add`, repeat with
+`dry_run: false` to add the link. Further calls return `already_mapped`. If the operation
+reports a changed revision, read the current mapping again. If it reports a product mapped
+to another plan, verify the earlier product and plan before proceeding.

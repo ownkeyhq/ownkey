@@ -2899,10 +2899,12 @@ describe("provider plan changes", () => {
       "Personal",
       true,
       false,
+      false,
     ],
     [
       "keeps a Polar license's terms when its subscription moves to the repointed product",
       "Personal",
+      false,
       false,
       false,
     ],
@@ -2911,8 +2913,9 @@ describe("provider plan changes", () => {
       "Agency",
       true,
       false,
+      false,
     ],
-    ["compares the migrated plan at write time", "Personal", true, true],
+    ["compares the migrated plan at write time", "Personal", true, true, false],
     [
       "processes updates for a Polar subscription that stays on the earlier product",
       "Personal",
@@ -2997,6 +3000,7 @@ describe("provider plan changes", () => {
     const snapshot = {
       ...sub,
       product_id: staysOnEarlierProduct ? oldProduct : importedProduct,
+      status: staysOnEarlierProduct ? "past_due" : sub.status,
       modified_at: "2026-12-01T00:00:00Z",
     };
     const update = event("subscription.updated", snapshot);
@@ -3034,6 +3038,15 @@ describe("provider plan changes", () => {
     expect(
       await rows("SELECT status FROM provider_events WHERE external_event_id = ?", update.id),
     ).toEqual([{ status: "processed" }]);
+    if (staysOnEarlierProduct) {
+      expect(
+        await rows(
+          "SELECT license_id, status FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+          world.connection,
+          sub.id,
+        ),
+      ).toEqual([{ license_id: licenseId, status: "past_due" }]);
+    }
     const sameTier = tier === "Personal" && !changeDuringWrite;
     if (migrated && sameTier) {
       const renewal = ids().order;
