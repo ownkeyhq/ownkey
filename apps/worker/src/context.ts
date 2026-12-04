@@ -16,6 +16,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 
 export type WorkerBindings = Env & {
+  EMAIL?: SendEmail;
   TRUSTED_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_ENABLED?: string;
@@ -31,6 +32,10 @@ export type AppEnv = {
 
 export function signupEnabled(env: Env): boolean {
   return env.SELLER_SIGNUP_ENABLED === "true";
+}
+
+export function sandboxProvidersOnly(env: Env): boolean {
+  return env.ENVIRONMENT === "staging" && env.PROVIDER_CONNECTION_MODE !== "all";
 }
 
 export function secretsOf(env: Env): OpContext["secrets"] {
@@ -59,7 +64,7 @@ function configuredBrandSender(raw: string | undefined, sellerId: string, brandI
 
 export function mailOf(env: WorkerBindings) {
   return {
-    mailer: env.EMAIL,
+    mailer: env.EMAIL ?? null,
     mailQueue: env.EMAIL_QUEUE as Queue<MailMessage>,
     emailFrom: env.EMAIL_FROM === "" ? null : env.EMAIL_FROM,
     brandEmailFrom: (sellerId: string, brandId: string) =>
@@ -97,6 +102,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     includeKeyVisibility:
       c.req.path.startsWith("/app/ops/") || c.req.header("X-Ownkey-Key-Visibility") === "1",
     keyMode: keyModeFor(c.env.ENVIRONMENT),
+    ...(sandboxProvidersOnly(c.env) ? { providerMode: "sandbox" } : {}),
     now: () => new Date(),
     fetch: (input, init) => fetch(input, init),
     cache: typeof caches === "undefined" ? null : caches.default,

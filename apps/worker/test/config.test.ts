@@ -7,6 +7,7 @@ type Block = Record<string, unknown> & {
   ratelimits?: Array<Record<string, unknown>>;
   vars?: Record<string, string>;
   secrets?: { required: string[] };
+  send_email?: Array<{ name: string }>;
   queues?: {
     producers: Array<{ binding: string; queue: string }>;
     consumers: Array<{ queue: string; dead_letter_queue?: string }>;
@@ -15,10 +16,13 @@ type Block = Record<string, unknown> & {
 const config = JSON.parse(raw) as Block & { env: Record<string, Block> };
 
 function withoutDatabaseIds(block: Block): Record<string, unknown> {
+  const { send_email: _email, ...rest } = block;
   return {
-    ...block,
+    ...rest,
     vars: Object.fromEntries(
-      Object.entries(block.vars ?? {}).filter(([name]) => name !== "D1_BACKUP_DATABASE_ID"),
+      Object.entries(block.vars ?? {}).filter(
+        ([name]) => name !== "D1_BACKUP_DATABASE_ID" && name !== "PROVIDER_CONNECTION_MODE",
+      ),
     ),
     d1_databases: block.d1_databases?.map(({ database_id: _, ...rest }) => rest),
     ratelimits: block.ratelimits?.map(({ namespace_id: _, ...rest }) => rest),
@@ -49,6 +53,17 @@ describe("wrangler config", () => {
       .replaceAll("app-staging.", "app.")
       .replaceAll("staging", "production");
     expect(withoutDatabaseIds(config.env.production as Block)).toEqual(JSON.parse(staging));
+  });
+
+  it("only gives the production Worker a binding that can send external email", () => {
+    expect(config.send_email ?? []).toEqual([]);
+    expect(config.env.staging?.send_email ?? []).toEqual([]);
+    expect(config.env.production?.send_email).toEqual([{ name: "EMAIL" }]);
+  });
+
+  it("only permits sandbox provider connections in staging dispatch", () => {
+    expect(config.env.staging?.vars?.PROVIDER_CONNECTION_MODE).toBe("sandbox");
+    expect(config.env.production?.vars?.PROVIDER_CONNECTION_MODE).toBeUndefined();
   });
 
   it.each(["staging", "production"])("ships dormant backup wiring for %s", (env) => {

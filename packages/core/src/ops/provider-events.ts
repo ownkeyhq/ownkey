@@ -35,7 +35,7 @@ function toEvent(row: EventRow): z.input<typeof eventOut> {
 
 async function requireEvent(ctx: OpContext, event: string, withEdd: boolean) {
   const [matched] = await ctx.db
-    .select({ event: providerEvents })
+    .select({ event: providerEvents, mode: connections.mode })
     .from(providerEvents)
     .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
     .where(
@@ -47,7 +47,7 @@ async function requireEvent(ctx: OpContext, event: string, withEdd: boolean) {
     )
     .limit(1);
   if (!matched) throw new Refusal("not_found", `No event "${event}"`, 404);
-  return matched.event;
+  return matched;
 }
 
 const listInput = z.object({
@@ -128,7 +128,7 @@ export const providerEventOps = [
     input: z.object({ event: id("event") }),
     output: eventOut,
     http: { method: "GET", path: "/v1/provider-events/{event}" },
-    handler: async (ctx, input) => toEvent(await requireEvent(ctx, input.event, true)),
+    handler: async (ctx, input) => toEvent((await requireEvent(ctx, input.event, true)).event),
   }),
   defineOp({
     name: "providerEvents.replay",
@@ -139,7 +139,10 @@ export const providerEventOps = [
     output: eventOut,
     http: { method: "POST", path: "/v1/provider-events/{event}/replay" },
     handler: async (ctx, input) => {
-      const row = await requireEvent(ctx, input.event, false);
+      const { event: row, mode } = await requireEvent(ctx, input.event, false);
+      if (ctx.providerMode !== undefined && mode !== ctx.providerMode) {
+        throw new Refusal("conflict", "This environment only replays sandbox events", 409);
+      }
       if (row.body === null) {
         throw new Refusal("conflict", "This event's body was deleted after 90 days", 409);
       }

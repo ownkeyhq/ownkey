@@ -20,12 +20,13 @@ const moneyOrder = polarOrder.pick({
   applied_balance_amount: true,
 });
 
-export async function reconcilePolarPaymentMoney(ctx: OpContext): Promise<void> {
+export async function reconcilePolarPaymentMoney(ctx: OpContext, mode?: "sandbox"): Promise<void> {
   if (!(await hasPaymentMoneyColumns(ctx.d1))) return;
   const connection = and(
     eq(connections.id, payments.connectionId),
     eq(connections.sellerId, payments.sellerId),
     eq(connections.provider, "polar"),
+    mode === undefined ? undefined : eq(connections.mode, mode),
     ne(connections.state, "closed"),
   );
   const read = (cursor?: string) =>

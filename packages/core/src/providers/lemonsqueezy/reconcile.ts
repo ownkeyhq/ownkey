@@ -581,7 +581,11 @@ async function savePage(
   return Boolean(result.at(-1)?.meta.changes);
 }
 
-export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: number) {
+export async function reconcileLemonSqueezy(
+  ctx: OpContext,
+  scheduledTime: number,
+  mode?: "sandbox",
+) {
   const scheduledAt = new Date(scheduledTime).toISOString();
   const day = scheduledAt.slice(0, 10);
   if (day >= "2027-03-31" || !(await lemonReconciliationAvailable(ctx))) return;
@@ -601,6 +605,7 @@ export async function reconcileLemonSqueezy(ctx: OpContext, scheduledTime: numbe
     .where(
       and(
         eq(connections.provider, "lemonsqueezy"),
+        mode === undefined ? undefined : eq(connections.mode, mode),
         ne(connections.state, "closed"),
         or(isNull(connections.closesAt), gt(connections.closesAt, scheduledAt)),
         isNotNull(connections.externalStoreId),

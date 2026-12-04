@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import {
   brands,
   checkouts,
@@ -7,11 +7,13 @@ import {
   externalRefs,
   licensePeriods,
   licenses,
+  payments,
 } from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { api, seedCatalog, seedSeller, upload } from "./helpers";
+import worker from "../src/index";
+import { api, origin, seedCatalog, seedSeller, upload } from "./helpers";
 import { fakeProviders, type PolarWorld, seedPolarWorld } from "./polar";
 
 const db = drizzle(env.DB);
@@ -166,6 +168,60 @@ afterEach(async () => {
 });
 
 describe("EDD renewal checkout hold", () => {
+  it("reports a renewal as unavailable when a staging brand only offers a live checkout", async () => {
+    await db.update(licenses).set({ source: "manual" }).where(eq(licenses.id, period.licenseId));
+    await db.update(connections).set({ mode: "live" }).where(eq(connections.id, world.connection));
+    try {
+      const response = await worker.fetch(
+        new Request(`${origin}/v1/licenses/${period.licenseId}`, {
+          headers: { authorization: `Bearer ${world.seller.admin}` },
+        }),
+        { ...env, PROVIDER_CONNECTION_MODE: "sandbox" },
+        createExecutionContext(),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        renewal: { renewable: false, reason: null },
+      });
+    } finally {
+      await db
+        .update(connections)
+        .set({ mode: "sandbox" })
+        .where(eq(connections.id, world.connection));
+    }
+  });
+
+  it("does not fall back to a sandbox checkout for live EDD billing in staging", async () => {
+    const payment = "pay_staging_isolation";
+    await db.insert(externalRefs).values(ref);
+    await db.insert(payments).values({
+      id: payment,
+      sellerId: world.seller.sellerId,
+      licenseId: period.licenseId,
+      connectionId: world.lsConnection,
+      externalPaymentId: "billing-fixture",
+      kind: "renewal",
+      amount: 4900,
+      currency: "USD",
+      paidAt: period.startsAt,
+    });
+    try {
+      await readyCheckout();
+      expect((await api(world.seller.admin, "POST", sellerPath)).status).toBe(200);
+      const response = await worker.fetch(
+        new Request(`${origin}${sellerPath}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${world.seller.admin}` },
+        }),
+        { ...env, PROVIDER_CONNECTION_MODE: "sandbox" },
+        createExecutionContext(),
+      );
+      expect(response.status).toBe(409);
+    } finally {
+      await db.delete(payments).where(eq(payments.id, payment));
+    }
+  });
+
   it("blocks both routes before checkout connection lookup even after a locked price edit", async () => {
     await db.insert(externalRefs).values(ref);
     const provider = fakeProviders();

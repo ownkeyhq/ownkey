@@ -38,6 +38,7 @@
       "logpush": false,
       "vars": {
         "ENVIRONMENT": "staging",
+        "PROVIDER_CONNECTION_MODE": "sandbox",
         "ALERTS_CF_WORKER_NAME": "ownkey-staging",
         "COMMIT_SHA": "unknown",
         "SENTRY_DSN": "",
@@ -110,11 +111,6 @@
           }
         ]
       },
-      "send_email": [
-        {
-          "name": "EMAIL"
-        }
-      ],
       "triggers": {
         "crons": ["*/10 * * * *", "0 3 * * *"]
       },

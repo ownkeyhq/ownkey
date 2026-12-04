@@ -295,7 +295,7 @@ export async function postPolar(
   return { status: res.status, body };
 }
 
-export async function consumeEvents(eventIds: string[]) {
+export async function consumeEvents(eventIds: string[], bindings: Env = env) {
   const batch = createMessageBatch(
     "ownkey-events-staging",
     eventIds.map((eventId, i) => ({
@@ -306,7 +306,7 @@ export async function consumeEvents(eventIds: string[]) {
     })),
   );
   const ctx = createExecutionContext();
-  await worker.queue(batch, env, ctx);
+  await worker.queue(batch, bindings, ctx);
   return getQueueResult(batch, ctx);
 }
 

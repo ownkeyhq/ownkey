@@ -21,12 +21,12 @@ import {
   sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
-import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, lt, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
 import { backupCron, scheduleBackup } from "./backup";
-import { mailOf, signupEnabled, type WorkerBindings } from "./context";
+import { mailOf, sandboxProvidersOnly, signupEnabled, type WorkerBindings } from "./context";
 
 type EventMessage = { eventId: string };
 
@@ -77,7 +77,12 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     .select({ event: providerEvents, connection: connectionColumns })
     .from(providerEvents)
     .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
-    .where(eq(providerEvents.id, eventId))
+    .where(
+      and(
+        eq(providerEvents.id, eventId),
+        sandboxProvidersOnly(env) ? eq(connections.mode, "sandbox") : undefined,
+      ),
+    )
     .limit(1);
   if (!row || row.event.status === "processed") return;
   const now = new Date().toISOString();
@@ -141,6 +146,10 @@ async function consumeEvents(batch: MessageBatch, env: Env, ctx: ExecutionContex
 
 async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
   const db = drizzle(env.DB);
+  const sandboxConnection = db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(and(eq(connections.id, providerEvents.connectionId), eq(connections.mode, "sandbox")));
   for (const message of batch.messages) {
     if (!isEventMessage(message.body)) {
       log("error", "malformed dead-lettered event message", {
@@ -158,7 +167,11 @@ async function consumeDeadEvents(batch: MessageBatch, env: Env): Promise<void> {
         updatedAt: new Date().toISOString(),
       })
       .where(
-        and(eq(providerEvents.id, message.body.eventId), ne(providerEvents.status, "processed")),
+        and(
+          eq(providerEvents.id, message.body.eventId),
+          ne(providerEvents.status, "processed"),
+          sandboxProvidersOnly(env) ? exists(sandboxConnection) : undefined,
+        ),
       );
     message.ack();
   }
@@ -199,6 +212,10 @@ async function consumeEmails(
     }
     if (!isMailMessage(message.body)) {
       log("error", "malformed email message", { queue: batch.queue, messageId: message.id });
+      message.ack();
+      continue;
+    }
+    if (!env.EMAIL) {
       message.ack();
       continue;
     }
@@ -247,7 +264,7 @@ async function consumeDeadEmails(batch: MessageBatch, env: Env, ctx: ExecutionCo
 export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
   const consumers: Record<
     string,
-    (batch: MessageBatch, env: Env, ctx: ExecutionContext) => Promise<void>
+    (batch: MessageBatch, env: WorkerBindings, ctx: ExecutionContext) => Promise<void>
   > = {
     [`ownkey-events-${env.ENVIRONMENT}`]: consumeEvents,
     [`ownkey-events-dlq-${env.ENVIRONMENT}`]: consumeDeadEvents,
@@ -268,22 +285,26 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
   await consume(batch, env, ctx);
 }
 
-async function reconcile(env: Env, ctx?: ExecutionContext): Promise<void> {
-  const requeued = await requeueStaleEmails(
-    backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-    pendingAfterMs,
-  );
-  if (requeued > 0) log("info", "re-enqueued queued emails", { count: requeued });
+async function reconcile(env: WorkerBindings, ctx?: ExecutionContext): Promise<void> {
+  if (env.EMAIL) {
+    const requeued = await requeueStaleEmails(
+      backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+      pendingAfterMs,
+    );
+    if (requeued > 0) log("info", "re-enqueued queued emails", { count: requeued });
+  }
   await queuePushes(env, null, pendingAfterMs);
   const db = drizzle(env.DB);
   const now = Date.now();
   const stale = await db
     .select({ id: providerEvents.id })
     .from(providerEvents)
+    .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
     .where(
       and(
         eq(providerEvents.status, "pending"),
         eq(providerEvents.attempts, 0),
+        sandboxProvidersOnly(env) ? eq(connections.mode, "sandbox") : undefined,
         lt(providerEvents.receivedAt, new Date(now - pendingAfterMs).toISOString()),
       ),
     )
@@ -328,22 +349,28 @@ async function recordDailyUsage(db: D1Database, scheduledTime: number): Promise<
 
 export async function scheduled(
   controller: ScheduledController,
-  env: Env,
+  env: WorkerBindings,
   ctx?: ExecutionContext,
 ): Promise<void> {
+  const providerMode = sandboxProvidersOnly(env) ? "sandbox" : undefined;
   if (controller.cron === dailyCron) {
     const results = await Promise.allSettled([
-      Promise.resolve().then(() =>
-        sendDueLicenseNotices(
-          backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-          controller.scheduledTime,
-        ),
-      ),
+      ...(env.EMAIL
+        ? [
+            Promise.resolve().then(() =>
+              sendDueLicenseNotices(
+                backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+                controller.scheduledTime,
+              ),
+            ),
+          ]
+        : []),
       recordDailyUsage(env.DB, controller.scheduledTime),
       Promise.resolve().then(() =>
         reconcileLemonSqueezy(
           backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
           controller.scheduledTime,
+          providerMode,
         ),
       ),
     ]);
@@ -365,9 +392,10 @@ export async function scheduled(
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
     Promise.resolve().then(() =>
-      reconcilePolarPaymentMoney(backgroundContext(env, "", (p) => ctx?.waitUntil(p))).catch(() =>
-        log("warn", "Polar payment money job failed"),
-      ),
+      reconcilePolarPaymentMoney(
+        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+        providerMode,
+      ).catch(() => log("warn", "Polar payment money job failed")),
     ),
     sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),

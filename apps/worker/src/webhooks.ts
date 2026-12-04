@@ -8,7 +8,7 @@ import {
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
-import { type AppEnv, secretsOf } from "./context";
+import { type AppEnv, sandboxProvidersOnly, secretsOf } from "./context";
 
 const maxBodyBytes = 1_000_000;
 
@@ -69,6 +69,7 @@ async function readConnection(c: Context<AppEnv>, provider: string) {
         eq(connections.id, connectionId),
         eq(connections.provider, provider),
         ne(connections.state, "closed"),
+        sandboxProvidersOnly(c.env) ? eq(connections.mode, "sandbox") : undefined,
       ),
     )
     .limit(1);
