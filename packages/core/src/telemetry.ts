@@ -16,7 +16,7 @@ type ErrorReport = {
     values?: {
       type?: string;
       stacktrace?: { frames?: Frame[] };
-      mechanism?: { handled?: boolean };
+      mechanism?: { type?: string; handled?: boolean };
     }[];
   };
   debug_meta?: {
@@ -26,6 +26,22 @@ type ErrorReport = {
 
 export type BrowserSurface = "dashboard" | "buyer_account";
 export type WorkerSurface = "worker_http" | "worker_queue" | "worker_scheduled";
+const buyerAccountEntries = [
+  "startup",
+  "purchase_return",
+  "checkout_return",
+  "renewal_return",
+  "embedded_account",
+  "hosted_account",
+] as const;
+export type BuyerAccountEntry = (typeof buyerAccountEntries)[number];
+const approvedAccountEntries = new Set<string>(buyerAccountEntries);
+const browserCaptureSources = new Map([
+  ["auto.browser.global_handlers.onerror", "window_error"],
+  ["auto.browser.global_handlers.onunhandledrejection", "unhandled_rejection"],
+  ["auto.function.react.caught", "react_caught"],
+  ["auto.function.react.uncaught", "react_uncaught"],
+]);
 const downloadStages = new Set(["authorization", "rate-limit", "storage"]);
 const browserAsset =
   /^(?:https:\/\/(?:app|api)(?:-staging)?\.ownkey\.dev)?\/assets\/[a-zA-Z0-9_.-]+\.js$/;
@@ -39,6 +55,7 @@ const errorTypes = new Set([
   "TypeError",
   "URIError",
   "AggregateError",
+  "UnhandledRejection",
   "SentryCanaryError",
 ]);
 
@@ -102,6 +119,15 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       operation && typeof event.tags?.stage === "string" && downloadStages.has(event.tags.stage)
         ? event.tags.stage
         : undefined;
+    const captureSource =
+      runtime === "browser"
+        ? browserCaptureSources.get(exceptions.at(-1)?.mechanism?.type ?? "")
+        : undefined;
+    const entry = event.tags?.account_entry;
+    const accountEntry =
+      surface === "buyer_account" && typeof entry === "string" && approvedAccountEntries.has(entry)
+        ? entry
+        : undefined;
     const stackStatus = ownPaths.size
       ? "first_party"
       : incomingFrames.length
@@ -124,6 +150,8 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         stack_status: stackStatus,
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
+        ...(captureSource ? { capture_source: captureSource } : {}),
+        ...(accountEntry ? { account_entry: accountEntry } : {}),
       },
       ...(!ownPaths.size
         ? {
@@ -134,6 +162,8 @@ export function errorReport({ runtime, surface }: ReportSurface) {
               operation ?? "unclassified",
               stage ?? "unknown",
               values.at(-1)?.type ?? "Error",
+              ...(captureSource ? [captureSource] : []),
+              ...(accountEntry ? [accountEntry] : []),
             ],
           }
         : {}),
