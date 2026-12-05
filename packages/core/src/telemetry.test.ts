@@ -117,22 +117,21 @@ describe("Sentry error reports", () => {
   it("keeps the capture source and account entry when the browser sends no stack", () => {
     const filter = errorReport({ runtime: "browser", surface: "buyer_account" });
     const privateValue = "customer@example.test private-token";
-    const report = (mechanism: string, entry: string) =>
-      filter(
-        {
-          tags: { account_entry: entry, email: privateValue },
-          exception: {
-            values: [
-              {
-                type: "Error",
-                value: privateValue,
-                mechanism: { type: mechanism, handled: false },
-              },
-            ],
-          },
+    const report = (mechanism: string, entry: string) => {
+      const event = {
+        tags: { account_entry: entry, email: privateValue },
+        exception: {
+          values: [
+            {
+              type: "Error",
+              value: privateValue,
+              mechanism: { type: mechanism, handled: false },
+            },
+          ],
         },
-        {},
-      );
+      };
+      return filter(event, {});
+    };
 
     const rejection = report(
       "auto.browser.global_handlers.onunhandledrejection",
