@@ -1,4 +1,4 @@
-import { close, flush } from "@sentry/react";
+import { captureException, close, flush } from "@sentry/react";
 import { expect, it, vi } from "vitest";
 
 it("sends the source of a stackless React error through the SDK without the error text", async () => {
@@ -21,18 +21,23 @@ it("sends the source of a stackless React error through the SDK without the erro
       renewal: null,
       embedded: true,
     });
-    const error = Object.assign(new Error(privateText), { stack: undefined });
-    renderErrorOptions?.onUncaughtError?.(error, {});
+    const stackless = () => Object.assign(new Error(privateText), { stack: undefined });
+    renderErrorOptions?.onCaughtError?.(stackless(), {});
+    renderErrorOptions?.onUncaughtError?.(stackless(), {});
+    renderErrorOptions?.onUncaughtError?.(stackless(), {});
+    captureException(stackless(), {
+      mechanism: { type: "auto.browser.browserapierrors.addEventListener", handled: false },
+    });
     expect(await flush(1000)).toBe(true);
 
-    expect(envelopes).toHaveLength(1);
-    const payload = JSON.parse(envelopes[0]!.split("\n")[2]!);
-    expect(payload.tags).toMatchObject({
-      account_entry: "checkout_return",
-      capture_source: "react_uncaught",
-      stack_status: "missing",
-    });
-    expect(envelopes[0]).not.toMatch(
+    expect(envelopes.map((envelope) => JSON.parse(envelope.split("\n")[2]!).tags)).toMatchObject(
+      ["react_caught", "react_uncaught", "event_listener"].map((capture_source) => ({
+        account_entry: "checkout_return",
+        capture_source,
+        stack_status: "missing",
+      })),
+    );
+    expect(envelopes.join("\n")).not.toMatch(
       /customer@example\.test|private-token|fixture-checkout-reference/,
     );
   } finally {

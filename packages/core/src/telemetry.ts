@@ -41,6 +41,15 @@ const browserCaptureSources = new Map([
   ["auto.browser.global_handlers.onunhandledrejection", "unhandled_rejection"],
   ["auto.function.react.caught", "react_caught"],
   ["auto.function.react.uncaught", "react_uncaught"],
+  ["auto.browser.browserapierrors.setTimeout", "timer_callback"],
+  ["auto.browser.browserapierrors.setInterval", "timer_callback"],
+  ["auto.browser.browserapierrors.requestAnimationFrame", "animation_callback"],
+  ["auto.browser.browserapierrors.addEventListener", "event_listener"],
+  ["auto.browser.browserapierrors.handleEvent", "event_listener"],
+  ["auto.browser.browserapierrors.xhr.onload", "xhr_callback"],
+  ["auto.browser.browserapierrors.xhr.onerror", "xhr_callback"],
+  ["auto.browser.browserapierrors.xhr.onprogress", "xhr_callback"],
+  ["auto.browser.browserapierrors.xhr.onreadystatechange", "xhr_callback"],
 ]);
 const downloadStages = new Set(["authorization", "rate-limit", "storage"]);
 const browserAsset =
@@ -62,6 +71,21 @@ const errorTypes = new Set([
 type ReportSurface =
   | { runtime: "browser"; surface: BrowserSurface }
   | { runtime: "worker"; surface: WorkerSurface };
+
+export function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
+  const captureSource = browserCaptureSources.get(
+    event.exception?.values?.at(-1)?.mechanism?.type ?? "",
+  );
+  const entry = event.tags?.account_entry;
+  const accountEntry =
+    surface === "buyer_account" && typeof entry === "string" && approvedAccountEntries.has(entry)
+      ? entry
+      : undefined;
+  return {
+    ...(captureSource ? { capture_source: captureSource } : {}),
+    ...(accountEntry ? { account_entry: accountEntry } : {}),
+  };
+}
 
 export function errorReport({ runtime, surface }: ReportSurface) {
   const asset = runtime === "browser" ? browserAsset : workerAsset;
@@ -119,15 +143,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       operation && typeof event.tags?.stage === "string" && downloadStages.has(event.tags.stage)
         ? event.tags.stage
         : undefined;
-    const captureSource =
-      runtime === "browser"
-        ? browserCaptureSources.get(exceptions.at(-1)?.mechanism?.type ?? "")
-        : undefined;
-    const entry = event.tags?.account_entry;
-    const accountEntry =
-      surface === "buyer_account" && typeof entry === "string" && approvedAccountEntries.has(entry)
-        ? entry
-        : undefined;
+    const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
     const stackStatus = ownPaths.size
       ? "first_party"
       : incomingFrames.length
@@ -150,8 +166,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         stack_status: stackStatus,
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
-        ...(captureSource ? { capture_source: captureSource } : {}),
-        ...(accountEntry ? { account_entry: accountEntry } : {}),
+        ...browserTags,
       },
       ...(!ownPaths.size
         ? {
@@ -162,8 +177,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
               operation ?? "unclassified",
               stage ?? "unknown",
               values.at(-1)?.type ?? "Error",
-              ...(captureSource ? [captureSource] : []),
-              ...(accountEntry ? [accountEntry] : []),
+              ...Object.values(browserTags),
             ],
           }
         : {}),

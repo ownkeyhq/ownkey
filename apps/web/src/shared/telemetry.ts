@@ -1,4 +1,4 @@
-import { type BrowserSurface, errorReport } from "@ownkey/core/telemetry";
+import { type BrowserSurface, browserErrorTags, errorReport } from "@ownkey/core/telemetry";
 import { captureReactException, init } from "@sentry/react";
 import type { RootOptions } from "react-dom/client";
 
@@ -28,8 +28,19 @@ export function startTelemetry(surface: BrowserSurface): RootOptions | undefined
     sendClientReports: false,
     beforeSendLog: () => null,
     beforeSendMetric: () => null,
-    integrations: (defaults) =>
-      defaults.filter((integration) => integration.name !== "BrowserSession"),
+    integrations: (defaults) => [
+      {
+        name: "OwnKeyBrowserErrorFingerprint",
+        processEvent(event) {
+          if (event.exception?.values?.length) {
+            const context = Object.values(browserErrorTags(event, surface));
+            if (context.length) event.fingerprint = [...(event.fingerprint ?? []), ...context];
+          }
+          return event;
+        },
+      },
+      ...defaults.filter((integration) => integration.name !== "BrowserSession"),
+    ],
     beforeSendTransaction: () => null,
     beforeSend: errorReport({ runtime: "browser", surface }),
   });
