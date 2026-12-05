@@ -114,6 +114,48 @@ describe("Sentry error reports", () => {
     }
   });
 
+  it("keeps the capture source and account entry when the browser sends no stack", () => {
+    const filter = errorReport({ runtime: "browser", surface: "buyer_account" });
+    const privateValue = "customer@example.test private-token";
+    const report = (mechanism: string, entry: string) => {
+      const event = {
+        tags: { account_entry: entry, email: privateValue },
+        exception: {
+          values: [
+            {
+              type: "Error",
+              value: privateValue,
+              mechanism: { type: mechanism, handled: false },
+            },
+          ],
+        },
+      };
+      return filter(event, {});
+    };
+
+    const rejection = report(
+      "auto.browser.global_handlers.onunhandledrejection",
+      "checkout_return",
+    );
+    const render = report("auto.function.react.uncaught", "checkout_return");
+    expect(rejection?.tags).toMatchObject({
+      capture_source: "unhandled_rejection",
+      account_entry: "checkout_return",
+    });
+    expect(render?.tags).toMatchObject({
+      capture_source: "react_uncaught",
+      account_entry: "checkout_return",
+    });
+    expect(rejection?.fingerprint).not.toEqual(render?.fingerprint);
+    expect(report("auto.function.react.uncaught", "embedded_account")?.fingerprint).not.toEqual(
+      render?.fingerprint,
+    );
+    const unknown = report(privateValue, privateValue);
+    expect(unknown?.tags).not.toHaveProperty("capture_source");
+    expect(unknown?.tags).not.toHaveProperty("account_entry");
+    expect(JSON.stringify([rejection, render, unknown])).not.toContain(privateValue);
+  });
+
   it("keeps a Wrangler stack frame from a thrown Worker exception", () => {
     const result = errorReport({ runtime: "worker", surface: "worker_http" })(
       {

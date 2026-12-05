@@ -1,4 +1,4 @@
-import { renderErrorOptions } from "./telemetry.ts";
+import { renderErrorOptions, setBuyerAccountEntry } from "./telemetry.ts";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "../shared/base.css";
@@ -10,6 +10,7 @@ import { App } from "./App.tsx";
 import { listenToParent, readPage, reportHeight, reportReady } from "./context.ts";
 
 const page = readPage();
+setBuyerAccountEntry(page);
 listenToParent(page);
 
 const accent = accentColors(page.brand.primary);
