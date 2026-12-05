@@ -72,10 +72,11 @@ type ReportSurface =
   | { runtime: "browser"; surface: BrowserSurface }
   | { runtime: "worker"; surface: WorkerSurface };
 
-export function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
-  const captureSource = browserCaptureSources.get(
-    event.exception?.values?.at(-1)?.mechanism?.type ?? "",
-  );
+function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
+  const exceptions = event.exception?.values;
+  const captureSource =
+    browserCaptureSources.get(exceptions?.at(-1)?.mechanism?.type ?? "") ??
+    browserCaptureSources.get(exceptions?.[0]?.mechanism?.type ?? "");
   const entry = event.tags?.account_entry;
   const accountEntry =
     surface === "buyer_account" && typeof entry === "string" && approvedAccountEntries.has(entry)
