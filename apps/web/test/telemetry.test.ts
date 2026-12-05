@@ -35,7 +35,9 @@ it("sends the source of a stackless React error through the SDK without the erro
       embedded: true,
     });
     const stackless = () => Object.assign(new Error(privateText), { stack: undefined });
-    renderErrorOptions?.onCaughtError?.(stackless(), {});
+    for (let index = 0; index < 100; index++) {
+      renderErrorOptions?.onCaughtError?.(stackless(), {});
+    }
     renderErrorOptions?.onUncaughtError?.(stackless(), {});
     renderErrorOptions?.onUncaughtError?.(stackless(), {});
     const callback = () => () => {
