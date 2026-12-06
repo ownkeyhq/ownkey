@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   type ConnectionRow,
   payments,
@@ -175,6 +175,15 @@ const subscriptionEvents = new Set([
   "subscription_plan_changed",
 ]);
 
+const expiredSubscription = lsSubscription.extend({
+  status: z.literal("expired"),
+  order_id: z.null(),
+  order_item_id: z.null(),
+  product_id: z.null(),
+  variant_id: z.null(),
+  first_subscription_item: z.null().optional(),
+});
+
 const invoiceEvents = new Set([
   "subscription_payment_success",
   "subscription_payment_recovered",
@@ -221,13 +230,21 @@ export async function applyWebhook(
     if (event.data.type !== "subscriptions") {
       throw new PermanentError(`${name}: expected a subscription object`);
     }
-    const sub = parse(lsSubscription);
+    const sub =
+      (name === "subscription_expired" || name === "subscription_updated") &&
+      event.data.attributes.status === "expired" &&
+      event.data.attributes.order_id === null
+        ? parse(expiredSubscription)
+        : parse(lsSubscription);
+    const { order_id: orderId, variant_id: variantId } = sub;
     const terminal = sub.cancelled || sub.status === "cancelled" || sub.status === "expired";
     const applicable = terminal
       ? sql`NOT ${hasPolarSuccessor(connection, { subscription: sql`${sub.id}` })}`
       : sql`1`;
     const planChange =
-      name === "subscription_updated" || name === "subscription_plan_changed"
+      orderId !== null &&
+      variantId !== null &&
+      (name === "subscription_updated" || name === "subscription_plan_changed")
         ? await planChangeRecords(
             s,
             {
@@ -235,11 +252,11 @@ export async function applyWebhook(
               applicable,
               at: isoOf(sub.updated_at),
               fallbackLicense: sql`(SELECT license_id FROM payments
-                WHERE connection_id = ${s.connectionId} AND external_payment_id = ${String(sub.order_id)}
+                WHERE connection_id = ${s.connectionId} AND external_payment_id = ${String(orderId)}
                   AND kind = 'new')`,
             },
-            `Lemon Squeezy variant ${sub.variant_id}`,
-            () => planOfVariant(ctx, connection.id, String(sub.variant_id)),
+            `Lemon Squeezy variant ${variantId}`,
+            () => planOfVariant(ctx, connection.id, String(variantId)),
           )
         : [];
     const cancellation =

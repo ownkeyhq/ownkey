@@ -320,8 +320,8 @@ export function invoiceRecords(
   ];
 }
 
-function statusOf(sub: LsSubscription): "active" | "past_due" | "canceled" | "ended" {
-  switch (sub.status) {
+function statusOf(status: string): "active" | "past_due" | "canceled" | "ended" {
+  switch (status) {
     case "past_due":
     case "unpaid":
       return "past_due";
@@ -337,8 +337,10 @@ function statusOf(sub: LsSubscription): "active" | "past_due" | "canceled" | "en
   }
 }
 
-export function subscriptionState(sub: LsSubscription) {
-  const status = statusOf(sub);
+type SubscriptionSnapshot = Pick<LsSubscription, "status" | "cancelled" | "ends_at" | "renews_at">;
+
+export function subscriptionState(sub: SubscriptionSnapshot) {
+  const status = statusOf(sub.status);
   const periodEnd = sub.ends_at ?? sub.renews_at;
   return {
     status,
@@ -349,13 +351,15 @@ export function subscriptionState(sub: LsSubscription) {
 
 export function subscriptionRecords(
   s: Scope,
-  sub: LsSubscription,
+  sub: SubscriptionSnapshot &
+    Pick<LsSubscription, "id" | "updated_at" | "payment_processor"> & { order_id: number | null },
   amount: { amount: number; currency: string } | null,
   entitlementApplicable = sql`1`,
 ): Statement[] {
   const { status, cancelAtPeriodEnd, currentPeriodEnd } = subscriptionState(sub);
   const updatedAt = isoOf(sub.updated_at);
-  const orderId = String(sub.order_id);
+  const orderId = sub.order_id === null ? null : String(sub.order_id);
+  const orderLicense = orderId === null ? sql`NULL` : licenseOfOrder(s.sellerId, orderId);
   const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable})`;
   return [
     statement(
@@ -363,10 +367,14 @@ export function subscriptionRecords(
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
           payment_method, external_order_id, created_at, updated_at)
-        VALUES (${newId("sub")}, ${s.sellerId}, ${licenseOfOrder(s.sellerId, orderId)}, ${s.connectionId},
+        SELECT ${newId("sub")}, ${s.sellerId}, ${orderLicense}, ${s.connectionId},
           ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
           ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
-          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now})
+          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now}
+        WHERE ${orderId} IS NOT NULL OR EXISTS (
+          SELECT 1 FROM subscriptions
+          WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+        )
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
           cancel_at_period_end = excluded.cancel_at_period_end,
@@ -385,9 +393,9 @@ export function subscriptionRecords(
     ),
     statement(
       s.d1,
-      sql`UPDATE subscriptions SET license_id = ${licenseOfOrder(s.sellerId, orderId)}, updated_at = ${s.now}
+      sql`UPDATE subscriptions SET license_id = ${orderLicense}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NULL AND ${licenseOfOrder(s.sellerId, orderId)} IS NOT NULL`,
+          AND license_id IS NULL AND ${orderLicense} IS NOT NULL`,
     ),
     ...linkPayments(s, license),
     ...settle(s.d1, license, s.now),

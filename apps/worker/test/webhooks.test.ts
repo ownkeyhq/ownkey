@@ -77,6 +77,105 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("terminal Lemon snapshots", () => {
+  const expiration = {
+    ...subscription("900", {
+      status: "expired",
+      updatedAt: "2027-01-31T10:00:00.000Z",
+      endsAt: "2027-01-31T10:00:00.000Z",
+      renewsAt: null,
+    }),
+    cancelled: true,
+    order_id: null,
+    order_item_id: null,
+    product_id: null,
+    variant_id: null,
+    first_subscription_item: null,
+  };
+
+  it.each(["subscription_expired", "subscription_updated"])(
+    "processes %s without commerce IDs and only ends a known subscription",
+    async (name) => {
+      const event = () =>
+        env.DB.prepare(
+          "SELECT status, error FROM provider_events WHERE connection_id = ? AND type = ?",
+        )
+          .bind(world.connection, name)
+          .first();
+      const readSubscription = () =>
+        env.DB.prepare("SELECT * FROM subscriptions WHERE connection_id = ?")
+          .bind(world.connection)
+          .first<Json>();
+
+      await deliver(name, "subscriptions", "901", expiration);
+      expect(await event()).toEqual({ status: "processed", error: null });
+      expect(await readSubscription()).toBeNull();
+      expect(
+        await env.DB.prepare("SELECT count(*) AS total FROM emails WHERE seller_id = ?")
+          .bind(world.seller.sellerId)
+          .first("total"),
+      ).toBe(0);
+
+      await buy();
+      await issue();
+      await subscribe();
+      const before = await readSubscription();
+      const { plan_id, paid_until } = await license();
+      await deliver(name, "subscriptions", "900", expiration);
+      const ended = await readSubscription();
+      expect(ended).toMatchObject({
+        status: "ended",
+        current_period_end: "2027-01-31T10:00:00.000Z",
+        license_id: before.license_id,
+        external_order_id: before.external_order_id,
+      });
+      expect(await license()).toMatchObject({ plan_id, paid_until });
+
+      await deliver("subscription_updated", "subscriptions", "900", {
+        ...expiration,
+        updated_at: "2026-12-01T10:00:00.000Z",
+        ends_at: "2026-12-01T10:00:00.000Z",
+      });
+      expect(await readSubscription()).toEqual(ended);
+      expect(
+        await env.DB.prepare(
+          "SELECT count(*) AS failures FROM provider_events WHERE connection_id = ? AND status <> 'processed'",
+        )
+          .bind(world.connection)
+          .first("failures"),
+      ).toBe(0);
+    },
+  );
+
+  it.each([
+    ["subscription_updated", "active"],
+    ["subscription_plan_changed", "expired"],
+  ])("rejects %s with %s status and missing commerce IDs", async (name, status) => {
+    await deliver(name, "subscriptions", "900", { ...expiration, status });
+    expect(
+      await env.DB.prepare("SELECT status FROM provider_events WHERE connection_id = ?")
+        .bind(world.connection)
+        .first("status"),
+    ).toBe("failed");
+  });
+
+  it("preserves a Polar successor when a Lemon expiration has no commerce IDs", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await linkPolarSuccessor(world, (await license()).id, "900");
+    const { subscriptions: _before, ...before } = await state();
+
+    await deliver("subscription_updated", "subscriptions", "900", expiration);
+
+    const { subscriptions: _after, ...after } = await state();
+    expect(after).toEqual(before);
+    expect(
+      await env.DB.prepare("SELECT status FROM subscriptions WHERE connection_id = ?")
+        .bind(world.connection)
+        .first("status"),
+    ).toBe("ended");
+  });
+
   it.each([
     ["subscription_updated", "cancelled", "canceled"],
     ["subscription_updated", "expired", "ended"],
