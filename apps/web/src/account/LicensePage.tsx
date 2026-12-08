@@ -1,4 +1,4 @@
-import { withLicense } from "@ownkey/embed";
+import { parseAbsoluteUrl, withLicense } from "@ownkey/embed";
 import { ArrowUpRight, Ellipsis, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { BusySwap } from "../shared/BusySwap.tsx";
@@ -109,7 +109,7 @@ export function LicensePage({
 
   const state = licenseState(license);
   const licenseReturn =
-    page.returnUrl !== null && URL.canParse(page.returnUrl)
+    page.returnUrl !== null && parseAbsoluteUrl(page.returnUrl) !== null
       ? withLicense(page.returnUrl, license.id)
       : null;
   const manageReturn =

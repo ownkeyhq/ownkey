@@ -188,6 +188,14 @@ test("a paused subscription that resumes on payment offers Renew with the charge
   assert.equal(plain.renewPrimary, false);
 });
 
+function withoutUrlParse(t) {
+  const parse = URL.parse;
+  URL.parse = undefined;
+  t.after(() => {
+    URL.parse = parse;
+  });
+}
+
 function readBuyerPage(t, href, parentOrigin) {
   const location = new URL(href);
   const window = parentOrigin ? { parent: {} } : {};
@@ -212,13 +220,7 @@ function readBuyerPage(t, href, parentOrigin) {
 }
 
 test("the standalone buyer account starts without URL.parse and consumes its sign-in fragment", (t) => {
-  t.mock.property(
-    globalThis,
-    "URL",
-    class extends URL {
-      static parse;
-    },
-  );
+  withoutUrlParse(t);
   const { page, location } = readBuyerPage(
     t,
     "https://account.example.test/account/demo#ownkey_code=demo&section=licenses",
@@ -229,13 +231,7 @@ test("the standalone buyer account starts without URL.parse and consumes its sig
 });
 
 test("an embedded renewal restores the selected license without URL.parse", (t) => {
-  t.mock.property(
-    globalThis,
-    "URL",
-    class extends URL {
-      static parse;
-    },
-  );
+  withoutUrlParse(t);
   const parent = "https://shop.example.test";
   const reference = "chk_0123456789abcdefghjk";
   const href = new URL("https://account.example.test/account/demo");
