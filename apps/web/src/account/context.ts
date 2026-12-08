@@ -2,6 +2,7 @@ import {
   allowedParent,
   licenseId,
   type ParentMessage,
+  parseAbsoluteUrl,
   readParentMessage,
   takeAccountFragment,
 } from "@ownkey/embed";
@@ -36,7 +37,7 @@ function text(value: unknown): string {
 }
 
 export function renewalReturn(href: string | null): Page["renewal"] {
-  const search = href === null ? null : URL.parse(href)?.searchParams;
+  const search = href === null ? null : parseAbsoluteUrl(href)?.searchParams;
   const license = licenseId(search?.get("license"));
   const reference = search?.get("checkout") ?? "";
   return license !== null && /^chk_[0-9a-hjkmnp-tv-z]{20}$/.test(reference)
@@ -85,7 +86,7 @@ export function readPage(): Page {
     !checkoutPage &&
     !(purchaseAllowed && search.get("purchase") === "1");
   const pageLicense = navigation
-    ? licenseId(URL.parse(back ?? "")?.searchParams.get("license"))
+    ? licenseId(parseAbsoluteUrl(back ?? "")?.searchParams.get("license"))
     : null;
   const initialLicense = pageLicense ?? renewal?.license ?? null;
   if (initialLicense !== null && search.get("license") === null) {
@@ -104,7 +105,7 @@ export function readPage(): Page {
     browserSession:
       parentOrigin !== null &&
       returnUrl !== null &&
-      URL.parse(returnUrl)?.origin === parentOrigin &&
+      parseAbsoluteUrl(returnUrl)?.origin === parentOrigin &&
       search.get("browser_session") === "1",
     parentOrigin,
     returnUrl,

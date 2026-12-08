@@ -1,3 +1,4 @@
+import { parseAbsoluteUrl } from "@ownkey/embed";
 import { formatDate, formatMoney } from "../shared/format.ts";
 import type { License } from "./api.ts";
 
@@ -116,7 +117,7 @@ export function usageText(
 }
 
 export function siteLabel(address: string) {
-  const url = URL.parse(address);
+  const url = parseAbsoluteUrl(address);
   if (!url?.host) return address;
   return url.host + (url.pathname === "/" ? "" : url.pathname);
 }

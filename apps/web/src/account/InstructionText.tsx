@@ -1,3 +1,4 @@
+import { parseAbsoluteUrl } from "@ownkey/embed";
 import { createElement, type ReactNode, useMemo } from "react";
 
 function renderNode(node: ChildNode, key: number): ReactNode {
@@ -24,7 +25,7 @@ function renderNode(node: ChildNode, key: number): ReactNode {
       );
     }
     case "a": {
-      const url = URL.parse(node.getAttribute("href") ?? "");
+      const url = parseAbsoluteUrl(node.getAttribute("href") ?? "");
       return url?.protocol === "https:" || url?.protocol === "mailto:" ? (
         <a
           key={key}
