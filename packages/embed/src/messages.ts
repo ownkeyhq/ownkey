@@ -46,6 +46,14 @@ export function licenseId(value: unknown): string | null {
   return typeof value === "string" && /^lic_[a-z0-9]{1,40}$/.test(value) ? value : null;
 }
 
+export function parseAbsoluteUrl(href: string): URL | null {
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
+
 export function withLicense(href: string, license: string | null): string {
   const url = new URL(href);
   const parts = url.search
@@ -134,7 +142,7 @@ export function arrivedWithLink(href: string, saved: unknown): boolean {
 }
 
 export function accountTarget(url: string, href: string): string | null {
-  const target = URL.parse(url);
+  const target = parseAbsoluteUrl(url);
   const current = new URL(href);
   return target !== null &&
     target.protocol === "https:" &&

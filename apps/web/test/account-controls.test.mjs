@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { api } from "../src/account/api.ts";
-import { renewalReturn } from "../src/account/context.ts";
+import { readPage, renewalReturn } from "../src/account/context.ts";
 import {
   activationUsage,
   licenseState,
@@ -186,6 +186,86 @@ test("a paused subscription that resumes on payment offers Renew with the charge
   });
   assert.equal(plain.resumePage, null);
   assert.equal(plain.renewPrimary, false);
+});
+
+function withoutUrlParse(t) {
+  const parse = URL.parse;
+  URL.parse = undefined;
+  t.after(() => {
+    URL.parse = parse;
+  });
+}
+
+function readBuyerPage(t, href, parentOrigin) {
+  const location = new URL(href);
+  const window = parentOrigin ? { parent: {} } : {};
+  if (!parentOrigin) window.parent = window;
+  const globals = {
+    location,
+    window,
+    history: {
+      replaceState: (_state, _unused, href) => {
+        location.href = href;
+      },
+    },
+    document: {
+      getElementById: () => ({ textContent: JSON.stringify({ embed_origins: [parentOrigin] }) }),
+    },
+  };
+  Object.assign(globalThis, globals);
+  t.after(() => {
+    for (const name of Object.keys(globals)) delete globalThis[name];
+  });
+  return { page: readPage(), location };
+}
+
+test("the standalone buyer account starts without URL.parse and consumes its sign-in fragment", (t) => {
+  withoutUrlParse(t);
+  const { page, location } = readBuyerPage(
+    t,
+    "https://account.example.test/account/demo#ownkey_code=demo&section=licenses",
+  );
+  assert.equal(page.initialCode, "demo");
+  assert.equal(page.renewal, null);
+  assert.equal(location.hash, "#section=licenses");
+});
+
+test("an embedded renewal restores the selected license without URL.parse", (t) => {
+  withoutUrlParse(t);
+  const parent = "https://shop.example.test";
+  const reference = "chk_0123456789abcdefghjk";
+  const href = new URL("https://account.example.test/account/demo");
+  href.search = new URLSearchParams({
+    embed: "1",
+    parent,
+    return: `${parent}/account?license=lic_abc123&checkout=${reference}`,
+    nav: "1",
+    browser_session: "1",
+  });
+  const { page, location } = readBuyerPage(t, href, parent);
+  assert.deepEqual(page.renewal, { license: "lic_abc123", reference });
+  assert.equal(page.browserSession, true);
+  assert.equal(location.searchParams.get("license"), "lic_abc123");
+});
+
+test("embedded browser sessions reject malformed and foreign return URLs", async (t) => {
+  const parent = "https://shop.example.test";
+  for (const back of ["/account?license=lic_abc123", "https://other.example.test/account"]) {
+    await t.test(back, (t) => {
+      const href = new URL("https://account.example.test/account/demo");
+      href.search = new URLSearchParams({
+        embed: "1",
+        parent,
+        return: back,
+        nav: "1",
+        browser_session: "1",
+      });
+      const { page, location } = readBuyerPage(t, href, parent);
+      assert.equal(page.browserSession, false);
+      assert.equal(page.renewal, null);
+      assert.equal(location.searchParams.get("license"), null);
+    });
+  }
 });
 
 test("a renewal return names one license and one well-formed checkout reference", () => {
