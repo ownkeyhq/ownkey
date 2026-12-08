@@ -154,6 +154,8 @@ export async function serve(config) {
       "SELLER_SIGNUP_ENABLED:false",
       "--var",
       "ENVIRONMENT:staging",
+      "--var",
+      "PROVIDER_CONNECTION_MODE:all",
     ],
     { cwd: worker, env: wranglerEnv(config), stdio: "inherit", detached: !ownGroup },
   );

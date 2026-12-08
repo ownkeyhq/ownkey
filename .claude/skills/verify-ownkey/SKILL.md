@@ -37,7 +37,10 @@ returns 401. No email is needed.
 
 The port comes from `--port`, `OWNKEY_PORT`, the `web` entry of `.claude/launch.json`, or 3700,
 in that order. `serve` builds `@ownkey/web`, applies local staging D1 migrations, and runs
-`wrangler dev --env staging --local` from `apps/worker`. The local app and API use
+`wrangler dev --env staging --local` from `apps/worker`. The local Worker uses
+`PROVIDER_CONNECTION_MODE=all` so synthetic live-mode connections can participate in renewal
+routing. Use only synthetic connections in this verifier. Hosted staging uses sandbox providers only.
+The local app and API use
 `http://app.localhost:<port>` and `http://api.localhost:<port>`. Signing up is disabled. Wrangler
 stores local D1, R2, and queue data in the checkout's ignored `apps/worker/.wrangler/`. When
 `apps/worker/.dev.vars` is absent, the CLI creates it with random local credentials. Each checkout
@@ -60,7 +63,7 @@ has its own ports and data. The background Worker log is in the verification tem
   emails. Maria Chen supports partial email and name searches. Payments include a chargeback
   and a partial refund on a payment without a customer, a license, or reported tax, fee and net.
   Other licenses represent past-due, expired, disabled, and lifetime cases, and `VERIFY-MANY-12`
-  has an active Polar subscription that will charge. The account buyer also has `VERIFY-ACCOUNT-EDD`, an EDD-bound monthly license that ends in 20 days with an active Paddle Classic subscription. `VERIFY-ACCOUNT-EDD-PAUSED` and `VERIFY-ACCOUNT-EDD-PAST-DUE` are expired EDD licenses whose Paddle Classic subscriptions are paused and past due. `VERIFY-ACCOUNT-EDD-ONLY` is an expired annual EDD license with only imported EDD payments in USD and no subscription, which renews at its last paid price. A renewable
+  has an active Polar subscription that will charge. The account buyer also has `VERIFY-ACCOUNT-EDD`, an EDD-bound monthly license that ends in 20 days with an active Paddle Classic subscription. `VERIFY-ACCOUNT-EDD-PAUSED` and `VERIFY-ACCOUNT-EDD-PAST-DUE` are expired EDD licenses whose Paddle Classic subscriptions are paused and past due. `VERIFY-ACCOUNT-EDD-ONLY` is an expired annual EDD license with only imported EDD payments in USD and no subscription. The synthetic live Classic connection is legacy, so this license renews through the brand's Polar connection at its last paid price. A renewable
   annual license has an open synthetic checkout URL that the Worker reuses without calling Polar.
 - Overview has 40 payments over 90 days for six customers of the main brand. Polar purchases and
   renewals use USD, and EDD purchases and their Paddle Classic renewals use EUR. Workshop's only payment is the legacy Lemon Squeezy one with a partial refund.
