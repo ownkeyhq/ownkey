@@ -388,10 +388,6 @@
     content: "";
   }
 
-  .ok-drawer-detail {
-    --tabs-top: 20px;
-  }
-
   .ok-drawer-header .ok-drawer-feedback {
     grid-column: 1 / -1;
     grid-row: 2;
