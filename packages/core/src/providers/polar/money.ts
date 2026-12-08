@@ -9,12 +9,6 @@ interface OrderMoney {
   applied_balance_amount?: unknown;
 }
 
-interface OrderRefundMoney {
-  currency?: unknown;
-  refunded_amount?: unknown;
-  refunded_tax_amount?: unknown;
-}
-
 function taxBehaviorOf(value: unknown): TaxBehavior | null {
   return value === "inclusive" || value === "exclusive" ? value : null;
 }
@@ -38,22 +32,6 @@ export function polarPaymentMoney(
       amount !== null && feeAmount !== null && order.applied_balance_amount === 0
         ? amount - feeAmount
         : null,
-    currency,
-    taxBehavior: taxBehaviorOf(effectiveTaxBehavior),
-  };
-}
-
-export function polarRefundSnapshotMoney(
-  order: OrderRefundMoney,
-  effectiveTaxBehavior?: unknown,
-): ProviderMoney {
-  const currency = currencyCode(order.currency);
-
-  return {
-    amount: currency === null ? null : minorUnits(order.refunded_amount),
-    taxAmount: currency === null ? null : minorUnits(order.refunded_tax_amount),
-    feeAmount: null,
-    netAmount: null,
     currency,
     taxBehavior: taxBehaviorOf(effectiveTaxBehavior),
   };

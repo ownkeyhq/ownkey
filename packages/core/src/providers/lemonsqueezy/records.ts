@@ -102,7 +102,6 @@ export const lsCustomer = z.object({
   name: z.string().nullable(),
   country: countryCode,
 });
-export type LsCustomer = z.output<typeof lsCustomer>;
 
 export interface PlanRow {
   id: string;

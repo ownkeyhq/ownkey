@@ -7,7 +7,6 @@ export { CopyButton } from "./copy-button.tsx";
 export { Drawer, DrawerForm, useDrawerView } from "./drawer.tsx";
 export { Choice, Field, Input, SearchField } from "./field.tsx";
 export { Menu, type MenuItem, writeItem } from "./menu.tsx";
-export { Tabs } from "./navigation.tsx";
 export { Heading, Page, PageHead, type Stat, Stats } from "./page.tsx";
 export { ProviderIcon, ProviderLabel, providerFilterOption } from "./provider-label.tsx";
 export { READ_ONLY, RoleContext } from "./role.tsx";

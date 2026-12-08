@@ -7,11 +7,6 @@ interface SaleMoney {
   tax_inclusive?: unknown;
 }
 
-interface SaleRefundMoney extends SaleMoney {
-  status?: unknown;
-  refunded_amount?: unknown;
-}
-
 export function lemonSqueezyPaymentMoney(sale: SaleMoney): ProviderMoney {
   const currency = currencyCode(sale.currency);
   const total = currency === null ? null : minorUnits(sale.total);
@@ -30,17 +25,4 @@ export function lemonSqueezyPaymentMoney(sale: SaleMoney): ProviderMoney {
           : "exclusive"
         : null,
   };
-}
-
-export function lemonSqueezyRefundSnapshotMoney(sale: SaleRefundMoney): ProviderMoney {
-  const payment = lemonSqueezyPaymentMoney(sale);
-  const refunded = minorUnits(sale.refunded_amount);
-
-  if (payment.amount !== null && refunded !== null && refunded > 0) {
-    if (sale.status === "refunded" && refunded === sale.total) return payment;
-    if (payment.taxAmount === 0 && refunded < payment.amount)
-      return { ...payment, amount: refunded };
-  }
-
-  return { ...payment, amount: null, taxAmount: null };
 }
