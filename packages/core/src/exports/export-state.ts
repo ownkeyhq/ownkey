@@ -66,10 +66,20 @@ export function exportState<T extends object>(
         const time = now().getTime();
         if (time < expiry - leaseMs / 2) return true;
         const nextExpiry = time + leaseMs;
+        const expiresAt = new Date(nextExpiry).toISOString();
         const refreshed = await put(
-          { state: "pending", attemptId, expiresAt: new Date(nextExpiry).toISOString() },
+          { state: "pending", attemptId, expiresAt },
           { etagMatches: etag },
-        );
+        ).catch(async (error: unknown) => {
+          const observed = await read();
+          if (
+            observed?.state.state === "pending" &&
+            observed.state.attemptId === attemptId &&
+            observed.state.expiresAt === expiresAt
+          )
+            return observed;
+          throw error;
+        });
         if (!refreshed) return false;
         expiry = nextExpiry;
         etag = refreshed.etag;

@@ -118,3 +118,33 @@ it("cannot renew a lease after another writer takes over", async () => {
   const pair = { json: "new JSON", csv: "new CSV" };
   expect(await next.publish(pair)).toEqual({ status: "published", result: pair });
 });
+
+it("continues after R2 stores the renewal but its response is lost", async () => {
+  const key = `test-export-state/${crypto.randomUUID()}`;
+  type Pair = { json: string; csv: string };
+  let puts = 0;
+  const state = exportState(
+    {
+      get: (name) => env.FILES.get(name),
+      async put(name, value, options) {
+        const object = await env.FILES.put(name, value, options);
+        if (++puts === 2) throw new Error("Synthetic lost renewal response");
+        return object;
+      },
+    },
+    key,
+    (value) => value as Pair,
+  );
+  let time = 0;
+  const now = () => new Date(time);
+  const writer = await state.acquire(10, now);
+  expect(writer.status).toBe("acquired");
+  if (writer.status !== "acquired") return;
+
+  time = 6;
+  expect(await writer.renew()).toBe(true);
+  time = 11;
+  expect(await state.acquire(10, now)).toEqual({ status: "busy" });
+  const pair = { json: "complete JSON", csv: "complete CSV" };
+  expect(await writer.publish(pair)).toEqual({ status: "published", result: pair });
+});
