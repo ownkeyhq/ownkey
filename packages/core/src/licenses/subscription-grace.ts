@@ -25,6 +25,7 @@ export function graceSnapshotWrite(
     connectionId: string;
     sellerId: string;
     graceColumns?: GraceSnapshotColumns;
+    acceptStoredTimestamp?: boolean;
   },
   subscriptionId: string,
   at: string,
@@ -38,11 +39,13 @@ export function graceSnapshotWrite(
   const floor = s.graceColumns.invoiceFloor
     ? sql`coalesce(grace_invoice_floor_at, provider_updated_at)`
     : sql`provider_updated_at`;
+  const afterFloor =
+    s.acceptStoredTimestamp === false ? sql`${floor} < ${at}` : sql`${floor} <= ${at}`;
   const newer = withTimestamp
     ? sql`grace_snapshot_at < ${at} OR (
-        grace_snapshot_at IS NULL AND (${floor} IS NULL OR ${floor} <= ${at})
+        grace_snapshot_at IS NULL AND (${floor} IS NULL OR ${afterFloor})
       )`
-    : sql`provider_updated_at IS NULL OR provider_updated_at <= ${at}`;
+    : sql`${floor} IS NULL OR ${afterFloor}`;
   return {
     columns: withTimestamp ? sql`, grace_blocked, grace_snapshot_at` : sql`, grace_blocked`,
     values: withTimestamp ? sql`, ${blocked ? 1 : 0}, ${at}` : sql`, ${blocked ? 1 : 0}`,

@@ -1466,6 +1466,51 @@ it("opens the Classic update-payment and cancel pages read from Paddle at click 
   expect(vendor.mock.calls).toHaveLength(calls + 1);
 });
 
+it("rule-12: a Classic invoice cannot hide an older authoritative pause", async () => {
+  const world = await fixture();
+  vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  expect((await api(world.seller.admin, "POST", world.path, world.binding)).status).toBe(200);
+  const grace = () =>
+    env.DB.prepare(
+      "SELECT status, grace_snapshot_at, grace_blocked FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first();
+  await world.deliver(
+    world.fields("59", {
+      alert_name: "subscription_updated",
+      event_time: "2026-01-01 00:00:00",
+      status: "paused",
+    }),
+  );
+  expect(await grace()).toEqual({ status: "active", grace_snapshot_at: null, grace_blocked: 0 });
+  await world.deliver(world.fields("60"));
+  await world.deliver(
+    world.fields("61", {
+      alert_name: "subscription_updated",
+      event_time: "2026-04-15 00:00:00",
+      status: "paused",
+    }),
+  );
+  expect(await grace()).toEqual({
+    status: "active",
+    grace_snapshot_at: "2026-04-15T00:00:00.000Z",
+    grace_blocked: 1,
+  });
+  await world.deliver(
+    world.fields("68", {
+      subscription_payment_id: "303",
+      order_id: "9100-2",
+      event_time: "2026-06-15 00:00:00",
+    }),
+  );
+  expect(await grace()).toEqual({
+    status: "active",
+    grace_snapshot_at: "2026-04-15T00:00:00.000Z",
+    grace_blocked: 0,
+  });
+});
+
 it("clears a Classic billing date on pause and applies only a strictly newer status snapshot", async () => {
   const world = await fixture();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);

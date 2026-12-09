@@ -500,10 +500,15 @@ export async function applyPaddleClassicAlert(
     status === "paused"
       ? sql`NULL`
       : sql`coalesce(${nextBill ? dateAtMidnight(nextBill) : null}, current_period_end)`;
-  const graceColumns =
-    event.alert_name === "subscription_payment_succeeded" ? null : await graceSnapshotColumns(d1);
-  const invoiceFloor =
-    event.alert_name === "subscription_payment_failed" ? graceInvoiceFloor(graceColumns) : sql``;
+  const graceColumns = await graceSnapshotColumns(d1);
+  const invoiceAlert =
+    event.alert_name === "subscription_payment_failed" ||
+    event.alert_name === "subscription_payment_succeeded";
+  const invoiceFloor = invoiceAlert ? graceInvoiceFloor(graceColumns) : sql``;
+  const resumedGrace =
+    graceColumns && event.alert_name === "subscription_payment_succeeded" && status === "active"
+      ? sql`, grace_blocked = 0`
+      : sql``;
   const snapshot = (persisted: SQL = sql`1`) =>
     statement(
       d1,
@@ -511,7 +516,7 @@ export async function applyPaddleClassicAlert(
       UPDATE subscriptions SET status = ${status}, cancel_at_period_end = ${canceled ? 1 : 0},
         current_period_end = ${periodEnd}, provider_updated_at = ${time},
         payment_method = coalesce(${event.alert_name === "subscription_payment_succeeded" ? (event.payment_method ?? null) : null}, payment_method),
-        updated_at = ${now} ${invoiceFloor}
+        updated_at = ${now} ${invoiceFloor} ${resumedGrace}
       WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
         AND (${persisted})
     `,
@@ -521,7 +526,7 @@ export async function applyPaddleClassicAlert(
       event.alert_name === "subscription_payment_failed"
         ? []
         : graceSnapshotWrite(
-            { d1, connectionId, sellerId, graceColumns },
+            { d1, connectionId, sellerId, graceColumns, acceptStoredTimestamp: false },
             event.subscription_id,
             time,
             status !== "active" && status !== "past_due",
