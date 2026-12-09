@@ -184,8 +184,8 @@ it("completes both multipart files for a release history larger than a single R2
   const { product } = await seedCatalog(seller);
   await env.DB.prepare(
     `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 300)
-     INSERT INTO releases (id, seller_id, product_id, version, channel, notes)
-     SELECT ? || n, ?, ?, '1.0.' || n, 'stable', printf('%018000d', n) FROM seq`,
+     INSERT INTO releases (id, seller_id, product_id, version, channel, released_at, notes)
+     SELECT ? || n, ?, ?, '1.0.' || n, 'stable', '2026-01-01T00:00:00Z', printf('%018000d', n) FROM seq`,
   )
     .bind(`rel_${crypto.randomUUID()}_`, seller.sellerId, product.id)
     .run();

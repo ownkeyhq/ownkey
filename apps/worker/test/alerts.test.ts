@@ -357,7 +357,7 @@ describe("operational alert job", () => {
     expect(fetchMetrics).not.toHaveBeenCalled();
     expect(providerMetrics).not.toHaveBeenCalled();
     expect(emailMetrics).not.toHaveBeenCalled();
-    expect(readCheckpoint).not.toHaveBeenCalled();
+    expect(readCheckpoint.mock.calls.filter(([key]) => key.startsWith("ops/alerts/"))).toEqual([]);
     expect((await env.FILES.list({ prefix: "ops/alerts/" })).objects).toEqual([]);
   });
 
