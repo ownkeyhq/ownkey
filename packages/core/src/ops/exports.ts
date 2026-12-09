@@ -27,7 +27,7 @@ export const exportRun = defineOp({
   }),
   async handler(ctx, { run_id }) {
     const exportId = run_id.toLowerCase();
-    // An abandoned synchronous writer can be replaced after a minute. R2 fences publication.
+    // A stalled writer can be replaced after a minute. Active writers renew as pages are written.
     const { export_started_at, export_finished_at, completed_at, expires_at } =
       await writeSellerExport({ ...ctx, leaseMs: exportLeaseMs }, exportId).catch(
         (error: unknown) => {

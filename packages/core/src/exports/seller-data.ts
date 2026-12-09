@@ -42,6 +42,12 @@ type Projection = {
   pages(db: Db, sellerId: string): AsyncIterable<Row[]>;
 };
 
+type ProjectionOptions = {
+  sortBy?: SQLiteColumn;
+  tieBy?: SQLiteColumn;
+  transform?: (row: Row) => Row;
+};
+
 const pageSize = 500;
 const licenses = migratedLicenseTable();
 
@@ -64,7 +70,7 @@ function projection<Table extends SQLiteTable>(
   table: Table,
   sellerColumn: SQLiteColumn,
   columns: readonly (keyof Table["_"]["columns"])[],
-  transform?: (row: Row) => Row,
+  { sortBy, tieBy, transform }: ProjectionOptions = {},
 ): Projection {
   const available: Record<string, SQLiteColumn> = getTableColumns(table);
   const fields: Record<string, SQLiteColumn> = {};
@@ -78,27 +84,36 @@ function projection<Table extends SQLiteTable>(
     name: getTableName(table),
     fields,
     async *pages(db, sellerId) {
-      // Keep SQLite's 64-bit cursor in text and avoid offset scans over large histories.
-      const rowid = sql`${table}.rowid`;
-      let after: string | undefined;
+      // Existing seller indexes let large exports seek to the next page without sorting prior rows.
+      const tie = tieBy ?? sql`${table}.rowid`;
+      const sort = sortBy ?? sql`null`;
+      let after: { key: string; value: string | null } | undefined;
       for (;;) {
+        const afterKey = after && (tieBy ? after.key : sql`cast(${after.key} as integer)`);
         const batch = await db
-          .select({ row: fields, cursor: sql<string>`cast(${rowid} as text)`.as("export_cursor") })
+          .select({
+            row: fields,
+            key: sql<string>`cast(${tie} as text)`.as("export_key"),
+            value: sql<string | null>`${sort}`.as("export_value"),
+          })
           .from(table)
           .where(
             and(
               eq(sellerColumn, sellerId),
-              after === undefined ? undefined : sql`${rowid} > cast(${after} as integer)`,
+              after &&
+                (sortBy
+                  ? sql`(${sort}, ${tie}) > (${after.value}, ${afterKey})`
+                  : sql`${tie} > ${afterKey}`),
             ),
           )
-          .orderBy(rowid)
+          .orderBy(...(sortBy ? [sort, tie] : [tie]))
           .limit(pageSize)
           .all();
         const last = batch.at(-1);
         if (!last) return;
         yield batch.map(({ row }) => (transform ? transform(row) : row));
         if (batch.length < pageSize) return;
-        after = last.cursor;
+        after = { key: last.key, value: last.value };
       }
     },
   };
@@ -107,9 +122,9 @@ function projection<Table extends SQLiteTable>(
 function owned<Table extends SQLiteTable & { sellerId: SQLiteColumn }>(
   table: Table,
   columns: readonly (keyof Table["_"]["columns"])[],
-  transform?: (row: Row) => Row,
+  options?: ProjectionOptions,
 ) {
-  return projection(table, table.sellerId, columns, transform);
+  return projection(table, table.sellerId, columns, options);
 }
 
 // An allowlist makes database schema growth independent of what leaves Ownkey.
@@ -137,11 +152,14 @@ export const sellerExportTables = [
       "embedOrigins",
       "checkoutConnectionId",
     ],
-    (row) => ({
-      ...row,
-      account_url: portableUrl(row.account_url ?? null),
-      logo_url: portableUrl(row.logo_url ?? null),
-    }),
+    {
+      sortBy: brands.slug,
+      transform: (row) => ({
+        ...row,
+        account_url: portableUrl(row.account_url),
+        logo_url: portableUrl(row.logo_url),
+      }),
+    },
   ),
   owned(connections, [
     "brandId",
@@ -165,7 +183,10 @@ export const sellerExportTables = [
       "installInstructions",
       "activateInstructions",
     ],
-    (row) => ({ ...row, logo_url: portableUrl(row.logo_url ?? null) }),
+    {
+      sortBy: products.slug,
+      transform: (row) => ({ ...row, logo_url: portableUrl(row.logo_url) }),
+    },
   ),
   owned(plans, [
     "productId",
@@ -194,29 +215,33 @@ export const sellerExportTables = [
     "externalProductId",
     "externalPriceId",
   ]),
-  owned(customers, ["email", "name", "country"]),
+  owned(customers, ["email", "name", "country"], { sortBy: customers.email }),
   owned(customerAccounts, ["customerId", "connectionId", "externalCustomerId"]),
-  owned(licenses, [
-    "key",
-    "productId",
-    "planId",
-    "customerId",
-    "disabledAt",
-    "disabledReason",
-    "paidUntil",
-    "supportUntil",
-    "activationLimit",
-    "externalLimit",
-    "freeSites",
-    "siteExemption",
-    "lockedRenewalAmount",
-    "lockedRenewalCurrency",
-    "source",
-    "externalLicenseId",
-    "externalOrderId",
-    "enabledAt",
-    "remindersOptedOutAt",
-  ]),
+  owned(
+    licenses,
+    [
+      "key",
+      "productId",
+      "planId",
+      "customerId",
+      "disabledAt",
+      "disabledReason",
+      "paidUntil",
+      "supportUntil",
+      "activationLimit",
+      "externalLimit",
+      "freeSites",
+      "siteExemption",
+      "lockedRenewalAmount",
+      "lockedRenewalCurrency",
+      "source",
+      "externalLicenseId",
+      "externalOrderId",
+      "enabledAt",
+      "remindersOptedOutAt",
+    ],
+    { sortBy: licenses.keyNormalized },
+  ),
   owned(subscriptions, [
     "licenseId",
     "connectionId",
@@ -243,37 +268,45 @@ export const sellerExportTables = [
     "expiresAt",
   ]),
   owned(checkoutOffers, ["offers"]),
-  owned(payments, [
-    "customerId",
-    "licenseId",
-    "connectionId",
-    "checkoutId",
-    "externalPaymentId",
-    "externalSubscriptionId",
-    "externalOrderId",
-    "kind",
-    "amount",
-    "currency",
-    "taxAmount",
-    "feeAmount",
-    "netAmount",
-    "taxBehavior",
-    "paidAt",
-    "importedAt",
-  ]),
-  owned(refunds, [
-    "paymentId",
-    "connectionId",
-    "externalRefundId",
-    "kind",
-    "amount",
-    "currency",
-    "taxAmount",
-    "feeAmount",
-    "netAmount",
-    "taxBehavior",
-    "refundedAt",
-  ]),
+  owned(
+    payments,
+    [
+      "customerId",
+      "licenseId",
+      "connectionId",
+      "checkoutId",
+      "externalPaymentId",
+      "externalSubscriptionId",
+      "externalOrderId",
+      "kind",
+      "amount",
+      "currency",
+      "taxAmount",
+      "feeAmount",
+      "netAmount",
+      "taxBehavior",
+      "paidAt",
+      "importedAt",
+    ],
+    { sortBy: payments.paidAt, tieBy: payments.id },
+  ),
+  owned(
+    refunds,
+    [
+      "paymentId",
+      "connectionId",
+      "externalRefundId",
+      "kind",
+      "amount",
+      "currency",
+      "taxAmount",
+      "feeAmount",
+      "netAmount",
+      "taxBehavior",
+      "refundedAt",
+    ],
+    { sortBy: refunds.refundedAt },
+  ),
   owned(historicalPaddleAdjustments, [
     "paymentId",
     "connectionId",
@@ -309,11 +342,13 @@ export const sellerExportTables = [
       "lastSeenAt",
       "deactivatedAt",
     ],
-    (row) => ({
-      ...row,
-      site_url_normalized:
-        row.kind === "machine" ? null : activationSite(row.site_url_normalized ?? null),
-    }),
+    {
+      transform: (row) => ({
+        ...row,
+        site_url_normalized:
+          row.kind === "machine" ? null : activationSite(row.site_url_normalized),
+      }),
+    },
   ),
   owned(lemonInstanceIds, ["licenseId", "instanceId", "activationId", "releaseId"]),
   owned(releases, ["productId", "version", "channel", "notes", "releasedAt", "yankedAt"]),
@@ -348,7 +383,7 @@ export const sellerExportTables = [
   owned(emails, ["customerId", "brandId", "licenseId", "template", "status", "sentAt", "attempts"]),
   owned(webhookEndpoints, ["events"]),
   owned(webhookDeliveries, ["endpointId", "event", "status", "attempts", "nextAttemptAt"]),
-  owned(usageDaily, ["date", "validLicenses"]),
+  owned(usageDaily, ["date", "validLicenses"], { sortBy: usageDaily.date }),
   owned(importRuns, [
     "connectionId",
     "source",

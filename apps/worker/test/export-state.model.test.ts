@@ -79,3 +79,42 @@ it("recovers a completed publication when R2 stores the PUT but its response is 
   expect(await result.publish(pair)).toEqual({ status: "published", result: pair });
   expect(await state.readReady()).toEqual(pair);
 });
+
+it("keeps a progressing writer through its original expiry and publishes with the renewed ETag", async () => {
+  const key = `test-export-state/${crypto.randomUUID()}`;
+  type Pair = { json: string; csv: string };
+  const state = exportState(env.FILES, key, (value) => value as Pair);
+  let time = 0;
+  const now = () => new Date(time);
+  const original = await state.acquire(10, now);
+  expect(original.status).toBe("acquired");
+  if (original.status !== "acquired") return;
+
+  time = 6;
+  expect(await original.renew()).toBe(true);
+  time = 11;
+  expect(await state.acquire(10, now)).toEqual({ status: "busy" });
+  const pair = { json: "complete JSON", csv: "complete CSV" };
+  expect(await original.publish(pair)).toEqual({ status: "published", result: pair });
+  expect(await state.readReady()).toEqual(pair);
+});
+
+it("cannot renew a lease after another writer takes over", async () => {
+  const key = `test-export-state/${crypto.randomUUID()}`;
+  type Pair = { json: string; csv: string };
+  const state = exportState(env.FILES, key, (value) => value as Pair);
+  let time = 0;
+  const now = () => new Date(time);
+  const old = await state.acquire(10, now);
+  time = 10;
+  const next = await state.acquire(10, now);
+  expect(old.status).toBe("acquired");
+  expect(next.status).toBe("acquired");
+  if (old.status !== "acquired" || next.status !== "acquired") return;
+  expect(await old.renew()).toBe(false);
+  await expect(old.publish({ json: "old JSON", csv: "old CSV" })).resolves.toMatchObject({
+    status: "superseded",
+  });
+  const pair = { json: "new JSON", csv: "new CSV" };
+  expect(await next.publish(pair)).toEqual({ status: "published", result: pair });
+});

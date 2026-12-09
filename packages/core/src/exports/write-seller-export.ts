@@ -11,6 +11,8 @@ import {
 import { exportObjectWriter } from "./write-object";
 import { storeZip } from "./zip";
 
+const busyMessage = "This export is still being prepared. Try again shortly.";
+
 type ExportContext = Pick<OpContext, "auth" | "db" | "now"> & {
   files: Pick<R2Bucket, "createMultipartUpload" | "delete" | "get" | "put">;
   leaseMs: number;
@@ -31,13 +33,18 @@ export async function writeSellerExport(
     }
     return lease.result;
   }
-  if (lease.status === "busy")
-    throw new Refusal("conflict", "This export already has a writer", 409);
+  if (lease.status === "busy") throw new Refusal("conflict", busyMessage, 409);
 
   const { json: jsonKey, csv: zipKey } = slot.keys(lease.attemptId);
   const json = exportObjectWriter(files, jsonKey, "application/json");
   const csv = exportObjectWriter(files, zipKey, "application/zip");
   const zip = storeZip(csv);
+
+  const renew = async () => {
+    if (!(await lease.renew())) {
+      throw new Refusal("conflict", busyMessage, 409);
+    }
+  };
 
   async function cleanup(...errors: unknown[]) {
     const outcomes = await Promise.allSettled([
@@ -57,18 +64,20 @@ export async function writeSellerExport(
     const exportStartedAt = now().toISOString();
     let separator = '{"version":1,"tables":{';
     for await (const table of sellerDataTables(ctx)) {
+      await renew();
       const entry = await zip.start(`${table.name}.csv`);
       await entry.write(csvLine(table.columns));
       await json.write(`${separator}"${table.name}":[`);
       separator = ",";
-      let count = 0;
+      let rowSeparator = "";
       for await (const page of table.pages) {
+        await renew();
         if (!page.length) continue;
-        await json.write((count ? "," : "") + page.map((row) => JSON.stringify(row)).join(","));
+        await json.write(rowSeparator + page.map((row) => JSON.stringify(row)).join(","));
         await entry.write(
           page.map((row) => csvLine(table.columns.map((column) => row[column]))).join(""),
         );
-        count += page.length;
+        rowSeparator = ",";
       }
       await entry.finish();
       await json.write("]");
@@ -84,6 +93,7 @@ export async function writeSellerExport(
     await metadata.finish();
     await zip.finish();
     const jsonFile = await json.finish();
+    await renew();
     const zipFile = await csv.finish();
     const completedAt = now();
     manifest = slot.validateReady(
@@ -107,5 +117,5 @@ export async function writeSellerExport(
 
   await cleanup();
   if (publication.current.status === "ready") return publication.current.result;
-  throw new Refusal("conflict", "This export already has a writer", 409);
+  throw new Refusal("conflict", busyMessage, 409);
 }

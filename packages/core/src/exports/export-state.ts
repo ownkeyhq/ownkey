@@ -13,6 +13,7 @@ type Publication<T> =
 type Lease<T> = {
   status: "acquired";
   attemptId: string;
+  renew(): Promise<boolean>;
   publish(result: T): Promise<Publication<T>>;
 };
 type SlotBucket = {
@@ -49,10 +50,31 @@ export function exportState<T extends object>(
     });
   }
 
-  function acquired(attemptId: string, etag: string): Lease<T> {
+  function acquired(
+    attemptId: string,
+    initialEtag: string,
+    initialExpiry: number,
+    leaseMs: number,
+    now: () => Date,
+  ): Lease<T> {
+    let etag = initialEtag;
+    let expiry = initialExpiry;
     return {
       status: "acquired",
       attemptId,
+      async renew() {
+        const time = now().getTime();
+        if (time < expiry - leaseMs / 2) return true;
+        const nextExpiry = time + leaseMs;
+        const refreshed = await put(
+          { state: "pending", attemptId, expiresAt: new Date(nextExpiry).toISOString() },
+          { etagMatches: etag },
+        );
+        if (!refreshed) return false;
+        expiry = nextExpiry;
+        etag = refreshed.etag;
+        return true;
+      },
       async publish(result) {
         let failure: unknown;
         try {
@@ -109,14 +131,15 @@ export function exportState<T extends object>(
       if (current && Date.parse(current.state.expiresAt) > time) return { status: "busy" };
 
       const attemptId = crypto.randomUUID();
-      const expiresAt = new Date(time + leaseMs).toISOString();
+      const expiry = time + leaseMs;
+      const expiresAt = new Date(expiry).toISOString();
       let failure: { error: unknown } | undefined;
       try {
         const lease = await put(
           { state: "pending", attemptId, expiresAt },
           current ? { etagMatches: current.etag } : { etagDoesNotMatch: "*" },
         );
-        if (lease) return acquired(attemptId, lease.etag);
+        if (lease) return acquired(attemptId, lease.etag, expiry, leaseMs, now);
       } catch (error) {
         failure = { error };
       }
@@ -124,7 +147,8 @@ export function exportState<T extends object>(
       const observed = await read();
       if (observed?.state.state === "ready")
         return { status: "ready", result: observed.state.result };
-      if (observed?.state.attemptId === attemptId) return acquired(attemptId, observed.etag);
+      if (observed?.state.attemptId === attemptId)
+        return acquired(attemptId, observed.etag, expiry, leaseMs, now);
       if (failure) throw failure.error;
       return { status: "busy" };
     },
