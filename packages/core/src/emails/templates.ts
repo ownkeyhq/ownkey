@@ -1,3 +1,5 @@
+import { type HostedTierId, hostedTiers, nextHostedTier } from "../billing/tiers";
+import { usageLimitDeadline } from "../billing/usage-limits";
 import { accentColors, contrastRatio } from "../color";
 import { instructionText } from "../instruction-text";
 import { escapeHtml, renderInstructions } from "../markdown";
@@ -27,10 +29,10 @@ interface EmailLayout extends EmailBrand {
   title: string;
   lead?: string;
   beforeAction?: EmailBlock;
-  action: { label: string; url: string };
+  action?: { label: string; url: string };
   body: EmailBlock[];
   facts?: { label: string; value: string }[];
-  reason: string;
+  reason?: string;
   optOutUrl?: string;
 }
 
@@ -149,15 +151,17 @@ function layout(input: EmailLayout): Rendered {
   const brandDark =
     accent && contrastRatio(accent.accent, darkFrame) >= 4.5 ? accent.accent : darkInk;
   const optOutLabel = "Stop reminders for this license";
-  const footer: EmailBlock = {
-    text: [
-      ...(replyTo ? [`Questions? Reply to this email or write to ${replyTo}.`] : []),
-      `Sent by ${brandName} to ${recipient} because ${reason}.`,
-      accountUrl,
-      ...(optOutUrl ? [optOutLabel, optOutUrl] : []),
-    ].join("\n"),
-    html: `<p style="margin:0 0 4px">You received this because ${escapeHtml(reason)}.</p>${replyTo ? `${link(`mailto:${replyTo}`, "Support", footerInk)} · ` : ""}${link(accountUrl, "Account", footerInk)}${optOutUrl ? ` · ${link(optOutUrl, optOutLabel, footerInk)}` : ""}`,
-  };
+  const footer: EmailBlock | undefined = reason
+    ? {
+        text: [
+          ...(replyTo ? [`Questions? Reply to this email or write to ${replyTo}.`] : []),
+          `Sent by ${brandName} to ${recipient} because ${reason}.`,
+          accountUrl,
+          ...(optOutUrl ? [optOutLabel, optOutUrl] : []),
+        ].join("\n"),
+        html: `<p style="margin:0 0 4px">You received this because ${escapeHtml(reason)}.</p>${replyTo ? `${link(`mailto:${replyTo}`, "Support", footerInk)} · ` : ""}${link(accountUrl, "Account", footerInk)}${optOutUrl ? ` · ${link(optOutUrl, optOutLabel, footerInk)}` : ""}`,
+      }
+    : undefined;
   const body = facts?.length ? [...input.body, factsTable(facts)] : input.body;
   return {
     subject,
@@ -165,9 +169,9 @@ function layout(input: EmailLayout): Rendered {
       brandName,
       lead ? `${title}\n${lead}` : title,
       ...(beforeAction ? [beforeAction.text] : []),
-      `${action.label}\n${action.url}`,
+      ...(action ? [`${action.label}\n${action.url}`] : []),
       ...body.map((block) => block.text),
-      footer.text,
+      ...(footer ? [footer.text] : []),
     ].join("\n\n"),
     html: `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -195,12 +199,16 @@ function layout(input: EmailLayout): Rendered {
 <h1 class="heading" style="margin:0 0 ${lead ? 8 : 20}px;font-size:30px;font-weight:400;line-height:1.2;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 ${lead ? `<p class="muted" style="margin:0 0 ${beforeAction ? 12 : 20}px;color:${muted}">${escapeHtml(lead)}</p>` : ""}
 ${beforeAction ? `<div style="margin:0 0 20px">${beforeAction.html}</div>` : ""}
-<table class="button" role="presentation" ${table} style="margin:0 0 24px;max-width:100%"><tr><td class="button-cell" bgcolor="${light.accent}" style="border-radius:999px">
+${
+  action
+    ? `<table class="button" role="presentation" ${table} style="margin:0 0 24px;max-width:100%"><tr><td class="button-cell" bgcolor="${light.accent}" style="border-radius:999px">
 <a class="button-link" href="${escapeHtml(action.url)}" style="display:inline-block;padding:13px 24px;max-width:100%;box-sizing:border-box;border-radius:999px;font:500 15px/18px ${font};color:${light.text};text-decoration:none;${wrap}">${escapeHtml(action.label)}</a>
-</td></tr></table>
+</td></tr></table>`
+    : ""
+}
 ${body.map((block) => block.html).join("\n")}
 </td></tr>
-<tr><td class="email-footer" align="center" style="padding:16px 4px 0;text-align:center;font:400 12px/1.6 ${font};color:${footerInk}">${footer.html}</td></tr>
+${footer ? `<tr><td class="email-footer" align="center" style="padding:16px 4px 0;text-align:center;font:400 12px/1.6 ${font};color:${footerInk}">${footer.html}</td></tr>` : ""}
 </table></td></tr></table></body></html>`,
   };
 }
@@ -290,6 +298,30 @@ interface RenewalEmail extends EmailBrand {
 }
 
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+
+const countFormat = new Intl.NumberFormat("en-US");
+const monthlyPriceFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+export function usageLimitNotice(
+  identity: EmailBrand,
+  tier: HostedTierId,
+  count: number,
+  sentAt: Date,
+): Rendered {
+  const { name, licenses } = hostedTiers[tier];
+  const subject = `Your Ownkey account is over the ${name} plan limit`;
+  const lead = `Your account has ${countFormat.format(count)} valid license keys. The ${name} plan includes up to ${countFormat.format(licenses)}. Nothing stops working.`;
+  const nextId = nextHostedTier(tier);
+  const next = nextId === undefined ? undefined : hostedTiers[nextId];
+  const body = next
+    ? `If you are still over the limit on ${dateFormat.format(usageLimitDeadline(sentAt))}, your plan moves to ${next.name}, which includes up to ${countFormat.format(next.licenses)} keys for ${monthlyPriceFormat.format(next.monthlyPrice / 100)} a month. Questions: reply to this email.`
+    : `Accounts above ${countFormat.format(licenses)} keys are priced by agreement. Reply to this email and we will set up a plan.`;
+  return layout({ ...identity, subject, title: subject, lead, body: [paragraph(body)] });
+}
 
 function renewalAction({ price, interval, intervalCount, licenseUrl }: RenewalEmail) {
   if (price === null) return { label: "Renew", url: licenseUrl };

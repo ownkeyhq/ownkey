@@ -798,6 +798,16 @@ export const usageDaily = sqliteTable(
   (t) => [index("usage_daily_seller_date_idx").on(t.sellerId, t.date)],
 );
 
+export const sellerUsageLimits = sqliteTable("seller_usage_limits", {
+  sellerId: text("seller_id")
+    .primaryKey()
+    .references(() => sellers.id),
+  tier: text("tier").notNull(),
+  validLicenses: integer("valid_licenses").notNull(),
+  emailId: text("email_id").notNull(),
+  advancedOn: text("advanced_on"),
+});
+
 export const sitePatterns = sqliteTable("site_patterns", {
   ...owned("sip"),
   pattern: text("pattern").notNull(),

@@ -6,6 +6,8 @@ import {
   purchaseAccountUrl,
 } from "../account/brand";
 import { purchaseEmailLink } from "../account/purchase";
+import { type HostedTierId, hostedTierIds } from "../billing/tiers";
+import { usageLimitReplyTo, usageLimitTemplate } from "../billing/usage-limits";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
@@ -33,6 +35,7 @@ import {
   type Rendered,
   renewReminder,
   subscriptionCanceled,
+  usageLimitNotice,
 } from "./templates";
 
 interface SellerMailMessage {
@@ -55,9 +58,16 @@ function sealContext(emailId: string): string {
   return `email:${emailId}:link`;
 }
 
-export async function enqueueEmails(ctx: OpContext, ids: string[]): Promise<void> {
-  if (ids.length === 0 || ctx.mailQueue === null) return;
-  await ctx.mailQueue.sendBatch(ids.map((emailId) => ({ body: { emailId } })));
+export async function enqueueEmails(
+  { mailQueue }: Pick<OpContext, "mailQueue">,
+  ids: string[],
+): Promise<void> {
+  if (mailQueue === null) return;
+  for (let start = 0; start < ids.length; start += 100) {
+    await mailQueue.sendBatch(
+      ids.slice(start, start + 100).map((emailId) => ({ body: { emailId } })),
+    );
+  }
 }
 
 export async function queuedEmailsOfLicense(ctx: OpContext, licenseId: string): Promise<string[]> {
@@ -146,6 +156,7 @@ async function render(
   row: typeof emails.$inferSelect,
   message: SellerMailMessage,
   brand: typeof brands.$inferSelect | undefined,
+  now: Date,
 ): Promise<Rendered | { delaySeconds: number }> {
   const identity = {
     brandName: brand?.name ?? "Ownkey",
@@ -155,6 +166,18 @@ async function render(
     recipient: row.to,
     accountUrl: brand ? await emailAccountUrl(ctx, brand) : ctx.appOrigin,
   };
+  if (row.template === usageLimitTemplate) {
+    const limit = await ctx.d1
+      .prepare(`SELECT limits.tier, limits.valid_licenses FROM seller_usage_limits limits
+        JOIN sellers s ON s.id = limits.seller_id
+        WHERE limits.seller_id = ? AND limits.email_id = ? AND limits.advanced_on IS NULL
+          AND s.plan = limits.tier AND s.name <> 'nK'`)
+      .bind(row.sellerId, row.id)
+      .first<{ tier: HostedTierId; valid_licenses: number }>();
+    if (!limit || !hostedTierIds.includes(limit.tier))
+      throw new PermanentMailError("usage limit email is no longer applicable");
+    return usageLimitNotice(identity, limit.tier, limit.valid_licenses, now);
+  }
   if (isLicenseNotice(row.template)) {
     const { licenseId, template, customerId } = row;
     if (licenseId === null || customerId === null || !brand)
@@ -324,7 +347,7 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
             .limit(1);
     if (row.brandId !== null && !brand)
       throw new PermanentMailError("email brand does not belong to the seller");
-    const rendered = await render(ctx, row, message, brand);
+    const rendered = await render(ctx, row, message, brand, now);
     if ("delaySeconds" in rendered) {
       if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
       await ctx.mailQueue.send(message, { delaySeconds: rendered.delaySeconds });
@@ -336,10 +359,11 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     }
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
+    const replyTo = row.template === usageLimitTemplate ? usageLimitReplyTo : brand?.fromEmail;
     await ctx.mailer.send({
       from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
       to: row.to,
-      ...(brand?.fromEmail ? { replyTo: brand.fromEmail } : {}),
+      ...(replyTo ? { replyTo } : {}),
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
@@ -348,7 +372,7 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
       .update(emails)
       .set({
         status: "sent",
-        sentAt: ctx.now().toISOString(),
+        sentAt: (row.template === usageLimitTemplate ? now : ctx.now()).toISOString(),
         error: null,
         updatedAt: ctx.now().toISOString(),
       })
@@ -372,7 +396,7 @@ export async function requeueStaleEmails(ctx: OpContext, olderThanMs: number): P
       and(
         eq(emails.status, "queued"),
         eq(emails.attempts, 0),
-        inArray(emails.template, ["license_issued", ...noticeTemplates]),
+        inArray(emails.template, ["license_issued", usageLimitTemplate, ...noticeTemplates]),
         lt(emails.createdAt, new Date(ctx.now().getTime() - olderThanMs).toISOString()),
       ),
     )

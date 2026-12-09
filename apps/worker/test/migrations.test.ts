@@ -1,4 +1,5 @@
 import { applyD1Migrations, env } from "cloudflare:test";
+import { applyUsageLimits } from "@ownkey/core";
 import * as schema from "@ownkey/core/db/schema";
 import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
@@ -19,7 +20,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(42);
+    expect(schemaTables).toHaveLength(43);
   });
 
   it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
@@ -149,5 +150,32 @@ describe("migrations", () => {
     expect(
       await db.prepare("SELECT r2_key, size FROM release_assets WHERE id = 'ast_storage'").first(),
     ).toEqual({ r2_key: "fixture/old.zip", size: 9 });
+  });
+
+  it("preserves hosted plans and usage before and after the usage-limit migration", async () => {
+    const db = env.TEST_MIGRATION_DB;
+    const index = env.TEST_MIGRATIONS.findIndex(({ queries }) =>
+      queries.some((query) => query.includes("CREATE TABLE `seller_usage_limits`")),
+    );
+    expect(index).toBeGreaterThan(0);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+    await db.batch([
+      db.prepare("INSERT INTO sellers (id, name, plan) VALUES ('sel_usage', 'Fixture', 'start')"),
+      db.prepare(
+        "INSERT INTO usage_daily (id, seller_id, date, valid_licenses) VALUES ('usd_usage', 'sel_usage', '2030-01-01', 501)",
+      ),
+    ]);
+    const time = Date.parse("2030-01-01T03:00:00Z");
+    expect(await applyUsageLimits(db, time)).toEqual([]);
+
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index, index + 1));
+    expect(await applyUsageLimits(db, time)).toEqual([]);
+    expect(
+      await db
+        .prepare(
+          "SELECT s.plan, u.valid_licenses FROM sellers s JOIN usage_daily u ON u.seller_id = s.id WHERE s.id = 'sel_usage'",
+        )
+        .first(),
+    ).toEqual({ plan: "start", valid_licenses: 501 });
   });
 });
