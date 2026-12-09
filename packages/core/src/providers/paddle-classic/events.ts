@@ -13,6 +13,11 @@ import {
   statement,
 } from "../../licenses/ledger";
 import {
+  graceInvoiceFloor,
+  graceSnapshotColumns,
+  graceSnapshotWrite,
+} from "../../licenses/subscription-grace";
+import {
   noticesReady,
   paymentNotice,
   refundNotice,
@@ -495,6 +500,10 @@ export async function applyPaddleClassicAlert(
     status === "paused"
       ? sql`NULL`
       : sql`coalesce(${nextBill ? dateAtMidnight(nextBill) : null}, current_period_end)`;
+  const graceColumns =
+    event.alert_name === "subscription_payment_succeeded" ? null : await graceSnapshotColumns(d1);
+  const invoiceFloor =
+    event.alert_name === "subscription_payment_failed" ? graceInvoiceFloor(graceColumns) : sql``;
   const snapshot = (persisted: SQL = sql`1`) =>
     statement(
       d1,
@@ -502,12 +511,21 @@ export async function applyPaddleClassicAlert(
       UPDATE subscriptions SET status = ${status}, cancel_at_period_end = ${canceled ? 1 : 0},
         current_period_end = ${periodEnd}, provider_updated_at = ${time},
         payment_method = coalesce(${event.alert_name === "subscription_payment_succeeded" ? (event.payment_method ?? null) : null}, payment_method),
-        updated_at = ${now}
+        updated_at = ${now} ${invoiceFloor}
       WHERE id = ${sub.id} AND (provider_updated_at IS NULL OR provider_updated_at < ${time})
         AND (${persisted})
     `,
     );
   if (event.alert_name !== "subscription_payment_succeeded") {
+    const grace =
+      event.alert_name === "subscription_payment_failed"
+        ? []
+        : graceSnapshotWrite(
+            { d1, connectionId, sellerId, graceColumns },
+            event.subscription_id,
+            time,
+            status !== "active" && status !== "past_due",
+          ).before;
     const notices = subscriptionNotices(
       { d1, connectionId, now, notices: await noticesReady(d1) },
       event.subscription_id,
@@ -518,11 +536,11 @@ export async function applyPaddleClassicAlert(
       const cancellation = canceled
         ? await cancellationNotice(ctx, connectionId, event.subscription_id, time)
         : [];
-      return { statements: [...cancellation, ...notices, snapshot()] };
+      return { statements: [...cancellation, ...notices, ...grace, snapshot()] };
     }
     const { old_subscription_plan_id: oldPlanId, subscription_plan_id: planId } = event;
     if (planId === undefined || oldPlanId === undefined || planId === oldPlanId) {
-      return { statements: [...notices, snapshot()] };
+      return { statements: [...notices, ...grace, snapshot()] };
     }
     const body = sql`CASE WHEN json_valid(e.body) THEN e.body END`;
     const acceptAtSameTime = sql`NOT EXISTS (
@@ -553,7 +571,7 @@ export async function applyPaddleClassicAlert(
         return row?.plan ?? null;
       },
     );
-    return { statements: [...planChange, ...notices, snapshot()] };
+    return { statements: [...planChange, ...notices, ...grace, snapshot()] };
   }
   const receipt =
     event.receipt_url !== undefined && (await hasPaymentReceiptColumn(d1))

@@ -14,7 +14,11 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
-import { type GraceSnapshotColumns, graceSnapshotWrite } from "../../licenses/subscription-grace";
+import {
+  type GraceSnapshotColumns,
+  graceInvoiceFloor,
+  graceSnapshotWrite,
+} from "../../licenses/subscription-grace";
 import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { optionalReceiptUrl } from "../receipt-url";
@@ -419,15 +423,12 @@ export function subscriptionRecords(
 export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
   const at = isoOf(invoice.updated_at);
   const subscriptionId = String(invoice.subscription_id);
-  const baseline =
-    s.graceColumns === "snapshot"
-      ? sql`, grace_snapshot_at = coalesce(grace_snapshot_at, provider_updated_at)`
-      : sql``;
   return [
     ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at),
     statement(
       s.d1,
-      sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now} ${baseline}
+      sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}
+        ${graceInvoiceFloor(s.graceColumns)}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${subscriptionId}
           AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})`,
     ),

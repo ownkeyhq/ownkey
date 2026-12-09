@@ -1498,6 +1498,22 @@ it("clears a Classic billing date on pause and applies only a strictly newer sta
       providerUpdatedAt: "2026-05-16T00:00:00.000Z",
     },
   ]);
+  const grace = () =>
+    env.DB.prepare(
+      "SELECT grace_snapshot_at, grace_blocked FROM subscriptions WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .first();
+  const resumed = { grace_snapshot_at: "2026-05-16T00:00:00.000Z", grace_blocked: 0 };
+  expect(await grace()).toEqual(resumed);
+  await world.deliver(
+    world.fields("67", {
+      alert_name: "subscription_payment_failed",
+      event_time: "2026-05-17 00:00:00",
+      status: "past_due",
+    }),
+  );
+  expect(await grace()).toEqual(resumed);
   expect(await db.select().from(licenses).where(eq(licenses.id, world.ids.license))).toMatchObject([
     { key: fixtureKey, paidUntil: expiry, lockedRenewalAmount: 3900, lockedRenewalCurrency: "USD" },
   ]);

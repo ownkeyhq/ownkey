@@ -1223,6 +1223,11 @@ describe("review round 1", () => {
       ...invoice({ status: "pending", createdAt: "2027-01-31T10:00:00.000Z" }),
       updated_at: "2027-01-31T10:05:00.000Z",
     });
+    expect(
+      await env.DB.prepare("SELECT grace_snapshot_at FROM subscriptions WHERE connection_id = ?")
+        .bind(world.connection)
+        .first("grace_snapshot_at"),
+    ).toBeNull();
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
