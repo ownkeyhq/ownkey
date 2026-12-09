@@ -98,6 +98,11 @@ it("sends one notice per crossing and advances after the full grace period", asy
 
   await tick(32);
   expect(await seller.plan()).toBe("start");
+  const delayed = vi.spyOn(env.EMAIL_QUEUE, "send").mockResolvedValue(undefined as never);
+  vi.setSystemTime(start + 32 * day - 1_000);
+  await deliver(first.id);
+  expect(mail).not.toHaveBeenCalled();
+  expect(delayed).toHaveBeenCalledWith({ emailId: first.id }, { delaySeconds: 1 });
   vi.setSystemTime(start + 32 * day + 1);
   await deliver(first.id);
   await deliver(first.id);
@@ -120,29 +125,36 @@ it("sends one notice per crossing and advances after the full grace period", asy
   await tick(64);
   expect(await seller.plan()).toBe("indie");
   expect(await seller.notices()).toHaveLength(2);
+  await tick(0);
+  expect(await seller.plan()).toBe("indie");
+  expect(await seller.notices()).toHaveLength(2);
 });
 
-it("resets the clock at the inclusive limit and discards an undelivered notice", async () => {
-  const seller = await fixture();
-  vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
-  const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
-  await tick(0);
-  const first = (await seller.notices())[0]!;
-  const expiry = new Date(start + day).toISOString();
-  await seller.setExpiry(expiry);
-  await tick(1);
-  await deliver(first.id);
-  expect(mail).not.toHaveBeenCalled();
-  await seller.setExpiry(null);
-  await tick(2);
-  const second = (await seller.notices())[1]!;
-  expect(second).toEqual({ id: expect.any(String), status: "queued" });
-  await deliver(second.id);
-  await tick(31);
-  expect(await seller.plan()).toBe("start");
-  await tick(32);
-  expect(await seller.plan()).toBe("indie");
-});
+it.each([false, true])(
+  "resets the clock at the inclusive limit (notice sent: %s)",
+  async (sent) => {
+    const seller = await fixture();
+    vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+    const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
+    await tick(0);
+    const first = (await seller.notices())[0]!;
+    if (sent) await deliver(first.id);
+    const expiry = new Date(start + day).toISOString();
+    await seller.setExpiry(expiry);
+    await tick(1);
+    await deliver(first.id);
+    expect(mail).toHaveBeenCalledTimes(sent ? 1 : 0);
+    await seller.setExpiry(null);
+    await tick(2);
+    const second = (await seller.notices())[1]!;
+    expect(second).toEqual({ id: expect.any(String), status: "queued" });
+    await deliver(second.id);
+    await tick(31);
+    expect(await seller.plan()).toBe("start");
+    await tick(32);
+    expect(await seller.plan()).toBe("indie");
+  },
+);
 
 it.each([
   ["nK", "start"],
@@ -232,4 +244,28 @@ it("applies hosted limits to signups with the same name as the internal seller",
   expect(notice).toEqual({ id: expect.any(String), status: "queued" });
   await deliver(notice!.id);
   expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: seller.owner }));
+});
+
+it("retries the same notice after a lasting email outage", async () => {
+  const seller = await fixture();
+  const queue = vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+  const mail = vi.spyOn(env.EMAIL, "send").mockRejectedValueOnce(new Error("email service down"));
+  await tick(0);
+  const [notice] = await seller.notices();
+  expect(notice).toBeDefined();
+  await deliver(notice!.id);
+  expect(await seller.notices()).toEqual([{ id: notice!.id, status: "failed" }]);
+  queue.mockClear();
+  await tick(1);
+  await tick(1);
+  expect(
+    queue.mock.calls.flatMap(([messages]) => Array.from(messages, ({ body }) => body)),
+  ).toEqual([{ emailId: notice!.id }]);
+  mail.mockResolvedValue({ messageId: "synthetic-email" });
+  await deliver(notice!.id);
+  expect(await seller.notices()).toEqual([{ id: notice!.id, status: "sent" }]);
+  await tick(30);
+  expect(await seller.plan()).toBe("start");
+  await tick(31);
+  expect(await seller.plan()).toBe("indie");
 });

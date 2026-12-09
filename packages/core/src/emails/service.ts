@@ -7,7 +7,7 @@ import {
 } from "../account/brand";
 import { purchaseEmailLink } from "../account/purchase";
 import { type HostedTierId, hostedTierIds } from "../billing/tiers";
-import { usageLimitReplyTo, usageLimitTemplate } from "../billing/usage-limits";
+import { dailyUsageHour, usageLimitReplyTo, usageLimitTemplate } from "../billing/usage-limits";
 import { open, seal } from "../crypto/secretbox";
 import { brands, emails, licenses, plans, products } from "../db/schema";
 import { newId } from "../ids";
@@ -176,6 +176,11 @@ async function render(
       .first<{ tier: HostedTierId; valid_licenses: number }>();
     if (!limit || !hostedTierIds.includes(limit.tier))
       throw new PermanentMailError("usage limit email is no longer applicable");
+    // A Cloudflare queue consumer can run for up to 15 minutes. Keep the send
+    // on one side of the daily tick so the quoted date matches the full grace period.
+    const dailyTick = new Date(now).setUTCHours(dailyUsageHour, 0, 0, 0);
+    const secondsToTick = Math.ceil((dailyTick - now.getTime()) / 1000);
+    if (secondsToTick > 0 && secondsToTick <= 15 * 60) return { delaySeconds: secondsToTick };
     return usageLimitNotice(identity, limit.tier, limit.valid_licenses, now);
   }
   if (isLicenseNotice(row.template)) {
@@ -372,7 +377,7 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
       .update(emails)
       .set({
         status: "sent",
-        sentAt: (row.template === usageLimitTemplate ? now : ctx.now()).toISOString(),
+        sentAt: ctx.now().toISOString(),
         error: null,
         updatedAt: ctx.now().toISOString(),
       })

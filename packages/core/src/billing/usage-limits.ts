@@ -69,11 +69,22 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
     ),
     statement(
       db,
-      sql`
+      sql`${observed}, pending AS (
+        SELECT limits.email_id, limits.seller_id, ${ownerEmail} AS recipient
+        FROM seller_usage_limits limits
+        LEFT JOIN emails e ON e.id = limits.email_id
+        WHERE EXISTS (
+          SELECT 1 FROM observed o WHERE o.id = limits.seller_id AND o.plan = limits.tier
+            AND o.over_limit
+        )
+          AND (e.id IS NULL OR (e.status = 'failed' AND e.updated_at < ${day}))
+      )
       INSERT INTO emails (id, seller_id, template, "to", status, created_at, updated_at)
-      SELECT limits.email_id, limits.seller_id, ${usageLimitTemplate}, ${ownerEmail}, 'queued', ${now}, ${now}
-      FROM seller_usage_limits limits
-      WHERE NOT EXISTS (SELECT 1 FROM emails e WHERE e.id = limits.email_id)
+      SELECT email_id, seller_id, ${usageLimitTemplate}, recipient, 'queued', ${now}, ${now}
+      FROM pending WHERE recipient IS NOT NULL
+      ON CONFLICT (id) DO UPDATE SET "to" = excluded."to", status = 'queued',
+        attempts = 0, updated_at = excluded.updated_at
+      WHERE emails.status = 'failed'
       RETURNING id`,
     ),
     statement(
