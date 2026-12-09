@@ -30,11 +30,13 @@ jobs:
         run: |
           set -euo pipefail
           pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
-          if [ "$(gh api "$pr" --jq .commits)" -gt 100 ]; then
+          commit_count=$(gh api "$pr" --jq .commits)
+          if [ "$commit_count" -gt 100 ]; then
             echo "::error::Split this pull request into parts with at most 100 commits so CLA Assistant can check every contributor."
             exit 1
           fi
-          if [ "$(gh api "$pr/commits?per_page=100" --jq 'any(.[]; .author == null)')" = true ]; then
+          unlinked_author=$(gh api "$pr/commits?per_page=100" --jq 'any(.[]; .author == null)')
+          if [ "$unlinked_author" = true ]; then
             echo "::error::Link each commit's author email to their GitHub account so CLA Assistant can check their signature."
             exit 1
           fi
@@ -48,4 +50,4 @@ jobs:
           branch: cla-signatures
           allowlist: nk-o,dependabot[bot],github-actions[bot],renovate[bot]
           custom-pr-sign-comment: I have read and agree to the Ownkey CLA v1
-          lock-pullrequest-aftermerge: 'false'
+          lock-pullrequest-aftermerge: "false"
