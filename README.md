@@ -70,3 +70,13 @@ environments, and prints a line only for what it creates. `pnpm deploy:staging` 
 migrations to staging, deploys the committed head, and waits until
 `https://api-staging.ownkey.dev/health` reports it. Production deploys only from GitHub Actions,
 after CI passes on `main` (`.github/workflows/deploy.yml`).
+
+## License
+
+Ownkey is licensed under [AGPL-3.0-only](LICENSE). The TypeScript SDK and CLI are licensed under
+MIT. See [LICENSING.md](LICENSING.md) for details.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and how to sign the contributor license
+agreement on a pull request.
