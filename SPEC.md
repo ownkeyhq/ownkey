@@ -747,8 +747,8 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
   | Scale 100K | up to 100,000 | $279 | $2,790 | 1,000 GB |
 
   Above 100,000 valid keys the tier is Custom, priced by agreement through support@ownkey.dev. The API reports it as `custom`.
-* The limit is soft: over it, the seller gets an email and 30 days, then moves to the next tier, if there is one.
-* Ownkey's own subscription is sold through Polar. The nK seller is internal and does not pay.
+* The limit is soft. When the daily count exceeds a hosted tier, the seller's owner gets one email. The daily Cron moves the seller to the next recorded tier after at least 30 days from the notice if the count is still over the limit. A count at or below the limit resets the clock. Above Scale 100K the email directs the seller to support.
+* Ownkey's own subscription is sold through Polar. The nK seller is internal and receives no usage-limit notices or tier changes. It does not pay.
 * Release storage uses decimal GB. Trial allows 1 GB per file and 5 GB in total. Every paid tier allows 5 GB per file and the total storage in the tier table. The active hosted tier comes from the seller plan or trial expiry. Operator-provisioned sellers with no hosted plan or trial stay operator-managed. Trial expiry stops new writes without changing download eligibility.
 * Committed bytes include every stored release asset, including yanked and beta assets. Reservations count until publication or cleanup. Plan grants add no bytes. Writes that would exceed either limit are refused before R2 receives the file. A downgrade preserves existing files and download eligibility.
 * A seller may permanently remove a release file after confirming that downloads for that file and version will end. A newer stable release must provide an equivalent file for every affected plan and target. Downloads for other files and release metadata stay available under the usual rules. The stored bytes count against quota until removal from R2 succeeds. A failed removal can be retried. Yank continues to retain files.

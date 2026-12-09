@@ -1,9 +1,12 @@
 import {
   adapterFor,
   applyRefundCancellation,
+  applyUsageLimits,
+  dailyUsageHour,
   deliverEmail,
   deliverPush,
   deliverSignupLink,
+  enqueueEmails,
   isPushMessage,
   log,
   type MailMessage,
@@ -37,7 +40,7 @@ type EventMessage = { eventId: string };
 
 const pendingAfterMs = 10 * 60 * 1000;
 const bodyKeptMs = 90 * 24 * 60 * 60 * 1000;
-const dailyCron = "0 3 * * *";
+const dailyCron = `0 ${dailyUsageHour} * * *`;
 // Below the email queue's max_retries, so a push that keeps failing never reaches the email
 // dead-letter queue and its operator alert.
 const pushAttempts = 5;
@@ -378,7 +381,11 @@ export async function scheduled(
             ),
           ]
         : []),
-      recordDailyUsage(env.DB, controller.scheduledTime),
+      (async () => {
+        await recordDailyUsage(env.DB, controller.scheduledTime);
+        const ids = await applyUsageLimits(env.DB, controller.scheduledTime);
+        if (env.EMAIL) await enqueueEmails(mailOf(env), ids);
+      })(),
       Promise.resolve().then(() =>
         reconcileLemonSqueezy(
           backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
