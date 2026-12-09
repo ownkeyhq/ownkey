@@ -103,7 +103,11 @@ it("sends one notice per crossing and advances after the full grace period", asy
   await deliver(first.id);
   expect(mail).not.toHaveBeenCalled();
   expect(delayed).toHaveBeenCalledWith({ emailId: first.id }, { delaySeconds: 1 });
-  vi.setSystemTime(start + 32 * day + 1);
+  vi.setSystemTime(start + 32 * day);
+  await deliver(first.id);
+  expect(mail).not.toHaveBeenCalled();
+  expect(delayed).toHaveBeenLastCalledWith({ emailId: first.id }, { delaySeconds: 1 });
+  vi.setSystemTime(start + 32 * day + 1_000);
   await deliver(first.id);
   await deliver(first.id);
   expect(mail).toHaveBeenCalledTimes(1);
@@ -138,7 +142,10 @@ it.each([false, true])(
     const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
     await tick(0);
     const first = (await seller.notices())[0]!;
-    if (sent) await deliver(first.id);
+    if (sent) {
+      vi.setSystemTime(start + 1_000);
+      await deliver(first.id);
+    }
     const expiry = new Date(start + day).toISOString();
     await seller.setExpiry(expiry);
     await tick(1);
@@ -148,10 +155,11 @@ it.each([false, true])(
     await tick(2);
     const second = (await seller.notices())[1]!;
     expect(second).toEqual({ id: expect.any(String), status: "queued" });
+    vi.setSystemTime(start + 2 * day + 1_000);
     await deliver(second.id);
-    await tick(31);
-    expect(await seller.plan()).toBe("start");
     await tick(32);
+    expect(await seller.plan()).toBe("start");
+    await tick(33);
     expect(await seller.plan()).toBe("indie");
   },
 );
@@ -242,19 +250,22 @@ it("applies hosted limits to signups with the same name as the internal seller",
   await tick(0);
   const [notice] = await seller.notices();
   expect(notice).toEqual({ id: expect.any(String), status: "queued" });
+  vi.setSystemTime(start + 1_000);
   await deliver(notice!.id);
   expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: seller.owner }));
 });
 
 it("retries the same notice after a lasting email outage", async () => {
-  const seller = await fixture();
+  const seller = await fixture("start", "Fixture", 502);
   const queue = vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
   const mail = vi.spyOn(env.EMAIL, "send").mockRejectedValueOnce(new Error("email service down"));
   await tick(0);
   const [notice] = await seller.notices();
   expect(notice).toBeDefined();
+  vi.setSystemTime(start + 1_000);
   await deliver(notice!.id);
   expect(await seller.notices()).toEqual([{ id: notice!.id, status: "failed" }]);
+  await seller.setExpiry(new Date(start + day).toISOString());
   queue.mockClear();
   await tick(1);
   await tick(1);
@@ -262,10 +273,34 @@ it("retries the same notice after a lasting email outage", async () => {
     queue.mock.calls.flatMap(([messages]) => Array.from(messages, ({ body }) => body)),
   ).toEqual([{ emailId: notice!.id }]);
   mail.mockResolvedValue({ messageId: "synthetic-email" });
+  vi.setSystemTime(start + day + 1_000);
   await deliver(notice!.id);
   expect(await seller.notices()).toEqual([{ id: notice!.id, status: "sent" }]);
-  await tick(30);
-  expect(await seller.plan()).toBe("start");
+  expect(mail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      text: expect.stringContaining("Your account has 501 valid license keys."),
+    }),
+  );
   await tick(31);
+  expect(await seller.plan()).toBe("start");
+  await tick(32);
   expect(await seller.plan()).toBe("indie");
+});
+
+it("skips a notice when a newer daily count is already back at the limit", async () => {
+  const seller = await fixture();
+  vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+  const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
+  await tick(0);
+  const [notice] = await seller.notices();
+  expect(notice).toBeDefined();
+  const tomorrow = new Date(start + day).toISOString().slice(0, 10);
+  await env.DB.prepare(
+    "INSERT INTO usage_daily (id, seller_id, date, valid_licenses) VALUES (?, ?, ?, 500)",
+  )
+    .bind(newId("usd"), seller.sellerId, tomorrow)
+    .run();
+  vi.setSystemTime(start + day + 1_000);
+  await deliver(notice!.id);
+  expect(mail).not.toHaveBeenCalled();
 });
