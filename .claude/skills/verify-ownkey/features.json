@@ -14,6 +14,7 @@
     "/settings/brands",
     "/settings/connections",
     "/settings/imports",
+    "/settings/data-export",
     "/settings/api-keys",
     "/settings/usage",
     "/settings/notifications",
@@ -45,6 +46,27 @@
     "apps/worker/migrations/**"
   ],
   "features": [
+    {
+      "id": "settings-data-export",
+      "title": "Create a seller export and show the JSON and CSV downloads",
+      "path": "/settings/data-export",
+      "route": "/settings/data-export",
+      "url": "^/settings/data-export$",
+      "steps": [
+        { "click": "role=button[name=\"Create export\"s]" },
+        { "download": "role=link[name=\"JSON\"s]", "filename": "ownkey-export.json" },
+        { "download": "role=link[name=\"CSV ZIP\"s]", "filename": "ownkey-export.zip" }
+      ],
+      "proof": ["role=link[name=\"JSON\"s]", "role=link[name=\"CSV ZIP\"s]"],
+      "seller": "full",
+      "writes": true,
+      "code": [
+        "apps/web/src/dashboard/screens/settings/data-export.tsx",
+        "apps/worker/src/export-download.ts",
+        "packages/core/src/exports/**",
+        "packages/core/src/ops/exports.ts"
+      ]
+    },
     {
       "id": "settings-usage",
       "title": "Read storage limits and usage across products",

@@ -20,6 +20,8 @@ export {
   requeueStaleEmails,
   sendDueLicenseNotices,
 } from "./emails/service";
+export { sellerExportNames, sellerExportSlot } from "./exports/seller-export-slot";
+export { sweepSellerExports } from "./exports/sweep-seller-exports";
 export { newId } from "./ids";
 export { type LicenseForProduct, mayDownload, stateOf } from "./licenses/access";
 export { activate, deactivate, findActivation } from "./licenses/activations";

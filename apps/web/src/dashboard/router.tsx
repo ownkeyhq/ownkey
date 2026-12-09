@@ -37,6 +37,7 @@ import { productSearch } from "./screens/products/search.ts";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
 import { Brands } from "./screens/settings/brands.tsx";
 import { Connections } from "./screens/settings/connections.tsx";
+import { DataExport } from "./screens/settings/data-export.tsx";
 import { Imports } from "./screens/settings/imports/index.tsx";
 import { NotificationSettings } from "./screens/settings/notifications.tsx";
 import { Usage } from "./screens/settings/usage.tsx";
@@ -325,6 +326,11 @@ const apiKeysRoute = createRoute({
   path: "/settings/api-keys",
   component: ApiKeys,
 });
+const dataExportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/data-export",
+  component: DataExport,
+});
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/usage",
@@ -406,6 +412,7 @@ export const router = createRouter({
     importsRoute.addChildren([detailRoute(importsRoute)]),
     apiKeysRoute.addChildren([detailRoute(apiKeysRoute)]),
     usageRoute,
+    dataExportRoute,
     notificationSettingsRoute,
     signupRoute,
     signupConfirmRoute,

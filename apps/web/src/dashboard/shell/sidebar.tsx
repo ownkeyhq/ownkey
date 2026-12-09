@@ -42,6 +42,7 @@ const settingsNav = [
   ["/settings/brands", "Brands"],
   ["/settings/connections", "Connections"],
   ["/settings/imports", "Imports"],
+  ["/settings/data-export", "Data export"],
   ["/settings/api-keys", "API keys"],
   ["/settings/usage", "Usage"],
   ["/settings/notifications", "Notifications"],
