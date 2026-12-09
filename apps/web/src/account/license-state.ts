@@ -1,5 +1,5 @@
 import { parseAbsoluteUrl } from "@ownkey/embed";
-import { formatDate, formatMoney } from "../shared/format.ts";
+import { formatDate, formatMoney, paymentGraceNotice } from "../shared/format.ts";
 import type { License } from "./api.ts";
 
 type Status = { label: string; tone: "warn" | "danger" };
@@ -10,7 +10,8 @@ export function licenseState(license: License) {
   const days = paid === null ? Infinity : Math.ceil((Date.parse(paid) - Date.now()) / 86_400_000);
   const end = paid === null ? null : formatDate(paid);
   const renews = license.renew_blocked_by === "subscription_active";
-  const pastDue = license.renew_blocked_by === "past_due";
+  const pastDue =
+    license.renew_blocked_by === "past_due" || license.payment_grace_until !== undefined;
   const paused = subscription?.status === "paused";
   const resumePage = paused ? (subscription?.renew_page ?? null) : null;
   const canRenew = license.renewable || resumePage !== null;
@@ -37,9 +38,11 @@ export function licenseState(license: License) {
     notice = billing;
   } else if (pastDue) {
     status = { label: "Payment failed", tone: "danger" };
-    notice = subscription?.manageable
-      ? "The last payment failed. Update the payment method to keep updates."
-      : "The last payment failed.";
+    notice = license.payment_grace_until
+      ? paymentGraceNotice(license.payment_grace_until)
+      : subscription?.manageable
+        ? "The last payment failed. Update the payment method to keep updates."
+        : "The last payment failed.";
     billing = "The last payment failed.";
   } else if (license.status === "expired" && end !== null) {
     status = { label: "Expired", tone: "warn" };

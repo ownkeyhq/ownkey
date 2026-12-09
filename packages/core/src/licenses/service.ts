@@ -33,10 +33,18 @@ export async function admit(ctx: OpContext, key: string): Promise<void> {
   }
 }
 
-export async function resolve(ctx: OpContext, productId: string, key: string): Promise<Resolved> {
+export async function resolve(
+  ctx: OpContext,
+  productId: string,
+  key: string,
+  now = ctx.now(),
+): Promise<Resolved> {
   const product = await publicProduct(ctx.db, productId);
   if (product === null) return { product: null, license: null };
-  return { product, license: key === "" ? null : await licenseForProduct(ctx.db, product, key) };
+  return {
+    product,
+    license: key === "" ? null : await licenseForProduct(ctx.db, product, key, now),
+  };
 }
 
 export interface UpdateInfo {
@@ -51,7 +59,7 @@ export async function updateInfo(
   now: Date,
 ): Promise<UpdateInfo> {
   const scoped = sellerContext(ctx, product.sellerId);
-  const allowed = license !== null && mayDownload(license, now);
+  const allowed = license !== null && mayDownload(license);
   const latest = await latestFor(scoped, product.id, allowed ? license.planId : null);
   if (latest.release === null) return { version: null, downloadLink: null };
   if (!allowed || latest.asset === null) {
@@ -70,7 +78,7 @@ export async function publicUpdateInfo(
   target: AssetTarget,
 ) {
   const now = ctx.now();
-  const eligible = license !== null && mayDownload(license, now) ? license : null;
+  const eligible = license !== null && mayDownload(license) ? license : null;
   const { release, asset } = await latestPublicRelease(
     sellerContext(ctx, product.sellerId),
     product.id,

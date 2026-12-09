@@ -94,11 +94,11 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     .limit(1);
   if (!row || row.event.status === "processed") return;
   const now = new Date().toISOString();
-  const processed = (condition: SQL = sql`1`) =>
+  const processed = (condition: SQL = sql`1`, at = now) =>
     statement(
       env.DB,
       sql`UPDATE provider_events
-        SET status = 'processed', processed_at = ${now}, attempts = attempts + 1, error = NULL, updated_at = ${now}
+        SET status = 'processed', processed_at = ${at}, attempts = attempts + 1, error = NULL, updated_at = ${at}
         WHERE id = ${eventId} AND status <> 'processed' AND (${condition})`,
     );
   const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
@@ -107,7 +107,7 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     row.event.externalEventId.startsWith(refundCancellationKey)
   ) {
     await applyRefundCancellation(ctx, row.connection, row.event.body);
-    await processed().run();
+    await processed(sql`1`, new Date().toISOString()).run();
     return;
   }
   const { webhook } = adapterFor(row.connection);

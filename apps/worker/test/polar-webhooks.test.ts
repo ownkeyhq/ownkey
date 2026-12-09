@@ -1320,6 +1320,144 @@ describe("renewals on Polar", () => {
       { ends_at: "2027-11-18T10:00:00.000Z", voided: 0 },
       { ends_at: "2028-11-18T10:00:00.000Z", voided: 1 },
     ]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: license.key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["paused", false],
+    ["unpaid", false],
+    ["incomplete", false],
+    ["past_due", true],
+  ])("rule-12: Polar status %s has grace eligibility %s", async (status, allowed) => {
+    const purchased = await purchase();
+    await deliverPolar(
+      world.connection,
+      event("subscription.updated", {
+        ...purchased.sub,
+        status,
+        cancel_at_period_end: allowed,
+        modified_at: "2027-11-20T10:00:00.000Z",
+      }),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: purchased.license.key,
+        },
+      );
+      expect(validation.body).toMatchObject({
+        valid: allowed,
+        status: allowed ? "valid" : "expired",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rule-05: does not grant grace after refunding a renewal that became lifetime", async () => {
+    const p = await purchase();
+    const cycle = order(`${p.order}_r1`, {
+      subscription: p.sub,
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:00:00Z",
+    });
+    const plan = `/v1/plans/${world.plan.id}`;
+    expect((await api(world.seller.admin, "PATCH", plan, { interval: null })).status).toBe(200);
+    try {
+      await deliverPolar(world.connection, event("order.paid", cycle));
+      expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBeNull();
+      await deliverPolar(
+        world.connection,
+        event("order.refunded", { ...cycle, refunded_amount: 4118 }),
+      );
+      const license = await licenseOfOrder(world.seller.sellerId, p.order);
+      expect(license.paid_until).toBe("2027-11-18T10:00:00.000Z");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: license.key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+      await api(world.seller.admin, "PATCH", plan, { interval: "year" });
+    }
+  });
+
+  it("rule-05: a cancellation for an older refunded renewal blocks grace when paid access ends", async () => {
+    const purchased = await purchase();
+    const cycle = (suffix: string, createdAt: string) =>
+      order(`${purchased.order}_${suffix}`, {
+        subscription: purchased.sub,
+        reason: "subscription_cycle",
+        createdAt,
+      });
+    const first = cycle("first", "2027-11-18T10:00:00.000Z");
+    const second = cycle("second", "2028-11-18T10:00:00.000Z");
+    await deliverPolar(world.connection, event("order.paid", first));
+    await deliverPolar(world.connection, event("order.paid", second));
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...first, refunded_amount: 4118 }),
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, purchased.order);
+    expect(license.paid_until).toBe("2029-11-18T10:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2029-11-20T10:00:00.000Z"));
+      const validate = () =>
+        api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
+          key: license.key,
+        });
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+      const cancelEvent = `refund-cancel:order:${first.id}:refunded:4118`;
+      await env.DB.prepare(
+        "UPDATE provider_events SET body = NULL WHERE connection_id = ? AND external_event_id = ?",
+      )
+        .bind(world.connection, cancelEvent)
+        .run();
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+      await env.DB.prepare(
+        "UPDATE provider_events SET status = 'failed', processed_at = NULL, updated_at = ? WHERE connection_id = ? AND external_event_id = ?",
+      )
+        .bind("2029-11-18T11:00:00.000Z", world.connection, cancelEvent)
+        .run();
+      await deliverPolar(
+        world.connection,
+        event("subscription.past_due", {
+          ...purchased.sub,
+          status: "past_due",
+          modified_at: "2029-11-20T10:00:00.000Z",
+        }),
+      );
+      expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rule-06: a refund of the first payment disables; a replayed payment never revives it", async () => {
@@ -1477,8 +1615,8 @@ async function lsSubscription(
 }
 
 describe("matchQueue.resolve", () => {
-  async function queueMatch(provider = "Lemon Squeezy", previousId = "missing") {
-    const sub = subscription(ids().sub, {});
+  async function queueMatch(provider = "Lemon Squeezy", previousId = "missing", status = "active") {
+    const sub = subscription(ids().sub, { status });
     const migrated = event("subscription.migrated", sub, {
       provider,
       provider_subscription_id: previousId,
@@ -1499,6 +1637,29 @@ describe("matchQueue.resolve", () => {
       world.connection,
       externalId,
     );
+
+  it("rule-12: linking a queued unpaid subscription keeps its grace blocked", async () => {
+    const { sub, path } = await queueMatch("Lemon Squeezy", "missing", "unpaid");
+    const { licenseId } = await importedLicense(3900);
+    expect(await findSubscription(sub.id)).toEqual([]);
+    expect((await api(world.seller.admin, "POST", path, { license: licenseId })).status).toBe(200);
+    const details = await api(world.seller.read, "GET", `/v1/licenses/${licenseId}`);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-23T00:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: details.body.key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each(["Lemon Squeezy", "Paddle Classic"])("links a queued %s migration", async (provider) => {
     const { licenseId } = await importedLicense(3900);

@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `grace_invoice_floor_at` text;

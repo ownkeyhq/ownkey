@@ -110,6 +110,7 @@ describe("Lemon instance IDs", () => {
         name: world.product.name,
       },
       key,
+      new Date(),
     );
     if (!license) throw new Error("Missing test license");
 

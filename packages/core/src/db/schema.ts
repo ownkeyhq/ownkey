@@ -169,7 +169,7 @@ export const products = sqliteTable(
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );
 
-export const plans = sqliteTable("plans", {
+const planColumns = {
   ...owned("pln"),
   productId: text("product_id")
     .notNull()
@@ -190,7 +190,16 @@ export const plans = sqliteTable("plans", {
   priceAmount: integer("price_amount"),
   renewalAmount: integer("renewal_amount"),
   currency: text("currency"),
-});
+};
+
+export const plans = sqliteTable("plans", planColumns);
+
+export function migratedPlanTable() {
+  return sqliteTable("plans", {
+    ...planColumns,
+    graceDays: integer("grace_days").notNull().default(14),
+  });
+}
 
 export const planGrants = sqliteTable(
   "plan_grants",
@@ -423,38 +432,51 @@ export const historicalPaddleAdjustments = sqliteTable(
   ],
 );
 
-export const subscriptions = sqliteTable(
-  "subscriptions",
-  {
-    ...owned("sub"),
-    licenseId: text("license_id").references(() => licenses.id),
-    connectionId: text("connection_id")
-      .notNull()
-      .references(() => connections.id),
-    externalSubscriptionId: text("external_subscription_id").notNull(),
-    migratedFromId: text("migrated_from_id").references((): AnySQLiteColumn => subscriptions.id),
-    status: text("status", {
-      enum: ["active", "past_due", "canceled", "ended", "paused"],
-    }).notNull(),
-    cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
-      .notNull()
-      .default(false),
-    amount: integer("amount"),
-    currency: text("currency"),
-    currentPeriodEnd: text("current_period_end"),
-    providerUpdatedAt: text("provider_updated_at"),
-    paymentMethod: text("payment_method"),
-    externalOrderId: text("external_order_id"),
-  },
-  (t) => [
-    uniqueIndex("subscriptions_connection_external_unique").on(
-      t.connectionId,
-      t.externalSubscriptionId,
-    ),
-    index("subscriptions_connection_order_idx").on(t.connectionId, t.externalOrderId),
-    index("subscriptions_license_idx").on(t.licenseId),
-  ],
-);
+function subscriptionTable<T extends Record<string, SQLiteColumnBuilderBase>>(extra: T) {
+  return sqliteTable(
+    "subscriptions",
+    {
+      ...owned("sub"),
+      licenseId: text("license_id").references(() => licenses.id),
+      connectionId: text("connection_id")
+        .notNull()
+        .references(() => connections.id),
+      externalSubscriptionId: text("external_subscription_id").notNull(),
+      migratedFromId: text("migrated_from_id").references((): AnySQLiteColumn => subscriptions.id),
+      status: text("status", {
+        enum: ["active", "past_due", "canceled", "ended", "paused"],
+      }).notNull(),
+      cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
+        .notNull()
+        .default(false),
+      amount: integer("amount"),
+      currency: text("currency"),
+      currentPeriodEnd: text("current_period_end"),
+      providerUpdatedAt: text("provider_updated_at"),
+      paymentMethod: text("payment_method"),
+      externalOrderId: text("external_order_id"),
+      ...extra,
+    },
+    (t) => [
+      uniqueIndex("subscriptions_connection_external_unique").on(
+        t.connectionId,
+        t.externalSubscriptionId,
+      ),
+      index("subscriptions_connection_order_idx").on(t.connectionId, t.externalOrderId),
+      index("subscriptions_license_idx").on(t.licenseId),
+    ],
+  );
+}
+
+export const subscriptions = subscriptionTable({});
+
+export function migratedSubscriptionTable() {
+  return subscriptionTable({
+    graceBlocked: integer("grace_blocked", { mode: "boolean" }).notNull().default(false),
+    graceSnapshotAt: text("grace_snapshot_at"),
+    graceInvoiceFloorAt: text("grace_invoice_floor_at"),
+  });
+}
 
 export const checkouts = sqliteTable(
   "checkouts",

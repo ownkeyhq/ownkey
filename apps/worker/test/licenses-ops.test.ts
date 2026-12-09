@@ -153,6 +153,7 @@ describe("licenses.list and renewal eligibility", () => {
         ["lic_valid", "valid"],
         ["lic_lifetime", "valid"],
         ["lic_past_due_paid", "past_due"],
+        ["lic_past_due_lapsed", "past_due"],
         ["lic_expiring", "expiring"],
       ],
     ],
@@ -222,12 +223,12 @@ describe("licenses.list and renewal eligibility", () => {
 
   it("counts all states independently of the status, cursor and page size", async () => {
     const { counts } = await list("?status=expired&before=lic_lifetime&limit=1");
-    expect(counts).toEqual({ valid: 4, expiring: 1, past_due: 2, disabled: 1 });
+    expect(counts).toEqual({ valid: 5, expiring: 1, past_due: 2, disabled: 1 });
   });
 
   it("counts only the filtered product and brand", async () => {
     expect((await list(`?product=${catalog.product.id}`)).counts).toEqual({
-      valid: 3,
+      valid: 4,
       expiring: 1,
       past_due: 2,
       disabled: 1,

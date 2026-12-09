@@ -29,6 +29,11 @@ import {
   statement,
 } from "../../licenses/ledger";
 import {
+  type GraceSnapshotColumns,
+  graceSnapshotColumns,
+  graceSnapshotWrite,
+} from "../../licenses/subscription-grace";
+import {
   noticesReady,
   paymentNotice,
   refundNotice,
@@ -132,6 +137,7 @@ interface Scope {
   connectionId: string;
   now: string;
   notices?: boolean;
+  graceColumns?: GraceSnapshotColumns;
 }
 
 interface PlanRef {
@@ -338,17 +344,27 @@ function subscriptionSnapshot(
   sub: PolarSubscription,
   license: SQL,
   onlyIf: SQL,
-): Statement {
+): Statement[] {
   const status = statusOf(sub);
-  return statement(
-    s.d1,
-    sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
+  const at = snapshotTime(sub);
+  const grace = graceSnapshotWrite(
+    s,
+    sub.id,
+    at,
+    status !== "active" && sub.status !== "past_due",
+    onlyIf,
+  );
+  return [
+    ...grace.before,
+    statement(
+      s.d1,
+      sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
-          created_at, updated_at)
+          created_at, updated_at ${grace.columns})
         SELECT ${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
           ${sub.cancel_at_period_end ? 1 : 0}, ${sub.amount}, ${sub.currency.toUpperCase()},
           ${sub.current_period_end === null ? null : isoOf(sub.current_period_end)},
-          ${snapshotTime(sub)}, ${s.now}, ${s.now}
+          ${at}, ${s.now}, ${s.now} ${grace.values}
         WHERE ${onlyIf}
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
@@ -363,7 +379,8 @@ function subscriptionSnapshot(
           OR subscriptions.provider_updated_at < excluded.provider_updated_at
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
             AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
-  );
+    ),
+  ];
 }
 
 export function subscriptionRecords(
@@ -373,7 +390,7 @@ export function subscriptionRecords(
   onlyIf: SQL = sql`1`,
 ): Statement[] {
   return [
-    subscriptionSnapshot(s, sub, license, onlyIf),
+    ...subscriptionSnapshot(s, sub, license, onlyIf),
     ...subscriptionLinkRecords(s, sub.id, license, onlyIf),
   ];
 }
@@ -834,7 +851,7 @@ async function subscriptionMigrated(
     return {
       statements: [
         queueMatch(licensesFound.length === 0 ? "no_match" : "several_matches"),
-        queuedSnapshot,
+        ...queuedSnapshot,
       ],
       followUp: null,
     };
@@ -861,7 +878,7 @@ async function subscriptionMigrated(
   const linkAllowed = sql`NOT ${hasMatch} AND (${matchStillCurrent}) AND NOT ${targetConflict}`;
   const records = renewable
     ? [
-        subscriptionSnapshot(s, sub, license, linkAllowed),
+        ...subscriptionSnapshot(s, sub, license, linkAllowed),
         statement(
           s.d1,
           sql`UPDATE subscriptions SET license_id = ${license}, migrated_from_id = ${old.id}, updated_at = ${s.now}
@@ -872,7 +889,7 @@ async function subscriptionMigrated(
       ]
     : [];
   return {
-    statements: [queueConflict, queuedSnapshot, ...records],
+    statements: [queueConflict, ...queuedSnapshot, ...records],
     followUp: null,
     processedWhen: sql`${hasMatch} OR ${alreadyLinked}`,
   };
@@ -910,6 +927,10 @@ export async function applyPolarEvent(
     connectionId: connection.id,
     now: ctx.now().toISOString(),
     notices: await noticesReady(ctx.d1),
+    graceColumns:
+      event.type === "order.paid" || event.type.startsWith("subscription.")
+        ? await graceSnapshotColumns(ctx.d1)
+        : null,
   };
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
     const parsed = schema.safeParse(event.data);
@@ -1017,7 +1038,7 @@ export async function applyPolarEvent(
     } catch (error) {
       if (!(error instanceof UnmappedPlanError)) throw error;
       return {
-        statements: [...(await notices()), subscriptionSnapshot(s, sub, license, sql`1`)],
+        statements: [...(await notices()), ...subscriptionSnapshot(s, sub, license, sql`1`)],
         followUp: null,
         failure: error.message,
       };

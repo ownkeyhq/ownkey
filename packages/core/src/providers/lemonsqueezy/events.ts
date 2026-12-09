@@ -17,6 +17,7 @@ import {
   type Statement,
   statement,
 } from "../../licenses/ledger";
+import { graceSnapshotColumns } from "../../licenses/subscription-grace";
 import { noticesReady, subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
@@ -204,6 +205,11 @@ export async function applyWebhook(
     now: ctx.now().toISOString(),
     importedAt: null,
     notices: await noticesReady(ctx.d1),
+    graceColumns:
+      subscriptionEvents.has(event.meta.event_name) ||
+      event.meta.event_name === "subscription_payment_failed"
+        ? await graceSnapshotColumns(ctx.d1)
+        : null,
   };
   const name = event.meta.event_name;
   if (name === "customer_updated" && event.data.type === "customers") {

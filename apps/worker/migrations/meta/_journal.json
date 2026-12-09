@@ -246,6 +246,34 @@
       "when": 1796792033720,
       "tag": "0034_seller_usage_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1796796478022,
+      "tag": "0035_plan_grace_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796798209419,
+      "tag": "0036_subscription_grace_block",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796798793115,
+      "tag": "0037_subscription_grace_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796800121545,
+      "tag": "0038_subscription_grace_invoice_floor",
+      "breakpoints": true
     }
   ]
 }

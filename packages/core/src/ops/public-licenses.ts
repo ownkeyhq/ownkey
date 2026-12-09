@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { stateOf } from "../licenses/access";
 import {
   type ActivateResult,
   activate,
@@ -152,7 +151,7 @@ export const publicLicenseOps = [
         };
       }
       const now = ctx.now();
-      const status = stateOf(license, now);
+      const status = license.state;
       const target =
         input.instance_id !== undefined
           ? { instanceId: input.instance_id }
@@ -289,7 +288,7 @@ export const publicLicenseOps = [
         };
       }
       const now = ctx.now();
-      const status = stateOf(license, now);
+      const status = license.state;
       const row = await findMachine(ctx.d1, license, product.id, machineTarget(input), now);
       return {
         valid: status === "valid",

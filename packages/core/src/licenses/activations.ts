@@ -3,7 +3,7 @@ import { activations } from "../db/schema";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
 import { normalizeSiteUrl, type SiteKind, siteKind } from "../sites/patterns";
-import { type LicenseForProduct, mayDownload, stateOf } from "./access";
+import { type LicenseForProduct, mayDownload } from "./access";
 import { statement } from "./ledger";
 import { lemonInstanceIdsAvailable } from "./lemon-instance-ids";
 
@@ -83,9 +83,9 @@ async function usesLemonInstanceIds(d1: D1Database, license: LicenseForProduct) 
   return license.source === "lemonsqueezy" && (await lemonInstanceIdsAvailable(d1));
 }
 
-function activationDenied(license: LicenseForProduct, now: Date): ActivationDenial | null {
-  if (stateOf(license, now) === "disabled") return "disabled";
-  return mayDownload(license, now) ? null : "expired";
+function activationDenied(license: LicenseForProduct): ActivationDenial | null {
+  if (license.state === "disabled") return "disabled";
+  return mayDownload(license) ? null : "expired";
 }
 
 function slotFree(license: LicenseForProduct, productId: string, kind: SiteKind | "machine") {
@@ -111,7 +111,7 @@ export async function activate(
 ): Promise<ActivateResult> {
   const normalized = normalizeSiteUrl(siteUrl);
   if (normalized === "" || normalized.length > 500) return { ok: false, reason: "invalid_url" };
-  const denied = activationDenied(license, now);
+  const denied = activationDenied(license);
   if (denied) return { ok: false, reason: denied };
   const match = sql`site_url_normalized = ${normalized}`;
   const existing = await activeRow(d1, license, productId, match);
@@ -345,7 +345,7 @@ export async function activateMachine(
   fingerprint: string,
   now: Date,
 ): Promise<ActivateResult<MachineRow, ActivationDenial | "limit">> {
-  const denied = activationDenied(license, now);
+  const denied = activationDenied(license);
   if (denied) return { ok: false, reason: denied };
   const hash = await fingerprintHash(license, productId, fingerprint);
   const match = sql`${machineScope(license, productId)} AND fingerprint_hash = ${hash}`;

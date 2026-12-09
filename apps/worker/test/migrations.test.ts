@@ -2,8 +2,10 @@ import { applyD1Migrations, env } from "cloudflare:test";
 import { applyUsageLimits } from "@ownkey/core";
 import * as schema from "@ownkey/core/db/schema";
 import { is } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
+import { accessStateAt } from "../../../packages/core/src/licenses/access";
 
 const schemaTables = Object.values(schema as Record<string, unknown>)
   .filter((value): value is SQLiteTable => is(value, SQLiteTable))
@@ -178,5 +180,44 @@ describe("migrations", () => {
         )
         .first(),
     ).toEqual({ plan: "start", valid_licenses: 501 });
+  });
+
+  it("defaults existing plans to 14 grace days and reads them before and after migration", async () => {
+    const db = env.TEST_MIGRATION_DB;
+    const index = env.TEST_MIGRATIONS.findIndex(({ name }) =>
+      name.endsWith("_plan_grace_days.sql"),
+    );
+    expect(index).toBeGreaterThan(0);
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+    await db.batch(
+      [
+        "INSERT INTO sellers (id, name) VALUES ('sel_grace', 'Grace fixture')",
+        "INSERT INTO brands (id, seller_id, slug, name) VALUES ('brd_grace', 'sel_grace', 'grace', 'Grace fixture')",
+        "INSERT INTO products (id, seller_id, brand_id, slug, name) VALUES ('prd_grace', 'sel_grace', 'brd_grace', 'plugin', 'Plugin fixture')",
+        "INSERT INTO plans (id, seller_id, product_id, name) VALUES ('pln_grace', 'sel_grace', 'prd_grace', 'Fixture')",
+        "INSERT INTO customers (id, seller_id, email) VALUES ('cus_grace', 'sel_grace', 'grace@example.test')",
+        "INSERT INTO licenses (id, seller_id, product_id, plan_id, customer_id, key, key_normalized, source, paid_until) VALUES ('lic_grace', 'sel_grace', 'prd_grace', 'pln_grace', 'cus_grace', 'GRACE', 'GRACE', 'manual', '2029-01-01T00:00:00.000Z')",
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, external_store_id, credentials) VALUES ('con_grace', 'sel_grace', 'brd_grace', 'polar', 'sandbox', 'grace', 'fixture')",
+        "INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id, status) VALUES ('sub_grace', 'sel_grace', 'lic_grace', 'con_grace', 'grace', 'past_due')",
+      ].map((query) => db.prepare(query)),
+    );
+    const check = () =>
+      drizzle(db)
+        .select({ state: accessStateAt("2029-01-04T00:00:00.000Z") })
+        .from(schema.licenses)
+        .get();
+    expect(await check()).toEqual({ state: "expired" });
+
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index, index + 1));
+    const [existing] = await drizzle(db).select({ id: schema.plans.id }).from(schema.plans);
+    expect(existing).toEqual({ id: "pln_grace" });
+    expect(await check()).toEqual({ state: "valid" });
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index + 1));
+    expect(await check()).toEqual({ state: "valid" });
+    await db.prepare("UPDATE subscriptions SET grace_blocked = 1 WHERE id = 'sub_grace'").run();
+    expect(await check()).toEqual({ state: "expired" });
+    await db.prepare("UPDATE subscriptions SET grace_blocked = 0 WHERE id = 'sub_grace'").run();
+    await db.prepare("UPDATE plans SET grace_days = 2 WHERE id = 'pln_grace'").run();
+    expect(await check()).toEqual({ state: "expired" });
   });
 });

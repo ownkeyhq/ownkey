@@ -561,6 +561,25 @@ describe("licenses.statusHistory", () => {
       });
     }
   });
+
+  it("includes licenses in grace today without extending previous days", async () => {
+    const sub = "sub_history_grace";
+    await db.insert(subscriptions).values({
+      id: sub,
+      sellerId: seller.sellerId,
+      connectionId: "con_history",
+      licenseId: "lic_history_edd",
+      externalSubscriptionId: sub,
+      status: "past_due",
+    });
+    onTestFinished(async () => {
+      await db.delete(subscriptions).where(eq(subscriptions.id, sub));
+    });
+    const { daily } = await statusHistory({});
+    expect(daily.at(-2)?.valid).toBe(9);
+    expect(daily.at(-1)?.valid).toBe(10);
+    expect((await listCounts({})).valid).toBe(10);
+  });
 });
 
 describe("licenses.statusHistory import disables", () => {

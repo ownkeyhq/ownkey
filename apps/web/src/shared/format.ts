@@ -10,6 +10,10 @@ export function formatDate(iso: string): string {
   return dateFormat.format(new Date(iso));
 }
 
+export function paymentGraceNotice(until: string): string {
+  return `Payment failed. Access continues until ${formatDate(until)} while we retry the charge.`;
+}
+
 export function formatDateTime(iso: string): string {
   return `${dateTimeFormat.format(new Date(iso))} UTC`;
 }

@@ -1,4 +1,4 @@
-import { formatDate, formatMoney } from "../../../shared/format.ts";
+import { formatDate, formatMoney, paymentGraceNotice } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { CopyButton, Facts, Mono } from "../../kit/index.ts";
@@ -39,6 +39,9 @@ export function LicenseBlock({
         </div>
         <CopyButton value={license.key} label="Copy key" icon />
       </div>
+      {license.payment_grace_until && (
+        <p className="text-[13px] text-warn">{paymentGraceNotice(license.payment_grace_until)}</p>
+      )}
       <Facts
         items={[
           ["Paid until", license.paid_until === null ? "Lifetime" : formatDate(license.paid_until)],

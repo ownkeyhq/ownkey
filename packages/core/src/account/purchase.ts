@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { open, seal } from "../crypto/secretbox";
 import { type brands, licenses, plans, products } from "../db/schema";
 import { downloadLinkSeconds, signDownload, verifyDownload } from "../downloads/token";
+import { accessStateAt } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
 import { purchaseAccountUrl } from "./brand";
@@ -34,7 +35,13 @@ export async function findPurchase(
 ) {
   const [row] = await withProductFields((fields) =>
     ctx.db
-      .select({ license: licenses, plan: plans, name: products.name, ...fields })
+      .select({
+        license: licenses,
+        plan: plans,
+        state: accessStateAt(ctx.now().toISOString()),
+        name: products.name,
+        ...fields,
+      })
       .from(licenses)
       .innerJoin(products, eq(products.id, licenses.productId))
       .innerJoin(plans, eq(plans.id, licenses.planId))

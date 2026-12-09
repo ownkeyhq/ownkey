@@ -396,3 +396,92 @@ describe("model: Polar webhooks in any order, any number of times", () => {
     }
   }, 900_000);
 });
+
+it("model: renewal during grace preserves access and adds the paid interval once", async () => {
+  const day = 86_400_000;
+  const paidEnd = Date.parse("2028-03-20T00:00:00.000Z");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const verdict = await explore(async () => {
+      vi.setSystemTime(paidEnd + 3 * day);
+      run += 1;
+      const n = run;
+      const { licenseId, checkoutId } = await seedLicense(n);
+      const { list, sub } = events(n, checkoutId);
+      const initial = list["renewal paid"];
+      const cycle = list["cycle paid"];
+      if (!initial || !cycle) throw new Error("Missing renewal event fixtures");
+      const retrying = event(
+        "subscription.past_due",
+        subscription(sub, {
+          status: "past_due",
+          modifiedAt: "2028-03-20T00:05:00.000Z",
+        }),
+      );
+      const ended = event(
+        "subscription.revoked",
+        subscription(sub, {
+          status: "canceled",
+          modifiedAt: "2028-03-21T00:00:00.000Z",
+        }),
+      );
+      await deliver(initial);
+      let paid = false;
+      let stopped = false;
+      let failed = false;
+      let afterGrace = false;
+      let valid = false;
+      let paidUntil: string | null = null;
+      let periodCount = 0;
+      const observe = async () => {
+        const validation = await api(
+          null,
+          "POST",
+          `/v1/products/${world.product.id}/licenses/validate`,
+          { key: `MODEL-${n}` },
+        );
+        valid = validation.body.valid;
+        paidUntil = validation.body.paid_until;
+        const state = await snapshot(n, licenseId, checkoutId, sub);
+        periodCount = state.periods.length;
+      };
+      await observe();
+      return {
+        steps: {
+          "payment fails": async () => {
+            await deliver(retrying);
+            failed = true;
+            await observe();
+          },
+          "renewal payment arrives": async () => {
+            await deliver(cycle);
+            paid = true;
+            await observe();
+          },
+          "subscription ends": async () => {
+            await deliver(ended);
+            stopped = true;
+            await observe();
+          },
+          "grace elapses": async () => {
+            afterGrace = true;
+            vi.setSystemTime(paidEnd + 15 * day);
+            await observe();
+          },
+        },
+        checks: {
+          "access continues through grace or the renewed term": () =>
+            valid === (paid || (!stopped && !afterGrace)),
+          "grace and retries do not move the paid term": () =>
+            paidUntil === (paid ? "2029-03-20T00:10:00.000Z" : "2028-03-20T00:00:00.000Z"),
+          "a repeated renewal payment adds exactly one period": () =>
+            periodCount === (paid ? 3 : 2),
+        },
+        fingerprint: () => JSON.stringify({ paid, stopped, failed, afterGrace }),
+      };
+    }, 5);
+    expect(verdict).toMatchObject({ ok: true, states: 16 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
