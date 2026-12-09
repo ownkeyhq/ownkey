@@ -219,3 +219,17 @@ it("recovers a notice when publishing to the email queue fails", async () => {
   ).toContainEqual({ emailId: notice!.id });
   expect(await seller.notices()).toEqual([notice]);
 });
+
+it("applies hosted limits to signups with the same name as the internal seller", async () => {
+  const seller = await fixture("start", "nK");
+  await env.DB.prepare("UPDATE sellers SET trial_ends_at = ? WHERE id = ?")
+    .bind(new Date(start - day).toISOString(), seller.sellerId)
+    .run();
+  vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+  const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "synthetic-email" });
+  await tick(0);
+  const [notice] = await seller.notices();
+  expect(notice).toEqual({ id: expect.any(String), status: "queued" });
+  await deliver(notice!.id);
+  expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: seller.owner }));
+});

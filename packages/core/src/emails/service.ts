@@ -171,7 +171,7 @@ async function render(
       .prepare(`SELECT limits.tier, limits.valid_licenses FROM seller_usage_limits limits
         JOIN sellers s ON s.id = limits.seller_id
         WHERE limits.seller_id = ? AND limits.email_id = ? AND limits.advanced_on IS NULL
-          AND s.plan = limits.tier AND s.name <> 'nK'`)
+          AND s.plan = limits.tier AND (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL)`)
       .bind(row.sellerId, row.id)
       .first<{ tier: HostedTierId; valid_licenses: number }>();
     if (!limit || !hostedTierIds.includes(limit.tier))

@@ -60,6 +60,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX release_assets_release_filename_unique ON release_assets (release_id,filename)",
       "CREATE UNIQUE INDEX releases_product_version_unique ON releases (product_id,version)",
       "CREATE UNIQUE INDEX seller_signup_links_hash_unique ON seller_signup_links (hash)",
+      "CREATE UNIQUE INDEX seller_usage_limits_seller_unique ON seller_usage_limits (seller_id)",
       "CREATE UNIQUE INDEX sessions_hash_unique ON sessions (hash)",
       "CREATE UNIQUE INDEX subscriptions_connection_external_unique ON subscriptions (connection_id,external_subscription_id)",
       "CREATE UNIQUE INDEX users_email_unique ON users (email)",

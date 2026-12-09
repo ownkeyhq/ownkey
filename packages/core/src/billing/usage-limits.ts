@@ -33,7 +33,7 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
   const oldEnough = new Date(scheduledTime - graceDays * dayMs).toISOString();
   const observed = sql`WITH observed AS (
     SELECT s.id, s.plan, u.valid_licenses,
-      s.name <> 'nK' AND u.valid_licenses > ${licenseLimit} AS over_limit
+      (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL) AND u.valid_licenses > ${licenseLimit} AS over_limit
     FROM usage_daily u
     JOIN sellers s ON s.id = u.seller_id
     WHERE u.date = ${day} AND NOT EXISTS (
@@ -58,8 +58,8 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
     statement(
       db,
       sql`${observed}
-      INSERT INTO seller_usage_limits (seller_id, tier, valid_licenses, email_id)
-      SELECT o.id, o.plan, o.valid_licenses, 'eml_' || lower(hex(randomblob(16)))
+      INSERT INTO seller_usage_limits (id, seller_id, tier, valid_licenses, email_id, created_at, updated_at)
+      SELECT 'usl_' || lower(hex(randomblob(16))), o.id, o.plan, o.valid_licenses, 'eml_' || lower(hex(randomblob(16))), ${now}, ${now}
       FROM observed o
       WHERE o.over_limit AND EXISTS (
         SELECT 1 FROM seller_users WHERE seller_id = o.id AND role = 'owner'
@@ -78,7 +78,7 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
     statement(
       db,
       sql`${observed}
-      UPDATE seller_usage_limits AS limits SET advanced_on = ${day}
+      UPDATE seller_usage_limits AS limits SET advanced_on = ${day}, updated_at = ${now}
       WHERE advanced_on IS NULL AND EXISTS (
         SELECT 1 FROM observed o JOIN emails e ON e.id = limits.email_id
         WHERE o.id = limits.seller_id AND o.plan = limits.tier AND o.over_limit

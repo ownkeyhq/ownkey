@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cf6df186-40a0-4975-8613-c470c9d918b9",
+  "id": "cf831e35-abc4-4e1b-a818-70fe22e6acdc",
   "prevId": "e1e4a0fd-f8bb-4188-abbe-2f03336fefec",
   "tables": {
     "licenses": {
@@ -4653,12 +4653,35 @@
     "seller_usage_limits": {
       "name": "seller_usage_limits",
       "columns": {
-        "seller_id": {
-          "name": "seller_id",
+        "id": {
+          "name": "id",
           "type": "text",
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false
+        },
+        "seller_id": {
+          "name": "seller_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
         },
         "tier": {
           "name": "tier",
@@ -4689,7 +4712,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "seller_usage_limits_seller_unique": {
+          "name": "seller_usage_limits_seller_unique",
+          "columns": [
+            "seller_id"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {
         "seller_usage_limits_seller_id_sellers_id_fk": {
           "name": "seller_usage_limits_seller_id_sellers_id_fk",
