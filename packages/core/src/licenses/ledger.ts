@@ -110,7 +110,7 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
         row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
         CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
         CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
-        ${reversedAt(sql.raw("p.id"))} AS gone
+        coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone
       FROM payments p
       JOIN lic ON lic.id = p.license_id
       LEFT JOIN license_periods per ON per.payment_id = p.id
@@ -268,15 +268,24 @@ export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): State
 // The refunded share is taken of the recorded payment's amount before tax. Unlike cumulative
 // refund snapshots, a Polar dispute reports only the amount contested by that dispute.
 export function insertRefund(d1: D1Database, r: NewRefund, now: string): Statement {
-  const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id), 0)`;
-  const recordedRefunds = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id AND x.kind = 'refund'), 0)`;
-  const share =
-    r.refunded >= r.providerTotal || r.providerTotal <= 0
-      ? sql`p.amount`
-      : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const full = r.refunded >= r.providerTotal || r.providerTotal <= 0;
+  // An initial invoice can confirm that a refund already reported by its order was full.
+  const canCorrect = r.kind === "refund" && full;
+  const otherRefunds = canCorrect ? sql`AND x.external_refund_id <> ${r.externalRefundId}` : sql``;
+  const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id ${otherRefunds}), 0)`;
+  const recordedRefunds = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id AND x.kind = 'refund' ${otherRefunds}), 0)`;
+  const share = full
+    ? sql`p.amount`
+    : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
   const previous =
     r.kind === "refund" ? recordedRefunds : r.amountMode === "delta" ? sql`0` : recorded;
   const amount = sql`min(${share} - ${previous}, p.amount - ${recorded})`;
+  const conflict = canCorrect
+    ? sql`DO UPDATE SET amount = excluded.amount, refunded_at = excluded.refunded_at,
+      updated_at = excluded.updated_at
+      WHERE refunds.payment_id = excluded.payment_id AND refunds.kind = 'refund'
+        AND refunds.amount < excluded.amount`
+    : sql`DO NOTHING`;
   return statement(
     d1,
     sql`
@@ -289,7 +298,7 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
     WHERE p.seller_id = ${r.sellerId} AND p.connection_id = ${r.connectionId}
       AND p.external_payment_id = ${r.externalPaymentId}
       AND (${r.kind} = 'chargeback' OR ${amount} > 0)
-    ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
+    ON CONFLICT (connection_id, external_refund_id) ${conflict}`,
   );
 }
 

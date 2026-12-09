@@ -42,10 +42,11 @@ const cutoffRef = "polar_dispute_cutoff";
 const warningRef = "polar_dispute_warning";
 const chargebackType = "chargeback.created";
 
-async function readDisputes(polar: Polar, path: string): Promise<unknown> {
+async function readDisputes(polar: Polar, path: string, allowMissing = false): Promise<unknown> {
   const response = await polar.requestResponse("GET", path, undefined, AbortSignal.timeout(8000));
   if (!response.ok) {
     await response.body?.cancel();
+    if (allowMissing && response.status === 404) return null;
     throw new Error(`Polar answered ${response.status} for disputes`);
   }
   return response.json();
@@ -88,6 +89,16 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
   const cutoffTime = Date.parse(cutoff.at);
   const warnings = new Set(refs.filter((row) => row.kind === warningRef).map((row) => row.id));
   const remaining = new Set(warnings);
+  const forget = (id: string) =>
+    ctx.db
+      .delete(externalRefs)
+      .where(
+        and(
+          eq(externalRefs.connectionId, connection.id),
+          eq(externalRefs.kind, warningRef),
+          eq(externalRefs.externalId, id),
+        ),
+      );
 
   async function record(item: z.output<typeof upstreamDispute>) {
     const { customer, ...dispute } = item;
@@ -97,7 +108,10 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
     const { id } = dispute;
     remaining.delete(id);
     const warning = warnings.has(id);
-    if (dispute.status === "prevented") return [];
+    if (dispute.status === "prevented") {
+      if (warning) await forget(id);
+      return [];
+    }
     if (dispute.status === "early_warning") {
       if (!warning) {
         await ctx.db
@@ -127,17 +141,7 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
       })
       .onConflictDoNothing()
       .returning({ id: providerEvents.id });
-    if (warning) {
-      await ctx.db
-        .delete(externalRefs)
-        .where(
-          and(
-            eq(externalRefs.connectionId, connection.id),
-            eq(externalRefs.kind, warningRef),
-            eq(externalRefs.externalId, id),
-          ),
-        );
-    }
+    if (warning) await forget(id);
     return inserted.map((row) => row.id);
   }
 
@@ -151,12 +155,6 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
       break;
     }
   }
-  // Polar preserves the creation time on promotion. Track known warnings across the cutoff.
-  for (const id of remaining) {
-    const item = upstreamDispute.parse(await readDisputes(polar, `/v1/disputes/${id}`));
-    if (item.id !== id) throw new Error("Polar returned an unexpected dispute");
-    await enqueueRecordedEvents(ctx, await record(item));
-  }
   if (!cutoff.note) {
     await ctx.db
       .update(externalRefs)
@@ -168,6 +166,21 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
           eq(externalRefs.externalId, organizationId),
         ),
       );
+  }
+  // Polar preserves the creation time on promotion. Track known warnings across the cutoff.
+  for (const id of remaining) {
+    try {
+      const body = await readDisputes(polar, `/v1/disputes/${id}`, true);
+      if (body === null) {
+        await forget(id);
+        continue;
+      }
+      const item = upstreamDispute.parse(body);
+      if (item.id !== id) throw new Error("Polar returned an unexpected dispute");
+      await enqueueRecordedEvents(ctx, await record(item));
+    } catch (error) {
+      log("warn", "Polar dispute refresh failed", { connectionId: connection.id, error });
+    }
   }
 }
 

@@ -732,6 +732,35 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
     expect(calls).toEqual(["/v1/subscriptions/900"]);
   });
 
+  it("rule-05: settles the full initial invoice refund even when the order shares its refund ID", async () => {
+    const jobs = () =>
+      env.DB.prepare(
+        "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription.cancel_after_refund'",
+      )
+        .bind(world.connection)
+        .all();
+    await deliver(
+      "order_refunded",
+      "orders",
+      "100",
+      order("100", { total: 5880, tax: 980, refunded: 4900 }),
+    );
+    expect((await license()).disabled_at).toBeNull();
+    expect((await jobs()).results).toEqual([]);
+    await deliver(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "5000",
+      invoice({ reason: "initial", total: 4900, tax: 0, refunded: 4900 }),
+    );
+    expect((await license()).disabled_reason).toBe("refund");
+    const refund = await env.DB.prepare("SELECT amount FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .all();
+    expect(refund.results).toEqual([{ amount: 4900 }]);
+    expect((await jobs()).results).toHaveLength(1);
+  });
+
   it("keeps a cancelled subscription's license valid until paid_until", async () => {
     await deliver(
       "subscription_cancelled",

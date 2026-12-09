@@ -38,6 +38,8 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
     customer: { organization_id: organizationId },
   };
   const warning = { ...historical, id: crypto.randomUUID(), status: "early_warning" };
+  const resolvedWarning = { ...warning, id: crypto.randomUUID() };
+  const removedWarning = { ...warning, id: crypto.randomUUID() };
   const prevented = { ...historical, id: crypto.randomUUID(), status: "prevented" };
   const poll = () => worker.scheduled(createScheduledController({ cron: "*/10 * * * *" }), env);
   const chargebacks = async () =>
@@ -49,7 +51,10 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
         .all<{ id: string; external_event_id: string }>()
     ).results;
   const readLicense = () => licenseOfOrder(world.seller.sellerId, orderId);
-  providers.disputePages.set(organizationId, [[historical], [warning, prevented]]);
+  providers.disputePages.set(organizationId, [
+    [historical],
+    [warning, removedWarning, resolvedWarning, prevented],
+  ]);
   await poll();
   expect(await chargebacks()).toEqual([]);
 
@@ -61,7 +66,7 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
   };
   providers.disputePages.set(organizationId, [
     [won, historical],
-    [warning, prevented],
+    [warning, removedWarning, { ...resolvedWarning, status: "prevented" }, prevented],
   ]);
   await poll();
   const [recordedWin] = await chargebacks();
@@ -84,6 +89,15 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
   await consumeEvents([disputed.id, disputed.id]);
   await poll();
   expect(await chargebacks()).toHaveLength(2);
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT external_id FROM external_refs WHERE connection_id = ? AND kind = 'polar_dispute_warning'",
+      )
+        .bind(world.connection)
+        .all()
+    ).results,
+  ).toEqual([]);
   const license = await readLicense();
   expect(license.disabled_reason).toBe("chargeback");
   expect(

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ConnectionRow } from "../db/schema";
 import { newId } from "../ids";
-import { type NewRefund, statement } from "../licenses/ledger";
+import { fullyRefunded, type NewRefund, statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { adapterFor } from "../providers/adapter";
@@ -39,7 +39,7 @@ export function recordRefundCancellation(
       FROM refunds r JOIN payments p ON p.id = r.payment_id
       WHERE r.connection_id = ${refund.connectionId} AND r.external_refund_id = ${refund.externalRefundId}
         AND (p.external_subscription_id IS NOT NULL OR ${orderId ?? null} IS NOT NULL)
-        AND (r.kind = 'chargeback' OR p.kind IN ('new', 'renewal'))
+        AND (r.kind = 'chargeback' OR (p.kind IN ('new', 'renewal') AND ${fullyRefunded(sql`p.id`)}))
       ON CONFLICT (connection_id, external_event_id) DO NOTHING
       RETURNING id AS queuedEventId`,
     ),
