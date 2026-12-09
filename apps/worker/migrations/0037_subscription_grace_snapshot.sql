@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `grace_snapshot_at` text;

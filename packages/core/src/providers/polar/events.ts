@@ -28,7 +28,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
-import { hasGraceBlockedColumn, subscriptionGraceFields } from "../../licenses/subscription-grace";
+import { hasGraceSnapshotColumn, recordGraceSnapshot } from "../../licenses/subscription-grace";
 import {
   noticesReady,
   paymentNotice,
@@ -133,7 +133,7 @@ interface Scope {
   connectionId: string;
   now: string;
   notices?: boolean;
-  hasGraceBlockedColumn?: boolean;
+  hasGraceSnapshotColumn?: boolean;
 }
 
 interface PlanRef {
@@ -342,19 +342,15 @@ function subscriptionSnapshot(
   onlyIf: SQL,
 ): Statement {
   const status = statusOf(sub);
-  const grace = subscriptionGraceFields(
-    s.hasGraceBlockedColumn ?? false,
-    status === "past_due" && sub.status !== "past_due",
-  );
   return statement(
     s.d1,
     sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
-          created_at, updated_at ${grace.column})
+          created_at, updated_at)
         SELECT ${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
           ${sub.cancel_at_period_end ? 1 : 0}, ${sub.amount}, ${sub.currency.toUpperCase()},
           ${sub.current_period_end === null ? null : isoOf(sub.current_period_end)},
-          ${snapshotTime(sub)}, ${s.now}, ${s.now} ${grace.insert}
+          ${snapshotTime(sub)}, ${s.now}, ${s.now}
         WHERE ${onlyIf}
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
@@ -364,7 +360,7 @@ function subscriptionSnapshot(
           current_period_end = excluded.current_period_end,
           provider_updated_at = excluded.provider_updated_at,
           license_id = coalesce(subscriptions.license_id, excluded.license_id),
-          updated_at = excluded.updated_at ${grace.update}
+          updated_at = excluded.updated_at
         WHERE subscriptions.provider_updated_at IS NULL
           OR subscriptions.provider_updated_at < excluded.provider_updated_at
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
@@ -380,6 +376,13 @@ export function subscriptionRecords(
 ): Statement[] {
   return [
     subscriptionSnapshot(s, sub, license, onlyIf),
+    ...recordGraceSnapshot(
+      s,
+      sub.id,
+      snapshotTime(sub),
+      statusOf(sub) === "past_due" && sub.status !== "past_due",
+      onlyIf,
+    ),
     ...subscriptionLinkRecords(s, sub.id, license, onlyIf),
   ];
 }
@@ -916,9 +919,9 @@ export async function applyPolarEvent(
     connectionId: connection.id,
     now: ctx.now().toISOString(),
     notices: await noticesReady(ctx.d1),
-    hasGraceBlockedColumn:
+    hasGraceSnapshotColumn:
       (event.type === "order.paid" || event.type.startsWith("subscription.")) &&
-      (await hasGraceBlockedColumn(ctx.d1)),
+      (await hasGraceSnapshotColumn(ctx.d1)),
   };
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => {
     const parsed = schema.safeParse(event.data);

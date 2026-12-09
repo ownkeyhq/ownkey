@@ -1209,6 +1209,43 @@ describe("review round 1", () => {
       vi.useRealTimers();
     }
   });
+
+  it("rule-12: a late Lemon Squeezy unpause restores grace for an invoice still being retried", async () => {
+    await buy();
+    await issue();
+    await subscribe();
+    await deliver(
+      "subscription_paused",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "paused", updatedAt: "2027-01-29T10:00:00.000Z" }),
+    );
+    await deliver("subscription_payment_failed", "subscription-invoices", "5001", {
+      ...invoice({ status: "pending", createdAt: "2027-01-31T10:00:00.000Z" }),
+      updated_at: "2027-01-31T10:05:00.000Z",
+    });
+    await deliver(
+      "subscription_unpaused",
+      "subscriptions",
+      "900",
+      subscription("900", { status: "active", updatedAt: "2027-01-30T10:00:00.000Z" }),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: true, status: "valid" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the queues, edge cases", () => {

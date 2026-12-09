@@ -473,6 +473,7 @@ export const subscriptions = subscriptionTable({});
 export function migratedSubscriptionTable() {
   return subscriptionTable({
     graceBlocked: integer("grace_blocked", { mode: "boolean" }).notNull().default(false),
+    graceSnapshotAt: text("grace_snapshot_at"),
   });
 }
 

@@ -1,12 +1,14 @@
 import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
+import { refundCancellationEvent, refundCancellationKey } from "../billing/refund-cancellation";
 import {
   connections,
-  licensePeriods,
   licenses,
   payments,
   planGrants,
   plans,
   products,
+  providerEvents,
+  refunds,
   subscriptions,
 } from "../db/schema";
 import type { Db } from "../ops/context";
@@ -49,23 +51,30 @@ export function pastDueAt(now: string) {
 const graceBlocked = sql`(SELECT (
   SELECT grace_blocked FROM subscriptions snapshot WHERE snapshot.id = ${subscriptions.id}
 ) FROM (SELECT 0 AS grace_blocked))`;
+const graceSnapshotAt = sql`(SELECT (
+  SELECT grace_snapshot_at FROM subscriptions snapshot WHERE snapshot.id = ${subscriptions.id}
+) FROM (SELECT NULL AS grace_snapshot_at))`;
 
 function hasGraceSubscription(condition: SQL) {
-  // The provider can still report an active subscription after a refund voids its renewal.
+  // A refund cancellation may already be queued while the provider still reports an active subscription.
   return hasSubscription(sql`(${condition}) AND NOT ${graceBlocked} AND NOT EXISTS (
-    SELECT 1 FROM ${licensePeriods}
-    JOIN ${payments} ON ${payments.id} = ${licensePeriods.paymentId}
-      AND ${payments.sellerId} = ${licensePeriods.sellerId}
-    WHERE ${licensePeriods.licenseId} = ${licenses.id}
-      AND ${licensePeriods.sellerId} = ${licenses.sellerId}
-      AND ${licensePeriods.voidedAt} IS NOT NULL
-      AND (
-        julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
-        OR (${licensePeriods.endsAt} IS NULL
-          AND julianday(${licensePeriods.startsAt}) >= julianday(${licenses.paidUntil}))
-      )
+    SELECT 1 FROM ${payments}
+    JOIN ${refunds} ON ${refunds.paymentId} = ${payments.id}
+      AND ${refunds.sellerId} = ${payments.sellerId}
+    JOIN ${providerEvents} ON ${providerEvents.connectionId} = ${refunds.connectionId}
+      AND ${providerEvents.sellerId} = ${refunds.sellerId}
+      AND ${providerEvents.externalEventId} = ${refundCancellationKey} || ${refunds.externalRefundId}
+      AND ${providerEvents.type} = ${refundCancellationEvent}
+    WHERE ${payments.licenseId} = ${licenses.id}
+      AND ${payments.sellerId} = ${licenses.sellerId}
       AND ${payments.connectionId} = ${subscriptions.connectionId}
-      AND ${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
+      AND CASE WHEN json_valid(${providerEvents.body}) THEN
+        json_extract(${providerEvents.body}, '$.subscriptionId') = ${subscriptions.externalSubscriptionId}
+        OR json_extract(${providerEvents.body}, '$.orderId') = ${subscriptions.externalOrderId}
+      END
+      AND (${providerEvents.status} <> 'processed'
+        OR coalesce(julianday(${graceSnapshotAt}), 0) <=
+          julianday(coalesce(${providerEvents.processedAt}, ${providerEvents.receivedAt})))
   )`);
 }
 
