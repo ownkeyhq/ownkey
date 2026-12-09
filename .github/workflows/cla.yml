@@ -1,0 +1,51 @@
+name: Contributor License Agreement
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
+
+jobs:
+  cla:
+    name: CLA
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      (github.event.comment.body == 'I have read and agree to the Ownkey CLA v1' ||
+      github.event.comment.body == 'recheck'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      # CLA Assistant v2.6.1 checks only the first 100 commits and falls back
+      # to an unverified Git author name when the author has no GitHub account.
+      - name: Validate contributor identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          if [ "$(gh api "$pr" --jq .commits)" -gt 100 ]; then
+            echo "::error::Split this pull request into parts with at most 100 commits so CLA Assistant can check every contributor."
+            exit 1
+          fi
+          if [ "$(gh api "$pr/commits?per_page=100" --jq 'any(.[]; .author == null)')" = true ]; then
+            echo "::error::Link each commit's author email to their GitHub account so CLA Assistant can check their signature."
+            exit 1
+          fi
+      - name: Check contributor signatures
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          path-to-document: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.repository.default_branch }}/CLA.md
+          path-to-signatures: signatures/v1.json
+          branch: cla-signatures
+          allowlist: nk-o,dependabot[bot],github-actions[bot],renovate[bot]
+          custom-pr-sign-comment: I have read and agree to the Ownkey CLA v1
+          lock-pullrequest-aftermerge: 'false'
