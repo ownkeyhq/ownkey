@@ -403,9 +403,11 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
-    pollPolarDisputes(
-      backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
-      providerMode,
+    Promise.resolve().then(() =>
+      pollPolarDisputes(
+        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+        providerMode,
+      ),
     ),
     Promise.resolve().then(() =>
       reconcilePolarPaymentMoney(
