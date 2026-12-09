@@ -24,6 +24,7 @@ else
 fi
 
 if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ] ||
+  [ "${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" = x ] ||
   [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ] || [ "$backup_enabled" = true ] ||
   [[ ${R2_DIRECT_UPLOAD_SIGNER:-} =~ [^[:space:]] ]] ||
   { [ -n "${ALERTS_EMAIL_TO:-}" ] && [ -n "${ALERTS_CF_ANALYTICS_TOKEN:-}" ] &&
@@ -56,6 +57,7 @@ if (BRAND_EMAIL_SENDERS !== undefined) {
 }
 for (const [name, label] of [
   ["TRUSTED_PROXY_KEY_SHA256", "trusted proxy key hash"],
+  ["TRUSTED_SECONDARY_PROXY_KEY_SHA256", "trusted secondary proxy key hash"],
   ["EDD_LEGACY_PROXY_KEY_SHA256", "EDD legacy proxy key hash"],
 ]) {
   const hash = process.env[name];
