@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { newId, signDownload } from "@ownkey/core";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { confirmedRenewalRef } from "../../../packages/core/src/providers/paddle-classic/refs";
 import { api, origin, upload } from "./helpers";
 import { type PolarWorld, seedPolarWorld } from "./polar";
 
@@ -150,7 +151,10 @@ describe("rule-12: subscription grace period", () => {
     expect((await SELF.fetch(update.body.download_link)).status).toBe(403);
   });
 
-  it("uses a voided period when a refund has no provider cancellation job", async () => {
+  it.each([
+    ["direct", false],
+    ["bound", true],
+  ])("uses a voided %s renewal when a refund has no cancellation job", async (_case, bound) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(paidEnd + 3 * day);
     const { licenseId, key } = await purchase("active");
@@ -188,13 +192,29 @@ describe("rule-12: subscription grace period", () => {
         "2031-04-04T12:34:56.789Z",
       ),
     ]);
+    if (bound) {
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE payments SET connection_id = ?, external_subscription_id = NULL WHERE id = ?",
+        ).bind(world.lsConnection, payment),
+        env.DB.prepare(`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id)
+          VALUES (?, ?, ?, ?, ?, ?)`).bind(
+          newId("xrf"),
+          world.seller.sellerId,
+          world.connection,
+          confirmedRenewalRef,
+          payment,
+          payment,
+        ),
+      ]);
+    }
     const validate = () =>
       api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, { key });
     expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
     await env.DB.prepare("UPDATE subscriptions SET provider_updated_at = ? WHERE license_id = ?")
       .bind("2031-04-05T12:34:56.789Z", licenseId)
       .run();
-    expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
+    expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
   });
 
   it("keeps a disabled license and an active license set to cancel out of grace", async () => {

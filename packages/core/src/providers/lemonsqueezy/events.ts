@@ -205,9 +205,11 @@ export async function applyWebhook(
     now: ctx.now().toISOString(),
     importedAt: null,
     notices: await noticesReady(ctx.d1),
-    graceColumns: subscriptionEvents.has(event.meta.event_name)
-      ? await graceSnapshotColumns(ctx.d1)
-      : null,
+    graceColumns:
+      subscriptionEvents.has(event.meta.event_name) ||
+      event.meta.event_name === "subscription_payment_failed"
+        ? await graceSnapshotColumns(ctx.d1)
+        : null,
   };
   const name = event.meta.event_name;
   if (name === "customer_updated" && event.data.type === "customers") {

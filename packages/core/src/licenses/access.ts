@@ -2,6 +2,7 @@ import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
 import { refundCancellationEvent, refundCancellationKey } from "../billing/refund-cancellation";
 import {
   connections,
+  externalRefs,
   licensePeriods,
   licenses,
   payments,
@@ -13,6 +14,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import type { Db } from "../ops/context";
+import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
 
 export function normalizeKey(key: string): string {
   return key.replace(/\s+/g, "").toUpperCase();
@@ -70,10 +72,19 @@ function hasGraceSubscription(condition: SQL) {
       AND ${licensePeriods.sellerId} = ${payments.sellerId}
     WHERE ${payments.licenseId} = ${licenses.id}
       AND ${payments.sellerId} = ${licenses.sellerId}
-      AND ${payments.connectionId} = ${subscriptions.connectionId}
-      AND (${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
+      AND ${refunds.connectionId} = ${subscriptions.connectionId}
+      AND ((${payments.connectionId} = ${subscriptions.connectionId} AND (
+        ${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
         OR (${payments.externalSubscriptionId} IS NULL AND ${subscriptions.externalOrderId} IN
-          (${payments.externalOrderId}, ${payments.externalPaymentId})))
+          (${payments.externalOrderId}, ${payments.externalPaymentId}))
+      )) OR EXISTS (
+        SELECT 1 FROM ${externalRefs}
+        WHERE ${externalRefs.sellerId} = ${licenses.sellerId}
+          AND ${externalRefs.connectionId} = ${subscriptions.connectionId}
+          AND ${externalRefs.kind} = ${confirmedRenewalRef}
+          AND ${externalRefs.externalId} = ${payments.id}
+          AND ${externalRefs.targetId} = ${payments.id}
+      ))
       AND (
         (${providerEvents.id} IS NOT NULL AND (
           ${providerEvents.status} = 'pending'
@@ -81,13 +92,20 @@ function hasGraceSubscription(condition: SQL) {
             julianday(coalesce(${providerEvents.processedAt}, ${providerEvents.updatedAt}))
         ))
         OR (${providerEvents.id} IS NULL
-          AND coalesce(julianday(${graceSnapshotAt}), julianday(${subscriptions.providerUpdatedAt}), 0)
-            <= julianday(${licensePeriods.voidedAt})
+          AND coalesce(julianday(${graceSnapshotAt}), 0) <= julianday(${licensePeriods.voidedAt})
+          AND NOT EXISTS (
+            SELECT 1 FROM license_periods restored
+            JOIN payments renewal ON renewal.id = restored.payment_id
+              AND renewal.seller_id = restored.seller_id
+            WHERE restored.license_id = ${licenses.id} AND restored.seller_id = ${licenses.sellerId}
+              AND restored.voided_at IS NULL AND restored.ends_at = ${licenses.paidUntil}
+              AND renewal.kind = 'renewal' AND julianday(renewal.paid_at) > julianday(${licensePeriods.voidedAt})
+          )
           AND (
-          julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
-          OR (${licensePeriods.endsAt} IS NULL
-            AND julianday(${licensePeriods.startsAt}) >= julianday(${licenses.paidUntil}))
-        ))
+            julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
+            OR (${licensePeriods.endsAt} IS NULL
+              AND julianday(${licensePeriods.startsAt}) >= julianday(${licenses.paidUntil}))
+          ))
       )
   )`);
 }

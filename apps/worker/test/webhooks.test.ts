@@ -1214,22 +1214,15 @@ describe("review round 1", () => {
     await buy();
     await issue();
     await subscribe();
-    await deliver(
-      "subscription_paused",
-      "subscriptions",
-      "900",
-      subscription("900", { status: "paused", updatedAt: "2027-01-29T10:00:00.000Z" }),
-    );
+    await env.DB.prepare(
+      "UPDATE subscriptions SET grace_snapshot_at = NULL WHERE connection_id = ?",
+    )
+      .bind(world.connection)
+      .run();
     await deliver("subscription_payment_failed", "subscription-invoices", "5001", {
       ...invoice({ status: "pending", createdAt: "2027-01-31T10:00:00.000Z" }),
       updated_at: "2027-01-31T10:05:00.000Z",
     });
-    await deliver(
-      "subscription_unpaused",
-      "subscriptions",
-      "900",
-      subscription("900", { status: "active", updatedAt: "2027-01-30T10:00:00.000Z" }),
-    );
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
@@ -1237,6 +1230,19 @@ describe("review round 1", () => {
         api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
           key,
         });
+      await deliver(
+        "subscription_paused",
+        "subscriptions",
+        "900",
+        subscription("900", { status: "paused", updatedAt: "2027-01-29T10:00:00.000Z" }),
+      );
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+      await deliver(
+        "subscription_unpaused",
+        "subscriptions",
+        "900",
+        subscription("900", { status: "active", updatedAt: "2027-01-30T10:00:00.000Z" }),
+      );
       expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
       await deliver(
         "subscription_cancelled",

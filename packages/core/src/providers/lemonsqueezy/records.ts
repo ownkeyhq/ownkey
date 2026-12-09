@@ -419,11 +419,15 @@ export function subscriptionRecords(
 export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
   const at = isoOf(invoice.updated_at);
   const subscriptionId = String(invoice.subscription_id);
+  const baseline =
+    s.graceColumns === "snapshot"
+      ? sql`, grace_snapshot_at = coalesce(grace_snapshot_at, provider_updated_at)`
+      : sql``;
   return [
     ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at),
     statement(
       s.d1,
-      sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}
+      sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now} ${baseline}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${subscriptionId}
           AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})`,
     ),
