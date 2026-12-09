@@ -13,10 +13,14 @@ export async function graceSnapshotColumns(d1: D1Database) {
 
 export type GraceSnapshotColumns = Awaited<ReturnType<typeof graceSnapshotColumns>>;
 
-export function graceInvoiceFloor(columns: GraceSnapshotColumns | undefined) {
-  return columns?.invoiceFloor
-    ? sql`, grace_invoice_floor_at = coalesce(grace_invoice_floor_at, provider_updated_at, '0000-01-01T00:00:00.000Z')`
-    : sql``;
+export function graceInvoiceFloor(columns: GraceSnapshotColumns | undefined, resumedAt?: string) {
+  if (!columns?.invoiceFloor) return sql``;
+  const baseline = sql`coalesce(grace_invoice_floor_at, provider_updated_at, '0000-01-01T00:00:00.000Z')`;
+  return sql`, grace_invoice_floor_at = ${
+    resumedAt === undefined
+      ? baseline
+      : sql`CASE WHEN grace_blocked THEN ${resumedAt} ELSE ${baseline} END`
+  }`;
 }
 
 export function graceSnapshotWrite(
@@ -41,8 +45,11 @@ export function graceSnapshotWrite(
     : sql`provider_updated_at`;
   const afterFloor =
     s.acceptStoredTimestamp === false ? sql`${floor} < ${at}` : sql`${floor} <= ${at}`;
+  const afterInvoiceFloor = s.graceColumns.invoiceFloor
+    ? sql`(grace_invoice_floor_at IS NULL OR grace_invoice_floor_at < ${at})`
+    : sql`1`;
   const newer = withTimestamp
-    ? sql`grace_snapshot_at < ${at} OR (
+    ? sql`(grace_snapshot_at < ${at} AND ${afterInvoiceFloor}) OR (
         grace_snapshot_at IS NULL AND (${floor} IS NULL OR ${afterFloor})
       )`
     : sql`${floor} IS NULL OR ${afterFloor}`;

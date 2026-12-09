@@ -504,11 +504,12 @@ export async function applyPaddleClassicAlert(
   const invoiceAlert =
     event.alert_name === "subscription_payment_failed" ||
     event.alert_name === "subscription_payment_succeeded";
-  const invoiceFloor = invoiceAlert ? graceInvoiceFloor(graceColumns) : sql``;
-  const resumedGrace =
+  const resumedAt =
     graceColumns && event.alert_name === "subscription_payment_succeeded" && status === "active"
-      ? sql`, grace_blocked = 0`
-      : sql``;
+      ? time
+      : undefined;
+  const invoiceFloor = invoiceAlert ? graceInvoiceFloor(graceColumns, resumedAt) : sql``;
+  const resumedGrace = resumedAt === undefined ? sql`` : sql`, grace_blocked = 0`;
   const snapshot = (persisted: SQL = sql`1`) =>
     statement(
       d1,
