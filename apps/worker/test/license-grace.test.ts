@@ -150,6 +150,53 @@ describe("rule-12: subscription grace period", () => {
     expect((await SELF.fetch(update.body.download_link)).status).toBe(403);
   });
 
+  it("uses a voided period when a refund has no provider cancellation job", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(paidEnd + 3 * day);
+    const { licenseId, key } = await purchase("active");
+    const payment = newId("pay");
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO payments
+        (id, seller_id, connection_id, license_id, external_payment_id, external_subscription_id,
+         kind, amount, currency, paid_at)
+        SELECT ?, seller_id, connection_id, license_id, ?, external_subscription_id,
+          'renewal', 1000, 'USD', ? FROM subscriptions WHERE license_id = ?`).bind(
+        payment,
+        payment,
+        paidUntil,
+        licenseId,
+      ),
+      env.DB.prepare(`INSERT INTO license_periods
+        (id, seller_id, license_id, payment_id, starts_at, ends_at, voided_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(
+        newId("per"),
+        world.seller.sellerId,
+        licenseId,
+        payment,
+        paidUntil,
+        "2031-05-03T12:34:56.789Z",
+        "2031-04-04T12:34:56.789Z",
+      ),
+      env.DB.prepare(`INSERT INTO refunds
+        (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency, refunded_at)
+        VALUES (?, ?, ?, ?, ?, 'refund', 1000, 'USD', ?)`).bind(
+        newId("ref"),
+        world.seller.sellerId,
+        payment,
+        world.connection,
+        payment,
+        "2031-04-04T12:34:56.789Z",
+      ),
+    ]);
+    const validate = () =>
+      api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, { key });
+    expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+    await env.DB.prepare("UPDATE subscriptions SET provider_updated_at = ? WHERE license_id = ?")
+      .bind("2031-04-05T12:34:56.789Z", licenseId)
+      .run();
+    expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
+  });
+
   it("keeps a disabled license and an active license set to cancel out of grace", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(paidEnd + 3 * day);

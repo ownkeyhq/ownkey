@@ -1,27 +1,46 @@
 import { type SQL, sql } from "drizzle-orm";
-import { type Statement, statement } from "./ledger";
+import { statement } from "./ledger";
 
-export async function hasGraceSnapshotColumn(d1: D1Database) {
+export async function graceSnapshotColumns(d1: D1Database) {
   const { results } = await d1.prepare("PRAGMA table_info(subscriptions)").all<{ name: string }>();
-  return results.some((column) => column.name === "grace_snapshot_at");
+  if (results.some((column) => column.name === "grace_snapshot_at")) return "snapshot";
+  return results.some((column) => column.name === "grace_blocked") ? "blocked" : null;
 }
 
-export function recordGraceSnapshot(
-  s: { d1: D1Database; connectionId: string; sellerId: string; hasGraceSnapshotColumn?: boolean },
+export type GraceSnapshotColumns = Awaited<ReturnType<typeof graceSnapshotColumns>>;
+
+export function graceSnapshotWrite(
+  s: {
+    d1: D1Database;
+    connectionId: string;
+    sellerId: string;
+    graceColumns?: GraceSnapshotColumns;
+  },
   subscriptionId: string,
   at: string,
   blocked: boolean,
   onlyIf: SQL = sql`1`,
-): Statement[] {
-  if (!s.hasGraceSnapshotColumn) return [];
+) {
+  if (!s.graceColumns) return { before: [], columns: sql``, values: sql`` };
+  const withTimestamp = s.graceColumns === "snapshot";
+  const snapshot = withTimestamp ? sql`, grace_snapshot_at = ${at}` : sql``;
   // Invoice events can move provider_updated_at without supplying a subscription snapshot.
-  return [
-    statement(
-      s.d1,
-      sql`UPDATE subscriptions SET grace_blocked = ${blocked ? 1 : 0}, grace_snapshot_at = ${at}
+  const newer = withTimestamp
+    ? sql`grace_snapshot_at < ${at} OR (
+        grace_snapshot_at IS NULL AND (provider_updated_at IS NULL OR provider_updated_at <= ${at})
+      )`
+    : sql`provider_updated_at IS NULL OR provider_updated_at <= ${at}`;
+  return {
+    columns: withTimestamp ? sql`, grace_blocked, grace_snapshot_at` : sql`, grace_blocked`,
+    values: withTimestamp ? sql`, ${blocked ? 1 : 0}, ${at}` : sql`, ${blocked ? 1 : 0}`,
+    before: [
+      statement(
+        s.d1,
+        sql`UPDATE subscriptions SET grace_blocked = ${blocked ? 1 : 0} ${snapshot}
         WHERE connection_id = ${s.connectionId} AND seller_id = ${s.sellerId}
           AND external_subscription_id = ${subscriptionId} AND (${onlyIf})
-          AND (grace_snapshot_at IS NULL OR grace_snapshot_at < ${at})`,
-    ),
-  ];
+          AND (${newer})`,
+      ),
+    ],
+  };
 }

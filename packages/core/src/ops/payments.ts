@@ -32,7 +32,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { statement } from "../licenses/ledger";
-import { hasGraceSnapshotColumn } from "../licenses/subscription-grace";
+import { graceSnapshotColumns } from "../licenses/subscription-grace";
 import { log } from "../log";
 import { type DashboardUrl, dashboardUrls } from "../providers/dashboard-links";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
@@ -251,7 +251,7 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
       );
     }
     linkRecords = subscriptionRecords(
-      { ...scope, hasGraceSnapshotColumn: await hasGraceSnapshotColumn(ctx.d1) },
+      { ...scope, graceColumns: await graceSnapshotColumns(ctx.d1) },
       sub.data,
       targetLicense,
       won,

@@ -1233,15 +1233,18 @@ describe("review round 1", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
-      const validation = await api(
-        null,
-        "POST",
-        `/v1/products/${world.product.id}/licenses/validate`,
-        {
+      const validate = () =>
+        api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
           key,
-        },
+        });
+      expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
+      await deliver(
+        "subscription_cancelled",
+        "subscriptions",
+        "900",
+        subscription("900", { status: "cancelled", updatedAt: "2027-01-30T12:00:00.000Z" }),
       );
-      expect(validation.body).toMatchObject({ valid: true, status: "valid" });
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
     } finally {
       vi.useRealTimers();
     }

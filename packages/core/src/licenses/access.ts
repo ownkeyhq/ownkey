@@ -2,6 +2,7 @@ import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
 import { refundCancellationEvent, refundCancellationKey } from "../billing/refund-cancellation";
 import {
   connections,
+  licensePeriods,
   licenses,
   payments,
   planGrants,
@@ -61,20 +62,33 @@ function hasGraceSubscription(condition: SQL) {
     SELECT 1 FROM ${payments}
     JOIN ${refunds} ON ${refunds.paymentId} = ${payments.id}
       AND ${refunds.sellerId} = ${payments.sellerId}
-    JOIN ${providerEvents} ON ${providerEvents.connectionId} = ${refunds.connectionId}
+    LEFT JOIN ${providerEvents} ON ${providerEvents.connectionId} = ${refunds.connectionId}
       AND ${providerEvents.sellerId} = ${refunds.sellerId}
       AND ${providerEvents.externalEventId} = ${refundCancellationKey} || ${refunds.externalRefundId}
       AND ${providerEvents.type} = ${refundCancellationEvent}
+    LEFT JOIN ${licensePeriods} ON ${licensePeriods.paymentId} = ${payments.id}
+      AND ${licensePeriods.sellerId} = ${payments.sellerId}
     WHERE ${payments.licenseId} = ${licenses.id}
       AND ${payments.sellerId} = ${licenses.sellerId}
       AND ${payments.connectionId} = ${subscriptions.connectionId}
-      AND CASE WHEN json_valid(${providerEvents.body}) THEN
-        json_extract(${providerEvents.body}, '$.subscriptionId') = ${subscriptions.externalSubscriptionId}
-        OR json_extract(${providerEvents.body}, '$.orderId') = ${subscriptions.externalOrderId}
-      END
-      AND (${providerEvents.status} <> 'processed'
-        OR coalesce(julianday(${graceSnapshotAt}), 0) <=
-          julianday(coalesce(${providerEvents.processedAt}, ${providerEvents.receivedAt})))
+      AND (${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
+        OR (${payments.externalSubscriptionId} IS NULL AND ${subscriptions.externalOrderId} IN
+          (${payments.externalOrderId}, ${payments.externalPaymentId})))
+      AND (
+        (${providerEvents.id} IS NOT NULL AND (
+          ${providerEvents.status} = 'pending'
+          OR coalesce(julianday(${graceSnapshotAt}), 0) <=
+            julianday(coalesce(${providerEvents.processedAt}, ${providerEvents.updatedAt}))
+        ))
+        OR (${providerEvents.id} IS NULL
+          AND coalesce(julianday(${graceSnapshotAt}), julianday(${subscriptions.providerUpdatedAt}), 0)
+            <= julianday(${licensePeriods.voidedAt})
+          AND (
+          julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
+          OR (${licensePeriods.endsAt} IS NULL
+            AND julianday(${licensePeriods.startsAt}) >= julianday(${licenses.paidUntil}))
+        ))
+      )
   )`);
 }
 

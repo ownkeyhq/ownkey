@@ -14,7 +14,7 @@ import {
   settle,
   statement,
 } from "../../licenses/ledger";
-import { recordGraceSnapshot } from "../../licenses/subscription-grace";
+import { type GraceSnapshotColumns, graceSnapshotWrite } from "../../licenses/subscription-grace";
 import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifications/notices";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { optionalReceiptUrl } from "../receipt-url";
@@ -125,7 +125,7 @@ export interface Scope {
   now: string;
   importedAt: string | null;
   notices?: boolean;
-  hasGraceSnapshotColumn?: boolean;
+  graceColumns?: GraceSnapshotColumns;
 }
 
 export type PaymentScope = Scope & { paymentMoneyColumns: boolean; paymentReceiptColumn: boolean };
@@ -368,16 +368,23 @@ export function subscriptionRecords(
   const orderId = sub.order_id === null ? null : String(sub.order_id);
   const orderLicense = orderId === null ? sql`NULL` : licenseOfOrder(s.sellerId, orderId);
   const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable})`;
+  const grace = graceSnapshotWrite(
+    s,
+    sub.id,
+    updatedAt,
+    cancelAtPeriodEnd || (status !== "active" && sub.status !== "past_due"),
+  );
   return [
+    ...grace.before,
     statement(
       s.d1,
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
-          payment_method, external_order_id, created_at, updated_at)
+          payment_method, external_order_id, created_at, updated_at ${grace.columns})
         SELECT ${newId("sub")}, ${s.sellerId}, ${orderLicense}, ${s.connectionId},
           ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
           ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
-          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now}
+          ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now} ${grace.values}
         WHERE ${orderId} IS NOT NULL OR EXISTS (
           SELECT 1 FROM subscriptions
           WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
@@ -397,12 +404,6 @@ export function subscriptionRecords(
           OR subscriptions.provider_updated_at < excluded.provider_updated_at
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
             AND excluded.status = 'ended' AND subscriptions.status <> 'ended')`,
-    ),
-    ...recordGraceSnapshot(
-      s,
-      sub.id,
-      updatedAt,
-      status === "past_due" && sub.status !== "past_due",
     ),
     statement(
       s.d1,

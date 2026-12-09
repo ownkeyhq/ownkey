@@ -1423,15 +1423,32 @@ describe("renewals on Polar", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2029-11-20T10:00:00.000Z"));
-      const validation = await api(
-        null,
-        "POST",
-        `/v1/products/${world.product.id}/licenses/validate`,
-        {
+      const validate = () =>
+        api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, {
           key: license.key,
-        },
+        });
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+      const cancelEvent = `refund-cancel:order:${first.id}:refunded:4118`;
+      await env.DB.prepare(
+        "UPDATE provider_events SET body = NULL WHERE connection_id = ? AND external_event_id = ?",
+      )
+        .bind(world.connection, cancelEvent)
+        .run();
+      expect((await validate()).body).toMatchObject({ valid: false, status: "expired" });
+      await env.DB.prepare(
+        "UPDATE provider_events SET status = 'failed', processed_at = NULL, updated_at = ? WHERE connection_id = ? AND external_event_id = ?",
+      )
+        .bind("2029-11-18T11:00:00.000Z", world.connection, cancelEvent)
+        .run();
+      await deliverPolar(
+        world.connection,
+        event("subscription.past_due", {
+          ...purchased.sub,
+          status: "past_due",
+          modified_at: "2029-11-20T10:00:00.000Z",
+        }),
       );
-      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+      expect((await validate()).body).toMatchObject({ valid: true, status: "valid" });
     } finally {
       vi.useRealTimers();
     }

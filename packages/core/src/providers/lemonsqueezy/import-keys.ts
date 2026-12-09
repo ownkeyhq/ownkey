@@ -12,7 +12,7 @@ import {
   lemonInstanceIdsAvailable,
   recordLemonInstanceIds,
 } from "../../licenses/lemon-instance-ids";
-import { hasGraceSnapshotColumn } from "../../licenses/subscription-grace";
+import { graceSnapshotColumns } from "../../licenses/subscription-grace";
 import { Refusal } from "../../ops/registry";
 import { chunks } from "../../ops/shared";
 import { normalizeSiteUrl, siteKind } from "../../sites/patterns";
@@ -270,7 +270,7 @@ export async function runPayments(s: Session, counts: Counts, report: Report, ru
 export async function runSubscriptions(s: Session, counts: Counts, report: Report, run: Run) {
   const [store, graceColumn] = await Promise.all([
     fetchStore(s.client, s.connection.externalStoreId ?? ""),
-    hasGraceSnapshotColumn(s.ctx.d1),
+    graceSnapshotColumns(s.ctx.d1),
   ]);
   const prices = new Map<number, number | null>();
   const priceOf = async (priceId: number) => {
@@ -287,7 +287,7 @@ export async function runSubscriptions(s: Session, counts: Counts, report: Repor
       name: "subscriptions",
       first: storeFilter(s, "subscriptions"),
       page: async (rows) => {
-        const scope = { ...scopeOf(s), hasGraceSnapshotColumn: graceColumn };
+        const scope = { ...scopeOf(s), graceColumns: graceColumn };
         const out: Statement[][] = [];
         for (const row of rows) {
           const parsed = lsSubscription.safeParse(attrs(row));
