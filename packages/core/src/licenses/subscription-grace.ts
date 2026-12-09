@@ -19,7 +19,10 @@ export function graceInvoiceFloor(columns: GraceSnapshotColumns | undefined, res
   return sql`, grace_invoice_floor_at = ${
     resumedAt === undefined
       ? baseline
-      : sql`CASE WHEN grace_blocked THEN ${resumedAt} ELSE ${baseline} END`
+      : sql`CASE
+        WHEN grace_snapshot_at IS NOT NULL OR grace_blocked THEN ${resumedAt}
+        ELSE ${baseline}
+      END`
   }`;
 }
 

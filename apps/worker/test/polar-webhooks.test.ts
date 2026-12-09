@@ -1337,35 +1337,41 @@ describe("renewals on Polar", () => {
     }
   });
 
-  it.each(["paused", "unpaid", "incomplete"])(
-    "rule-12: Polar %s grants no grace",
-    async (status) => {
-      const purchased = await purchase();
-      await deliverPolar(
-        world.connection,
-        event("subscription.updated", {
-          ...purchased.sub,
-          status,
-          modified_at: "2027-11-20T10:00:00.000Z",
-        }),
+  it.each([
+    ["paused", false],
+    ["unpaid", false],
+    ["incomplete", false],
+    ["past_due", true],
+  ])("rule-12: Polar status %s has grace eligibility %s", async (status, allowed) => {
+    const purchased = await purchase();
+    await deliverPolar(
+      world.connection,
+      event("subscription.updated", {
+        ...purchased.sub,
+        status,
+        cancel_at_period_end: allowed,
+        modified_at: "2027-11-20T10:00:00.000Z",
+      }),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: purchased.license.key,
+        },
       );
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
-        const validation = await api(
-          null,
-          "POST",
-          `/v1/products/${world.product.id}/licenses/validate`,
-          {
-            key: purchased.license.key,
-          },
-        );
-        expect(validation.body).toMatchObject({ valid: false, status: "expired" });
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
+      expect(validation.body).toMatchObject({
+        valid: allowed,
+        status: allowed ? "valid" : "expired",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("rule-05: does not grant grace after refunding a renewal that became lifetime", async () => {
     const p = await purchase();

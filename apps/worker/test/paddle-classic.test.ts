@@ -1511,6 +1511,20 @@ it("rule-12: a Classic invoice cannot hide an older authoritative pause", async 
       status: "paused",
     }),
   );
+  await world.deliver(
+    world.fields("70", {
+      subscription_payment_id: "304",
+      order_id: "9100-3",
+      event_time: "2026-07-15 00:00:00",
+    }),
+  );
+  await world.deliver(
+    world.fields("71", {
+      alert_name: "subscription_updated",
+      event_time: "2026-07-01 00:00:00",
+      status: "paused",
+    }),
+  );
   expect(await grace()).toEqual({
     status: "active",
     grace_snapshot_at: "2026-04-15T00:00:00.000Z",

@@ -351,7 +351,7 @@ function subscriptionSnapshot(
     s,
     sub.id,
     at,
-    sub.cancel_at_period_end || (status !== "active" && sub.status !== "past_due"),
+    status !== "active" && sub.status !== "past_due",
     onlyIf,
   );
   return [

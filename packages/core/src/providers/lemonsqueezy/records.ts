@@ -376,7 +376,7 @@ export function subscriptionRecords(
     s,
     sub.id,
     updatedAt,
-    cancelAtPeriodEnd || (status !== "active" && sub.status !== "past_due"),
+    sub.status !== "past_due" && (cancelAtPeriodEnd || status !== "active"),
   );
   return [
     ...grace.before,

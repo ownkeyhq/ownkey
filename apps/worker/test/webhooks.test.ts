@@ -1174,41 +1174,46 @@ describe("review round 1", () => {
   });
 
   it.each([
-    ["paused", "subscription_paused"],
-    ["suspended", "subscription_updated"],
-    ["unpaid", "subscription_updated"],
-  ])("rule-12: Lemon Squeezy %s may still charge and grants no grace", async (status, event) => {
-    await buy();
-    await issue();
-    await subscribe();
-    await deliver(
-      event,
-      "subscriptions",
-      "900",
-      subscription("900", { status, updatedAt: "2026-03-01T00:00:00.000Z" }),
-    );
-    const sub = await env.DB.prepare(
-      "SELECT status, cancel_at_period_end FROM subscriptions WHERE connection_id = ?",
-    )
-      .bind(world.connection)
-      .first<Json>();
-    expect(sub).toEqual({ status: "past_due", cancel_at_period_end: 0 });
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
-      const validation = await api(
-        null,
-        "POST",
-        `/v1/products/${world.product.id}/licenses/validate`,
-        {
-          key,
-        },
-      );
-      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+    ["paused", "subscription_paused", false],
+    ["suspended", "subscription_updated", false],
+    ["unpaid", "subscription_updated", false],
+    ["past_due", "subscription_updated", true],
+  ])(
+    "rule-12: Lemon Squeezy status %s from %s has grace eligibility %s",
+    async (status, event, allowed) => {
+      await buy();
+      await issue();
+      await subscribe();
+      await deliver(event, "subscriptions", "900", {
+        ...subscription("900", { status, updatedAt: "2026-03-01T00:00:00.000Z" }),
+        cancelled: allowed,
+      });
+      const sub = await env.DB.prepare(
+        "SELECT status, cancel_at_period_end FROM subscriptions WHERE connection_id = ?",
+      )
+        .bind(world.connection)
+        .first<Json>();
+      expect(sub).toEqual({ status: "past_due", cancel_at_period_end: Number(allowed) });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
+        const validation = await api(
+          null,
+          "POST",
+          `/v1/products/${world.product.id}/licenses/validate`,
+          {
+            key,
+          },
+        );
+        expect(validation.body).toMatchObject({
+          valid: allowed,
+          status: allowed ? "valid" : "expired",
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("rule-12: a late Lemon Squeezy unpause restores grace for an invoice still being retried", async () => {
     await buy();
