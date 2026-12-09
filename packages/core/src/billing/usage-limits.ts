@@ -31,11 +31,12 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
   const now = new Date(scheduledTime).toISOString();
   const day = now.slice(0, 10);
   const oldEnough = new Date(scheduledTime - graceDays * dayMs).toISOString();
+  // The seller-first join uses the (seller_id, date) index without scanning earlier snapshots.
   const observed = sql`WITH observed AS (
     SELECT s.id, s.plan, u.valid_licenses,
       (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL) AND u.valid_licenses > ${licenseLimit} AS over_limit
-    FROM usage_daily u
-    JOIN sellers s ON s.id = u.seller_id
+    FROM sellers s
+    CROSS JOIN usage_daily u ON u.seller_id = s.id
     WHERE u.date = ${day} AND NOT EXISTS (
       SELECT 1 FROM usage_daily newer WHERE newer.seller_id = s.id AND newer.date > u.date
     )
