@@ -5,6 +5,11 @@ export { browserSessionSeconds } from "./auth/browser-sessions";
 export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
+export {
+  applyRefundCancellation,
+  refundCancellationEvent,
+  refundCancellationKey,
+} from "./billing/refund-cancellation";
 export { brandLogoPath, productLogoPath, readBrandLogo, readProductLogo } from "./brands/logo";
 export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload, checkEddDownload, type Downloadable } from "./downloads/access";
@@ -64,6 +69,7 @@ export { reconcileLemonSqueezy } from "./providers/lemonsqueezy/reconcile";
 export { applyPaddleClassicAlert } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { PermanentError } from "./providers/plan-changes";
+export { pollPolarDisputes } from "./providers/polar/disputes";
 export { reconcilePolarPaymentMoney } from "./providers/polar/reconcile-money";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { sweepStorageReservations } from "./releases/quota";

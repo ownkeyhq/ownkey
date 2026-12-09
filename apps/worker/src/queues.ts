@@ -1,5 +1,6 @@
 import {
   adapterFor,
+  applyRefundCancellation,
   deliverEmail,
   deliverPush,
   deliverSignupLink,
@@ -10,10 +11,13 @@ import {
   PermanentError,
   PermanentMailError,
   type PushMessage,
+  pollPolarDisputes,
   pruneSignupLinks,
   queuePendingPushes,
   reconcileLemonSqueezy,
   reconcilePolarPaymentMoney,
+  refundCancellationEvent,
+  refundCancellationKey,
   requeueStaleEmails,
   sendDueLicenseNotices,
   statement,
@@ -95,6 +99,14 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
         WHERE id = ${eventId} AND status <> 'processed' AND (${condition})`,
     );
   const ctx = backgroundContext(env, row.connection.sellerId, waitUntil);
+  if (
+    row.event.type === refundCancellationEvent &&
+    row.event.externalEventId.startsWith(refundCancellationKey)
+  ) {
+    await applyRefundCancellation(ctx, row.connection, row.event.body);
+    await processed().run();
+    return;
+  }
   const { webhook } = adapterFor(row.connection);
   if (!webhook) throw new PermanentError("the connection does not support provider webhooks");
   await webhook.apply(ctx, row.connection, row.event.body, {
@@ -392,6 +404,12 @@ export async function scheduled(
   const [alerts, ...results] = await Promise.allSettled([
     checkOperationalAlerts(env, controller.scheduledTime),
     reconcile(env, ctx),
+    Promise.resolve().then(() =>
+      pollPolarDisputes(
+        backgroundContext(env, "", (p) => ctx?.waitUntil(p)),
+        providerMode,
+      ),
+    ),
     Promise.resolve().then(() =>
       reconcilePolarPaymentMoney(
         backgroundContext(env, "", (p) => ctx?.waitUntil(p)),

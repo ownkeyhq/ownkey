@@ -49,7 +49,7 @@ export function paymentNotice(s: NoticeScope, externalPaymentId: string): Statem
 }
 
 export function refundNotice(s: NoticeScope, externalRefundId: string): Statement[] {
-  return fanOut(
+  const notices = fanOut(
     s,
     sql`SELECT ${newNotificationId}, r.seller_id, su.user_id,
         CASE r.kind WHEN 'chargeback' THEN 'chargeback' ELSE 'refund' END, r.id, r.amount, r.currency,
@@ -58,6 +58,20 @@ export function refundNotice(s: NoticeScope, externalRefundId: string): Statemen
       WHERE r.connection_id = ${s.connectionId} AND r.external_refund_id = ${externalRefundId}
         AND r.created_at = ${s.now}`,
   );
+  if (s.notices !== true) return notices;
+  return [
+    ...notices,
+    statement(
+      s.d1,
+      sql`UPDATE notifications
+        SET amount = r.amount, updated_at = ${s.now}
+        FROM refunds r
+        WHERE r.connection_id = ${s.connectionId} AND r.external_refund_id = ${externalRefundId}
+          AND r.updated_at = ${s.now}
+          AND notifications.seller_id = r.seller_id AND notifications.dedupe_key = 'refund:' || r.id
+          AND notifications.amount IS NOT r.amount`,
+    ),
+  ];
 }
 
 // Goes before the write that applies the snapshot, so it sees the state the snapshot changes.

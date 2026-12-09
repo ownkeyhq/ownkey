@@ -117,15 +117,20 @@ export class LemonSqueezy {
 
   // DELETE /v1/subscriptions/{id} cancels at the end of the period; Lemon Squeezy keeps it active
   // until ends_at.
-  async cancelSubscription(id: string): Promise<void> {
+  async cancelSubscription(id: string, acceptAlreadyCanceled = false): Promise<void> {
     const res = await this.fetcher(`${apiBase}/v1/subscriptions/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/vnd.api+json" },
     });
     await res.body?.cancel();
-    if (!res.ok) {
-      throw new Refusal("provider_error", `Lemon Squeezy answered ${res.status} for a cancel`, 502);
+    if (res.ok) return;
+    if (acceptAlreadyCanceled && [400, 409, 422].includes(res.status)) {
+      const { data } = await this.get<{ data: LsResource<{ status: string }> }>(
+        `/v1/subscriptions/${encodeURIComponent(id)}`,
+      );
+      if (data.id === id && ["cancelled", "expired"].includes(data.attributes.status)) return;
     }
+    throw new Refusal("provider_error", `Lemon Squeezy answered ${res.status} for a cancel`, 502);
   }
 
   async all<A>(path: string): Promise<LsResource<A>[]> {

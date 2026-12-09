@@ -699,6 +699,84 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
     expect(row.paid_until).toBe("2028-01-31T10:00:00.000Z");
   });
 
+  it("rule-05: stops Lemon renewal for a full order refund using the original order", async () => {
+    const fetcher = vi.mocked(globalThis.fetch);
+    const original = fetcher.getMockImplementation();
+    const storeId = await env.DB.prepare("SELECT external_store_id FROM connections WHERE id = ?")
+      .bind(world.connection)
+      .first<string>("external_store_id");
+    const calls: string[] = [];
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname === "/v1/subscriptions") {
+        expect(url.searchParams.get("filter[order_id]")).toBe("100");
+        expect(url.searchParams.get("filter[store_id]")).toBe(storeId);
+        return Response.json({
+          data: [
+            {
+              id: "900",
+              attributes: { order_id: 100, store_id: Number(storeId), status: "active" },
+            },
+          ],
+        });
+      }
+      if (init?.method === "DELETE") calls.push(url.pathname);
+      if (!original) throw new Error("missing Lemon Squeezy fixture");
+      return original(input, init);
+    });
+    await deliver("order_refunded", "orders", "100", order("100", { refunded: 5170 }));
+    expect(calls).toEqual([]);
+    await drain(world.connection);
+    expect(calls).toEqual(["/v1/subscriptions/900"]);
+    await drain(world.connection);
+    expect(calls).toEqual(["/v1/subscriptions/900"]);
+  });
+
+  it("rule-05: settles the full initial invoice refund even when the order shares its refund ID", async () => {
+    const user = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+        user,
+        `${user}@example.test`,
+      ),
+      env.DB.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+      ).bind(crypto.randomUUID(), world.seller.sellerId, user),
+    ]);
+    const jobs = () =>
+      env.DB.prepare(
+        "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription.cancel_after_refund'",
+      )
+        .bind(world.connection)
+        .all();
+    await deliver(
+      "order_refunded",
+      "orders",
+      "100",
+      order("100", { total: 5880, tax: 980, refunded: 4900 }),
+    );
+    expect((await license()).disabled_at).toBeNull();
+    expect((await jobs()).results).toEqual([]);
+    await deliver(
+      "subscription_payment_refunded",
+      "subscription-invoices",
+      "5000",
+      invoice({ reason: "initial", total: 4900, tax: 0, refunded: 4900 }),
+    );
+    expect((await license()).disabled_reason).toBe("refund");
+    const refund = await env.DB.prepare("SELECT amount FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .all();
+    expect(refund.results).toEqual([{ amount: 4900 }]);
+    const notices = await env.DB.prepare(
+      "SELECT amount FROM notifications WHERE user_id = ? AND kind = 'refund'",
+    )
+      .bind(user)
+      .all();
+    expect(notices.results).toEqual([{ amount: 4900 }]);
+    expect((await jobs()).results).toHaveLength(1);
+  });
+
   it("keeps a cancelled subscription's license valid until paid_until", async () => {
     await deliver(
       "subscription_cancelled",

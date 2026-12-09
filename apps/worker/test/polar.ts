@@ -115,6 +115,8 @@ export function fakeProviders() {
   const checkoutDetails = new Map<string, Json>();
   const orderDetails = new Map<string, Json>();
   const customerProfiles = new Map<string, Json>();
+  const disputePages = new Map<string, Json[][]>();
+  const cancelFailures = new Map<string, number>();
   const classic: Record<string, (fields: Record<string, string>) => Response> = {
     "/api/2.0/subscription/users_cancel": () => Response.json({ success: true }),
     "/api/2.0/subscription/users": () => Response.json({ success: true, response: [] }),
@@ -156,6 +158,31 @@ export function fakeProviders() {
       return Response.json(customerProfiles.get(customer));
     }
     const sub = /^\/v1\/subscriptions\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "DELETE" && sub) {
+      const failure = cancelFailures.get(sub);
+      if (failure) return new Response("{}", { status: failure });
+      const current = subs.get(sub) ?? subscription(sub, {});
+      if (current.status === "canceled") return new Response("{}", { status: 403 });
+      const canceled = { ...current, status: "canceled" };
+      subs.set(sub, canceled);
+      return Response.json(canceled);
+    }
+    if (method === "GET" && sub && subs.has(sub)) return Response.json(subs.get(sub));
+    if (method === "GET" && url.pathname === "/v1/disputes/") {
+      const pages = disputePages.get(url.searchParams.get("organization_id") ?? "") ?? [];
+      const page = Number(url.searchParams.get("page") ?? 1);
+      return Response.json({
+        items: pages[page - 1] ?? [],
+        pagination: { max_page: pages.length },
+      });
+    }
+    const dispute = /^\/v1\/disputes\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && dispute) {
+      for (const pages of disputePages.values()) {
+        const found = pages.flat().find(({ id }) => id === dispute);
+        if (found) return Response.json(found);
+      }
+    }
     if (method === "PATCH" && sub) {
       const current = subs.get(sub) ?? subscription(sub, {});
       const next = {
@@ -179,7 +206,17 @@ export function fakeProviders() {
     }
     return new Response("{}", { status: 404 });
   });
-  return { calls, subs, checkoutDetails, orderDetails, customerProfiles, classic, spy };
+  return {
+    calls,
+    subs,
+    checkoutDetails,
+    orderDetails,
+    customerProfiles,
+    disputePages,
+    cancelFailures,
+    classic,
+    spy,
+  };
 }
 
 export interface SubOptions {

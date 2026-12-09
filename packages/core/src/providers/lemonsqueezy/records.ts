@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { recordRefundCancellation } from "../../billing/refund-cancellation";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, addIntervalSql, isoOf } from "../../licenses/dates";
@@ -8,6 +9,7 @@ import {
   insertRefund,
   licenseOfOrder,
   licenseOfSubscription,
+  recordChargebackPeriod,
   type Statement,
   settle,
   statement,
@@ -193,28 +195,32 @@ function refundOf(
     refunded_at: string | null;
     updated_at: string;
   },
+  orderId?: string,
 ): Statement[] {
   const kind = money.status === "chargeback" ? "chargeback" : "refund";
   const refunded =
     kind === "chargeback" && money.refunded_amount <= 0 ? money.total : money.refunded_amount;
-  if (refunded <= 0) return [];
+  if (refunded <= 0 && kind === "refund") return [];
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: paymentExternalId,
+    externalRefundId: `${refundKey}:${kind}:${refunded}`,
+    kind,
+    refunded,
+    providerTotal: money.total,
+    refundedAt: isoOf(money.refunded_at ?? money.updated_at),
+  } as const;
   return [
-    insertRefund(
-      s.d1,
-      {
-        id: newId("ref"),
-        sellerId: s.sellerId,
-        connectionId: s.connectionId,
-        externalPaymentId: paymentExternalId,
-        externalRefundId: `${refundKey}:${kind}:${refunded}`,
-        kind,
-        refunded,
-        providerTotal: money.total,
-        refundedAt: isoOf(money.refunded_at ?? money.updated_at),
-      },
-      s.now,
-    ),
-    ...refundNotice(s, `${refundKey}:${kind}:${refunded}`),
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
+    ...(s.importedAt === null
+      ? [
+          ...recordChargebackPeriod(s.d1, refund),
+          ...recordRefundCancellation(s.d1, refund, s.now, orderId),
+        ]
+      : []),
   ];
 }
 
@@ -252,7 +258,7 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
       s.now,
     ),
     ...paymentNotice(s, order.id),
-    ...refundOf(s, order.id, `order:${order.id}`, order),
+    ...refundOf(s, order.id, `order:${order.id}`, order, order.id),
     ...settle(s.d1, licenseOfOrder(s.sellerId, order.id), s.now),
   ];
 }
@@ -284,7 +290,7 @@ export function invoiceRecords(
     if (orderIdOfInitial === null) return receiptStatements;
     return [
       ...receiptStatements,
-      ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice),
+      ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice, orderIdOfInitial),
       ...settle(s.d1, licenseOfOrder(s.sellerId, orderIdOfInitial), s.now),
     ];
   }

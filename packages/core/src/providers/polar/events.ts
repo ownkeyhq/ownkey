@@ -1,6 +1,7 @@
 import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
+import { recordRefundCancellation } from "../../billing/refund-cancellation";
 import { subscriptionLinkEligibility } from "../../billing/subscription-link";
 import {
   type CheckoutOffer,
@@ -22,6 +23,7 @@ import {
   insertPayment,
   insertRefund,
   licenseOfSubscription,
+  recordChargebackPeriod,
   type Statement,
   settle,
   statement,
@@ -38,6 +40,7 @@ import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-
 import { email } from "../lemonsqueezy/records";
 import { currencyCode, minorUnits, type TaxBehavior } from "../money";
 import { PermanentError, planChangeRecords, UnmappedPlanError } from "../plan-changes";
+import { polarChargeback } from "./disputes";
 import { polarPaymentMoney } from "./money";
 
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
@@ -736,24 +739,58 @@ async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promi
   // The refund needs its payment; the order's own order.paid may still be on its way.
   if (!payment) throw new Error(`the payment of order ${order.id} is not known yet`);
   const license = sql`(SELECT license_id FROM payments WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id})`;
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: order.id,
+    externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
+    kind: "refund" as const,
+    refunded: order.refunded_amount,
+    providerTotal: order.net_amount,
+    refundedAt: isoOf(order.modified_at ?? order.created_at),
+  };
   return [
-    insertRefund(
-      s.d1,
-      {
-        id: newId("ref"),
-        sellerId: s.sellerId,
-        connectionId: s.connectionId,
-        externalPaymentId: order.id,
-        externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
-        kind: "refund",
-        refunded: order.refunded_amount,
-        providerTotal: order.net_amount,
-        refundedAt: isoOf(order.modified_at ?? order.created_at),
-      },
-      s.now,
-    ),
-    ...refundNotice(s, `order:${order.id}:refunded:${order.refunded_amount}`),
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
     ...settle(s.d1, license, s.now),
+    ...recordRefundCancellation(s.d1, refund, s.now),
+  ];
+}
+
+async function orderDisputed(
+  ctx: OpContext,
+  s: Scope,
+  dispute: z.output<typeof polarChargeback>,
+): Promise<Statement[]> {
+  if (dispute.status === "won") return [];
+  const payment = await ctx.d1
+    .prepare(
+      "SELECT id, amount, currency FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+    )
+    .bind(s.connectionId, dispute.order_id)
+    .first<{ id: string; amount: number; currency: string }>();
+  if (!payment) throw new Error("the disputed Polar order is not known yet");
+  if (payment.currency !== dispute.currency)
+    throw new PermanentError("Polar dispute currency does not match the payment");
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: dispute.order_id,
+    externalRefundId: `polar-dispute:${dispute.id}`,
+    kind: "chargeback" as const,
+    amountMode: "delta" as const,
+    refunded: dispute.amount,
+    providerTotal: payment.amount,
+    refundedAt: isoOf(dispute.recognized_at),
+  };
+  return [
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
+    ...recordChargebackPeriod(s.d1, refund),
+    ...settle(s.d1, sql`(SELECT license_id FROM payments WHERE id = ${payment.id})`, s.now),
+    ...recordRefundCancellation(s.d1, refund, s.now),
   ];
 }
 
@@ -884,6 +921,9 @@ export async function applyPolarEvent(
   if (event.type === "order.paid") return orderPaid(ctx, connection, s, parse(polarOrder));
   if (event.type === "order.refunded") {
     return { statements: await orderRefunded(ctx, s, parse(polarOrder)), followUp: null };
+  }
+  if (event.type === "chargeback.created") {
+    return { statements: await orderDisputed(ctx, s, parse(polarChargeback)), followUp: null };
   }
   if (event.type === "subscription.migrated") {
     return subscriptionMigrated(ctx, s, event, parse(polarSubscription));

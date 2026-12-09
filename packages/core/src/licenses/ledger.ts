@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
+import { newId } from "../ids";
 import type { ProviderMoney } from "../providers/money";
 import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
 import { addIntervalSql } from "./dates";
@@ -40,7 +41,20 @@ const ledgerPayment = (alias: string) => {
 };
 
 export function fullyRefunded(paymentId: SQL): SQL {
-  return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT p.amount FROM payments p WHERE p.id = ${paymentId}))`;
+  return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT refund_base.amount FROM payments refund_base WHERE refund_base.id = ${paymentId}))`;
+}
+
+function reversedAt(paymentId: SQL): SQL {
+  return sql`(SELECT min(coalesce(refund_at, chargeback_at), coalesce(chargeback_at, refund_at))
+    FROM (
+      SELECT CASE WHEN sum(r.amount)
+        >= (SELECT amount FROM payments WHERE id = ${paymentId})
+        THEN max(CASE WHEN r.amount > 0 THEN r.refunded_at END) END AS refund_at,
+        min(CASE WHEN r.kind = 'chargeback' AND EXISTS (SELECT 1 FROM external_refs x
+          WHERE x.target_id = r.id AND x.seller_id = r.seller_id AND x.kind = 'chargeback_period')
+          THEN r.refunded_at END) AS chargeback_at
+      FROM refunds r WHERE r.payment_id = ${paymentId}
+    ))`;
 }
 
 // The latest end of the periods the chain does not own (imported, manual) that existed when
@@ -63,14 +77,15 @@ export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
 
 export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
   const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
+  const voidedAt = reversedAt(sql.raw("license_periods.payment_id"));
   const voidRefunded = statement(
     d1,
     sql`
     UPDATE license_periods
-    SET voided_at = (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = license_periods.payment_id),
+    SET voided_at = ${voidedAt},
         updated_at = ${now}
     WHERE license_id = ${lic} AND voided_at IS NULL AND payment_id IS NOT NULL
-      AND ${fullyRefunded(sql.raw("license_periods.payment_id"))}`,
+      AND ${voidedAt} IS NOT NULL`,
   );
 
   // Each payment starts at the later of its paid_at, the end of every earlier payment that was
@@ -95,8 +110,7 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
         row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
         CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
         CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
-        CASE WHEN ${fullyRefunded(sql.raw("p.id"))}
-          THEN (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = p.id) END AS gone
+        coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone
       FROM payments p
       JOIN lic ON lic.id = p.license_id
       LEFT JOIN license_periods per ON per.payment_id = p.id
@@ -149,10 +163,13 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
     d1,
     sql`
     UPDATE licenses
-    SET disabled_at = ${now},
+    SET disabled_at = coalesce(disabled_at, ${now}),
         disabled_reason = CASE WHEN ${chargeback} THEN 'chargeback' ELSE 'refund' END,
         updated_at = ${now}
-    WHERE id = ${lic} AND disabled_at IS NULL AND (${chargeback} OR ${purchaseRefunded})`,
+    WHERE id = ${lic} AND (
+      (disabled_at IS NULL AND (${chargeback} OR ${purchaseRefunded}))
+      OR (disabled_reason = 'refund' AND ${chargeback})
+    )`,
   );
 
   return [dropUnchainedPeriods(d1, license), chain, voidRefunded, recompute, disable];
@@ -229,21 +246,46 @@ export interface NewRefund {
   externalPaymentId: string;
   externalRefundId: string;
   kind: "refund" | "chargeback";
-  // The provider's running refunded total, out of the provider's total for the payment.
+  amountMode?: "delta";
   refunded: number;
   providerTotal: number;
   refundedAt: string;
 }
 
-// Providers report a running refunded total.
-// The refunded share is taken of the recorded payment's amount (before tax), so a refund reported
-// on an invoice whose tax differs from its order's still counts against the order's money.
+export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): Statement[] {
+  if (refund.kind !== "chargeback") return [];
+  return [
+    statement(
+      d1,
+      sql`INSERT INTO external_refs (id, seller_id, connection_id, kind, external_id, target_id)
+        SELECT ${newId("xrf")}, seller_id, connection_id, 'chargeback_period', external_refund_id, id
+        FROM refunds WHERE id = ${refund.id}
+        ON CONFLICT (connection_id, kind, external_id) DO NOTHING`,
+    ),
+  ];
+}
+
+// The refunded share is taken of the recorded payment's amount before tax. Unlike cumulative
+// refund snapshots, a Polar dispute reports only the amount contested by that dispute.
 export function insertRefund(d1: D1Database, r: NewRefund, now: string): Statement {
-  const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id), 0)`;
-  const share =
-    r.refunded >= r.providerTotal || r.providerTotal <= 0
-      ? sql`p.amount`
-      : sql`min(p.amount, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const full = r.refunded >= r.providerTotal || r.providerTotal <= 0;
+  // An initial invoice can confirm that a refund already reported by its order was full.
+  const canCorrect = r.kind === "refund" && full;
+  const otherRefunds = canCorrect ? sql`AND x.external_refund_id <> ${r.externalRefundId}` : sql``;
+  const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id ${otherRefunds}), 0)`;
+  const recordedRefunds = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id AND x.kind = 'refund' ${otherRefunds}), 0)`;
+  const share = full
+    ? sql`p.amount`
+    : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const previous =
+    r.kind === "refund" ? recordedRefunds : r.amountMode === "delta" ? sql`0` : recorded;
+  const amount = sql`min(${share} - ${previous}, p.amount - ${recorded})`;
+  const conflict = canCorrect
+    ? sql`DO UPDATE SET amount = excluded.amount, refunded_at = excluded.refunded_at,
+      updated_at = excluded.updated_at
+      WHERE refunds.payment_id = excluded.payment_id AND refunds.kind = 'refund'
+        AND refunds.amount < excluded.amount`
+    : sql`DO NOTHING`;
   return statement(
     d1,
     sql`
@@ -251,11 +293,12 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
       (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency,
        refunded_at, created_at, updated_at)
     SELECT ${r.id}, p.seller_id, p.id, p.connection_id, ${r.externalRefundId}, ${r.kind},
-      ${share} - ${recorded}, p.currency, ${r.refundedAt}, ${now}, ${now}
+      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}
     FROM payments p
-    WHERE p.connection_id = ${r.connectionId} AND p.external_payment_id = ${r.externalPaymentId}
-      AND ${share} - ${recorded} > 0
-    ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
+    WHERE p.seller_id = ${r.sellerId} AND p.connection_id = ${r.connectionId}
+      AND p.external_payment_id = ${r.externalPaymentId}
+      AND (${r.kind} = 'chargeback' OR ${amount} > 0)
+    ON CONFLICT (connection_id, external_refund_id) ${conflict}`,
   );
 }
 
