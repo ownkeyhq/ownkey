@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { recordRefundCancellation } from "../../billing/refund-cancellation";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
 import { addInterval, addIntervalSql, isoOf } from "../../licenses/dates";
@@ -193,20 +194,23 @@ function refundOf(
     refunded_at: string | null;
     updated_at: string;
   },
+  orderId?: string,
 ): Statement[] {
   const kind = money.status === "chargeback" ? "chargeback" : "refund";
   const refunded =
     kind === "chargeback" && money.refunded_amount <= 0 ? money.total : money.refunded_amount;
-  if (refunded <= 0) return [];
+  if (refunded <= 0 && kind === "refund") return [];
+  const refundId = newId("ref");
+  const externalRefundId = `${refundKey}:${kind}:${refunded}`;
   return [
     insertRefund(
       s.d1,
       {
-        id: newId("ref"),
+        id: refundId,
         sellerId: s.sellerId,
         connectionId: s.connectionId,
         externalPaymentId: paymentExternalId,
-        externalRefundId: `${refundKey}:${kind}:${refunded}`,
+        externalRefundId,
         kind,
         refunded,
         providerTotal: money.total,
@@ -214,7 +218,8 @@ function refundOf(
       },
       s.now,
     ),
-    ...refundNotice(s, `${refundKey}:${kind}:${refunded}`),
+    ...refundNotice(s, externalRefundId),
+    ...(s.importedAt === null ? [recordRefundCancellation(s.d1, refundId, s.now, orderId)] : []),
   ];
 }
 
@@ -252,7 +257,7 @@ export function orderRecords(s: PaymentScope, order: LsOrder): Statement[] {
       s.now,
     ),
     ...paymentNotice(s, order.id),
-    ...refundOf(s, order.id, `order:${order.id}`, order),
+    ...refundOf(s, order.id, `order:${order.id}`, order, order.id),
     ...settle(s.d1, licenseOfOrder(s.sellerId, order.id), s.now),
   ];
 }
@@ -284,7 +289,7 @@ export function invoiceRecords(
     if (orderIdOfInitial === null) return receiptStatements;
     return [
       ...receiptStatements,
-      ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice),
+      ...refundOf(s, orderIdOfInitial, `order:${orderIdOfInitial}`, invoice, orderIdOfInitial),
       ...settle(s.d1, licenseOfOrder(s.sellerId, orderIdOfInitial), s.now),
     ];
   }

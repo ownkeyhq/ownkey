@@ -89,7 +89,7 @@ export class Polar {
   }
 
   async request<T>(
-    method: "GET" | "POST" | "PATCH",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
     signal?: AbortSignal,
@@ -109,7 +109,7 @@ export class Polar {
   }
 
   async requestResponse(
-    method: "GET" | "POST" | "PATCH",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
     signal?: AbortSignal,
@@ -125,7 +125,7 @@ export class Polar {
   }
 
   private send(
-    method: "GET" | "POST" | "PATCH",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
     signal?: AbortSignal,

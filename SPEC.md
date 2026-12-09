@@ -234,9 +234,18 @@ A Polar product switch that resolves to the license's current plan keeps the lic
 
 ### Refunds and chargebacks
 
-* A refund voids the period that its payment created and recomputes `paid_until`. Periods paid by other payments, from any provider, stay.
-* A refund of the license's first payment, or any chargeback, also disables the license (`disabled_reason`).
-* A new purchase by the same customer creates a new valid key, it does not revive a disabled one. A person can re-enable a license from the dashboard.
+| Reversal | License key | Paid period | Provider subscription |
+|---|---|---|---|
+| Full refund of the first payment | Disabled with reason `refund` | Void the period paid by that payment | Cancel immediately |
+| Chargeback | Disabled with reason `chargeback` | Void the period paid by that payment | Cancel immediately |
+| Full refund of a renewal | Unchanged | Void the period paid by that payment | Cancel immediately |
+| Partial refund | Unchanged | Unchanged | Unchanged |
+
+Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. The provider cancellation is queued after the refund is recorded. Polar revokes the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
+
+Polar disputes are polled per connection. The first run sets the cutoff for existing disputes. An observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first seen as won is recorded as a provider event and leaves the license unchanged.
+
+A new purchase by the same customer creates a new valid key. A seller can re-enable a disabled license from the dashboard.
 
 ## 6. Rules, each one a test
 
@@ -244,7 +253,7 @@ A Polar product switch that resolves to the license's current plan keeps the lic
 2. Two concurrent requests for the last slot: exactly one succeeds. The count per granted product covers active `production` sites and, in the beta, active `machine` rows. A license with `activation_limit` null skips the count. The check and the insert are one statement, backed by the unique index.
 3. Local and staging sites take no slot, by the host rules in section 6.1, up to the license's free-site cap.
 4. Site URL normalization: drop the scheme and `www.`, lower-case the host, keep the path (multisite subdirectories), drop a trailing `/`.
-5. A refund voids only the period its payment paid for. A chargeback or a refund of the first payment disables the license. Cancelling a subscription keeps the license valid until `paid_until`.
+5. Refunds and chargebacks follow the table in section 5. A voided period belongs to the reversed payment. Replaying a refund adds no second reversal or cancellation. Cancelling a subscription on its own keeps the license valid until `paid_until`.
 6. A replayed or out-of-order event never lowers `paid_until`, never revives a disabled license, and never applies a subscription snapshot older than the stored `provider_updated_at`. A terminal status (`ended`) is not overwritten by an older update.
 7. A new live payment adds one plan interval to the later of its `paid_at` and `paid_until`. A payment already recorded under `(connection_id, external_payment_id)` adds nothing. Lemon Squeezy's `subscription_payment_success` and `subscription_payment_recovered` for the same invoice are one payment.
 8. A license renews from its locked base price, whatever the plan's current price.

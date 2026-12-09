@@ -43,6 +43,17 @@ export function fullyRefunded(paymentId: SQL): SQL {
   return sql`(EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = ${paymentId}) AND (SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = ${paymentId}) >= (SELECT p.amount FROM payments p WHERE p.id = ${paymentId}))`;
 }
 
+function reversedAt(paymentId: SQL): SQL {
+  return sql`(SELECT min(coalesce(refund_at, chargeback_at), coalesce(chargeback_at, refund_at))
+    FROM (
+      SELECT CASE WHEN sum(CASE WHEN r.kind = 'refund' THEN r.amount END)
+        >= (SELECT amount FROM payments WHERE id = ${paymentId})
+        THEN max(CASE WHEN r.kind = 'refund' THEN r.refunded_at END) END AS refund_at,
+        min(CASE WHEN r.kind = 'chargeback' THEN r.refunded_at END) AS chargeback_at
+      FROM refunds r WHERE r.payment_id = ${paymentId}
+    ))`;
+}
+
 // The latest end of the periods the chain does not own (imported, manual) that existed when
 // Ownkey recorded the payment, whatever their start.
 function fixedEnd(licenseId: SQL, recordedAt: SQL): SQL {
@@ -63,14 +74,15 @@ export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
 
 export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
   const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
+  const voidedAt = reversedAt(sql.raw("license_periods.payment_id"));
   const voidRefunded = statement(
     d1,
     sql`
     UPDATE license_periods
-    SET voided_at = (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = license_periods.payment_id),
+    SET voided_at = ${voidedAt},
         updated_at = ${now}
     WHERE license_id = ${lic} AND voided_at IS NULL AND payment_id IS NOT NULL
-      AND ${fullyRefunded(sql.raw("license_periods.payment_id"))}`,
+      AND ${voidedAt} IS NOT NULL`,
   );
 
   // Each payment starts at the later of its paid_at, the end of every earlier payment that was
@@ -95,8 +107,7 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
         row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
         CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
         CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
-        CASE WHEN ${fullyRefunded(sql.raw("p.id"))}
-          THEN (SELECT max(r.refunded_at) FROM refunds r WHERE r.payment_id = p.id) END AS gone
+        ${reversedAt(sql.raw("p.id"))} AS gone
       FROM payments p
       JOIN lic ON lic.id = p.license_id
       LEFT JOIN license_periods per ON per.payment_id = p.id
@@ -149,10 +160,13 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
     d1,
     sql`
     UPDATE licenses
-    SET disabled_at = ${now},
+    SET disabled_at = coalesce(disabled_at, ${now}),
         disabled_reason = CASE WHEN ${chargeback} THEN 'chargeback' ELSE 'refund' END,
         updated_at = ${now}
-    WHERE id = ${lic} AND disabled_at IS NULL AND (${chargeback} OR ${purchaseRefunded})`,
+    WHERE id = ${lic} AND (
+      (disabled_at IS NULL AND (${chargeback} OR ${purchaseRefunded}))
+      OR (disabled_reason = 'refund' AND ${chargeback})
+    )`,
   );
 
   return [dropUnchainedPeriods(d1, license), chain, voidRefunded, recompute, disable];
@@ -244,6 +258,7 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
     r.refunded >= r.providerTotal || r.providerTotal <= 0
       ? sql`p.amount`
       : sql`min(p.amount, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const amount = sql`${share} - ${recorded}`;
   return statement(
     d1,
     sql`
@@ -251,10 +266,11 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
       (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency,
        refunded_at, created_at, updated_at)
     SELECT ${r.id}, p.seller_id, p.id, p.connection_id, ${r.externalRefundId}, ${r.kind},
-      ${share} - ${recorded}, p.currency, ${r.refundedAt}, ${now}, ${now}
+      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}
     FROM payments p
-    WHERE p.connection_id = ${r.connectionId} AND p.external_payment_id = ${r.externalPaymentId}
-      AND ${share} - ${recorded} > 0
+    WHERE p.seller_id = ${r.sellerId} AND p.connection_id = ${r.connectionId}
+      AND p.external_payment_id = ${r.externalPaymentId}
+      AND (${r.kind} = 'chargeback' OR ${amount} > 0)
     ON CONFLICT (connection_id, external_refund_id) DO NOTHING`,
   );
 }

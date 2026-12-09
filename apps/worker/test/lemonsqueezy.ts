@@ -112,6 +112,10 @@ export function fakeLemonSqueezyApi(world: World) {
     if (new Headers(init?.headers).get("authorization") !== `Bearer ${lsApiKey}`) {
       return new Response("{}", { status: 401 });
     }
+    if (url.pathname === "/v1/subscriptions") return Response.json({ data: [] });
+    if (init?.method === "DELETE" && /^\/v1\/subscriptions\/\d+$/.test(url.pathname)) {
+      return new Response(null, { status: 204 });
+    }
     const item = /^\/v1\/order-items\/(\d+)$/.exec(url.pathname)?.[1];
     const variant = item === undefined ? undefined : world.items.get(item);
     if (variant === undefined) return new Response("{}", { status: 404 });

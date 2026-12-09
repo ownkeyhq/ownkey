@@ -1,4 +1,5 @@
 import type { SQL } from "drizzle-orm";
+import type { RefundCancellationTarget } from "../billing/refund-cancellation";
 import type { ConnectionRow, connections, payments, subscriptions } from "../db/schema";
 import type { Statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
@@ -96,6 +97,11 @@ export interface ProviderAdapter {
     ctx: OpContext,
     connection: ConnectionRow,
     externalSubscriptionId: string,
+  ) => Promise<void>;
+  cancelAfterRefund?: (
+    ctx: OpContext,
+    connection: ConnectionRow,
+    target: RefundCancellationTarget,
   ) => Promise<void>;
   moveNextCharge?: (
     ctx: OpContext,

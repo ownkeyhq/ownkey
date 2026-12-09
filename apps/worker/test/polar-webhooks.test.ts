@@ -35,6 +35,7 @@ beforeAll(async () => {
   world = await seedPolarWorld();
   providers = fakeProviders();
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EVENTS, "sendBatch").mockResolvedValue(undefined as never);
   vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockImplementation((async (
     messages: Iterable<MessageSendRequest>,
   ) => {
@@ -1330,6 +1331,49 @@ describe("renewals on Polar", () => {
     expect((await licenseOfOrder(world.seller.sellerId, p.order)).disabled_reason).toBe("refund");
     await deliverPolar(world.connection, event("order.paid", first));
     expect((await licenseOfOrder(world.seller.sellerId, p.order)).disabled_reason).toBe("refund");
+  });
+
+  it("rule-05: queues one Polar revoke only after a full first payment refund commits", async () => {
+    const p = await purchase();
+    const first = order(p.order, { subscription: p.sub, email: p.email });
+    const jobs = () =>
+      rows<{ id: string; status: string; error: string | null }>(
+        `SELECT id, status, error FROM provider_events WHERE connection_id = ?
+          AND type = 'subscription.cancel_after_refund' AND json_extract(body, '$.subscriptionId') = ?`,
+        world.connection,
+        p.sub.id,
+      );
+    const revokes = () =>
+      providers.calls.filter(
+        (call) => call.method === "DELETE" && call.path.endsWith(`/v1/subscriptions/${p.sub.id}`),
+      );
+    await deliverPolar(
+      world.connection,
+      event("order.refunded", { ...first, refunded_amount: 1000 }),
+    );
+    expect(await jobs()).toEqual([]);
+    const full = { ...first, refunded_amount: 4118 };
+    await deliverPolar(world.connection, event("order.refunded", full));
+    await deliverPolar(world.connection, event("order.refunded", full));
+    expect((await licenseOfOrder(world.seller.sellerId, p.order)).disabled_reason).toBe("refund");
+    expect(revokes()).toHaveLength(0);
+    expect(await jobs()).toEqual([{ id: expect.any(String), status: "pending", error: null }]);
+    const [job] = await jobs();
+    if (!job) throw new Error("missing the cancellation job");
+    providers.cancelFailures.set(p.sub.id, 403);
+    await consumeEvents([job.id]);
+    expect(await jobs()).toEqual([
+      {
+        id: job.id,
+        status: "pending",
+        error: expect.stringMatching(/403/),
+      },
+    ]);
+    providers.cancelFailures.delete(p.sub.id);
+    await consumeEvents([job.id, job.id]);
+    expect(revokes()).toHaveLength(2);
+    expect(providers.subs.get(p.sub.id)?.status).toBe("canceled");
+    expect((await jobs())[0]?.status).toBe("processed");
   });
 
   it("rule-06: an older subscription snapshot never overwrites a newer one; ended stays ended", async () => {

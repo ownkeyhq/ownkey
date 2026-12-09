@@ -699,6 +699,39 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
     expect(row.paid_until).toBe("2028-01-31T10:00:00.000Z");
   });
 
+  it("rule-05: stops Lemon renewal for a full order refund using the original order", async () => {
+    const fetcher = vi.mocked(globalThis.fetch);
+    const original = fetcher.getMockImplementation();
+    const storeId = await env.DB.prepare("SELECT external_store_id FROM connections WHERE id = ?")
+      .bind(world.connection)
+      .first<string>("external_store_id");
+    const calls: string[] = [];
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname === "/v1/subscriptions") {
+        expect(url.searchParams.get("filter[order_id]")).toBe("100");
+        expect(url.searchParams.get("filter[store_id]")).toBe(storeId);
+        return Response.json({
+          data: [
+            {
+              id: "900",
+              attributes: { order_id: 100, store_id: Number(storeId), status: "active" },
+            },
+          ],
+        });
+      }
+      if (init?.method === "DELETE") calls.push(url.pathname);
+      if (!original) throw new Error("missing Lemon Squeezy fixture");
+      return original(input, init);
+    });
+    await deliver("order_refunded", "orders", "100", order("100", { refunded: 5170 }));
+    expect(calls).toEqual([]);
+    await drain(world.connection);
+    expect(calls).toEqual(["/v1/subscriptions/900"]);
+    await drain(world.connection);
+    expect(calls).toEqual(["/v1/subscriptions/900"]);
+  });
+
   it("keeps a cancelled subscription's license valid until paid_until", async () => {
     await deliver(
       "subscription_cancelled",

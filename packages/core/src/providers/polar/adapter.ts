@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { afterOrder } from "../../billing/follow-up";
+import { enqueueRefundCancellations, type QueuedEventRow } from "../../billing/refund-cancellation";
 import { type connections, customerAccounts } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
@@ -188,6 +189,7 @@ export const polarAdapter: ProviderAdapter = {
           message: "Not a Polar webhook body",
         };
       }
+      if (event.type === "chargeback.created") return { kind: "acknowledge" };
       return { kind: "record", eventId: headers.id, type: event.type, body: raw };
     },
     apply: async (ctx, connection, body, marks) => {
@@ -198,7 +200,11 @@ export const polarAdapter: ProviderAdapter = {
         const completed = applied.failure
           ? marks.failed(applied.failure)
           : marks.processed(applied.processedWhen);
-        const results = await ctx.d1.batch<NoticeInsertRow>([...applied.statements, completed]);
+        const results = await ctx.d1.batch<NoticeInsertRow & QueuedEventRow>([
+          ...applied.statements,
+          completed,
+        ]);
+        await enqueueRefundCancellations(ctx, results);
         await enqueueEmails(ctx, insertedNoticeIds(results));
         if (
           applied.processedWhen &&
@@ -222,6 +228,36 @@ export const polarAdapter: ProviderAdapter = {
   },
   cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
     await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);
+  },
+  cancelAfterRefund: async (ctx, connection, target) => {
+    if (!("subscriptionId" in target)) throw new PermanentError("missing Polar subscription ID");
+    const polar = await polarFor(ctx, connection);
+    const path = `/v1/subscriptions/${encodeURIComponent(target.subscriptionId)}`;
+    const response = await polar.requestResponse(
+      "DELETE",
+      path,
+      undefined,
+      AbortSignal.timeout(8000),
+    );
+    await response.body?.cancel();
+    if (response.ok) return;
+    if ([403, 409, 422].includes(response.status)) {
+      const current = await polar.requestResponse(
+        "GET",
+        path,
+        undefined,
+        AbortSignal.timeout(5000),
+      );
+      if (current.ok) {
+        const state = (await current.json()) as { id: string; status: string };
+        if (state.id === target.subscriptionId && ["canceled", "unpaid"].includes(state.status)) {
+          return;
+        }
+      } else {
+        await current.body?.cancel();
+      }
+    }
+    throw new Refusal("provider_error", `Polar answered ${response.status} for a revoke`, 502);
   },
   moveNextCharge: async (ctx, connection, { externalSubscriptionId, at, licenseId }) => {
     const moved = await setNextCharge(await polarFor(ctx, connection), externalSubscriptionId, at);
