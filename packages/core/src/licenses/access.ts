@@ -1,5 +1,14 @@
 import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
-import { connections, licenses, planGrants, plans, products, subscriptions } from "../db/schema";
+import {
+  connections,
+  licensePeriods,
+  licenses,
+  payments,
+  planGrants,
+  plans,
+  products,
+  subscriptions,
+} from "../db/schema";
 import type { Db } from "../ops/context";
 
 export function normalizeKey(key: string): string {
@@ -36,6 +45,26 @@ export function pastDueAt(now: string) {
   return hasSubscription(retryingAt(now));
 }
 
+// Older schemas resolve the unqualified column to the zero in the enclosing SELECT.
+const graceBlocked = sql`(SELECT (
+  SELECT grace_blocked FROM subscriptions snapshot WHERE snapshot.id = ${subscriptions.id}
+) FROM (SELECT 0 AS grace_blocked))`;
+
+function hasGraceSubscription(condition: SQL) {
+  // The provider can still report an active subscription after a refund voids its renewal.
+  return hasSubscription(sql`(${condition}) AND NOT ${graceBlocked} AND NOT EXISTS (
+    SELECT 1 FROM ${licensePeriods}
+    JOIN ${payments} ON ${payments.id} = ${licensePeriods.paymentId}
+      AND ${payments.sellerId} = ${licensePeriods.sellerId}
+    WHERE ${licensePeriods.licenseId} = ${licenses.id}
+      AND ${licensePeriods.sellerId} = ${licenses.sellerId}
+      AND ${licensePeriods.voidedAt} IS NOT NULL
+      AND julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
+      AND ${payments.connectionId} = ${subscriptions.connectionId}
+      AND ${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
+  )`);
+}
+
 // Before the migration, the inner SELECT resolves grace_days to the outer zero.
 const graceDays = sql`(SELECT (
   SELECT grace_days FROM plans grace_plan
@@ -49,7 +78,7 @@ export function accessStateAt(now: string) {
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
     WHEN ${licenses.paidUntil} IS NULL OR julianday(${licenses.paidUntil}) > julianday(${now})
       THEN 'valid'
-    WHEN ${graceDeadline} > ${now} AND ${hasSubscription(sql`${retryingAt(now)} OR
+    WHEN ${graceDeadline} > ${now} AND ${hasGraceSubscription(sql`${retryingAt(now)} OR
       (${subscriptions.status} = 'active' AND NOT ${subscriptions.cancelAtPeriodEnd}
         AND NOT (${cutoff}))`)} THEN 'valid'
     ELSE 'expired'
@@ -58,7 +87,7 @@ export function accessStateAt(now: string) {
 
 export function paymentGraceUntil(now: string) {
   return sql<string | null>`CASE
-    WHEN ${licenses.disabledAt} IS NULL AND ${graceDeadline} > ${now} AND ${pastDueAt(now)}
+    WHEN ${licenses.disabledAt} IS NULL AND ${graceDeadline} > ${now} AND ${hasGraceSubscription(retryingAt(now))}
       THEN ${graceDeadline}
   END`;
 }

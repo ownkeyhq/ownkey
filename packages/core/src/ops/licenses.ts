@@ -548,16 +548,35 @@ const statusHistoryOutput = z.object({
 
 async function statusHistory(
   ctx: OpContext,
-  { brand, products }: z.output<typeof statusHistoryInput>,
+  { brand, products: productIds }: z.output<typeof statusHistoryInput>,
 ): Promise<z.output<typeof statusHistoryOutput>> {
   const now = nowIso(ctx);
+  const sellerId = ctx.auth.sellerId;
   const to = now.slice(0, 10);
   const from = new Date(Date.parse(to) - 29 * 86_400_000).toISOString().slice(0, 10);
-  const history = await licenseHistory(
-    ctx.db,
-    { sellerId: ctx.auth.sellerId, brand, products, from, to, now },
-    { series: ["valid", "expiring", "disabled"], pastDue: pastDueAt(now) },
-  );
+  const [history, current] = await Promise.all([
+    licenseHistory(
+      ctx.db,
+      { sellerId, brand, products: productIds, from, to, now },
+      { series: ["valid", "expiring", "disabled"], pastDue: pastDueAt(now) },
+    ),
+    ctx.db
+      .select({ valid: sql<number>`count(*)` })
+      .from(licenses)
+      .innerJoin(
+        products,
+        and(eq(products.id, licenses.productId), eq(products.sellerId, licenses.sellerId)),
+      )
+      .where(
+        and(
+          eq(licenses.sellerId, sellerId),
+          brand === undefined ? undefined : eq(products.brandId, brand),
+          productIds?.length ? inArray(licenses.productId, productIds) : undefined,
+          eq(accessStateAt(now), "valid"),
+        ),
+      )
+      .get(),
+  ]);
   const [valid, expiring, disabled] = (["valid", "expiring", "disabled"] as const).map((series) =>
     historyTotal(history, series),
   );
@@ -566,7 +585,7 @@ async function statusHistory(
     to,
     daily: history.days.map((date, index) => ({
       date,
-      valid: valid?.[index] ?? 0,
+      valid: (date === to ? current?.valid : valid?.[index]) ?? 0,
       expiring: expiring?.[index] ?? 0,
       disabled: disabled?.[index] ?? 0,
     })),

@@ -5,6 +5,7 @@ import { enqueueRefundCancellations, type QueuedEventRow } from "../../billing/r
 import { type connections, customerAccounts } from "../../db/schema";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
+import { hasGraceBlockedColumn } from "../../licenses/subscription-grace";
 import { log } from "../../log";
 import { polarFor } from "../../ops/connections";
 import { Refusal } from "../../ops/registry";
@@ -268,6 +269,7 @@ export const polarAdapter: ProviderAdapter = {
           sellerId: connection.sellerId,
           connectionId: connection.id,
           now: ctx.now().toISOString(),
+          hasGraceBlockedColumn: await hasGraceBlockedColumn(ctx.d1),
         },
         moved,
         sql`(SELECT id FROM licenses WHERE id = ${licenseId})`,

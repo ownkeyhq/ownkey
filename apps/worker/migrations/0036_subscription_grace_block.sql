@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `grace_blocked` integer DEFAULT false NOT NULL;

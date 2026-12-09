@@ -1320,7 +1320,52 @@ describe("renewals on Polar", () => {
       { ends_at: "2027-11-18T10:00:00.000Z", voided: 0 },
       { ends_at: "2028-11-18T10:00:00.000Z", voided: 1 },
     ]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: license.key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
+
+  it.each(["paused", "unpaid", "incomplete"])(
+    "rule-12: Polar %s grants no grace",
+    async (status) => {
+      const purchased = await purchase();
+      await deliverPolar(
+        world.connection,
+        event("subscription.updated", {
+          ...purchased.sub,
+          status,
+          modified_at: "2027-11-20T10:00:00.000Z",
+        }),
+      );
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+        const validation = await api(
+          null,
+          "POST",
+          `/v1/products/${world.product.id}/licenses/validate`,
+          {
+            key: purchased.license.key,
+          },
+        );
+        expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("rule-06: a refund of the first payment disables; a replayed payment never revives it", async () => {
     const p = await purchase();

@@ -1173,15 +1173,19 @@ describe("review round 1", () => {
     expect((await license()).activation_limit).toBe(5);
   });
 
-  it("treats a paused subscription as one that may still charge", async () => {
+  it.each([
+    ["paused", "subscription_paused"],
+    ["suspended", "subscription_updated"],
+    ["unpaid", "subscription_updated"],
+  ])("rule-12: Lemon Squeezy %s may still charge and grants no grace", async (status, event) => {
     await buy();
     await issue();
     await subscribe();
     await deliver(
-      "subscription_paused",
+      event,
       "subscriptions",
       "900",
-      subscription("900", { status: "paused", updatedAt: "2026-03-01T00:00:00.000Z" }),
+      subscription("900", { status, updatedAt: "2026-03-01T00:00:00.000Z" }),
     );
     const sub = await env.DB.prepare(
       "SELECT status, cancel_at_period_end FROM subscriptions WHERE connection_id = ?",
@@ -1189,6 +1193,21 @@ describe("review round 1", () => {
       .bind(world.connection)
       .first<Json>();
     expect(sub).toEqual({ status: "past_due", cancel_at_period_end: 0 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-02-02T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

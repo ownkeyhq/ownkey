@@ -17,6 +17,7 @@ import {
   type Statement,
   statement,
 } from "../../licenses/ledger";
+import { hasGraceBlockedColumn } from "../../licenses/subscription-grace";
 import { noticesReady, subscriptionNotices } from "../../notifications/notices";
 import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
@@ -204,6 +205,8 @@ export async function applyWebhook(
     now: ctx.now().toISOString(),
     importedAt: null,
     notices: await noticesReady(ctx.d1),
+    hasGraceBlockedColumn:
+      subscriptionEvents.has(event.meta.event_name) && (await hasGraceBlockedColumn(ctx.d1)),
   };
   const name = event.meta.event_name;
   if (name === "customer_updated" && event.data.type === "customers") {

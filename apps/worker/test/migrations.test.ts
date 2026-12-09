@@ -212,6 +212,11 @@ describe("migrations", () => {
     const [existing] = await drizzle(db).select({ id: schema.plans.id }).from(schema.plans);
     expect(existing).toEqual({ id: "pln_grace" });
     expect(await check()).toEqual({ state: "valid" });
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index + 1));
+    expect(await check()).toEqual({ state: "valid" });
+    await db.prepare("UPDATE subscriptions SET grace_blocked = 1 WHERE id = 'sub_grace'").run();
+    expect(await check()).toEqual({ state: "expired" });
+    await db.prepare("UPDATE subscriptions SET grace_blocked = 0 WHERE id = 'sub_grace'").run();
     await db.prepare("UPDATE plans SET grace_days = 2 WHERE id = 'pln_grace'").run();
     expect(await check()).toEqual({ state: "expired" });
   });
