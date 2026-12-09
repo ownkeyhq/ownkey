@@ -1367,6 +1367,41 @@ describe("renewals on Polar", () => {
     },
   );
 
+  it("rule-05: does not grant grace after refunding a renewal that became lifetime", async () => {
+    const p = await purchase();
+    const cycle = order(`${p.order}_r1`, {
+      subscription: p.sub,
+      reason: "subscription_cycle",
+      createdAt: "2027-11-18T10:00:00Z",
+    });
+    const plan = `/v1/plans/${world.plan.id}`;
+    expect((await api(world.seller.admin, "PATCH", plan, { interval: null })).status).toBe(200);
+    try {
+      await deliverPolar(world.connection, event("order.paid", cycle));
+      expect((await licenseOfOrder(world.seller.sellerId, p.order)).paid_until).toBeNull();
+      await deliverPolar(
+        world.connection,
+        event("order.refunded", { ...cycle, refunded_amount: 4118 }),
+      );
+      const license = await licenseOfOrder(world.seller.sellerId, p.order);
+      expect(license.paid_until).toBe("2027-11-18T10:00:00.000Z");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-11-20T10:00:00.000Z"));
+      const validation = await api(
+        null,
+        "POST",
+        `/v1/products/${world.product.id}/licenses/validate`,
+        {
+          key: license.key,
+        },
+      );
+      expect(validation.body).toMatchObject({ valid: false, status: "expired" });
+    } finally {
+      vi.useRealTimers();
+      await api(world.seller.admin, "PATCH", plan, { interval: "year" });
+    }
+  });
+
   it("rule-06: a refund of the first payment disables; a replayed payment never revives it", async () => {
     const p = await purchase();
     const first = order(p.order, { subscription: p.sub, email: p.email });

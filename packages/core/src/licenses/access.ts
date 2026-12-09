@@ -59,7 +59,11 @@ function hasGraceSubscription(condition: SQL) {
     WHERE ${licensePeriods.licenseId} = ${licenses.id}
       AND ${licensePeriods.sellerId} = ${licenses.sellerId}
       AND ${licensePeriods.voidedAt} IS NOT NULL
-      AND julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
+      AND (
+        julianday(${licensePeriods.endsAt}) > julianday(${licenses.paidUntil})
+        OR (${licensePeriods.endsAt} IS NULL
+          AND julianday(${licensePeriods.startsAt}) >= julianday(${licenses.paidUntil}))
+      )
       AND ${payments.connectionId} = ${subscriptions.connectionId}
       AND ${payments.externalSubscriptionId} = ${subscriptions.externalSubscriptionId}
   )`);
