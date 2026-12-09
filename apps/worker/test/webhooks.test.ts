@@ -733,6 +733,16 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
   });
 
   it("rule-05: settles the full initial invoice refund even when the order shares its refund ID", async () => {
+    const user = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+        user,
+        `${user}@example.test`,
+      ),
+      env.DB.prepare(
+        "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+      ).bind(crypto.randomUUID(), world.seller.sellerId, user),
+    ]);
     const jobs = () =>
       env.DB.prepare(
         "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription.cancel_after_refund'",
@@ -758,6 +768,12 @@ describe("rule-05: a refund voids only the period its payment paid for", () => {
       .bind(world.connection)
       .all();
     expect(refund.results).toEqual([{ amount: 4900 }]);
+    const notices = await env.DB.prepare(
+      "SELECT amount FROM notifications WHERE user_id = ? AND kind = 'refund'",
+    )
+      .bind(user)
+      .all();
+    expect(notices.results).toEqual([{ amount: 4900 }]);
     expect((await jobs()).results).toHaveLength(1);
   });
 

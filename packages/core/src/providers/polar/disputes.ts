@@ -46,7 +46,7 @@ async function readDisputes(polar: Polar, path: string, allowMissing = false): P
   const response = await polar.requestResponse("GET", path, undefined, AbortSignal.timeout(8000));
   if (!response.ok) {
     await response.body?.cancel();
-    if (allowMissing && response.status === 404) return null;
+    if (allowMissing && response.status === 404) return undefined;
     throw new Error(`Polar answered ${response.status} for disputes`);
   }
   return response.json();
@@ -171,7 +171,7 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
   for (const id of remaining) {
     try {
       const body = await readDisputes(polar, `/v1/disputes/${id}`, true);
-      if (body === null) {
+      if (body === undefined) {
         await forget(id);
         continue;
       }

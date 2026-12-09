@@ -81,6 +81,19 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
   );
   const promoted = { ...warning, status: "needs_response" };
   providers.disputePages.set(organizationId, [[historical], [promoted, prevented]]);
+  const fetchProvider = providers.spy.getMockImplementation();
+  if (!fetchProvider) throw new Error("missing Polar fixture");
+  let malformed = true;
+  providers.spy.mockImplementation(async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (malformed && url.pathname === `/v1/disputes/${warning.id}`) {
+      malformed = false;
+      return Response.json(null);
+    }
+    return fetchProvider(input, init);
+  });
+  await poll();
+  expect(await chargebacks()).toHaveLength(1);
   await poll();
   const disputed = (await chargebacks()).find(
     (e) => e.external_event_id === `polar-dispute:${warning.id}`,
