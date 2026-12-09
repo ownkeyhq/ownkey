@@ -7,7 +7,6 @@ import {
   mayDownload,
   Refusal,
   resolve,
-  stateOf,
   updateInfo,
 } from "@ownkey/core";
 import type { Context } from "hono";
@@ -78,10 +77,9 @@ function fail(c: Context<AppEnv>, error: string, status: 400 | 429 = 400) {
   return c.json({ success: false, error }, status);
 }
 
-function refusedFor(dialect: Dialect, license: LicenseForProduct, now: Date): string | null {
-  const state = stateOf(license, now);
-  if (state === "disabled") return messages[dialect].disabled;
-  if (!mayDownload(license, now)) return messages[dialect].expired;
+function refusedFor(dialect: Dialect, license: LicenseForProduct): string | null {
+  if (license.state === "disabled") return messages[dialect].disabled;
+  if (!mayDownload(license)) return messages[dialect].expired;
   return null;
 }
 
@@ -102,7 +100,12 @@ export async function wordpress(c: Context<AppEnv>) {
     if (error instanceof Refusal && error.status === 429) return fail(c, error.message, 429);
     throw error;
   }
-  const { product, license } = await resolve(ctx, c.req.param("product_id") ?? "", request.license);
+  const { product, license } = await resolve(
+    ctx,
+    c.req.param("product_id") ?? "",
+    request.license,
+    now,
+  );
 
   const sellerId = await ctx.proxySellerId();
   const proxiedLemon = license?.source === "lemonsqueezy" && license.sellerId === sellerId;
@@ -124,7 +127,7 @@ export async function wordpress(c: Context<AppEnv>) {
 
   if (action === "update") {
     if (dialect === "lemonsqueezy" && request.license !== "") {
-      if (license === null || refusedFor(dialect, license, now) !== null) {
+      if (license === null || refusedFor(dialect, license) !== null) {
         return fail(c, messages.lemonsqueezy.invalidForUpdate);
       }
     }
@@ -168,7 +171,7 @@ export async function wordpress(c: Context<AppEnv>) {
 
   if (license === null || product === null) return fail(c, messages[dialect].notFound);
   if (request.url === "") return fail(c, messages[dialect].urlRequired);
-  const refused = refusedFor(dialect, license, now);
+  const refused = refusedFor(dialect, license);
   if (refused !== null) return fail(c, refused);
   const result = await activate(ctx.d1, license, product.id, request.url, null, now);
   if (!result.ok) {

@@ -125,7 +125,7 @@ describe("model: activation slots", () => {
     const db = drizzle(d1);
     const now = new Date("2027-01-01T00:00:00.000Z");
     const seeded = await seedLicense(world, { limit: 1, freeSites: 1 });
-    const license = await licenseForProduct(db, product, seeded.key);
+    const license = await licenseForProduct(db, product, seeded.key, now);
     if (!license) throw new Error("Seeded license does not grant the fixture product");
     const reset = d1.prepare("DELETE FROM activations WHERE license_id = ?").bind(license.id);
     const verify = await explore(async () => {
@@ -221,9 +221,9 @@ it("model: Lemon ID releases preserve an Ownkey site ID through retries", async 
     .prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?")
     .bind(seeded.id)
     .run();
-  const license = await licenseForProduct(drizzle(d1), product, seeded.key);
-  if (!license) throw new Error("Missing test license");
   const now = new Date("2027-01-01T00:00:00Z");
+  const license = await licenseForProduct(drizzle(d1), product, seeded.key, now);
+  if (!license) throw new Error("Missing test license");
   const siteUrl = "https://lemon-model.example.com";
   const ids = ["lemon-first", "lemon-second"];
   const verdict = await explore(async () => {

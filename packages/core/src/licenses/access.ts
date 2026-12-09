@@ -1,5 +1,5 @@
-import { and, DrizzleQueryError, eq, sql } from "drizzle-orm";
-import { licenses, planGrants, plans, products } from "../db/schema";
+import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
+import { connections, licenses, planGrants, plans, products, subscriptions } from "../db/schema";
 import type { Db } from "../ops/context";
 
 export function normalizeKey(key: string): string {
@@ -8,6 +8,61 @@ export function normalizeKey(key: string): string {
 
 export type LicenseState = "valid" | "expired" | "disabled";
 
+const cutoff = sql`${connections.closesAt} IS NOT NULL
+  AND ${subscriptions.currentPeriodEnd} IS NOT NULL
+  AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})`;
+
+function retryingAt(now: string) {
+  return sql`${subscriptions.status} = 'past_due' AND NOT (
+    ${connections.provider} = 'lemonsqueezy'
+    AND ${connections.state} = 'closed'
+    AND julianday(${connections.closesAt}) < julianday(${now})
+    AND ${cutoff}
+  )`;
+}
+
+function hasSubscription(condition: SQL) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${subscriptions}
+    JOIN ${connections} ON ${connections.id} = ${subscriptions.connectionId}
+      AND ${connections.sellerId} = ${subscriptions.sellerId}
+    WHERE ${subscriptions.licenseId} = ${licenses.id}
+      AND ${subscriptions.sellerId} = ${licenses.sellerId}
+      AND (${condition})
+  )`;
+}
+
+export function pastDueAt(now: string) {
+  return hasSubscription(retryingAt(now));
+}
+
+// Before the migration, the inner SELECT resolves grace_days to the outer zero.
+const graceDays = sql`(SELECT (
+  SELECT grace_days FROM plans grace_plan
+  WHERE grace_plan.id = ${licenses.planId} AND grace_plan.seller_id = ${licenses.sellerId}
+) FROM (SELECT 0 AS grace_days))`;
+const graceDeadline = sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${licenses.paidUntil},
+  nullif(max(0, ${graceDays}), 0) || ' days')`;
+
+export function accessStateAt(now: string) {
+  return sql<LicenseState>`CASE
+    WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
+    WHEN ${licenses.paidUntil} IS NULL OR julianday(${licenses.paidUntil}) > julianday(${now})
+      THEN 'valid'
+    WHEN ${graceDeadline} > ${now} AND ${hasSubscription(sql`${retryingAt(now)} OR
+      (${subscriptions.status} = 'active' AND NOT ${subscriptions.cancelAtPeriodEnd}
+        AND NOT (${cutoff}))`)} THEN 'valid'
+    ELSE 'expired'
+  END`;
+}
+
+export function paymentGraceUntil(now: string) {
+  return sql<string | null>`CASE
+    WHEN ${licenses.disabledAt} IS NULL AND ${graceDeadline} > ${now} AND ${pastDueAt(now)}
+      THEN ${graceDeadline}
+  END`;
+}
+
 export interface LicenseForProduct {
   id: string;
   sellerId: string;
@@ -15,7 +70,7 @@ export interface LicenseForProduct {
   planId: string;
   source: string;
   paidUntil: string | null;
-  disabledAt: string | null;
+  state: LicenseState;
   activationLimit: number | null;
   freeSites: number;
   siteExemption: boolean;
@@ -46,6 +101,7 @@ export async function licenseForProduct(
   db: Db,
   product: ProductRef,
   key: string,
+  now: Date,
 ): Promise<LicenseForProduct | null> {
   const normalized = normalizeKey(key);
   if (normalized === "" || normalized.length > 200) return null;
@@ -57,7 +113,7 @@ export async function licenseForProduct(
       planId: licenses.planId,
       source: licenses.source,
       paidUntil: licenses.paidUntil,
-      disabledAt: licenses.disabledAt,
+      state: accessStateAt(now.toISOString()),
       activationLimit: licenses.activationLimit,
       freeSites: sql<number>`coalesce(${licenses.freeSites}, ${plans.freeSites})`,
       siteExemption: licenses.siteExemption,
@@ -81,14 +137,6 @@ export async function licenseForProduct(
   return row ?? null;
 }
 
-export function stateOf(license: LicenseForProduct, now: Date): LicenseState {
-  if (license.disabledAt !== null) return "disabled";
-  if (license.paidUntil !== null && Date.parse(license.paidUntil) <= now.getTime())
-    return "expired";
-  return "valid";
-}
-
-export function mayDownload(license: LicenseForProduct, now: Date): boolean {
-  const state = stateOf(license, now);
-  return state === "valid" || (state === "expired" && license.downloads === "lifetime");
+export function mayDownload({ state, downloads }: Pick<LicenseForProduct, "state" | "downloads">) {
+  return state === "valid" || (state === "expired" && downloads === "lifetime");
 }

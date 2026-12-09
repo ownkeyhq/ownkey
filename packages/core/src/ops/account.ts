@@ -37,7 +37,12 @@ import {
 } from "../db/schema";
 import { downloadLinkSeconds } from "../downloads/token";
 import { queueLoginLink } from "../emails/service";
-import { mayDownload, stateOf } from "../licenses/access";
+import {
+  accessStateAt,
+  type LicenseState,
+  mayDownload,
+  paymentGraceUntil,
+} from "../licenses/access";
 import { siteActivation, siteColumns } from "../licenses/activations";
 import { hiddenBuyerPlans } from "../licenses/key-visibility";
 import { hasPaymentReceiptColumn } from "../licenses/ledger";
@@ -110,6 +115,7 @@ const accountLicenseOut = z.object({
   }),
   status: z.enum(["valid", "expired", "disabled"]),
   paid_until: z.string().nullable().describe("null = lifetime"),
+  payment_grace_until: z.iso.datetime().optional(),
   support_until: z.string().nullable(),
   activation_limit: z.int().nullable(),
   site_exemption: z.boolean(),
@@ -170,9 +176,9 @@ function customerId(ctx: OpContext): string {
   return ctx.auth.customerId;
 }
 
-async function ownLicense(ctx: OpContext, licenseId: string) {
+async function ownLicense(ctx: OpContext, licenseId: string, now = ctx.now()) {
   const [row] = await ctx.db
-    .select({ license: licenses, plan: plans })
+    .select({ license: licenses, plan: plans, state: accessStateAt(now.toISOString()) })
     .from(licenses)
     .innerJoin(plans, eq(plans.id, licenses.planId))
     .innerJoin(products, eq(products.id, licenses.productId))
@@ -301,13 +307,11 @@ function customerPayments(
 }
 
 function requireDownload(
-  license: typeof licenses.$inferSelect,
+  state: LicenseState,
   plan: typeof plans.$inferSelect,
-  now: Date,
   explicitVersion: boolean,
 ) {
-  const access = { ...license, freeSites: 0, downloads: plan.downloads };
-  if (explicitVersion ? stateOf(access, now) !== "valid" : !mayDownload(access, now)) {
+  if (explicitVersion ? state !== "valid" : !mayDownload({ state, downloads: plan.downloads })) {
     throw new Refusal("not_allowed", "Downloads stopped when this license expired", 403);
   }
 }
@@ -324,11 +328,14 @@ async function loadAccount(
 ): Promise<z.input<typeof accountOut>> {
   const brand = await brandOrRefuse(ctx, input.brand);
   const customer = await findCustomer(ctx, customerId(ctx));
+  const now = ctx.now();
   const rows = await withProductFields((fields) =>
     ctx.db
       .select({
         license: licenses,
         plan: plans,
+        state: accessStateAt(now.toISOString()),
+        graceUntil: paymentGraceUntil(now.toISOString()),
         eddBound: eddLicenseBinding(ctx.db, ctx.auth.sellerId),
         historyAvailable: sql<boolean>`exists (
           SELECT 1 FROM sqlite_master
@@ -392,20 +399,13 @@ async function loadAccount(
       .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
     customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
   ]);
-  const now = ctx.now();
   const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
   const out = [];
-  for (const { license, plan, product, eddBound } of rows) {
-    const state = {
-      ...license,
-      freeSites: 0,
-      downloads: plan.downloads,
-    };
-    const status = stateOf(state, now);
+  for (const { license, plan, product, eddBound, state, graceUntil } of rows) {
     const [r, live, latest, renewal] = await Promise.all([
       renewability(ctx, license.id),
       liveSubscription(ctx, license.id),
-      plan.kind === "single" && mayDownload(state, now)
+      plan.kind === "single" && mayDownload({ state, downloads: plan.downloads })
         ? latestFor(ctx, license.productId, license.planId)
         : Promise.resolve(null),
       renewalPrice(ctx, license, plan, Boolean(eddBound)),
@@ -425,8 +425,9 @@ async function loadAccount(
         interval: plan.interval,
         interval_count: plan.intervalCount,
       },
-      status,
+      status: state,
       paid_until: license.paidUntil,
+      ...(graceUntil === null ? {} : { payment_grace_until: graceUntil }),
       support_until: license.supportUntil,
       activation_limit: license.activationLimit,
       site_exemption: license.siteExemption,
@@ -782,8 +783,8 @@ export const accountOps = [
     }),
     http: { method: "GET", path: "/v1/account/licenses/{license}/releases" },
     handler: async (ctx, input) => {
-      const { license, plan } = await ownLicense(ctx, input.license);
-      requireDownload(license, plan, ctx.now(), true);
+      const { license, plan, state } = await ownLicense(ctx, input.license);
+      requireDownload(state, plan, true);
       if (plan.kind === "bundle") return { releases: [] };
       return {
         releases: (await accountReleases(ctx, license.productId, license.planId)).map(
@@ -809,9 +810,10 @@ export const accountOps = [
     output: z.object({ url: z.string(), version: z.string(), filename: z.string() }),
     http: { method: "POST", path: "/v1/account/licenses/{license}/download-link" },
     handler: async (ctx, input) => {
-      const { license, plan } = await ownLicense(ctx, input.license);
       const now = ctx.now();
-      requireDownload(license, plan, now, input.version !== undefined);
+      const purchase = await ownLicense(ctx, input.license, now);
+      const { license, plan, state } = purchase;
+      requireDownload(state, plan, input.version !== undefined);
       const expiresAt = Math.floor(now.getTime() / 1000) + downloadLinkSeconds;
       if (input.version !== undefined) {
         if (plan.kind === "bundle" || input.product !== undefined) {
@@ -835,7 +837,7 @@ export const accountOps = [
         };
       }
       if (input.product !== undefined) {
-        const [download] = await bundleDownloads(ctx, license, plan, now, input.product);
+        const [download] = await bundleDownloads(ctx, purchase, now, input.product);
         if (!download) throw new Refusal("not_found", "No release yet", 404);
         return {
           url: await downloadUrl(ctx, license.id, download.assetId, expiresAt),

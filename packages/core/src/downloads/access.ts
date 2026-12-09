@@ -9,6 +9,7 @@ import {
   releaseAssets,
   releases,
 } from "../db/schema";
+import { accessStateAt } from "../licenses/access";
 import type { Db } from "../ops/context";
 import { chunks } from "../ops/shared";
 import { hostedTierCase, sellerTier } from "../releases/quota";
@@ -35,7 +36,13 @@ export interface Downloadable {
   version: string;
 }
 
-function downloadQuery(db: Db, licenseId: string | null, assetIds: string[], sellerId?: string) {
+function downloadQuery(
+  db: Db,
+  licenseId: string | null,
+  assetIds: string[],
+  now: Date,
+  sellerId?: string,
+) {
   return db
     .select({
       monthlyThreshold: sql<number>`CASE (${sellerTier(releaseAssets.sellerId)})
@@ -55,8 +62,7 @@ function downloadQuery(db: Db, licenseId: string | null, assetIds: string[], sel
       // Drizzle's D1 batch decoder receives rows keyed by their SQL column names.
       licenseId: sql<string | null>`${licenses.id}`.as("license_id"),
       planId: sql<string | null>`${plans.id}`.as("plan_id"),
-      disabledAt: licenses.disabledAt,
-      paidUntil: licenses.paidUntil,
+      state: accessStateAt(now.toISOString()).as("access_state"),
       downloads: plans.downloads,
       granted: sql<string | null>`${planGrants.id}`.as("grant_id"),
     })
@@ -88,7 +94,7 @@ type Access =
   | { ok: true; asset: Downloadable; attribution: Attribution }
   | { ok: false; denial: Denial; attribution?: Attribution };
 
-function checkRow(row: DownloadRow | undefined, licenseBound: boolean, now: Date): Access {
+function checkRow(row: DownloadRow | undefined, licenseBound: boolean): Access {
   if (!row) return { ok: false, denial: "asset" };
   const attribution = { sellerId: row.sellerId, monthlyThreshold: row.monthlyThreshold };
   if (row.yankedAt !== null) return { ok: false, denial: "yanked", attribution };
@@ -98,8 +104,7 @@ function checkRow(row: DownloadRow | undefined, licenseBound: boolean, now: Date
     yankedAt: _,
     licenseId,
     planId,
-    disabledAt,
-    paidUntil,
+    state,
     downloads,
     granted,
     ...asset
@@ -107,9 +112,9 @@ function checkRow(row: DownloadRow | undefined, licenseBound: boolean, now: Date
   if (!licenseBound) return { ok: true, asset, attribution };
   if (licenseId === null || planId === null) return { ok: false, denial: "license", attribution };
   if (granted === null) return { ok: false, denial: "not_granted", attribution };
-  if (disabledAt !== null) return { ok: false, denial: "disabled", attribution };
-  const paid = paidUntil === null || Date.parse(paidUntil) > now.getTime();
-  if (!paid && downloads !== "lifetime") return { ok: false, denial: "expired", attribution };
+  if (state === "disabled") return { ok: false, denial: "disabled", attribution };
+  if (state === "expired" && downloads !== "lifetime")
+    return { ok: false, denial: "expired", attribution };
   if (planIds !== null && !planIds.includes(planId))
     return { ok: false, denial: "plan", attribution };
   return { ok: true, asset, attribution };
@@ -122,8 +127,8 @@ export async function checkDownload(
   now: Date,
   sellerId?: string,
 ) {
-  const [row] = await downloadQuery(db, licenseId, [assetId], sellerId).limit(1);
-  return checkRow(row, licenseId !== null, now);
+  const [row] = await downloadQuery(db, licenseId, [assetId], now, sellerId).limit(1);
+  return checkRow(row, licenseId !== null);
 }
 
 export async function checkDownloadBatch(
@@ -133,13 +138,13 @@ export async function checkDownloadBatch(
   sellerId: string,
 ) {
   const [first, ...rest] = [...assetsByLicense].flatMap(([licenseId, assets]) =>
-    chunks(assets, 1).map((ids) => downloadQuery(db, licenseId, ids, sellerId)),
+    chunks(assets, 1).map((ids) => downloadQuery(db, licenseId, ids, now, sellerId)),
   );
   const authorized = new Map<string, Map<string, Downloadable>>();
   if (!first) return authorized;
   for (const rows of await db.batch([first, ...rest])) {
     for (const row of rows) {
-      const access = checkRow(row, true, now);
+      const access = checkRow(row, true);
       if (!access.ok || row.licenseId === null) continue;
       const assets = authorized.get(row.licenseId) ?? new Map<string, Downloadable>();
       assets.set(row.assetId, access.asset);

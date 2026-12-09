@@ -48,8 +48,7 @@ async function recoverPurchase(ctx: OpContext, input: z.output<typeof purchaseIn
   }
   const row = await findPurchase(ctx, scope.brand, scope.licenseId, ctx.auth.customerId);
   if (row === null) return null;
-  const bundle =
-    row.plan.kind === "bundle" ? await bundleDownloads(ctx, row.license, row.plan, now) : null;
+  const bundle = row.plan.kind === "bundle" ? await bundleDownloads(ctx, row, now) : null;
   const asset =
     bundle === null ? await latestZip(ctx, row.license, row.license.productId, now) : null;
   const downloadable =
@@ -157,7 +156,7 @@ export const purchaseRegistry = createRegistry([
       const bundle =
         download?.kind === "bundle" && row.plan.kind === "bundle"
           ? await Promise.all(
-              (download.valid ? await bundleDownloads(ctx, row.license, row.plan, now) : []).map(
+              (download.valid ? await bundleDownloads(ctx, row, now) : []).map(
                 async ({ assetId, file }) => ({
                   ...file,
                   url: await downloadUrl(ctx, scope.licenseId, assetId, download.expiresAt),

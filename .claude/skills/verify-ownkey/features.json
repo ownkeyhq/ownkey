@@ -535,7 +535,7 @@
       "steps": [{ "wait": ".license-state >> text=\"Payment failed\"" }],
       "proof": [
         ".license-state >> .btn-primary:has-text(\"Update payment method\")",
-        "text=\"The last payment failed. Update the payment method to keep updates.\""
+        "text=/Access continues until .+ while we retry the charge/"
       ],
       "route": "/account/:brand",
       "code": [
@@ -2725,6 +2725,20 @@
         "packages/core/src/ops/connections.ts",
         "packages/core/src/ops/imports-edd.ts",
         "packages/core/src/billing/checkouts.ts"
+      ],
+      "seller": "full"
+    },
+    {
+      "id": "license-drawer-payment-grace",
+      "title": "Show the grace deadline for a failed subscription payment",
+      "path": "/licenses/lic_verify03",
+      "route": "/licenses",
+      "url": "^/licenses/lic_verify03$",
+      "proof": ["role=dialog >> text=/Access continues until .+ while we retry the charge/"],
+      "code": [
+        "apps/web/src/dashboard/screens/licenses/license-block.tsx",
+        "packages/core/src/licenses/access.ts",
+        "packages/core/src/ops/licenses.ts"
       ],
       "seller": "full"
     },

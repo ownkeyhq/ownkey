@@ -3,7 +3,6 @@ import { z } from "zod";
 import { type Renewability, renewability } from "../billing/checkouts";
 import {
   activations,
-  connections,
   customers,
   licensePeriods,
   licenses,
@@ -12,7 +11,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { newId } from "../ids";
-import { normalizeKey } from "../licenses/access";
+import { accessStateAt, normalizeKey, pastDueAt, paymentGraceUntil } from "../licenses/access";
 import { type SiteActivationRow, siteActivation, siteColumns } from "../licenses/activations";
 import { addIntervalSql } from "../licenses/dates";
 import { historyTotal, licenseHistory } from "../licenses/history";
@@ -99,6 +98,7 @@ const subscriptionOut = z.object({
 const licenseState = z.enum(["valid", "expiring", "past_due", "expired", "disabled"]);
 const licenseDetailOut = licenseOut.extend({
   state: licenseState,
+  payment_grace_until: z.iso.datetime().optional(),
   periods: z.array(periodOut),
   activations: z.array(activationOut),
   subscriptions: z.array(subscriptionOut),
@@ -137,31 +137,13 @@ const licenseListOut = z.object({
 
 type LicenseRow = typeof licenses.$inferSelect;
 
-export function pastDueAt(now: string) {
-  return sql`EXISTS (
-    SELECT 1 FROM ${subscriptions}
-    JOIN ${connections} ON ${connections.id} = ${subscriptions.connectionId}
-    WHERE ${subscriptions.licenseId} = ${licenses.id}
-      AND ${subscriptions.sellerId} = ${licenses.sellerId}
-      AND ${subscriptions.status} = 'past_due'
-      AND NOT (
-        ${connections.provider} = 'lemonsqueezy'
-        AND ${connections.state} = 'closed'
-        AND ${connections.closesAt} IS NOT NULL
-        AND julianday(${connections.closesAt}) < julianday(${now})
-        AND ${subscriptions.currentPeriodEnd} IS NOT NULL
-        AND julianday(${connections.closesAt}) < julianday(${subscriptions.currentPeriodEnd})
-      )
-  )`;
-}
-
 export function licenseStateAt(now: string) {
   const expiringUntil = new Date(Date.parse(now) + 30 * 86_400_000).toISOString();
   return sql<z.output<typeof licenseState>>`CASE
     WHEN ${licenses.disabledAt} IS NOT NULL THEN 'disabled'
     WHEN ${pastDueAt(now)} THEN 'past_due'
-    WHEN ${licenses.paidUntil} <= ${now} THEN 'expired'
-    WHEN ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
+    WHEN ${accessStateAt(now)} = 'expired' THEN 'expired'
+    WHEN ${licenses.paidUntil} > ${now} AND ${licenses.paidUntil} <= ${expiringUntil} THEN 'expiring'
     ELSE 'valid'
   END`;
 }
@@ -236,13 +218,14 @@ async function licenseDetail(
   ctx: OpContext,
   licenseId: string,
 ): Promise<z.input<typeof licenseDetailOut>> {
+  const now = nowIso(ctx);
   const [found] = await ctx.db
-    .select({ row: licenses, state: licenseStateAt(nowIso(ctx)) })
+    .select({ row: licenses, state: licenseStateAt(now), graceUntil: paymentGraceUntil(now) })
     .from(licenses)
     .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
     .limit(1);
   if (!found) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  const { row, state } = found;
+  const { row, state, graceUntil } = found;
   const importedPeriod = `per_${row.id.slice(4)}`;
   const [periodRows, activationRows, subscriptionRows, renewal] = await Promise.all([
     ctx.db
@@ -282,6 +265,7 @@ async function licenseDetail(
       ctx.includeKeyVisibility ? await buyerKeyVisible(ctx.d1, row.planId) : undefined,
     ),
     state,
+    ...(graceUntil === null ? {} : { payment_grace_until: graceUntil }),
     periods: periodRows.map((p) => ({
       id: p.id,
       payment_id: p.paymentId,
@@ -396,8 +380,7 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof licenseListIn
           : [desc(licenses.createdAt), desc(licenses.id)];
   const now = nowIso(ctx);
   const state = licenseStateAt(now);
-  const validatesNow = sql`${licenses.disabledAt} IS NULL AND
-    (${licenses.paidUntil} IS NULL OR ${licenses.paidUntil} > ${now})`;
+  const validatesNow = eq(accessStateAt(now), "valid");
   const productIds = [...(input.product ? [input.product] : []), ...(input.products ?? [])];
   const catalog = and(
     eq(licenses.sellerId, sellerId),

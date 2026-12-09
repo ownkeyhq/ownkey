@@ -6766,6 +6766,8 @@ export interface operations {
                         updated_at: string;
                         /** @enum {string} */
                         state: "valid" | "expiring" | "past_due" | "expired" | "disabled";
+                        /** Format: date-time */
+                        payment_grace_until?: string;
                         periods: {
                             id: string;
                             /** @description null = a manual or imported period */
@@ -6954,6 +6956,8 @@ export interface operations {
                         updated_at: string;
                         /** @enum {string} */
                         state: "valid" | "expiring" | "past_due" | "expired" | "disabled";
+                        /** Format: date-time */
+                        payment_grace_until?: string;
                         periods: {
                             id: string;
                             /** @description null = a manual or imported period */
@@ -8483,6 +8487,8 @@ export interface operations {
                             status: "valid" | "expired" | "disabled";
                             /** @description null = lifetime */
                             paid_until: string | null;
+                            /** Format: date-time */
+                            payment_grace_until?: string;
                             support_until: string | null;
                             activation_limit: number | null;
                             site_exemption: boolean;
@@ -8616,6 +8622,8 @@ export interface operations {
                             status: "valid" | "expired" | "disabled";
                             /** @description null = lifetime */
                             paid_until: string | null;
+                            /** Format: date-time */
+                            payment_grace_until?: string;
                             support_until: string | null;
                             activation_limit: number | null;
                             site_exemption: boolean;

@@ -1,0 +1,1 @@
+ALTER TABLE `plans` ADD `grace_days` integer DEFAULT 14 NOT NULL;

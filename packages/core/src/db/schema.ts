@@ -169,7 +169,7 @@ export const products = sqliteTable(
   (t) => [uniqueIndex("products_seller_slug_unique").on(t.sellerId, t.slug)],
 );
 
-export const plans = sqliteTable("plans", {
+const planColumns = {
   ...owned("pln"),
   productId: text("product_id")
     .notNull()
@@ -190,7 +190,16 @@ export const plans = sqliteTable("plans", {
   priceAmount: integer("price_amount"),
   renewalAmount: integer("renewal_amount"),
   currency: text("currency"),
-});
+};
+
+export const plans = sqliteTable("plans", planColumns);
+
+export function migratedPlanTable() {
+  return sqliteTable("plans", {
+    ...planColumns,
+    graceDays: integer("grace_days").notNull().default(14),
+  });
+}
 
 export const planGrants = sqliteTable(
   "plan_grants",

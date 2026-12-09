@@ -879,7 +879,7 @@ it("delivers each granted theme ZIP from one email and enforces the original bun
     200,
   );
   await env.DB.prepare("UPDATE licenses SET paid_until = ? WHERE id = ?")
-    .bind(new Date(start).toISOString(), license.id)
+    .bind(new Date(start - 15 * 86_400_000).toISOString(), license.id)
     .run();
 
   for (const proof of [reference, scope, oldScope]) {

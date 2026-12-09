@@ -10,14 +10,14 @@ import {
 } from "../db/schema";
 import { checkDownload, checkDownloadBatch } from "../downloads/access";
 import { signDownload } from "../downloads/token";
-import { mayDownload } from "../licenses/access";
+import { type LicenseState, mayDownload } from "../licenses/access";
 import type { OpContext } from "../ops/context";
 import { latestFor, latestIn, stableCatalog } from "../ops/releases";
 import { lemonSqueezyFileRef } from "../providers/lemonsqueezy/import";
 
 type License = typeof licenses.$inferSelect;
 type Plan = Pick<typeof plans.$inferSelect, "kind" | "downloads">;
-type Purchase = { license: License; plan: Plan };
+type Purchase = { license: License; plan: Plan; state: LicenseState };
 
 export const bundleDownloadOut = z.object({
   product_id: z.string(),
@@ -39,19 +39,18 @@ export async function latestZip(ctx: OpContext, license: License, productId: str
 
 export async function bundleDownloads(
   ctx: OpContext,
-  license: License,
-  plan: Plan,
+  purchase: Purchase,
   now: Date,
   productId?: string,
 ) {
   const result = await bundleDownloadsFor(
     ctx,
-    license.sellerId,
-    [{ license, plan }],
+    purchase.license.sellerId,
+    [purchase],
     now,
     productId,
   );
-  return result.get(license.id) ?? [];
+  return result.get(purchase.license.id) ?? [];
 }
 
 export async function bundleDownloadsFor(
@@ -62,9 +61,8 @@ export async function bundleDownloadsFor(
   productId?: string,
 ) {
   const eligible = purchases.filter(
-    ({ license, plan }) =>
-      plan.kind === "bundle" &&
-      mayDownload({ ...license, freeSites: 0, downloads: plan.downloads }, now),
+    ({ plan, state }) =>
+      plan.kind === "bundle" && mayDownload({ state, downloads: plan.downloads }),
   );
   const result = new Map<string, BundleDownload[]>();
   if (eligible.length === 0) return result;

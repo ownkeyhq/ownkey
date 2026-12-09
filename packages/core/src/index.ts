@@ -29,7 +29,7 @@ export {
 export { sellerExportNames, sellerExportSlot } from "./exports/seller-export-slot";
 export { sweepSellerExports } from "./exports/sweep-seller-exports";
 export { newId } from "./ids";
-export { type LicenseForProduct, mayDownload, stateOf } from "./licenses/access";
+export { type LicenseForProduct, mayDownload } from "./licenses/access";
 export { activate, deactivate, findActivation } from "./licenses/activations";
 export { addInterval, addIntervalSql, type Interval } from "./licenses/dates";
 export { newLicenseKey } from "./licenses/keys";

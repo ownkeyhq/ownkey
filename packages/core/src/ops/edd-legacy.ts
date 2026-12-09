@@ -1,13 +1,7 @@
 import { z } from "zod";
 import { checkEddDownload } from "../downloads/access";
 import { sealEddDownloadGrant } from "../downloads/edd-grant";
-import {
-  licenseForProduct,
-  mayDownload,
-  normalizeKey,
-  publicProduct,
-  stateOf,
-} from "../licenses/access";
+import { licenseForProduct, mayDownload, normalizeKey, publicProduct } from "../licenses/access";
 import { activate, deactivate, findActivation } from "../licenses/activations";
 import { eddLegacyAction, eddLegacyCheck } from "../providers/edd/legacy-contract";
 import type { OpContext } from "./context";
@@ -85,8 +79,8 @@ async function respond(
   if (!product || product.sellerId !== ctx.auth.sellerId) {
     throw new Refusal("not_found", "Not found", 404);
   }
-  const license = key === "" ? null : await licenseForProduct(ctx.db, product, key);
   const now = ctx.now();
+  const license = key === "" ? null : await licenseForProduct(ctx.db, product, key, now);
   const url = URL.parse(input.site_url);
   const validSite =
     url !== null &&
@@ -117,7 +111,7 @@ async function respond(
   const target = { siteUrl: input.site_url };
   if (input.action === "check_license") {
     if (!license) return { success: false, license: "invalid" };
-    const state = stateOf(license, now);
+    const state = license.state;
     const inactive =
       state === "valid" &&
       (!validSite || !(await findActivation(ctx.d1, license, product.id, target)));
@@ -135,7 +129,7 @@ async function respond(
     return { success: true, license: "deactivated" };
   }
 
-  const eligible = license && validSite && mayDownload(license, now) ? license : null;
+  const eligible = license && validSite && mayDownload(license) ? license : null;
   const active = eligible && (await findActivation(ctx.d1, eligible, product.id, target));
   const latest = await latestFor(ctx, product.id, active && eligible ? eligible.planId : null);
   let link = "";
