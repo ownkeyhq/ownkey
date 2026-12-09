@@ -9,7 +9,7 @@ export TMPDIR="$temp"
 export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main
 export GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-account
-unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
+unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 TRUSTED_SECONDARY_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
 unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
 unset D1_BACKUP_API_TOKEN R2_DIRECT_UPLOAD_SIGNER
 unset SENTRY_AUTH_TOKEN SENTRY_DSN SENTRY_WEB_DSN
@@ -79,7 +79,7 @@ case "${0##*/} $*" in
     else
       secrets_file=${9:-}
     fi
-    if [ -n "${BRAND_EMAIL_SENDERS+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ] || [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
+    if [ -n "${BRAND_EMAIL_SENDERS+x}${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ] || [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
       expected+=" --secrets-file $secrets_file"
       node -e 'const s = require("node:fs").statSync(process.argv[1]); if ((s.mode & 0o777) !== 0o600) process.exit(1)' "$secrets_file"
       if [ "${EXPECT_BACKUP:-}" = true ]; then
@@ -92,6 +92,11 @@ case "${0##*/} $*" in
       if [ -n "${BRAND_EMAIL_SENDERS+x}" ]; then
         jq -e --arg hash "$TRUSTED_PROXY_KEY_SHA256" '
           .BRAND_EMAIL_SENDERS == "{}" and .TRUSTED_PROXY_KEY_SHA256 == $hash
+        ' "$secrets_file" >/dev/null
+      fi
+      if [ -n "${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" ]; then
+        jq -e --arg hash "${TRUSTED_SECONDARY_PROXY_KEY_SHA256:-disabled}" '
+          .TRUSTED_SECONDARY_PROXY_KEY_SHA256 == $hash
         ' "$secrets_file" >/dev/null
       fi
       if [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
@@ -174,6 +179,10 @@ check 'API accepts explicit off' 0 'build migrate deploy' env EDD_LEGACY_ENABLED
 check 'API accepts explicit opt-in and passes existing secrets' 0 'build migrate deploy' env EDD_LEGACY_ENABLED=true EXPECTED_FLAG=true BRAND_EMAIL_SENDERS='{}' TRUSTED_PROXY_KEY_SHA256="$(printf '%064d' 1)" scripts/deploy.sh production
 check 'API rejects an invalid flag before build or migration' 2 '' env EDD_LEGACY_ENABLED=TRUE scripts/deploy.sh production
 check 'API staging ignores the production flag' 0 'build migrate deploy' env EDD_LEGACY_ENABLED=true DEPLOY_ENV=staging EXPECTED_FLAG= scripts/deploy.sh staging
+check 'API provisions the secondary proxy in staging' 0 'build migrate deploy' env \
+  DEPLOY_ENV=staging EXPECTED_FLAG= TRUSTED_SECONDARY_PROXY_KEY_SHA256="$(printf '%064d' 2)" scripts/deploy.sh staging
+check 'API rejects an invalid secondary proxy before build or migration' 1 '' env \
+  TRUSTED_SECONDARY_PROXY_KEY_SHA256=invalid scripts/deploy.sh production
 
 check 'API hands alert inputs to Wrangler with existing secrets' 0 'build migrate deploy' env \
   EXPECTED_FLAG=false EXPECT_ALERTS=true ALERTS_EMAIL_TO=operator@example.invalid \

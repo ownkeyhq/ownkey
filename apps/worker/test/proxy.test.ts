@@ -76,6 +76,7 @@ async function sellerRequest(
     db = env.DB,
     originHeader,
     eddKey,
+    secondaryKey,
   }: {
     method?: string;
     body?: string;
@@ -84,6 +85,7 @@ async function sellerRequest(
     db?: D1Database;
     originHeader?: string;
     eddKey?: string;
+    secondaryKey?: string;
   } = {},
 ) {
   const ctx = createExecutionContext();
@@ -104,6 +106,9 @@ async function sellerRequest(
       DB: db,
       TRUSTED_PROXY_KEY_SHA256: await hashApiKey(registered),
       ...(eddKey ? { EDD_LEGACY_PROXY_KEY_SHA256: await hashApiKey(eddKey) } : {}),
+      ...(secondaryKey
+        ? { TRUSTED_SECONDARY_PROXY_KEY_SHA256: await hashApiKey(secondaryKey) }
+        : {}),
     },
     ctx,
   );
@@ -112,6 +117,34 @@ async function sellerRequest(
 }
 
 describe("registered proxy seller operations", () => {
+  it("admits a secondary proxy for releases and public forwarding", async () => {
+    const fixture = await releaseFixture("-secondary-proxy");
+    const primary = (await issueProxy(fixture.seller.admin)).key;
+    const secondary = (await issueProxy(fixture.seller.admin)).key;
+    const options = { secondaryKey: secondary, forwarded: client };
+    for (const key of [primary, secondary]) {
+      const release = await sellerRequest(fixture.latest, key, primary, options);
+      expect(release.status).toBe(200);
+      expect(await release.json()).toMatchObject({ release: { version: "1.2.3" } });
+    }
+
+    const publicUpdate = await sellerRequest(routes.wp.path, secondary, primary, {
+      ...options,
+      method: "POST",
+      body: JSON.stringify(routes.wp.body),
+      limits: limiters("proxy"),
+    });
+    expect(publicUpdate.status).toBe(429);
+
+    const edd = await sellerRequest(
+      `/v1/products/${fixture.product}/edd-legacy`,
+      secondary,
+      primary,
+      { ...options, method: "POST", body: "{}" },
+    );
+    expect(edd.status).toBe(403);
+  });
+
   it("selects the seller's plan archive and mints an unbound link with an omitted or null license", async () => {
     const fixture = await releaseFixture("-proxy");
     const { key } = await issueProxy(fixture.seller.admin);

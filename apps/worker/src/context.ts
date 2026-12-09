@@ -18,6 +18,7 @@ import { z } from "zod";
 export type WorkerBindings = Env & {
   EMAIL?: SendEmail;
   TRUSTED_PROXY_KEY_SHA256?: string;
+  TRUSTED_SECONDARY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_PROXY_KEY_SHA256?: string;
   EDD_LEGACY_ENABLED?: string;
   BRAND_EMAIL_SENDERS?: string;
@@ -187,12 +188,16 @@ async function requireRateLimit(c: Context<AppEnv>, bucket: "ip" | "proxy", key:
 async function registeredProxyHash(
   c: Context<AppEnv>,
   key: string,
-  eddHash?: string,
+  proxy: "shared" | "eddLegacy" = "shared",
 ): Promise<string | null> {
   const sharedHash = c.env.TRUSTED_PROXY_KEY_SHA256;
-  if (!sharedHash && !eddHash) return null;
+  const alternateHash =
+    proxy === "eddLegacy"
+      ? c.env.EDD_LEGACY_PROXY_KEY_SHA256
+      : c.env.TRUSTED_SECONDARY_PROXY_KEY_SHA256;
+  if (!sharedHash && !alternateHash) return null;
   const hash = await hashApiKey(key);
-  return hash === sharedHash || hash === eddHash ? hash : null;
+  return hash === sharedHash || hash === alternateHash ? hash : null;
 }
 
 export function publicOpContext(
@@ -244,8 +249,7 @@ export const secretKeyAuth =
       }
       secretsOf(c.env);
       const key = bearerKey(c.req.header("authorization"));
-      const eddHash = proxy === "eddLegacy" ? c.env.EDD_LEGACY_PROXY_KEY_SHA256 : undefined;
-      const hash = proxy && key !== null ? await registeredProxyHash(c, key, eddHash) : null;
+      const hash = proxy && key !== null ? await registeredProxyHash(c, key, proxy) : null;
       if (hash !== null) await requireRateLimit(c, "proxy", hash);
       const { auth, touch } = await authenticate(
         drizzle(c.env.DB),
