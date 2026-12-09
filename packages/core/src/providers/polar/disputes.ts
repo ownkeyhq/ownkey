@@ -28,8 +28,9 @@ const disputeFields = z.object({
     .regex(/^[A-Z]{3}$/i)
     .toUpperCase(),
 });
+const upstreamDispute = disputeFields.extend({ customer: z.object({ organization_id: uuid }) });
 const disputePage = z.object({
-  items: z.array(disputeFields.extend({ customer: z.object({ organization_id: uuid }) })),
+  items: z.array(upstreamDispute),
   pagination: z.object({ max_page: z.int().nonnegative() }),
 });
 export const polarChargeback = disputeFields.extend({
@@ -41,6 +42,15 @@ const cutoffRef = "polar_dispute_cutoff";
 const warningRef = "polar_dispute_warning";
 const chargebackType = "chargeback.created";
 
+async function readDisputes(polar: Polar, path: string): Promise<unknown> {
+  const response = await polar.requestResponse("GET", path, undefined, AbortSignal.timeout(8000));
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Polar answered ${response.status} for disputes`);
+  }
+  return response.json();
+}
+
 async function readPolarDisputePage(polar: Polar, organizationId: string, page: number) {
   const query = new URLSearchParams({
     organization_id: organizationId,
@@ -48,21 +58,7 @@ async function readPolarDisputePage(polar: Polar, organizationId: string, page: 
     limit: "100",
     sorting: "-created_at",
   });
-  const response = await polar.requestResponse(
-    "GET",
-    `/v1/disputes/?${query}`,
-    undefined,
-    AbortSignal.timeout(8000),
-  );
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Polar answered ${response.status} for disputes`);
-  }
-  const data = disputePage.parse(await response.json());
-  if (data.items.some(({ customer }) => customer.organization_id !== organizationId)) {
-    throw new Error("Polar returned a dispute outside the organization");
-  }
-  return data;
+  return disputePage.parse(await readDisputes(polar, `/v1/disputes/?${query}`));
 }
 
 async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: string) {
@@ -74,7 +70,12 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
     .values({ ...ref, kind: cutoffRef, externalId: organizationId, createdAt: now })
     .onConflictDoNothing();
   const refs = await ctx.db
-    .select({ kind: externalRefs.kind, id: externalRefs.externalId, at: externalRefs.createdAt })
+    .select({
+      kind: externalRefs.kind,
+      id: externalRefs.externalId,
+      at: externalRefs.createdAt,
+      note: externalRefs.note,
+    })
     .from(externalRefs)
     .where(
       and(
@@ -82,51 +83,91 @@ async function pollConnection(ctx: OpContext, connection: ConnectionRow, now: st
         inArray(externalRefs.kind, [cutoffRef, warningRef]),
       ),
     );
-  const cutoff = refs.find((row) => row.kind === cutoffRef && row.id === organizationId)?.at;
+  const cutoff = refs.find((row) => row.kind === cutoffRef && row.id === organizationId);
   if (!cutoff) throw new Error("missing Polar dispute cutoff");
+  const cutoffTime = Date.parse(cutoff.at);
   const warnings = new Set(refs.filter((row) => row.kind === warningRef).map((row) => row.id));
+  const remaining = new Set(warnings);
 
-  // Polar preserves the creation time when it promotes a warning to a dispute.
+  async function record(item: z.output<typeof upstreamDispute>) {
+    const { customer, ...dispute } = item;
+    if (customer.organization_id !== organizationId) {
+      throw new Error("Polar returned a dispute outside the organization");
+    }
+    const { id } = dispute;
+    remaining.delete(id);
+    const warning = warnings.has(id);
+    if (dispute.status === "prevented") return [];
+    if (dispute.status === "early_warning") {
+      if (!warning) {
+        await ctx.db
+          .insert(externalRefs)
+          .values({ ...ref, kind: warningRef, externalId: id })
+          .onConflictDoNothing();
+        warnings.add(id);
+      }
+      return [];
+    }
+    if (!warning && Date.parse(dispute.created_at) < cutoffTime) return [];
+    const inserted = await ctx.db
+      .insert(providerEvents)
+      .values({
+        ...ref,
+        id: newId("evt"),
+        externalEventId: `polar-dispute:${id}`,
+        type: chargebackType,
+        receivedAt: now,
+        body: JSON.stringify({
+          type: chargebackType,
+          data: {
+            ...dispute,
+            recognized_at: warning ? now : new Date(dispute.created_at).toISOString(),
+          },
+        }),
+      })
+      .onConflictDoNothing()
+      .returning({ id: providerEvents.id });
+    if (warning) {
+      await ctx.db
+        .delete(externalRefs)
+        .where(
+          and(
+            eq(externalRefs.connectionId, connection.id),
+            eq(externalRefs.kind, warningRef),
+            eq(externalRefs.externalId, id),
+          ),
+        );
+    }
+    return inserted.map((row) => row.id);
+  }
+
   for (let page = 1; ; page++) {
     const data = await readPolarDisputePage(polar, organizationId, page);
     const eventIds: string[] = [];
-    for (const { customer: _customer, ...dispute } of data.items) {
-      const historical = Date.parse(dispute.created_at) < Date.parse(cutoff);
-      if (dispute.status === "early_warning" || dispute.status === "prevented") {
-        if (historical && !warnings.has(dispute.id)) {
-          await ctx.db
-            .insert(externalRefs)
-            .values({ ...ref, kind: warningRef, externalId: dispute.id })
-            .onConflictDoNothing();
-          warnings.add(dispute.id);
-        }
-        continue;
-      }
-      if (historical && !warnings.has(dispute.id)) continue;
-      const { id } = dispute;
-      const eventId = newId("evt");
-      const inserted = await ctx.db
-        .insert(providerEvents)
-        .values({
-          ...ref,
-          id: eventId,
-          externalEventId: `polar-dispute:${id}`,
-          type: chargebackType,
-          receivedAt: now,
-          body: JSON.stringify({
-            type: chargebackType,
-            data: {
-              ...dispute,
-              recognized_at: historical ? now : new Date(dispute.created_at).toISOString(),
-            },
-          }),
-        })
-        .onConflictDoNothing()
-        .returning({ id: providerEvents.id });
-      if (inserted.length > 0) eventIds.push(eventId);
-    }
+    for (const item of data.items) eventIds.push(...(await record(item)));
     await enqueueRecordedEvents(ctx, eventIds);
-    if (page >= data.pagination.max_page) return;
+    if (page >= data.pagination.max_page) break;
+    if (cutoff.note && data.items.every((item) => Date.parse(item.created_at) < cutoffTime)) {
+      break;
+    }
+  }
+  // Polar preserves the creation time on promotion. Track known warnings across the cutoff.
+  for (const id of remaining) {
+    const item = upstreamDispute.parse(await readDisputes(polar, `/v1/disputes/${id}`));
+    if (item.id !== id) throw new Error("Polar returned an unexpected dispute");
+    await enqueueRecordedEvents(ctx, await record(item));
+  }
+  if (!cutoff.note) {
+    await ctx.db
+      .update(externalRefs)
+      .set({ note: "initialized" })
+      .where(
+        and(
+          eq(externalRefs.connectionId, connection.id),
+          eq(externalRefs.kind, cutoffRef),
+          eq(externalRefs.externalId, organizationId),
+        ),
+      );
   }
 }
 

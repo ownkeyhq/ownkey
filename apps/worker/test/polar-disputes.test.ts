@@ -70,11 +70,12 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
   await consumeEvents([recordedWin.id]);
   expect((await readLicense()).disabled_at).toBeNull();
 
+  await deliverPolar(
+    world.connection,
+    event("order.refunded", { ...order(orderId, { subscription: sub }), refunded_amount: 600 }),
+  );
   const promoted = { ...warning, status: "needs_response" };
-  providers.disputePages.set(organizationId, [
-    [won, historical],
-    [promoted, prevented],
-  ]);
+  providers.disputePages.set(organizationId, [[historical], [promoted, prevented]]);
   await poll();
   const disputed = (await chargebacks()).find(
     (e) => e.external_event_id === `polar-dispute:${warning.id}`,
@@ -92,11 +93,16 @@ it("rule-05: Polar chargeback voids its own period once, including a promoted ol
   ).toEqual({ "voided_at IS NOT NULL": 1 });
   expect(
     (
-      await env.DB.prepare("SELECT amount, kind FROM refunds WHERE connection_id = ?")
+      await env.DB.prepare(
+        "SELECT amount, kind FROM refunds WHERE connection_id = ? ORDER BY amount",
+      )
         .bind(world.connection)
         .all()
     ).results,
-  ).toEqual([{ amount: 1000, kind: "chargeback" }]);
+  ).toEqual([
+    { amount: 600, kind: "refund" },
+    { amount: 1000, kind: "chargeback" },
+  ]);
   const cancel = await env.DB.prepare(
     "SELECT id FROM provider_events WHERE connection_id = ? AND type = 'subscription.cancel_after_refund'",
   )

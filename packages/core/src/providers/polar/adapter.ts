@@ -250,7 +250,7 @@ export const polarAdapter: ProviderAdapter = {
       );
       if (current.ok) {
         const state = (await current.json()) as { id: string; status: string };
-        if (state.id === target.subscriptionId && ["canceled", "unpaid"].includes(state.status)) {
+        if (state.id === target.subscriptionId && state.status === "canceled") {
           return;
         }
       } else {

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ConnectionRow } from "../db/schema";
 import { newId } from "../ids";
-import { fullyRefunded, statement } from "../licenses/ledger";
+import { type NewRefund, statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { adapterFor } from "../providers/adapter";
@@ -21,25 +21,29 @@ export type QueuedEventRow = { queuedEventId?: string };
 // Commit the job with the refund. The pending-event sweep recovers it if the queue send fails.
 export function recordRefundCancellation(
   d1: D1Database,
-  refundId: string,
+  refund: NewRefund,
   now: string,
   orderId?: string,
 ) {
+  if (refund.kind === "refund" && refund.refunded < refund.providerTotal) return [];
   const body = sql`CASE WHEN p.external_subscription_id IS NOT NULL
     THEN json_object('subscriptionId', p.external_subscription_id)
     ELSE json_object('orderId', ${orderId ?? null}) END`;
-  return statement(
-    d1,
-    sql`INSERT INTO provider_events
+  return [
+    statement(
+      d1,
+      sql`INSERT INTO provider_events
       (id, seller_id, connection_id, external_event_id, type, status, received_at, body, created_at, updated_at)
       SELECT ${newId("evt")}, r.seller_id, r.connection_id, ${refundCancellationKey} || r.external_refund_id,
         ${refundCancellationEvent}, 'pending', ${now}, ${body}, ${now}, ${now}
       FROM refunds r JOIN payments p ON p.id = r.payment_id
-      WHERE r.id = ${refundId} AND (p.external_subscription_id IS NOT NULL OR ${orderId ?? null} IS NOT NULL)
-        AND (r.kind = 'chargeback' OR (p.kind IN ('new', 'renewal') AND ${fullyRefunded(sql`p.id`)}))
+      WHERE r.connection_id = ${refund.connectionId} AND r.external_refund_id = ${refund.externalRefundId}
+        AND (p.external_subscription_id IS NOT NULL OR ${orderId ?? null} IS NOT NULL)
+        AND (r.kind = 'chargeback' OR p.kind IN ('new', 'renewal'))
       ON CONFLICT (connection_id, external_event_id) DO NOTHING
       RETURNING id AS queuedEventId`,
-  );
+    ),
+  ];
 }
 
 export function enqueueRefundCancellations(ctx: OpContext, results: D1Result<QueuedEventRow>[]) {

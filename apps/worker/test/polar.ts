@@ -176,6 +176,13 @@ export function fakeProviders() {
         pagination: { max_page: pages.length },
       });
     }
+    const dispute = /^\/v1\/disputes\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && dispute) {
+      for (const pages of disputePages.values()) {
+        const found = pages.flat().find(({ id }) => id === dispute);
+        if (found) return Response.json(found);
+      }
+    }
     if (method === "PATCH" && sub) {
       const current = subs.get(sub) ?? subscription(sub, {});
       const next = {

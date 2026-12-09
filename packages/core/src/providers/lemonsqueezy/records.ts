@@ -9,6 +9,7 @@ import {
   insertRefund,
   licenseOfOrder,
   licenseOfSubscription,
+  recordChargebackPeriod,
   type Statement,
   settle,
   statement,
@@ -200,26 +201,26 @@ function refundOf(
   const refunded =
     kind === "chargeback" && money.refunded_amount <= 0 ? money.total : money.refunded_amount;
   if (refunded <= 0 && kind === "refund") return [];
-  const refundId = newId("ref");
-  const externalRefundId = `${refundKey}:${kind}:${refunded}`;
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: paymentExternalId,
+    externalRefundId: `${refundKey}:${kind}:${refunded}`,
+    kind,
+    refunded,
+    providerTotal: money.total,
+    refundedAt: isoOf(money.refunded_at ?? money.updated_at),
+  } as const;
   return [
-    insertRefund(
-      s.d1,
-      {
-        id: refundId,
-        sellerId: s.sellerId,
-        connectionId: s.connectionId,
-        externalPaymentId: paymentExternalId,
-        externalRefundId,
-        kind,
-        refunded,
-        providerTotal: money.total,
-        refundedAt: isoOf(money.refunded_at ?? money.updated_at),
-      },
-      s.now,
-    ),
-    ...refundNotice(s, externalRefundId),
-    ...(s.importedAt === null ? [recordRefundCancellation(s.d1, refundId, s.now, orderId)] : []),
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
+    ...(s.importedAt === null
+      ? [
+          ...recordChargebackPeriod(s.d1, refund),
+          ...recordRefundCancellation(s.d1, refund, s.now, orderId),
+        ]
+      : []),
   ];
 }
 

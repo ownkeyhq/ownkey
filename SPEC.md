@@ -241,7 +241,7 @@ A Polar product switch that resolves to the license's current plan keeps the lic
 | Full refund of a renewal | Unchanged | Void the period paid by that payment | Cancel immediately |
 | Partial refund | Unchanged | Unchanged | Unchanged |
 
-Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. The provider cancellation is queued after the refund is recorded. Polar revokes the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
+Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. For Polar and Lemon Squeezy, the provider cancellation is queued after the refund is recorded. Polar revokes the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
 
 Polar disputes are polled per connection. The first run sets the cutoff for existing disputes. An observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first seen as won is recorded as a provider event and leaves the license unchanged.
 

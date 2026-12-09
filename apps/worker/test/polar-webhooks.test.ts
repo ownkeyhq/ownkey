@@ -64,7 +64,7 @@ async function rows<T = Json>(sql: string, ...bind: unknown[]): Promise<T[]> {
   ).results;
 }
 
-async function purchase(at = "2026-11-18T10:00:00Z") {
+async function purchase(at = "2026-11-18T10:00:00Z", net?: number) {
   const id = ids();
   const sub = subscription(id.sub, { modifiedAt: at, periodEnd: addInterval(at, "year", 1) });
   await deliverPolar(
@@ -76,6 +76,7 @@ async function purchase(at = "2026-11-18T10:00:00Z") {
         email: id.email,
         createdAt: at,
         customerId: `pcus_${seq}`,
+        ...(net === undefined ? {} : { net }),
       }),
     ),
   );
@@ -1334,6 +1335,7 @@ describe("renewals on Polar", () => {
   });
 
   it("rule-05: queues one Polar revoke only after a full first payment refund commits", async () => {
+    await purchase("2026-11-18T10:00:00Z", 4900);
     const p = await purchase();
     const first = order(p.order, { subscription: p.sub, email: p.email });
     const jobs = () =>
@@ -1360,6 +1362,7 @@ describe("renewals on Polar", () => {
     expect(await jobs()).toEqual([{ id: expect.any(String), status: "pending", error: null }]);
     const [job] = await jobs();
     if (!job) throw new Error("missing the cancellation job");
+    providers.subs.set(p.sub.id, { ...p.sub, status: "unpaid" });
     providers.cancelFailures.set(p.sub.id, 403);
     await consumeEvents([job.id]);
     expect(await jobs()).toEqual([

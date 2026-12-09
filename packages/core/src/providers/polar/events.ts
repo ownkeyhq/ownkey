@@ -23,6 +23,7 @@ import {
   insertPayment,
   insertRefund,
   licenseOfSubscription,
+  recordChargebackPeriod,
   type Statement,
   settle,
   statement,
@@ -738,26 +739,22 @@ async function orderRefunded(ctx: OpContext, s: Scope, order: PolarOrder): Promi
   // The refund needs its payment; the order's own order.paid may still be on its way.
   if (!payment) throw new Error(`the payment of order ${order.id} is not known yet`);
   const license = sql`(SELECT license_id FROM payments WHERE connection_id = ${s.connectionId} AND external_payment_id = ${order.id})`;
-  const refundId = newId("ref");
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: order.id,
+    externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
+    kind: "refund" as const,
+    refunded: order.refunded_amount,
+    providerTotal: order.net_amount,
+    refundedAt: isoOf(order.modified_at ?? order.created_at),
+  };
   return [
-    insertRefund(
-      s.d1,
-      {
-        id: refundId,
-        sellerId: s.sellerId,
-        connectionId: s.connectionId,
-        externalPaymentId: order.id,
-        externalRefundId: `order:${order.id}:refunded:${order.refunded_amount}`,
-        kind: "refund",
-        refunded: order.refunded_amount,
-        providerTotal: order.net_amount,
-        refundedAt: isoOf(order.modified_at ?? order.created_at),
-      },
-      s.now,
-    ),
-    ...refundNotice(s, `order:${order.id}:refunded:${order.refunded_amount}`),
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
     ...settle(s.d1, license, s.now),
-    recordRefundCancellation(s.d1, refundId, s.now),
+    ...recordRefundCancellation(s.d1, refund, s.now),
   ];
 }
 
@@ -776,27 +773,24 @@ async function orderDisputed(
   if (!payment) throw new Error("the disputed Polar order is not known yet");
   if (payment.currency !== dispute.currency)
     throw new PermanentError("Polar dispute currency does not match the payment");
-  const id = newId("ref");
-  const externalRefundId = `polar-dispute:${dispute.id}`;
+  const refund = {
+    id: newId("ref"),
+    sellerId: s.sellerId,
+    connectionId: s.connectionId,
+    externalPaymentId: dispute.order_id,
+    externalRefundId: `polar-dispute:${dispute.id}`,
+    kind: "chargeback" as const,
+    amountMode: "delta" as const,
+    refunded: dispute.amount,
+    providerTotal: payment.amount,
+    refundedAt: isoOf(dispute.recognized_at),
+  };
   return [
-    insertRefund(
-      s.d1,
-      {
-        id,
-        sellerId: s.sellerId,
-        connectionId: s.connectionId,
-        externalPaymentId: dispute.order_id,
-        externalRefundId,
-        kind: "chargeback",
-        refunded: dispute.amount,
-        providerTotal: payment.amount,
-        refundedAt: isoOf(dispute.recognized_at),
-      },
-      s.now,
-    ),
-    ...refundNotice(s, externalRefundId),
+    insertRefund(s.d1, refund, s.now),
+    ...refundNotice(s, refund.externalRefundId),
+    ...recordChargebackPeriod(s.d1, refund),
     ...settle(s.d1, sql`(SELECT license_id FROM payments WHERE id = ${payment.id})`, s.now),
-    recordRefundCancellation(s.d1, id, s.now),
+    ...recordRefundCancellation(s.d1, refund, s.now),
   ];
 }
 
