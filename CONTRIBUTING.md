@@ -15,9 +15,10 @@ I have read and agree to the Ownkey CLA v1
 
 The agreement lets you keep ownership of your work and gives Devoice LLC the rights to run the
 hosted service and distribute your contribution under other license terms. The check remembers
-your signature for future pull requests covered by this version. Use a commit author email linked
-to your GitHub account, and keep each pull request to at most 100 commits so the check can see
-every contributor. Post `recheck` as a new comment if the check needs to run again.
+your signature for future pull requests covered by this version. If you open the pull request,
+include a commit authored with an email linked to your GitHub account. Keep each pull request to
+at most 100 commits so the check can see every contributor. Post `recheck` as a new comment if the
+check needs to run again.
 
 ## Run the checks locally
 
