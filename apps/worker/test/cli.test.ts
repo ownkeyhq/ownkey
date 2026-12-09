@@ -504,3 +504,14 @@ describe("ownkey import lemonsqueezy", () => {
     expect(releases.map((r) => r.version)).toEqual(["3.8.1", "3.8.0"]);
   });
 });
+
+it("creates a seller export with the generated CLI command", async () => {
+  const runId = crypto.randomUUID();
+  const result = await ownkey(seller.admin, ["export", "run", "--run-id", runId, "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    export_id: runId,
+    json: { api_url: `${origin}/v1/exports/${runId}/json` },
+    csv: { api_url: `${origin}/v1/exports/${runId}/csv` },
+  });
+});

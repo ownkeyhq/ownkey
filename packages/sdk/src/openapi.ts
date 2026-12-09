@@ -746,6 +746,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Build JSON and CSV exports. Reuse the same run ID when retrying. */
+        post: operations["export.run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/imports/lemonsqueezy/plan": {
         parameters: {
             query?: never;
@@ -5019,6 +5036,73 @@ export interface operations {
                     "application/json": {
                         url: string;
                         expires_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "export.run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description A caller-generated UUIDv4. Use a new UUID for a new export.
+                     */
+                    run_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        export_id: string;
+                        /** Format: date-time */
+                        export_started_at: string;
+                        /** Format: date-time */
+                        export_finished_at: string;
+                        /** Format: date-time */
+                        completed_at: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        json: {
+                            /** Format: uri */
+                            dashboard_url: string;
+                            /** Format: uri */
+                            api_url: string;
+                        };
+                        csv: {
+                            /** Format: uri */
+                            dashboard_url: string;
+                            /** Format: uri */
+                            api_url: string;
+                        };
                     };
                 };
             };

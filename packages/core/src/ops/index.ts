@@ -6,6 +6,7 @@ import { checkoutOps } from "./checkouts";
 import { connectionOps, dashboardConnectionOps } from "./connections";
 import { customerOps, dashboardCustomerOps } from "./customers";
 import { eddLegacyOp } from "./edd-legacy";
+import { exportRun } from "./exports";
 import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
 import { lemonReceiptsListOp, lemonReceiptsUploadOp } from "./lemon-receipts";
@@ -34,6 +35,7 @@ export const registry = createRegistry([
   lemonReconciliationOp,
   ...paddleClassicOps,
   ...releaseOps,
+  exportRun,
   ...importOps,
   ...switchToolOps,
   ...eddImportOps,

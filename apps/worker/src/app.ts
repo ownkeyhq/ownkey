@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload, receiptDownload } from "./download";
+import { downloadExport } from "./export-download";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
@@ -90,6 +91,9 @@ mountRest(app, registry, "proxy");
 const requireSecretKey = secretKeyAuth();
 app.use("/v1/*", requireSecretKey);
 mountRest(app, registry, "secret");
+app.on(["GET", "HEAD"], "/v1/exports/:id/:format", (c) =>
+  downloadExport(c, c.get("auth"), c.req.param("id"), c.req.param("format")),
+);
 
 app.use("/mcp", requireSecretKey);
 app.all("/mcp", async (c) => {

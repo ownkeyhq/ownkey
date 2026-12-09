@@ -1,0 +1,403 @@
+import { and, eq, getTableColumns, getTableName, sql } from "drizzle-orm";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import {
+  activations,
+  brands,
+  checkoutOffers,
+  checkouts,
+  connections,
+  customerAccounts,
+  customers,
+  emails,
+  externalRefs,
+  historicalPaddleAdjustments,
+  importRuns,
+  lemonInstanceIds,
+  licensePeriods,
+  matchQueue,
+  migratedLicenseTable,
+  payments,
+  planGrants,
+  plans,
+  products,
+  providerEvents,
+  providerPrices,
+  refunds,
+  releaseAssets,
+  releases,
+  sellers,
+  sellerUsers,
+  sitePatterns,
+  subscriptions,
+  usageDaily,
+  webhookDeliveries,
+  webhookEndpoints,
+} from "../db/schema";
+import type { Db, OpContext } from "../ops/context";
+
+type Row = Record<string, unknown>;
+type Projection = {
+  name: string;
+  fields: Record<string, SQLiteColumn>;
+  pages(db: Db, sellerId: string): AsyncIterable<Row[]>;
+};
+
+type ProjectionOptions = {
+  sortBy?: SQLiteColumn;
+  tieBy?: SQLiteColumn;
+  transform?: (row: Row) => Row;
+};
+
+const pageSize = 500;
+const licenses = migratedLicenseTable();
+
+function portableUrl(value: unknown) {
+  if (typeof value !== "string" || /[?#]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function activationSite(value: unknown) {
+  if (typeof value !== "string" || /[?#]/.test(value) || value.includes("://")) return null;
+  return value.split("/", 1)[0]?.includes("@") ? null : value;
+}
+
+function projection<Table extends SQLiteTable>(
+  table: Table,
+  sellerColumn: SQLiteColumn,
+  columns: readonly (keyof Table["_"]["columns"])[],
+  { sortBy, tieBy, transform }: ProjectionOptions = {},
+): Projection {
+  const available: Record<string, SQLiteColumn> = getTableColumns(table);
+  const fields: Record<string, SQLiteColumn> = {};
+  for (const key of ["id", ...columns, "createdAt", "updatedAt"]) {
+    const column = available[String(key)];
+    if (!column) throw new Error(`Unknown export column: ${String(key)}`);
+    fields[column.name] = column;
+  }
+
+  return {
+    name: getTableName(table),
+    fields,
+    async *pages(db, sellerId) {
+      // Existing seller indexes let large exports seek to the next page without sorting prior rows.
+      const tie = tieBy ?? sql`${table}.rowid`;
+      const sort = sortBy ?? sql`null`;
+      let after: { key: string; value: string | null } | undefined;
+      for (;;) {
+        const afterKey = after && (tieBy ? after.key : sql`cast(${after.key} as integer)`);
+        const batch = await db
+          .select({
+            row: fields,
+            key: sql<string>`cast(${tie} as text)`.as("export_key"),
+            value: sql<string | null>`${sort}`.as("export_value"),
+          })
+          .from(table)
+          .where(
+            and(
+              eq(sellerColumn, sellerId),
+              after &&
+                (sortBy
+                  ? sql`(${sort}, ${tie}) > (${after.value}, ${afterKey})`
+                  : sql`${tie} > ${afterKey}`),
+            ),
+          )
+          .orderBy(...(sortBy ? [sort, tie] : [tie]))
+          .limit(pageSize)
+          .all();
+        const last = batch.at(-1);
+        if (!last) return;
+        yield batch.map(({ row }) => (transform ? transform(row) : row));
+        if (batch.length < pageSize) return;
+        after = { key: last.key, value: last.value };
+      }
+    },
+  };
+}
+
+function owned<Table extends SQLiteTable & { sellerId: SQLiteColumn }>(
+  table: Table,
+  columns: readonly (keyof Table["_"]["columns"])[],
+  options?: ProjectionOptions,
+) {
+  return projection(table, table.sellerId, columns, options);
+}
+
+// An allowlist makes database schema growth independent of what leaves Ownkey.
+export const sellerExportTables = [
+  projection(sellers, sellers.id, ["name", "plan", "trialEndsAt"]),
+  owned(sellerUsers, [
+    "userId",
+    "role",
+    "notifySales",
+    "notifyRenewals",
+    "notifyRefunds",
+    "notifySubscriptions",
+  ]),
+  owned(
+    brands,
+    [
+      "slug",
+      "name",
+      "domain",
+      "accountUrl",
+      "fromEmail",
+      "fromName",
+      "logoUrl",
+      "colors",
+      "embedOrigins",
+      "checkoutConnectionId",
+    ],
+    {
+      sortBy: brands.slug,
+      transform: (row) => ({
+        ...row,
+        account_url: portableUrl(row.account_url),
+        logo_url: portableUrl(row.logo_url),
+      }),
+    },
+  ),
+  owned(connections, [
+    "brandId",
+    "provider",
+    "mode",
+    "state",
+    "closesAt",
+    "externalStoreId",
+    "externalStoreSlug",
+    "taxBehavior",
+  ]),
+  owned(
+    products,
+    [
+      "brandId",
+      "slug",
+      "name",
+      "keyPrefix",
+      "keyVisible",
+      "logoUrl",
+      "installInstructions",
+      "activateInstructions",
+    ],
+    {
+      sortBy: products.slug,
+      transform: (row) => ({ ...row, logo_url: portableUrl(row.logo_url) }),
+    },
+  ),
+  owned(plans, [
+    "productId",
+    "name",
+    "kind",
+    "activationLimit",
+    "freeSites",
+    "interval",
+    "intervalCount",
+    "downloads",
+    "supportInterval",
+    "supportIntervalCount",
+    "priceAmount",
+    "renewalAmount",
+    "currency",
+  ]),
+  owned(planGrants, ["planId", "productId"]),
+  owned(providerPrices, [
+    "connectionId",
+    "planId",
+    "kind",
+    "amount",
+    "currency",
+    "interval",
+    "intervalCount",
+    "externalProductId",
+    "externalPriceId",
+  ]),
+  owned(customers, ["email", "name", "country"], { sortBy: customers.email }),
+  owned(customerAccounts, ["customerId", "connectionId", "externalCustomerId"]),
+  owned(
+    licenses,
+    [
+      "key",
+      "productId",
+      "planId",
+      "customerId",
+      "disabledAt",
+      "disabledReason",
+      "paidUntil",
+      "supportUntil",
+      "activationLimit",
+      "externalLimit",
+      "freeSites",
+      "siteExemption",
+      "lockedRenewalAmount",
+      "lockedRenewalCurrency",
+      "source",
+      "externalLicenseId",
+      "externalOrderId",
+      "enabledAt",
+      "remindersOptedOutAt",
+    ],
+    { sortBy: licenses.keyNormalized },
+  ),
+  owned(subscriptions, [
+    "licenseId",
+    "connectionId",
+    "externalSubscriptionId",
+    "migratedFromId",
+    "status",
+    "cancelAtPeriodEnd",
+    "amount",
+    "currency",
+    "currentPeriodEnd",
+    "providerUpdatedAt",
+    "externalOrderId",
+  ]),
+  owned(checkouts, [
+    "brandId",
+    "connectionId",
+    "customerId",
+    "licenseId",
+    "planId",
+    "kind",
+    "amount",
+    "currency",
+    "status",
+    "expiresAt",
+  ]),
+  owned(checkoutOffers, ["offers"]),
+  owned(
+    payments,
+    [
+      "customerId",
+      "licenseId",
+      "connectionId",
+      "checkoutId",
+      "externalPaymentId",
+      "externalSubscriptionId",
+      "externalOrderId",
+      "kind",
+      "amount",
+      "currency",
+      "taxAmount",
+      "feeAmount",
+      "netAmount",
+      "taxBehavior",
+      "paidAt",
+      "importedAt",
+    ],
+    { sortBy: payments.paidAt, tieBy: payments.id },
+  ),
+  owned(
+    refunds,
+    [
+      "paymentId",
+      "connectionId",
+      "externalRefundId",
+      "kind",
+      "amount",
+      "currency",
+      "taxAmount",
+      "feeAmount",
+      "netAmount",
+      "taxBehavior",
+      "refundedAt",
+    ],
+    { sortBy: refunds.refundedAt },
+  ),
+  owned(historicalPaddleAdjustments, [
+    "paymentId",
+    "connectionId",
+    "externalRefundId",
+    "externalOrderId",
+    "kind",
+    "amount",
+    "currency",
+    "taxAmount",
+    "refundedAt",
+  ]),
+  owned(licensePeriods, [
+    "licenseId",
+    "paymentId",
+    "startsAt",
+    "endsAt",
+    "interval",
+    "intervalCount",
+    "voidedAt",
+    "eddObservedAt",
+    "eddPaymentCoveredThrough",
+  ]),
+  owned(
+    activations,
+    [
+      "licenseId",
+      "productId",
+      "instanceId",
+      "siteUrlNormalized",
+      "kind",
+      "reportedEnvironment",
+      "firstSeenAt",
+      "lastSeenAt",
+      "deactivatedAt",
+    ],
+    {
+      transform: (row) => ({
+        ...row,
+        site_url_normalized:
+          row.kind === "machine" ? null : activationSite(row.site_url_normalized),
+      }),
+    },
+  ),
+  owned(lemonInstanceIds, ["licenseId", "instanceId", "activationId", "releaseId"]),
+  owned(releases, ["productId", "version", "channel", "notes", "releasedAt", "yankedAt"]),
+  owned(releaseAssets, [
+    "releaseId",
+    "filename",
+    "sha256",
+    "size",
+    "planIds",
+    "replaces",
+    "platform",
+    "arch",
+  ]),
+  owned(sitePatterns, ["pattern", "kind"]),
+  owned(matchQueue, [
+    "connectionId",
+    "externalSubscriptionId",
+    "reason",
+    "candidates",
+    "resolvedLicenseId",
+    "resolvedAt",
+  ]),
+  owned(providerEvents, [
+    "connectionId",
+    "externalEventId",
+    "type",
+    "status",
+    "attempts",
+    "receivedAt",
+    "processedAt",
+  ]),
+  owned(emails, ["customerId", "brandId", "licenseId", "template", "status", "sentAt", "attempts"]),
+  owned(webhookEndpoints, ["events"]),
+  owned(webhookDeliveries, ["endpointId", "event", "status", "attempts", "nextAttemptAt"]),
+  owned(usageDaily, ["date", "validLicenses"], { sortBy: usageDaily.date }),
+  owned(importRuns, [
+    "connectionId",
+    "source",
+    "part",
+    "status",
+    "counts",
+    "startedAt",
+    "finishedAt",
+  ]),
+  owned(externalRefs, ["connectionId", "kind", "externalId", "targetId"]),
+];
+
+export async function* sellerDataTables({ db, auth }: Pick<OpContext, "db" | "auth">) {
+  for (const { name, fields, pages } of sellerExportTables) {
+    yield { name, columns: Object.keys(fields), pages: pages(db, auth.sellerId) };
+  }
+}

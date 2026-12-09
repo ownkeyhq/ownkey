@@ -342,14 +342,14 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 | provider events | list, get, replay |
 | overview | summary (revenue per currency and new licenses for a period with a daily series and the previous period, filtered by brand and provider; valid licenses with the seller's tier; production sites; top products), attention (failed and stuck events, open match items, connections closing soon, brands without a checkout connection, connections without a webhook secret, past-due licenses) |
 | webhooks | endpoints CRUD, deliveries list, redeliver |
-| export | run (JSON and CSV to R2, download link) |
+| export | run (admin only, JSON and a ZIP of CSV tables in R2, authenticated download links) |
 | api keys | list, create, revoke |
 
 The CLI mirrors the groups: `ownkey brands create …`, `ownkey releases push lazy-blocks-pro 4.2.0 ./lazy-blocks-pro.zip`, `ownkey import lemonsqueezy --only files`, `ownkey licenses find LZB-…`. Output is a table by default, JSON with `--json`.
 
 The table includes planned operations. Manual license creation and transfer and customer creation
 and update are tracked in OWNKEY-252. Outgoing webhook management is tracked in OWNKEY-144.
-Full data export is tracked in OWNKEY-143. A standalone customer export and a seller-initiated
+A standalone customer export and a seller-initiated
 upgrade checkout still need a contract. Provider-initiated plan changes already apply to eligible
 licenses through incoming events (see section 10).
 
@@ -754,7 +754,12 @@ Events: `license.created`, `license.renewed`, `license.disabled`, `license.expir
 * All alert checks and DLQ observations stay off until the environment has both queue bindings, the Worker name, a valid sender and operator inbox, the owning Cloudflare account ID and a dedicated read-only Account Analytics token. Production CI supplies the inbox, account ID and token as Worker secrets. Staging uses its own Worker secrets. Invocation logs and Logpush stay off.
 * Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. The Cron retries failed sends and looks back at most 24 hours for failed provider events and DLQ arrivals. These internal alerts use the Cron and R2 for delivery state. Section 12 covers seller and customer email.
 * Secrets: `wrangler secret`; the key that encrypts connection credentials lives apart from D1.
-* Full export of a seller's data to JSON and CSV with a documented schema.
+* The seller data export writes JSON and a ZIP of CSV tables from the same seller-scoped reads.
+  Admins can request it in Settings → Data export or with `export.run`. Callers supply a UUIDv4
+  to retry the same export. A run becomes available after both files are in private R2. Downloads
+  require the same seller's admin credentials and expire 24 hours after completion. Cron removes
+  expired files and abandoned artifacts. The [export guide](docs/data-export.md) describes the
+  versioned schema and portable fields.
 
 ## 18. Milestones and checks
 

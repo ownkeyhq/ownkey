@@ -33,6 +33,7 @@ import {
   refusal,
   signupEnabled,
 } from "./context";
+import { downloadExport } from "./export-download";
 import { mountRest } from "./rest";
 import { siteIcon } from "./site-icon";
 import { queryInput, uploadOf } from "./upload";
@@ -427,6 +428,15 @@ export function mountWeb(app: Hono<AppEnv>): void {
       seller_id: sellerId,
       seller_name: seller.name,
     });
+  });
+
+  app.on(["GET", "HEAD"], "/app/exports/:id/:format", async (c) => {
+    if (!onApp(c)) return notFound(c);
+    const user = await userAuth(
+      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+      sessionCookie(c),
+    );
+    return downloadExport(c, user?.auth ?? null, c.req.param("id"), c.req.param("format"));
   });
 
   app.post("/app/ops/:name", async (c) => {

@@ -66,7 +66,11 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
     const honoPath = op.http.path.replace(/\{([a-z_]+)\}/g, ":$1");
     const handle = async (c: Context<AppEnv>) => {
       try {
-        if (op.name === "reminders.stop" || op.name === "releases.prepareUpload")
+        if (
+          op.name === "reminders.stop" ||
+          op.name === "releases.prepareUpload" ||
+          op.name === "export.run"
+        )
           c.header("Cache-Control", "no-store");
         if (which === "customer") {
           c.header("Cache-Control", "no-store");

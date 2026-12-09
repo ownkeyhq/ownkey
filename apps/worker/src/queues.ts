@@ -18,6 +18,7 @@ import {
   sendDueLicenseNotices,
   statement,
   sweepEddSnapshots,
+  sweepSellerExports,
   sweepStorageReservations,
 } from "@ownkey/core";
 import { connectionColumns, connections, providerEvents } from "@ownkey/core/db/schema";
@@ -399,6 +400,7 @@ export async function scheduled(
     ),
     sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
+    sweepSellerExports(env.FILES, new Date(controller.scheduledTime)),
   ]);
   if (alerts.status === "rejected") log("error", "operational_alert_job_failed");
   for (const result of results) {
