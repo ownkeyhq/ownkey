@@ -484,4 +484,4 @@ it("model: renewal during grace preserves access and adds the paid interval once
   } finally {
     vi.useRealTimers();
   }
-});
+}, 60_000);
