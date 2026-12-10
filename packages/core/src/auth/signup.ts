@@ -5,9 +5,10 @@ import { loginLink } from "../emails/templates";
 import { sha256Hex } from "../encoding";
 import { newId } from "../ids";
 import type { OpContext } from "../ops/context";
-import { type Issued, newToken, prepareSession, signInCodeMs, userSessionMs } from "./sessions";
+import { type Issued, newToken, prepareSession, userSessionMs } from "./sessions";
 
 const signupCode = /^okr_[0-9a-hjkmnp-tv-z]{32}$/;
+const signupCodeMs = 15 * 60 * 1000;
 const trialMs = 14 * 24 * 60 * 60 * 1000;
 const staleDeliveryMs = 5 * 60 * 1000;
 
@@ -39,7 +40,7 @@ export async function sendSignupLink(
       email,
       sellerName,
       await sha256Hex(code),
-      new Date(+now + signInCodeMs).toISOString(),
+      new Date(+now + signupCodeMs).toISOString(),
       at,
       at,
       email,

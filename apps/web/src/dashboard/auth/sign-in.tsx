@@ -61,7 +61,7 @@ export function SignIn({ notice, signingUp }: { notice: Notice; signingUp: boole
           <p className="wrap-anywhere text-muted">
             {signingUp
               ? `If ${email.trim()} can start a trial, a confirmation link is on its way. It works once, for 15 minutes.`
-              : `If ${email.trim()} has a dashboard account, a sign-in link is on its way. It works once, for 15 minutes.`}
+              : `If ${email.trim()} has a dashboard account, a sign-in link is on its way. It works once, for one hour.`}
           </p>
           <button
             type="button"

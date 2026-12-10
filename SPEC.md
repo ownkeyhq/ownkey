@@ -265,7 +265,7 @@ A new purchase by the same customer creates a new valid key. A seller can re-ena
 14. Keys, tokens, secrets, machine fingerprints and their hashes never reach logs, including request URLs.
 15. A seller's secret key never reaches the customer browser or the embedded account. The seller dashboard shows it once, in the creation response with `Cache-Control: no-store`. Dashboard creation requires an owner or admin session less than 15 minutes old. Lists contain only key metadata, and logs never contain the full key. An embed token lives 1 hour, is issued for one customer, and is held in memory by the iframe, not in a cookie. The account iframe loads only on the brand's `embed_origins` (`Content-Security-Policy: frame-ancestors`), and `postMessage` is accepted only from those origins.
 16. Overlay: Esc closes it, focus is trapped inside and returns to the element that opened it, and below 640 px it fills the screen.
-17. A sign-in link is single-use, lives 15 minutes, carries its code in the URL fragment, and the response is the same whether the email exists or not.
+17. A sign-in link is single-use, lives one hour, carries its code in the URL fragment, and the response is the same whether the email exists or not.
 18. Imports and webhooks are idempotent: running one again reaches the same state.
 19. A payment, an imported period and its `paid_until` are written in one D1 batch.
 
@@ -290,7 +290,7 @@ Sources: [EDD Software Licensing `is_local_url`](https://github.com/pronamic/edd
 ## 7. Access
 
 * **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
-* **Seller signup (OWNKEY-140):** the dashboard requests a signup link with the seller name and email. The response is the same for a new or existing email. The link follows rule 17. Confirming the link creates the seller, its first owner and a dashboard session in one D1 batch. The 14-day trial starts at confirmation. Existing users sign in with their usual link. The dashboard owner can call the existing seller operations to set up the catalog. Dashboard API key issuance follows OWNKEY-177.
+* **Seller signup (OWNKEY-140):** the dashboard requests a signup link with the seller name and email. The response is the same for a new or existing email. The link lives 15 minutes and otherwise follows rule 17. Confirming the link creates the seller, its first owner and a dashboard session in one D1 batch. The 14-day trial starts at confirmation. Existing users sign in with their usual link. The dashboard owner can call the existing seller operations to set up the catalog. Dashboard API key issuance follows OWNKEY-177.
 * **Signup link limits (OWNKEY-194):** requesting a link uses separate buckets for the connection IP and the trimmed, lowercase email. The provisional Cloudflare binding defaults are 10 requests per IP and 3 per email per 60 seconds, with dedicated namespaces in staging and production. Counts are approximate and local to each Cloudflare location. Both environments keep signup disabled. OWNKEY-198 owns review of these settings before opening signup. Confirmation continues to use its existing IP bucket and can create at most one trial per canonical email.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
@@ -653,7 +653,7 @@ Exchange and status reply
 no access. Logout replies `{"ok":true}`. Account and purchase operations return their registry outputs. Errors use
 `{"error":{"code":"…","message":"…"}}`. A missing, expired, revoked or wrong-audience
 credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
-for 15 minutes, works once, and is bound to the brand, exact storefront origin and Ownkey
+for one hour, works once, and is bound to the brand, exact storefront origin and Ownkey
 environment. Existing inline email codes can still exchange through the in-memory flow.
 Public checkout status, purchase proofs and seller-supplied overlay tokens retain their
 existing paths.

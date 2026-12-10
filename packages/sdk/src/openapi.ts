@@ -1657,7 +1657,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Email a customer a single-use sign-in link for a brand's account page. The link works once, for 15 minutes, and carries its code in the URL fragment. The answer is the same whether the email is known or not. */
+        /** Email a customer a single-use sign-in link for a brand's account page. The link works once, for one hour, and carries its code in the URL fragment. The answer is the same whether the email is known or not. */
         post: operations["account.requestSignIn"];
         delete?: never;
         options?: never;

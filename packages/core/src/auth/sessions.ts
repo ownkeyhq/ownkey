@@ -3,7 +3,7 @@ import { newId } from "../ids";
 
 const crockford = "0123456789abcdefghjkmnpqrstvwxyz";
 
-export const signInCodeMs = 15 * 60 * 1000;
+export const signInCodeMs = 60 * 60 * 1000;
 export const embedTokenMs = 60 * 60 * 1000;
 export const customerSessionMs = 12 * 60 * 60 * 1000;
 export const userSessionMs = 7 * 24 * 60 * 60 * 1000;

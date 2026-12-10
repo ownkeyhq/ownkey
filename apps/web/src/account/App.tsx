@@ -451,7 +451,7 @@ function SignInForm({
         <h1>Check your email.</h1>
         <p className="wrap">
           If {email.trim()} has a license, {state === "resent" ? "another" : "a"} sign-in link is on
-          its way. It works once, for 15 minutes.
+          its way. It works once, for one hour.
         </p>
         <details className="sign-in-help">
           <summary>
@@ -558,7 +558,7 @@ function SignInForm({
             </BusySwap>
           </button>
           <p className="small muted sign-in-hint">
-            No password. The link works once, for 15 minutes.
+            No password. The link works once, for one hour.
           </p>
         </>
       )}
