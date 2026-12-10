@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9517aaac-7fd8-49c9-823e-1a3e85f971e8",
+  "id": "307e40a0-d8ec-4434-8298-717830135773",
   "prevId": "320a0b08-a27c-4a07-8460-f757e7bbc44e",
   "tables": {
     "licenses": {
@@ -1793,6 +1793,13 @@
         "email_id": {
           "name": "email_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

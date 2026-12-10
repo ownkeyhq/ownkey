@@ -426,7 +426,7 @@ export async function deliverEmail(
         updatedAt: ctx.now().toISOString(),
       })
       .where(eq(emails.id, row.id));
-    await linkSentMessage(ctx.d1, row.id, messageId);
+    ctx.waitUntil(linkSentMessage(ctx.d1, row, messageId));
   } catch (error) {
     const text = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     await ctx.db

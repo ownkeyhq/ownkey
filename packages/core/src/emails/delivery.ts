@@ -31,7 +31,7 @@ export function parseDeliveryEvent(body: unknown): DeliveryEvent | null {
 }
 
 const reasonLimit = 500;
-const addressInText = /[^\s<>"'(),;:]+(?:@|%40)[^\s<>"'(),;:]+/gi;
+const addressInText = /(?:"[^"]*"|[^\s<>"'(),;:]+)(?:@|%40)[^\s<>"'(),;:]+/gi;
 
 function literal(text: string): RegExp {
   return new RegExp(
@@ -93,27 +93,27 @@ export async function recordDeliveryEvent(d1: D1Database, event: DeliveryEvent):
 /** Never throws: the email is already out, so a failure here must not send it again. */
 export async function linkSentMessage(
   d1: D1Database,
-  emailId: string,
+  email: { id: string; attempts: number },
   messageId: string,
 ): Promise<void> {
   try {
     await statement(
       d1,
-      sql`INSERT INTO email_deliveries (id, message_id, email_id)
-        VALUES (${newId("emd")}, ${messageId}, ${emailId})
+      sql`INSERT INTO email_deliveries (id, message_id, email_id, attempt)
+        VALUES (${newId("emd")}, ${messageId}, ${email.id}, ${email.attempts})
         ON CONFLICT (message_id) DO UPDATE SET
-          email_id = excluded.email_id, updated_at = excluded.updated_at`,
+          email_id = excluded.email_id, attempt = excluded.attempt, updated_at = excluded.updated_at`,
     ).run();
   } catch (error) {
-    log("warn", "email message id was not stored", { emailId, error });
+    log("warn", "email message id was not stored", { emailId: email.id, error });
   }
 }
 
 /** The message that counts for an email sent more than once is the last one. */
 export const latestDeliveryId = sql`(SELECT d.id FROM email_deliveries d
-  WHERE d.email_id = emails.id ORDER BY d.created_at DESC, d.id DESC LIMIT 1)`;
+  WHERE d.email_id = emails.id ORDER BY d.attempt DESC, d.id DESC LIMIT 1)`;
 
-function missingDeliveryTable(error: unknown): boolean {
+export function missingDeliveryTable(error: unknown): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     if (cause.message.includes("no such table: email_deliveries")) return true;
   }

@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
+import { formatDate, formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
 import { providerName } from "../../../shared/provider-mark.tsx";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
@@ -9,6 +9,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
+import { Tooltip } from "../../kit/tooltip.tsx";
 import { useOp } from "../../query.ts";
 import { PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
@@ -267,7 +268,19 @@ function EmailStatus({ email }: { email: Output<"emails.list">["emails"][number]
   }
   if (email.delivery_status === null) return null;
   const { label, tone } = deliveryStates[email.delivery_status];
-  return <Status tone={tone}>{label}</Status>;
+  if (email.delivery_status !== "delivered" || email.delivered_at === null) {
+    return <Status tone={tone}>{label}</Status>;
+  }
+  const accepted = `Accepted ${formatDateTime(email.delivered_at)}`;
+  return (
+    <Tooltip content={accepted}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the tooltip opens from the keyboard */}
+      <span tabIndex={0}>
+        <Status tone={tone}>{label}</Status>
+        <span className="sr-only">{accepted}</span>
+      </span>
+    </Tooltip>
+  );
 }
 
 function deliveryReason(email: Output<"emails.list">["emails"][number]) {

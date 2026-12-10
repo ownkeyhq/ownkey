@@ -84,7 +84,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `release_assets` | release_id, filename, r2_key, sha256, size, plan_ids (null = every plan that grants the product), platform, arch |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
 | `emails` | customer_id, template, to, status, error, sent_at |
-| `email_deliveries` | message_id (Cloudflare's, unique), email_id (null until the send is recorded, or for mail without an `emails` row), status (`deferred`, `delivered`, `bounced`, `failed`, `rejected`, `complained`), status_at, delivered_at, error, error_at. No `seller_id`: it is read only through its email |
+| `email_deliveries` | message_id (Cloudflare's, unique), email_id (null until the send is recorded, or for mail without an `emails` row), attempt (the send attempt that produced the message), status (`deferred`, `delivered`, `bounced`, `failed`, `rejected`, `complained`), status_at, delivered_at, error, error_at. No `seller_id`: it is read only through its email |
 | `notifications` | user_id, kind (`sale`, `renewal`, `refund`, `chargeback`, `subscription_canceled`, `renewal_failed`), subject_id (the payment, refund or subscription), amount, currency, dedupe_key (unique per user), read_at, pushed_at |
 | `push_subscriptions` | user_id, endpoint (unique per seller), p256dh, auth, user_agent |
 | `api_keys` | name, prefix, hash (SHA-256), scope (`admin`, `read`, and `proxy` from M2), last_used_at |

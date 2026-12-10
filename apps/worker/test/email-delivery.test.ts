@@ -87,6 +87,19 @@ async function shown({ seller, customer }: { seller: { read: string }; customer:
   return body.emails[0] as Json;
 }
 
+async function exportedEmails(sellerId: string) {
+  for await (const { name, columns, pages } of sellerDataTables({
+    db: drizzle(env.DB),
+    auth: { sellerId } as never,
+  })) {
+    if (name !== "emails") continue;
+    const rows: Record<string, unknown>[] = [];
+    for await (const page of pages) rows.push(...page);
+    return { columns, rows };
+  }
+  throw new Error("emails are not exported");
+}
+
 const row = (messageId: string) =>
   env.DB.prepare(
     "SELECT status, status_at, delivered_at, error, error_at FROM email_deliveries WHERE message_id = ?",
@@ -188,16 +201,16 @@ it("stores no addresses or subject from an event", async () => {
       status: "bounced",
       at: "2026-12-10T10:00:00.000Z",
       recipient,
-      reason: `550 5.1.1 <${recipient.toUpperCase()}>: jane.doe+shop not found,\r\n forwarded to other@example.test https://help.example.test/?user=jane%40mail.example.test`,
+      reason: `550 5.1.1 <${recipient.toUpperCase()}>: jane.doe+shop not found,\r\n forwarded to "Jane Roe"@example.test and other@example.test https://help.example.test/?user=jane%40mail.example.test`,
     }),
   );
   const stored = await env.DB.prepare("SELECT * FROM email_deliveries WHERE message_id = ?")
     .bind(id)
     .first<{ error: string }>();
   expect(stored?.error).toBe(
-    "550 5.1.1 <[address]>: [address] not found, forwarded to [address] https://help.example.test/?user=[redacted]",
+    "550 5.1.1 <[address]>: [address] not found, forwarded to [address] and [address] https://help.example.test/?user=[redacted]",
   );
-  expect(JSON.stringify(stored)).not.toMatch(/jane|shop|other@|noreply|Private subject/i);
+  expect(JSON.stringify(stored)).not.toMatch(/jane|roe|shop|other@|noreply|Private subject/i);
 });
 
 it("acknowledges an event it cannot read and retries one it cannot store", async () => {
@@ -227,10 +240,11 @@ it("shows the last message of an email that was sent twice", async () => {
       reason: "550 no",
     }),
   );
+  // The first attempt's row can be created last when that attempt stalled before recording it.
   await env.DB.batch([
     env.DB.prepare("UPDATE emails SET status = 'failed' WHERE id = ?").bind(world.email),
     env.DB.prepare(
-      "UPDATE email_deliveries SET created_at = '2026-01-01T00:00:00.000Z' WHERE email_id = ?",
+      "UPDATE email_deliveries SET created_at = '2099-01-01T00:00:00.000Z' WHERE email_id = ?",
     ).bind(world.email),
   ]);
   await send(world.email, "<second@example.test>");
@@ -238,15 +252,9 @@ it("shows the last message of an email that was sent twice", async () => {
     event("<second@example.test>", { status: "delivered", at: "2026-12-10T11:00:00.000Z" }),
   );
   expect(await shown(world)).toMatchObject({ delivery_status: "delivered", delivery_error: null });
-  const exported: Record<string, unknown>[] = [];
-  for await (const table of sellerDataTables({
-    db: drizzle(env.DB),
-    auth: { sellerId: world.seller.sellerId } as never,
-  })) {
-    if (table.name !== "emails") continue;
-    for await (const page of table.pages) exported.push(...page);
-  }
-  expect(exported).toEqual([
+  const { columns, rows } = await exportedEmails(world.seller.sellerId);
+  expect([columns[0], ...columns.slice(-2)]).toEqual(["id", "delivery_status", "delivered_at"]);
+  expect(rows).toEqual([
     expect.objectContaining({
       id: world.email,
       status: "sent",
@@ -256,11 +264,49 @@ it("shows the last message of an email that was sent twice", async () => {
   ]);
 });
 
-it("sends once and lists emails before the delivery table exists", async () => {
+it("acknowledges a sent email without waiting for its message id to be stored", async () => {
+  const world = await customerWithEmail();
+  vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "<slow@example.test>" });
+  const prepare = env.DB.prepare.bind(env.DB);
+  let store = () => {};
+  const stalled = new Promise<void>((resolve) => {
+    store = resolve;
+  });
+  vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+    const prepared = prepare(query);
+    if (!query.includes("INSERT INTO email_deliveries")) return prepared;
+    const bind = prepared.bind.bind(prepared);
+    prepared.bind = (...values) => {
+      const bound = bind(...values);
+      const run = bound.run.bind(bound);
+      bound.run = (async () => {
+        await stalled;
+        return run();
+      }) as typeof bound.run;
+      return bound;
+    };
+    return prepared;
+  });
+  const ctx = createExecutionContext();
+  const batch = createMessageBatch("ownkey-email-staging", [
+    { id: "m0", timestamp: new Date(), attempts: 1, body: { emailId: world.email } },
+  ]);
+  await worker.queue(batch, bindings, ctx);
+  expect(await row("<slow@example.test>")).toBeNull();
+  store();
+  expect((await getQueueResult(batch, ctx)).explicitAcks).toEqual(["m0"]);
+  await waitOnExecutionContext(ctx);
+  expect(await row("<slow@example.test>")).toMatchObject({ status: null });
+});
+
+it("sends once, lists and exports emails before the delivery table exists", async () => {
   const world = await customerWithEmail();
   await env.DB.prepare("DROP TABLE email_deliveries").run();
   const result = await send(world.email, "<before@example.test>");
   expect(result.explicitAcks).toEqual(["m0"]);
   expect(env.EMAIL.send).toHaveBeenCalledTimes(1);
   expect(await shown(world)).toMatchObject({ status: "sent", delivery_status: null });
+  expect((await exportedEmails(world.seller.sellerId)).rows).toEqual([
+    expect.objectContaining({ id: world.email, delivery_status: null, delivered_at: null }),
+  ]);
 });

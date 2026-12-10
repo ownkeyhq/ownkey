@@ -4,6 +4,7 @@ CREATE TABLE `email_deliveries` (
 	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`message_id` text NOT NULL,
 	`email_id` text,
+	`attempt` integer,
 	`status` text,
 	`status_at` text,
 	`delivered_at` text,

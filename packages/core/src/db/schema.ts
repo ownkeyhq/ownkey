@@ -732,6 +732,7 @@ export const emailDeliveries = sqliteTable(
     ...timestamps(),
     messageId: text("message_id").notNull(),
     emailId: text("email_id").references(() => emails.id, { onDelete: "cascade" }),
+    attempt: integer("attempt"),
     status: text("status", { enum: emailDeliveryStatuses }),
     statusAt: text("status_at"),
     deliveredAt: text("delivered_at"),

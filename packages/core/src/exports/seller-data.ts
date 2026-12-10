@@ -34,7 +34,7 @@ import {
   webhookDeliveries,
   webhookEndpoints,
 } from "../db/schema";
-import { latestDeliveryId } from "../emails/delivery";
+import { latestDeliveryId, missingDeliveryTable } from "../emails/delivery";
 import type { Db, OpContext } from "../ops/context";
 
 type Row = Record<string, unknown>;
@@ -76,6 +76,10 @@ function latestDelivery(column: SQLiteColumn) {
     WHERE latest.id = ${latestDeliveryId})`.as(column.name);
 }
 
+function withoutValues(fields: Fields = {}): Fields {
+  return Object.fromEntries(Object.keys(fields).map((name) => [name, sql`NULL`.as(name)]));
+}
+
 function projection<Table extends SQLiteTable>(
   table: Table,
   sellerColumn: SQLiteColumn,
@@ -83,12 +87,13 @@ function projection<Table extends SQLiteTable>(
   { sortBy, tieBy, transform, computed }: ProjectionOptions = {},
 ): Projection {
   const available: Record<string, SQLiteColumn> = getTableColumns(table);
-  const fields: Fields = { ...computed };
+  const fields: Fields = {};
   for (const key of ["id", ...columns, "createdAt", "updatedAt"]) {
     const column = available[String(key)];
     if (!column) throw new Error(`Unknown export column: ${String(key)}`);
     fields[column.name] = column;
   }
+  Object.assign(fields, computed);
 
   return {
     name: getTableName(table),
@@ -97,28 +102,36 @@ function projection<Table extends SQLiteTable>(
       // Existing seller indexes let large exports seek to the next page without sorting prior rows.
       const tie = tieBy ?? sql`${table}.rowid`;
       const sort = sortBy ?? sql`null`;
+      let selected = fields;
       let after: { key: string; value: string | null } | undefined;
       for (;;) {
         const afterKey = after && (tieBy ? after.key : sql`cast(${after.key} as integer)`);
-        const batch = await db
-          .select({
-            row: fields,
-            key: sql<string>`cast(${tie} as text)`.as("export_key"),
-            value: sql<string | null>`${sort}`.as("export_value"),
-          })
-          .from(table)
-          .where(
-            and(
-              eq(sellerColumn, sellerId),
-              after &&
-                (sortBy
-                  ? sql`(${sort}, ${tie}) > (${after.value}, ${afterKey})`
-                  : sql`${tie} > ${afterKey}`),
-            ),
-          )
-          .orderBy(...(sortBy ? [sort, tie] : [tie]))
-          .limit(pageSize)
-          .all();
+        const read = () =>
+          db
+            .select({
+              row: selected,
+              key: sql<string>`cast(${tie} as text)`.as("export_key"),
+              value: sql<string | null>`${sort}`.as("export_value"),
+            })
+            .from(table)
+            .where(
+              and(
+                eq(sellerColumn, sellerId),
+                after &&
+                  (sortBy
+                    ? sql`(${sort}, ${tie}) > (${after.value}, ${afterKey})`
+                    : sql`${tie} > ${afterKey}`),
+              ),
+            )
+            .orderBy(...(sortBy ? [sort, tie] : [tie]))
+            .limit(pageSize)
+            .all();
+        const batch = await read().catch((error) => {
+          // This release also runs before the migration that adds the table.
+          if (!missingDeliveryTable(error)) throw error;
+          selected = { ...fields, ...withoutValues(computed) };
+          return read();
+        });
         const last = batch.at(-1);
         if (!last) return;
         yield batch.map(({ row }) => (transform ? transform(row) : row));
