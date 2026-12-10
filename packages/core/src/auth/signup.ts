@@ -1,4 +1,5 @@
 import { open, seal } from "../crypto/secretbox";
+import { sendMail } from "../emails/send";
 import type { MailMessage } from "../emails/service";
 import { loginLink } from "../emails/templates";
 import { sha256Hex } from "../encoding";
@@ -146,7 +147,7 @@ export async function deliverSignupLink(
       link,
       kind: "signup",
     });
-    await ctx.mailer.send({
+    await sendMail(ctx.mailer, {
       from: { email: ctx.emailFrom, name: "Ownkey" },
       to: row.email,
       ...rendered,

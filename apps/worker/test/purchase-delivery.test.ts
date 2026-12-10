@@ -150,7 +150,7 @@ const recover = (token: string | null, scope: string, brand = world.brand.id) =>
   api(token, "POST", `/app/account/${brand}/purchase/license`, { scope });
 
 async function signInRequest(email: string, returnUrl?: string) {
-  const before = queued.length;
+  const before = send.mock.calls.length;
   expect(
     await api(null, "POST", "/v1/account/sign-in-links", {
       brand: world.brand.id,
@@ -158,8 +158,7 @@ async function signInRequest(email: string, returnUrl?: string) {
       return_url: returnUrl,
     }),
   ).toMatchObject({ status: 200, body: { sent: true } });
-  await vi.waitFor(() => expect(queued).toHaveLength(before + 1));
-  await consumeEmails([queued[before]!]);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(before + 1));
   return mailLink();
 }
 

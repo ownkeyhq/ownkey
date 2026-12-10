@@ -170,6 +170,7 @@ export async function sendPush(
         Urgency: "normal",
       },
       body,
+      signal: AbortSignal.timeout(10_000),
     });
     status = response.status;
     await response.body?.cancel();

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { sellerUsers, users } from "../db/schema";
-import { queueLoginLink } from "../emails/service";
+import { sendLoginLink } from "../emails/service";
 import type { Auth, OpContext } from "../ops/context";
 import {
   claimSignInCode,
@@ -27,7 +27,7 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
       signInCodeMs,
       ctx.now(),
     );
-    await queueLoginLink(
+    await sendLoginLink(
       ctx,
       {
         sellerId: row.sellerId,

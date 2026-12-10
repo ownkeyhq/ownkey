@@ -36,7 +36,7 @@ import {
   subscriptions,
 } from "../db/schema";
 import { downloadLinkSeconds } from "../downloads/token";
-import { queueLoginLink } from "../emails/service";
+import { sendLoginLink } from "../emails/service";
 import {
   accessStateAt,
   type LicenseState,
@@ -538,7 +538,7 @@ export const accountOps = [
           ctx.now(),
           ctx.browserAudience === undefined ? undefined : browserAudienceParts(ctx.browserAudience),
         );
-        await queueLoginLink(
+        await sendLoginLink(
           ctx,
           {
             sellerId: brand.sellerId,
@@ -962,7 +962,7 @@ export const accountOps = [
         signInCodeMs,
         ctx.now(),
       );
-      await queueLoginLink(
+      await sendLoginLink(
         ctx,
         {
           sellerId: ctx.auth.sellerId,

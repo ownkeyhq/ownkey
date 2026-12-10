@@ -30,6 +30,7 @@ let license: Json;
 let other: Json;
 const buyer = "reader@example.com";
 const queued: Json[] = [];
+const sent: Json[] = [];
 const cutoff = "2027-03-31T00:00:00.000Z";
 
 async function embedToken(customer: string): Promise<string> {
@@ -46,6 +47,10 @@ beforeAll(async () => {
     queued.push(body);
   }) as never);
   vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
+  vi.spyOn(env.EMAIL, "send").mockImplementation((async (mail: Json) => {
+    sent.push(mail);
+    return { messageId: "x" };
+  }) as never);
   await deliverPolar(
     world.connection,
     event(
@@ -114,34 +119,31 @@ async function linkFor(
   brand = world.brand.slug,
 ): Promise<string> {
   await forgetLinks(email);
-  const before = queued.length;
+  const before = sent.length;
   const res = await post("/v1/account/sign-in-links", {
     brand,
     email,
     ...(returnUrl ? { return_url: returnUrl } : {}),
   });
   expect(res).toMatchObject({ status: 200, body: { sent: true } });
-  await vi.waitFor(() => expect(queued.length).toBe(before + 1));
-  return (await deliveredLink(queued[before])).href;
+  return linkIn(await sentAfter(before)).href;
 }
 
-async function deliveredMail(message: Json) {
-  const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "x" });
-  const batch = createMessageBatch("ownkey-email-staging", [
-    { id: "m", timestamp: new Date(), attempts: 1, body: message },
-  ]);
-  try {
-    await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, createExecutionContext());
-    const mail = send.mock.calls[0]?.[0];
-    if (!mail || !("text" in mail)) throw new Error("no mail delivered");
-    return mail;
-  } finally {
-    send.mockRestore();
-  }
+async function sentAfter(before: number): Promise<Json> {
+  await vi.waitFor(() => expect(sent.length).toBe(before + 1));
+  return sent[before];
 }
 
 async function deliveredLink(message: Json): Promise<URL> {
-  const { text } = await deliveredMail(message);
+  const before = sent.length;
+  const batch = createMessageBatch("ownkey-email-staging", [
+    { id: "m", timestamp: new Date(), attempts: 1, body: message },
+  ]);
+  await worker.queue(batch, { ...env, EMAIL_FROM: sharedEmailFrom }, createExecutionContext());
+  return linkIn(await sentAfter(before));
+}
+
+function linkIn({ text }: Json): URL {
   const link = /https:\/\/\S+/.exec(text ?? "")?.[0];
   if (!link) throw new Error("no link in the email");
   return new URL(link);
@@ -158,13 +160,12 @@ async function signIn(): Promise<string> {
 describe("rule-17: a sign-in link", () => {
   it("sends a customer login link from the shared mailbox with the seller's reply address", async () => {
     await forgetLinks(buyer);
-    const before = queued.length;
+    const before = sent.length;
     expect(
       await post("/v1/account/sign-in-links", { brand: world.brand.slug, email: buyer }),
     ).toMatchObject({ status: 200, body: { sent: true } });
-    await vi.waitFor(() => expect(queued.length).toBe(before + 1));
-    expect(await deliveredMail(queued[before])).toMatchObject({
-      from: { email: sharedEmailFrom, name: "Custom sender name" },
+    expect(await sentAfter(before)).toMatchObject({
+      from: { email: env.EMAIL_FROM, name: "Custom sender name" },
       replyTo: "support@lazyblocks.example",
       to: buyer,
       subject: "Sign in to Lazy Blocks",
@@ -1233,12 +1234,11 @@ describe("dashboard sessions", () => {
 
   async function cookieFor(email: string): Promise<string> {
     await forgetLinks(email);
-    const before = queued.length;
+    const before = sent.length;
     const res = await post("/app/sign-in", { email }, { Origin: app }, app);
     expect(res.body).toEqual({ sent: true });
-    await vi.waitFor(() => expect(queued.length).toBe(before + 1));
-    const mail = await deliveredMail(queued[before]);
-    expect(mail.from).toEqual({ email: sharedEmailFrom, name: "Ownkey" });
+    const mail = await sentAfter(before);
+    expect(mail.from).toEqual({ email: env.EMAIL_FROM, name: "Ownkey" });
     expect(mail.replyTo).toBeUndefined();
     const link = /https:\/\/\S+/.exec(mail.text ?? "")?.[0] as string;
     expect(new URL(link).origin).toBe(app);
@@ -1394,17 +1394,18 @@ describe("review round 1", () => {
     });
   });
 
-  it("a link whose enqueue failed is marked failed and uses up no sign-in", async () => {
+  it("a link that neither the direct send nor the queue took is marked failed and uses up no sign-in", async () => {
     const send = vi.spyOn(env.EMAIL_QUEUE, "send").mockRejectedValueOnce(new Error("queue down"));
+    vi.mocked(env.EMAIL.send).mockRejectedValueOnce(new Error("mail down"));
     await forgetLinks(buyer);
     await post("/v1/account/sign-in-links", { brand: world.brand.slug, email: buyer });
     await vi.waitFor(async () => {
       const { results } = await env.DB.prepare(
-        "SELECT status FROM emails WHERE template = 'login_link' AND \"to\" = ?",
+        "SELECT status, attempts FROM emails WHERE template = 'login_link' AND \"to\" = ?",
       )
         .bind(buyer)
         .all<Json>();
-      expect(results).toEqual([{ status: "failed" }]);
+      expect(results).toEqual([{ status: "failed", attempts: 0 }]);
     });
     send.mockRestore();
     vi.spyOn(env.EMAIL_QUEUE, "send").mockImplementation((async (body: unknown) => {
@@ -1528,7 +1529,7 @@ describe("customer accounts for brands with the same slug", () => {
     const hostedFallback = await linkFor(email, `${hosted}/${slug}`, secondId);
     expect(new URL(hostedFallback).pathname).toBe(`/account/${secondId}`);
 
-    const before = queued.length;
+    const before = sent.length;
     const admin = await api(
       secondSeller.admin,
       "POST",
@@ -1536,8 +1537,7 @@ describe("customer accounts for brands with the same slug", () => {
       { brand: slug },
     );
     expect(admin).toMatchObject({ status: 200, body: { sent: true } });
-    expect(queued).toHaveLength(before + 1);
-    expect((await deliveredLink(queued[before])).pathname).toBe(`/account/${secondId}`);
+    expect(linkIn(await sentAfter(before)).pathname).toBe(`/account/${secondId}`);
 
     const resend = async () => {
       const resent = await api(
