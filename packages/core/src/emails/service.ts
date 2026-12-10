@@ -16,6 +16,7 @@ import { statement } from "../licenses/ledger";
 import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
+import { withTimeLimit } from "../time-limit";
 import { reminderOptOutUrl } from "./opt-out";
 import {
   currentNoticePeriod,
@@ -27,6 +28,7 @@ import {
   productionSites,
   queueDueLicenseNotices,
 } from "./reminders";
+import { sendMail } from "./send";
 import {
   licenseExpired,
   licenseIssued,
@@ -46,6 +48,14 @@ interface SellerMailMessage {
 export type MailMessage = SellerMailMessage | { signupId: string; sealedLink: string };
 
 const claimStaleMs = 5 * 60 * 1000;
+const directSendLimitMs = 10_000;
+// Longer than a direct send may take, shorter than the fallback delay, so the fallback finds a
+// claim left by a Worker that died already stale.
+const loginClaimStaleMs = 15_000;
+const loginFallbackDelaySeconds = 20;
+// With the direct send after it, this stays inside the 30 seconds Cloudflare gives `waitUntil`
+// after the response.
+const enqueueLimitMs = 3_000;
 const maxQueueDelaySeconds = 86_400;
 const providerNames: Record<string, string> = {
   lemonsqueezy: "Lemon Squeezy",
@@ -92,7 +102,7 @@ export function sendDueLicenseNotices(ctx: OpContext, scheduledTime: number): Pr
 const loginLinkWindowMs = 15 * 60 * 1000;
 const loginLinksPerWindow = 3;
 
-export async function queueLoginLink(
+export async function sendLoginLink(
   ctx: OpContext,
   input: {
     sellerId: string;
@@ -104,6 +114,10 @@ export async function queueLoginLink(
   capped: boolean,
 ): Promise<boolean> {
   const id = newId("eml");
+  const message = {
+    emailId: id,
+    sealedLink: await seal(ctx.secrets.credentialsKey, input.link, sealContext(id)),
+  };
   const now = ctx.now();
   const since = new Date(now.getTime() - loginLinkWindowMs).toISOString();
   const inserted = await ctx.d1
@@ -130,16 +144,25 @@ export async function queueLoginLink(
   if (inserted.meta.changes !== 1) return false;
   try {
     if (ctx.mailQueue === null) throw new Error("no outgoing email queue");
-    await ctx.mailQueue.send({
-      emailId: id,
-      sealedLink: await seal(ctx.secrets.credentialsKey, input.link, sealContext(id)),
-    });
+    await withTimeLimit(
+      ctx.mailQueue.send(message, { delaySeconds: loginFallbackDelaySeconds }),
+      enqueueLimitMs,
+      "email enqueue timed out",
+    );
   } catch (error) {
-    await ctx.db
-      .update(emails)
-      .set({ status: "failed", error: "enqueue failed", updatedAt: ctx.now().toISOString() })
-      .where(eq(emails.id, id));
-    throw error;
+    if (ctx.mailer === null) {
+      await ctx.db
+        .update(emails)
+        .set({ status: "failed", error: "enqueue failed", updatedAt: ctx.now().toISOString() })
+        .where(eq(emails.id, id));
+      throw error;
+    }
+    log("warn", "login link has no queued fallback", { emailId: id, error });
+    await deliverEmail(ctx, message, directSendLimitMs);
+    return true;
+  }
+  if (ctx.mailer !== null) {
+    ctx.waitUntil(deliverEmail(ctx, message, directSendLimitMs).catch(() => undefined));
   }
   return true;
 }
@@ -313,15 +336,21 @@ async function render(
 
 export class PermanentMailError extends Error {}
 
-export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): Promise<void> {
+export async function deliverEmail(
+  ctx: OpContext,
+  message: SellerMailMessage,
+  sendLimitMs?: number,
+): Promise<void> {
   const now = ctx.now();
+  const staleBefore = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  const staleClaim = sql`(status = 'sending' AND updated_at <
+    CASE template WHEN 'login_link' THEN ${staleBefore(loginClaimStaleMs)} ELSE ${staleBefore(claimStaleMs)} END)`;
   const claim = await statement(
     ctx.d1,
     sql`
     UPDATE emails SET status = 'sending', attempts = attempts + 1, updated_at = ${now.toISOString()}
     WHERE id = ${message.emailId}
-      AND (status IN ('queued', 'failed') OR
-        (status = 'sending' AND updated_at < ${new Date(now.getTime() - claimStaleMs).toISOString()}))
+      AND (status IN ('queued', 'failed') OR ${staleClaim})
       AND (template NOT IN (${noticeSql}) OR NOT EXISTS (
         SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now, claimStaleMs)}
       ))
@@ -333,8 +362,7 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
       sql`
       UPDATE emails SET status = 'skipped', updated_at = ${now.toISOString()}
       WHERE id = ${message.emailId} AND template IN (${noticeSql})
-        AND (status IN ('queued', 'failed') OR
-          (status = 'sending' AND updated_at < ${new Date(now.getTime() - claimStaleMs).toISOString()}))
+        AND (status IN ('queued', 'failed') OR ${staleClaim})
         AND EXISTS (SELECT 1 FROM emails other WHERE ${otherNoticeDelivery(now)})
     `,
     ).run();
@@ -376,14 +404,18 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     const replyTo = row.template === usageLimitTemplate ? usageLimitReplyTo : brand?.fromEmail;
-    await ctx.mailer.send({
-      from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
-      to: row.to,
-      ...(replyTo ? { replyTo } : {}),
-      subject: rendered.subject,
-      text: rendered.text,
-      html: rendered.html,
-    });
+    await sendMail(
+      ctx.mailer,
+      {
+        from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
+        to: row.to,
+        ...(replyTo ? { replyTo } : {}),
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+      },
+      sendLimitMs,
+    );
     await ctx.db
       .update(emails)
       .set({
@@ -398,7 +430,9 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     await ctx.db
       .update(emails)
       .set({ status: "failed", error: text, updatedAt: ctx.now().toISOString() })
-      .where(eq(emails.id, row.id));
+      .where(
+        and(eq(emails.id, row.id), eq(emails.status, "sending"), eq(emails.attempts, row.attempts)),
+      );
     log("warn", "email send failed", { emailId: row.id, template: row.template, error: text });
     throw error;
   }

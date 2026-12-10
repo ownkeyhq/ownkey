@@ -352,7 +352,7 @@ it("reuses the bundle key when any granted product shows keys", async () => {
   expect(hidden).not.toHaveProperty("key");
 });
 
-it("consumes a 15-minute storefront code once and binds it to storefront, brand and environment", async () => {
+it("consumes a one-hour storefront code once and binds it to storefront, brand and environment", async () => {
   const token = await code();
   expect((await api(null, "POST", "/v1/account/sessions", { code: token })).status).toBe(401);
   for (const options of [
@@ -365,7 +365,7 @@ it("consumes a 15-minute storefront code once and binds it to storefront, brand 
     ).toBe(401);
   }
 
-  vi.setSystemTime(start + 15 * minute - 1);
+  vi.setSystemTime(start + 60 * minute - 1);
   const requests = await Promise.all([
     operation("browserSession.exchange", { code: token }),
     operation("browserSession.exchange", { code: token }),
@@ -408,7 +408,7 @@ it("consumes a 15-minute storefront code once and binds it to storefront, brand 
   }
 
   const expired = await code();
-  vi.setSystemTime(Date.now() + 15 * minute);
+  vi.setSystemTime(Date.now() + 60 * minute);
   expect((await operation("browserSession.exchange", { code: expired })).status).toBe(401);
 });
 

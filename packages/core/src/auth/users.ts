@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { sellerUsers, users } from "../db/schema";
-import { queueLoginLink } from "../emails/service";
+import { sendLoginLink } from "../emails/service";
 import type { Auth, OpContext } from "../ops/context";
 import {
   claimSignInCode,
@@ -18,7 +18,8 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
     .where(eq(users.email, email.trim().toLowerCase()))
     .orderBy(sellerUsers.createdAt)
     .limit(5);
-  for (const row of rows) {
+  // One seller's failed or slow link must not hold back the others.
+  const links = rows.map(async (row) => {
     const { token } = await issueSession(
       ctx.d1,
       "signin_code",
@@ -27,7 +28,7 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
       signInCodeMs,
       ctx.now(),
     );
-    await queueLoginLink(
+    await sendLoginLink(
       ctx,
       {
         sellerId: row.sellerId,
@@ -38,6 +39,9 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
       },
       true,
     );
+  });
+  for (const link of await Promise.allSettled(links)) {
+    if (link.status === "rejected") throw link.reason;
   }
 }
 

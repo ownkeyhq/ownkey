@@ -122,7 +122,9 @@ it.each([
     expect(mail.subject).toBe(subject);
     expect(mail.text).toContain(lead);
     expect(mail.text).toContain(`${label}\n${link}\n\n`);
-    expect(mail.text).toContain("works once and expires after 15 minutes.");
+    expect(mail.text).toContain(
+      `works once and expires after ${kind === "signup" ? "15 minutes" : "one hour"}.`,
+    );
     expect(mail.html).toContain(
       `href="https://studio.example.test/account/#code=example&amp;extra=one"`,
     );

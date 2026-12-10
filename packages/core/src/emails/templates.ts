@@ -265,6 +265,7 @@ export function loginLink(
 ): Rendered {
   const signup = input.kind === "signup";
   const subject = signup ? "Start your Ownkey trial" : `Sign in to ${input.brandName}`;
+  const life = signup ? "15 minutes" : "one hour";
   const ignore = "If you did not ask for it, ignore this email.";
   return layout({
     ...input,
@@ -276,7 +277,7 @@ export function loginLink(
         ? `Your ${input.brandName} keys, downloads and sites.`
         : "Access your Ownkey dashboard.",
     action: { label: signup ? "Start trial" : "Sign in", url: input.link },
-    body: [paragraph(`This link works once and expires after 15 minutes. ${ignore}`)],
+    body: [paragraph(`This link works once and expires after ${life}. ${ignore}`)],
     reason: signup
       ? "someone requested an Ownkey trial with this address"
       : "someone asked to sign in with this address",
