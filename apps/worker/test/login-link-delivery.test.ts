@@ -196,7 +196,9 @@ it("gives up on a hung send in the email queue and delivers the messages behind 
   fakeTimeouts();
   const batch = consume(queued.map((q) => q.message));
   await vi.waitFor(() => expect(links()).toHaveLength(1), { interval: 1 });
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(await rows()).toContainEqual(expect.objectContaining({ status: "sending" }));
+  await vi.advanceTimersByTimeAsync(1_000);
   const result = await batch;
   expect(result.retryMessages).toEqual([{ msgId: "m0" }]);
   expect(result.explicitAcks).toEqual(["m1"]);
