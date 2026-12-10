@@ -19897,6 +19897,39 @@
                               "null"
                             ]
                           },
+                          "delivery_status": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "deferred",
+                                  "delivered",
+                                  "bounced",
+                                  "failed",
+                                  "rejected",
+                                  "complained"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "What happened after sending. Null until the provider reports it."
+                          },
+                          "delivered_at": {
+                            "description": "When the recipient's mail server first accepted the email.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "delivery_error": {
+                            "description": "Why the email was last delayed or not delivered, without addresses.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "license_id": {
                             "type": [
                               "string",
@@ -19922,6 +19955,9 @@
                           "status",
                           "error",
                           "sent_at",
+                          "delivery_status",
+                          "delivered_at",
+                          "delivery_error",
                           "license_id",
                           "attempts",
                           "created_at",
@@ -20037,6 +20073,39 @@
                         "null"
                       ]
                     },
+                    "delivery_status": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "deferred",
+                            "delivered",
+                            "bounced",
+                            "failed",
+                            "rejected",
+                            "complained"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "What happened after sending. Null until the provider reports it."
+                    },
+                    "delivered_at": {
+                      "description": "When the recipient's mail server first accepted the email.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "delivery_error": {
+                      "description": "Why the email was last delayed or not delivered, without addresses.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "license_id": {
                       "type": [
                         "string",
@@ -20062,6 +20131,9 @@
                     "status",
                     "error",
                     "sent_at",
+                    "delivery_status",
+                    "delivered_at",
+                    "delivery_error",
                     "license_id",
                     "attempts",
                     "created_at",

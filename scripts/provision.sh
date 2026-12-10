@@ -6,6 +6,28 @@ wrangler() { pnpm exec wrangler "$@"; }
 
 step=${1:-all}
 shift || true
+
+email_events() {
+  local domain=$1 zone=$2 queue=ownkey-email-events-production have
+  have=$(wrangler queues subscription list "$queue" --json |
+    python3 -c 'import json,sys; t=sys.stdin.read(); print("\n".join(s["source"].get("domain","") for s in (json.loads(t) if t.lstrip().startswith("[") else [])))')
+  if ! grep -qxF "$domain" <<<"$have"; then
+    wrangler queues subscription create "$queue" --source email.sending \
+      --zone-id "$zone" --domain "$domain" --name "email-events-${domain//./-}" \
+      --events message.delivered,message.deferred,message.bounced,message.failed,message.rejected,message.complained >/dev/null
+    echo "subscribed $queue to $domain"
+  fi
+}
+
+if [ "$step" = email-events ]; then
+  if [ $# -ne 2 ]; then
+    echo "usage: scripts/provision.sh email-events <sending domain> <zone id>" >&2
+    exit 2
+  fi
+  email_events "$1" "$2"
+  exit 0
+fi
+
 envs=("$@")
 [ ${#envs[@]} -eq 0 ] && envs=(staging production)
 
@@ -24,7 +46,7 @@ resources() {
     echo "created R2 ownkey-$env"
   fi
 
-  for q in "ownkey-events-$env" "ownkey-events-dlq-$env" "ownkey-email-$env" "ownkey-email-dlq-$env"; do
+  for q in "ownkey-events-$env" "ownkey-events-dlq-$env" "ownkey-email-$env" "ownkey-email-dlq-$env" "ownkey-email-events-$env"; do
     if ! wrangler queues info "$q" >/dev/null 2>&1; then
       wrangler queues create "$q" >/dev/null
       echo "created queue $q"

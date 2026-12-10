@@ -8,6 +8,6 @@ export function sendMail(
   mailer: SendEmail,
   message: Parameters<SendEmail["send"]>[0],
   limitMs = queueSendLimitMs,
-): Promise<unknown> {
+): Promise<EmailSendResult> {
   return withTimeLimit(mailer.send(message), limitMs, "email send timed out");
 }

@@ -26,6 +26,7 @@ const idPrefixes = [
   "ast",
   "evt",
   "eml",
+  "emd",
   "apk",
   "ses",
   "whe",

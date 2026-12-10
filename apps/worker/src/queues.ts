@@ -14,11 +14,13 @@ import {
   PermanentError,
   PermanentMailError,
   type PushMessage,
+  parseDeliveryEvent,
   pollPolarDisputes,
   pruneSignupLinks,
   queuePendingPushes,
   reconcileLemonSqueezy,
   reconcilePolarPaymentMoney,
+  recordDeliveryEvent,
   refundCancellationEvent,
   refundCancellationKey,
   requeueStaleEmails,
@@ -277,6 +279,24 @@ async function consumeDeadEmails(batch: MessageBatch, env: Env, ctx: ExecutionCo
   for (const message of batch.messages) message.ack();
 }
 
+async function consumeDeliveryEvents(batch: MessageBatch, env: Env): Promise<void> {
+  for (const message of batch.messages) {
+    const event = parseDeliveryEvent(message.body);
+    if (event === null) {
+      log("error", "malformed email delivery event", { queue: batch.queue, messageId: message.id });
+      message.ack();
+      continue;
+    }
+    try {
+      await recordDeliveryEvent(env.DB, event);
+      message.ack();
+    } catch (error) {
+      log("warn", "email delivery event was not recorded", { error, attempts: message.attempts });
+      message.retry({ delaySeconds: Math.min(60 * 2 ** (message.attempts - 1), 1800) });
+    }
+  }
+}
+
 export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext): Promise<void> {
   const consumers: Record<
     string,
@@ -286,6 +306,7 @@ export async function queue(batch: MessageBatch, env: Env, ctx: ExecutionContext
     [`ownkey-events-dlq-${env.ENVIRONMENT}`]: consumeDeadEvents,
     [`ownkey-email-${env.ENVIRONMENT}`]: consumeEmails,
     [`ownkey-email-dlq-${env.ENVIRONMENT}`]: consumeDeadEmails,
+    [`ownkey-email-events-${env.ENVIRONMENT}`]: consumeDeliveryEvents,
   };
   const consume = consumers[batch.queue];
   if (consume === undefined) throw new Error(`no consumer for queue ${batch.queue}`);

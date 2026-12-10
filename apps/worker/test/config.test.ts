@@ -110,6 +110,14 @@ describe("wrangler config", () => {
     },
   );
 
+  it.each(["staging", "production"])("keeps delivery events on their own queue in %s", (env) => {
+    expect(config.env[env]?.queues?.consumers).toContainEqual({
+      queue: `ownkey-email-events-${env}`,
+      max_retries: 10,
+      retry_delay: 60,
+    });
+  });
+
   it.each(["staging", "production"])("allows dormant alert deployment in %s", (env) => {
     const { vars, secrets } = config.env[env] as Block;
     const deployConfig = [...Object.keys(vars ?? {}), ...(secrets?.required ?? [])];

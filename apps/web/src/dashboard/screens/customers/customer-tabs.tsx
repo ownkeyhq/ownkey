@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
+import { formatDate, formatDateTime, formatMaskedKey } from "../../../shared/format.ts";
 import { providerName } from "../../../shared/provider-mark.tsx";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
@@ -9,6 +9,7 @@ import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
+import { Tooltip } from "../../kit/tooltip.tsx";
 import { useOp } from "../../query.ts";
 import { PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
@@ -246,6 +247,47 @@ const emailTones = new Map<string, Tone>([
   ["failed", "danger"],
 ]);
 
+type DeliveryStatus = NonNullable<Output<"emails.list">["emails"][number]["delivery_status"]>;
+
+const deliveryStates: Record<DeliveryStatus, { label: string; tone: Tone }> = {
+  delivered: { label: "Delivered", tone: "ok" },
+  deferred: { label: "Delayed", tone: "warn" },
+  bounced: { label: "Bounced", tone: "danger" },
+  failed: { label: "Not delivered", tone: "danger" },
+  rejected: { label: "Rejected", tone: "danger" },
+  complained: { label: "Marked as spam", tone: "warn" },
+};
+
+function EmailStatus({ email }: { email: Output<"emails.list">["emails"][number] }) {
+  if (email.status !== "sent") {
+    return (
+      <Status tone={emailTones.get(email.status) ?? "muted"}>
+        <span className="capitalize">{email.status}</span>
+      </Status>
+    );
+  }
+  if (email.delivery_status === null) return null;
+  const { label, tone } = deliveryStates[email.delivery_status];
+  if (email.delivered_at === null) {
+    return <Status tone={tone}>{label}</Status>;
+  }
+  const accepted = `Accepted ${formatDateTime(email.delivered_at)}`;
+  return (
+    <Tooltip content={accepted}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the tooltip opens from the keyboard */}
+      <span tabIndex={0}>
+        <Status tone={tone}>{label}</Status>
+        <span className="sr-only">{accepted}</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+function deliveryReason(email: Output<"emails.list">["emails"][number]) {
+  const delivered = email.delivery_status === "delivered" || email.delivery_status === "complained";
+  return email.status === "sent" && !delivered ? email.delivery_error : null;
+}
+
 export function Emails({ customer }: { customer: string }) {
   const query = useOp("emails.list", { customer });
   if (!query.data) {
@@ -274,12 +316,13 @@ export function Emails({ customer }: { customer: string }) {
             {email.error ? (
               <span className="ok-error block text-[13px] wrap-anywhere">{email.error}</span>
             ) : null}
+            {deliveryReason(email) ? (
+              <span className="block text-[13px] wrap-anywhere text-muted">
+                {deliveryReason(email)}
+              </span>
+            ) : null}
           </>,
-          email.status === "sent" ? null : (
-            <Status key="status" tone={emailTones.get(email.status) ?? "muted"}>
-              <span className="capitalize">{email.status}</span>
-            </Status>
-          ),
+          <EmailStatus key="status" email={email} />,
           <span key="sent" className="inline-block max-w-28 whitespace-normal">
             <RelativeDate value={email.sent_at ?? email.created_at} />
           </span>,

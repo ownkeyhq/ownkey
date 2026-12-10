@@ -714,6 +714,37 @@ export const emails = sqliteTable(
   ],
 );
 
+export const emailDeliveryStatuses = [
+  "deferred",
+  "delivered",
+  "bounced",
+  "failed",
+  "rejected",
+  "complained",
+] as const;
+
+export const emailDeliveries = sqliteTable(
+  "email_deliveries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => newId("emd")),
+    ...timestamps(),
+    messageId: text("message_id").notNull(),
+    emailId: text("email_id").references(() => emails.id, { onDelete: "cascade" }),
+    attempt: integer("attempt"),
+    status: text("status", { enum: emailDeliveryStatuses }),
+    statusAt: text("status_at"),
+    deliveredAt: text("delivered_at"),
+    error: text("error"),
+    errorAt: text("error_at"),
+  },
+  (t) => [
+    uniqueIndex("email_deliveries_message_unique").on(t.messageId),
+    index("email_deliveries_email_idx").on(t.emailId),
+  ],
+);
+
 export const notificationKinds = [
   "sale",
   "renewal",
