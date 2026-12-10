@@ -108,6 +108,11 @@
           },
           {
             "queue": "ownkey-email-dlq-staging"
+          },
+          {
+            "queue": "ownkey-email-events-staging",
+            "max_retries": 10,
+            "retry_delay": 60
           }
         ]
       },
@@ -272,6 +277,11 @@
           },
           {
             "queue": "ownkey-email-dlq-production"
+          },
+          {
+            "queue": "ownkey-email-events-production",
+            "max_retries": 10,
+            "retry_delay": 60
           }
         ]
       },

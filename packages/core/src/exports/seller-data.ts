@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, getTableName, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, getTableName, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import {
   activations,
@@ -8,6 +8,7 @@ import {
   connections,
   customerAccounts,
   customers,
+  emailDeliveries,
   emails,
   externalRefs,
   historicalPaddleAdjustments,
@@ -33,12 +34,14 @@ import {
   webhookDeliveries,
   webhookEndpoints,
 } from "../db/schema";
+import { latestDeliveryId } from "../emails/delivery";
 import type { Db, OpContext } from "../ops/context";
 
 type Row = Record<string, unknown>;
+type Fields = Record<string, SQLiteColumn | SQL.Aliased>;
 type Projection = {
   name: string;
-  fields: Record<string, SQLiteColumn>;
+  fields: Fields;
   pages(db: Db, sellerId: string): AsyncIterable<Row[]>;
 };
 
@@ -46,6 +49,7 @@ type ProjectionOptions = {
   sortBy?: SQLiteColumn;
   tieBy?: SQLiteColumn;
   transform?: (row: Row) => Row;
+  computed?: Fields;
 };
 
 const pageSize = 500;
@@ -66,14 +70,20 @@ function activationSite(value: unknown) {
   return value.split("/", 1)[0]?.includes("@") ? null : value;
 }
 
+function latestDelivery(column: SQLiteColumn) {
+  const name = sql.identifier(column.name);
+  return sql`(SELECT latest.${name} FROM email_deliveries latest
+    WHERE latest.id = ${latestDeliveryId})`.as(column.name);
+}
+
 function projection<Table extends SQLiteTable>(
   table: Table,
   sellerColumn: SQLiteColumn,
   columns: readonly (keyof Table["_"]["columns"])[],
-  { sortBy, tieBy, transform }: ProjectionOptions = {},
+  { sortBy, tieBy, transform, computed }: ProjectionOptions = {},
 ): Projection {
   const available: Record<string, SQLiteColumn> = getTableColumns(table);
-  const fields: Record<string, SQLiteColumn> = {};
+  const fields: Fields = { ...computed };
   for (const key of ["id", ...columns, "createdAt", "updatedAt"]) {
     const column = available[String(key)];
     if (!column) throw new Error(`Unknown export column: ${String(key)}`);
@@ -380,7 +390,16 @@ export const sellerExportTables = [
     "receivedAt",
     "processedAt",
   ]),
-  owned(emails, ["customerId", "brandId", "licenseId", "template", "status", "sentAt", "attempts"]),
+  owned(
+    emails,
+    ["customerId", "brandId", "licenseId", "template", "status", "sentAt", "attempts"],
+    {
+      computed: {
+        delivery_status: latestDelivery(emailDeliveries.status),
+        delivered_at: latestDelivery(emailDeliveries.deliveredAt),
+      },
+    },
+  ),
   owned(webhookEndpoints, ["events"]),
   owned(webhookDeliveries, ["endpointId", "event", "status", "attempts", "nextAttemptAt"]),
   owned(usageDaily, ["date", "validLicenses"], { sortBy: usageDaily.date }),

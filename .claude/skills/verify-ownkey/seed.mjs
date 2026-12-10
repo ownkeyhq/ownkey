@@ -1038,6 +1038,47 @@ function fixtures() {
     sent_at: day(-2),
     attempts: 1,
   });
+  add("email_deliveries", "emd_verifylicense", {
+    message_id: "<verify-license@example.test>",
+    email_id: "eml_verifylicense",
+    status: "delivered",
+    status_at: day(-35),
+    delivered_at: day(-35),
+  });
+  for (const [name, template, offset, status, error] of [
+    ["late", "license_issued", -3, "deferred", "451 4.7.1 Greylisted, please try again later"],
+    [
+      "bounced",
+      "renew_reminder_30",
+      -5,
+      "bounced",
+      "550 5.1.1 <[address]>: The email account that you tried to reach does not exist. Please try double-checking the recipient's email address for typos or unnecessary spaces. For more information, go to https://support.example.test/mail/?p=[redacted]",
+    ],
+  ]) {
+    const email = `eml_verify${name}`;
+    owned(
+      "emails",
+      email,
+      {
+        customer_id: customer,
+        brand_id: mainBrand,
+        template,
+        to: customerEmail,
+        status: "sent",
+        sent_at: day(offset),
+        attempts: 1,
+      },
+      day(offset),
+    );
+    add("email_deliveries", `emd_verify${name}`, {
+      message_id: `<verify-${name}@example.test>`,
+      email_id: email,
+      status,
+      status_at: day(offset),
+      error,
+      error_at: day(offset),
+    });
+  }
 
   for (const [id, connection_id, type, status, received_at, error] of [
     ["evt_verifyprocessed", polar, "order.paid", "processed", day(-4), null],

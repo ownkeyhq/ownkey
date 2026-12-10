@@ -16,6 +16,7 @@ export { isCredentialsKey } from "./crypto/secretbox";
 export { checkDownload, checkEddDownload, type Downloadable } from "./downloads/access";
 export { openEddDownloadGrant, sealEddDownloadGrant } from "./downloads/edd-grant";
 export { signDownload, verifyDownload } from "./downloads/token";
+export { parseDeliveryEvent, recordDeliveryEvent } from "./emails/delivery";
 export { insertedNoticeIds, type NoticeInsertRow } from "./emails/reminders";
 export {
   deliverEmail,

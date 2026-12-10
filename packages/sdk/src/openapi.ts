@@ -8277,6 +8277,12 @@ export interface operations {
                             status: string;
                             error: string | null;
                             sent_at: string | null;
+                            /** @description What happened after sending. Null until the provider reports it. */
+                            delivery_status: ("deferred" | "delivered" | "bounced" | "failed" | "rejected" | "complained") | null;
+                            /** @description When the recipient's mail server first accepted the email. */
+                            delivered_at: string | null;
+                            /** @description Why the email was last delayed or not delivered, without addresses. */
+                            delivery_error: string | null;
                             license_id: string | null;
                             attempts: number;
                             created_at: string;
@@ -8329,6 +8335,12 @@ export interface operations {
                         status: string;
                         error: string | null;
                         sent_at: string | null;
+                        /** @description What happened after sending. Null until the provider reports it. */
+                        delivery_status: ("deferred" | "delivered" | "bounced" | "failed" | "rejected" | "complained") | null;
+                        /** @description When the recipient's mail server first accepted the email. */
+                        delivered_at: string | null;
+                        /** @description Why the email was last delayed or not delivered, without addresses. */
+                        delivery_error: string | null;
                         license_id: string | null;
                         attempts: number;
                         created_at: string;

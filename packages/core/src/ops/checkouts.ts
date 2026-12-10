@@ -1,7 +1,8 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { type CheckoutRow, createPlanCheckout, createRenewalCheckout } from "../billing/checkouts";
 import { emails, licenses, products } from "../db/schema";
+import { listCustomerEmails } from "../emails/delivery";
 import { enqueueEmails } from "../emails/service";
 import { newId } from "../ids";
 import { emailOut, toEmail } from "./account";
@@ -118,13 +119,8 @@ export const checkoutOps = [
     http: { method: "GET", path: "/v1/customers/{customer}/emails" },
     handler: async (ctx, input) => {
       const customer = await findCustomer(ctx, input.customer);
-      const rows = await ctx.db
-        .select()
-        .from(emails)
-        .where(and(eq(emails.sellerId, ctx.auth.sellerId), eq(emails.customerId, customer.id)))
-        .orderBy(desc(emails.createdAt))
-        .limit(200);
-      return { emails: rows.map(toEmail) };
+      const rows = await listCustomerEmails(ctx.db, ctx.auth.sellerId, customer.id);
+      return { emails: rows.map(({ email, delivery }) => toEmail(email, delivery)) };
     },
   }),
   defineOp({

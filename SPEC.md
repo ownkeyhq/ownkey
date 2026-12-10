@@ -12,7 +12,7 @@ The code is licensed under AGPL-3.0-only, except the TypeScript SDK and the CLI,
 
 | Term | Meaning |
 |---|---|
-| seller | an Ownkey account. Every row belongs to a seller (`seller_id` on every table except `sellers` and `users`) |
+| seller | an Ownkey account. Every row belongs to a seller (`seller_id` on every table except the global ones in section 3) |
 | user | a person who signs in to the seller dashboard |
 | brand | a seller's brand: its own domain, account page, email sender, look, and its own provider connections |
 | product | a plugin, theme or app of a brand |
@@ -54,7 +54,7 @@ Every action is defined once: name, Zod input and output schemas, permission che
 
 ## 3. Data
 
-Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). The global tables are `sellers`, `users`, and `seller_signup_links`. A user can work for several sellers through `seller_users`. A signup link exists before the seller. Money is an integer in minor units with a currency. Prices and payment amounts are before tax.
+Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`, `created_at`, `updated_at` (ISO 8601 UTC). The global tables are `sellers`, `users`, `seller_signup_links`, and `email_deliveries`. A user can work for several sellers through `seller_users`. A signup link exists before the seller. Money is an integer in minor units with a currency. Prices and payment amounts are before tax.
 
 | Table | Columns |
 |---|---|
@@ -84,6 +84,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `release_assets` | release_id, filename, r2_key, sha256, size, plan_ids (null = every plan that grants the product), platform, arch |
 | `provider_events` | connection_id, external_event_id, type, status (`pending`, `processed`, `failed`), attempts, received_at, processed_at, error, body (kept 90 days) |
 | `emails` | customer_id, template, to, status, error, sent_at |
+| `email_deliveries` | message_id (Cloudflare's, unique), email_id (null until the send is recorded, or for mail without an `emails` row), status (`deferred`, `delivered`, `bounced`, `failed`, `rejected`, `complained`), status_at, delivered_at, error, error_at. No `seller_id`: it is read only through its email |
 | `notifications` | user_id, kind (`sale`, `renewal`, `refund`, `chargeback`, `subscription_canceled`, `renewal_failed`), subject_id (the payment, refund or subscription), amount, currency, dedupe_key (unique per user), read_at, pushed_at |
 | `push_subscriptions` | user_id, endpoint (unique per seller), p256dh, auth, user_agent |
 | `api_keys` | name, prefix, hash (SHA-256), scope (`admin`, `read`, and `proxy` from M2), last_used_at |
@@ -507,6 +508,7 @@ Polar, Paddle Billing and Stripe support new payments in the public beta. Stripe
 * Purchase and sign-in templates are `license_issued` and `login_link`.
 * Buyer and seller sign-in links are sent directly, after the HTTP response, so the wait for the email queue does not delay them and the response reveals nothing about the address (rule 17). Before the direct send, Ownkey puts a copy on the email queue with a 20-second delay. The queue skips the copy when the link is already sent. When the direct send failed, took longer than 10 seconds or stopped with the Worker, the queue sends the same link with its usual retries. A send that timed out or stopped may still have gone out, so a buyer or seller can rarely get the same link twice. If the queue does not take the copy within 3 seconds, the direct send goes ahead without it.
 * Every other email goes out through the queue. The queue consumer gives up on one email after 60 seconds and on one push request after 10 seconds and retries it later, so a send that hangs holds up the messages behind it for a limited time. An email that timed out may still have gone out, so any email can rarely arrive more than once.
+* `sent` means Cloudflare accepted the email. Cloudflare's delivery events then say what the recipient's server did, through a queue separate from the email queue. For each Cloudflare message Ownkey keeps the latest delivery state, the time the recipient's server first accepted it, and why it was last deferred or not delivered. A deferred event never replaces a final state, whatever the order the events arrive in. Among final states the latest wins, because a server can accept an email and bounce it a moment later. An email sent more than once shows its last message. Failing to record a delivery never delays or repeats a send. The event's recipient, sender and subject are not stored, and addresses are removed from the stored reason. `emails.list` returns `delivery_status`, `delivered_at` and `delivery_error`, and the customer card shows them.
 * The daily cron queues renewal notices for renewable licenses at UTC calendar offsets from `paid_until`: `renew_reminder_30`, `renew_reminder_7`, and `renew_reminder_1` before the end, then `license_expired` the day after and `license_expired_30` thirty days after. A missed step remains eligible for three days after its scheduled date, while the license is on the applicable side of expiry. Each step is sent once per license period. An existing `renew_reminder` counts as the 30-day step.
 * When a tracked subscription becomes canceled or set to cancel at period end with 0 to 29 UTC calendar days left, Ownkey queues `subscription_canceled` as part of applying the provider snapshot. The remaining sequence skips steps scheduled before the cancellation. One notice per license can go out on a UTC day.
 * All six notices link to the license in the branded account and include a signed one-click link that stops reminders for that license. The link submits a signed POST after a user-activated browser navigation. Browsers without a user-activation signal show a confirmation button. The notices show any end date for updates and the separate support date. Delivery checks the current period, renewal eligibility and opt-out again. A renewal drops messages queued for the old period. A disabled license, a subscription that will charge again, or an opt-out stops the sequence.

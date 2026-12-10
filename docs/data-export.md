@@ -66,7 +66,7 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `site_patterns` | `pattern`, `kind` |
 | `match_queue` | `connection_id`, `external_subscription_id`, `reason`, `candidates`, `resolved_license_id`, `resolved_at` |
 | `provider_events` | `connection_id`, `external_event_id`, `type`, `status`, `attempts`, `received_at`, `processed_at` |
-| `emails` | `customer_id`, `brand_id`, `license_id`, `template`, `status`, `sent_at`, `attempts` |
+| `emails` | `customer_id`, `brand_id`, `license_id`, `template`, `status`, `sent_at`, `attempts`, `delivery_status`, `delivered_at` |
 | `webhook_endpoints` | `events` |
 | `webhook_deliveries` | `endpoint_id`, `event`, `status`, `attempts`, `next_attempt_at` |
 | `usage_daily` | `date`, `valid_licenses` |

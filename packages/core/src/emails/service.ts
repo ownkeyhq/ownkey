@@ -17,6 +17,7 @@ import { log } from "../log";
 import type { OpContext } from "../ops/context";
 import { withProductFields } from "../ops/shared";
 import { withTimeLimit } from "../time-limit";
+import { linkSentMessage } from "./delivery";
 import { reminderOptOutUrl } from "./opt-out";
 import {
   currentNoticePeriod,
@@ -404,7 +405,7 @@ export async function deliverEmail(
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     const replyTo = row.template === usageLimitTemplate ? usageLimitReplyTo : brand?.fromEmail;
-    await sendMail(
+    const { messageId } = await sendMail(
       ctx.mailer,
       {
         from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
@@ -425,6 +426,7 @@ export async function deliverEmail(
         updatedAt: ctx.now().toISOString(),
       })
       .where(eq(emails.id, row.id));
+    await linkSentMessage(ctx.d1, row.id, messageId);
   } catch (error) {
     const text = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     await ctx.db

@@ -66,7 +66,9 @@ pnpm --filter @ownkey/worker types
 | production | `api.ownkey.dev` | `app.ownkey.dev` | `ownkey-production` |
 
 `scripts/provision.sh` creates the D1 databases, R2 buckets, queues and secrets of both
-environments, and prints a line only for what it creates. `pnpm deploy:staging` applies pending
+environments, and prints a line only for what it creates. Each domain production sends email from
+also needs a delivery event subscription, see
+[delivery tracking](packages/core/src/emails/README.md#delivery-tracking). `pnpm deploy:staging` applies pending
 migrations to staging, deploys the committed head, and waits until
 `https://api-staging.ownkey.dev/health` reports it. Production deploys only from GitHub Actions,
 after CI passes on `main` (`.github/workflows/deploy.yml`).

@@ -25,6 +25,8 @@ import {
   connectionColumns,
   connections,
   customers,
+  type emailDeliveries,
+  emailDeliveryStatuses,
   type emails,
   externalRefs,
   historicalPaddleAdjustments,
@@ -985,12 +987,27 @@ export const emailOut = z.object({
   status: z.string(),
   error: z.string().nullable(),
   sent_at: z.string().nullable(),
+  delivery_status: z
+    .enum(emailDeliveryStatuses)
+    .nullable()
+    .describe("What happened after sending. Null until the provider reports it."),
+  delivered_at: z
+    .string()
+    .nullable()
+    .describe("When the recipient's mail server first accepted the email."),
+  delivery_error: z
+    .string()
+    .nullable()
+    .describe("Why the email was last delayed or not delivered, without addresses."),
   license_id: z.string().nullable(),
   attempts: z.int(),
   ...timestamps,
 });
 
-export function toEmail(row: typeof emails.$inferSelect): z.input<typeof emailOut> {
+export function toEmail(
+  row: typeof emails.$inferSelect,
+  delivery: typeof emailDeliveries.$inferSelect | null = null,
+): z.input<typeof emailOut> {
   return {
     id: row.id,
     template: row.template,
@@ -998,6 +1015,9 @@ export function toEmail(row: typeof emails.$inferSelect): z.input<typeof emailOu
     status: row.status,
     error: row.error,
     sent_at: row.sentAt,
+    delivery_status: delivery?.status ?? null,
+    delivered_at: delivery?.deliveredAt ?? null,
+    delivery_error: delivery?.error ?? null,
     license_id: row.licenseId,
     attempts: row.attempts,
     created_at: row.createdAt,

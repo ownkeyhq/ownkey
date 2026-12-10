@@ -6972,6 +6972,9 @@
       "steps": [],
       "proof": [
         "role=dialog[name=/^Buyer 01\\.?$/] >> text=\"License email\" >> nth=0",
+        "#customer-emails >> text=\"Delivered\"",
+        "#customer-emails >> text=\"Delayed\"",
+        "#customer-emails >> text=\"Bounced\"",
         ".ok-drawer-header [data-slot=country-flag]:has-text(\"United States\") >> img:visible"
       ],
       "code": [
