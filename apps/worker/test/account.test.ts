@@ -1394,7 +1394,7 @@ describe("review round 1", () => {
     });
   });
 
-  it("a link that neither the direct send nor the queue took is marked failed and uses up no sign-in", async () => {
+  it("a link that neither the queue nor the mail service took is marked failed", async () => {
     const send = vi.spyOn(env.EMAIL_QUEUE, "send").mockRejectedValueOnce(new Error("queue down"));
     vi.mocked(env.EMAIL.send).mockRejectedValueOnce(new Error("mail down"));
     await forgetLinks(buyer);
@@ -1405,7 +1405,7 @@ describe("review round 1", () => {
       )
         .bind(buyer)
         .all<Json>();
-      expect(results).toEqual([{ status: "failed", attempts: 0 }]);
+      expect(results).toEqual([{ status: "failed", attempts: 1 }]);
     });
     send.mockRestore();
     vi.spyOn(env.EMAIL_QUEUE, "send").mockImplementation((async (body: unknown) => {

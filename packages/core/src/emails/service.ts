@@ -48,12 +48,13 @@ interface SellerMailMessage {
 export type MailMessage = SellerMailMessage | { signupId: string; sealedLink: string };
 
 const claimStaleMs = 5 * 60 * 1000;
-// Longer than a send may take, shorter than the fallback delay, so the fallback finds a claim
-// left by a Worker that died already stale.
+const directSendLimitMs = 10_000;
+// Longer than a direct send may take, shorter than the fallback delay, so the fallback finds a
+// claim left by a Worker that died already stale.
 const loginClaimStaleMs = 15_000;
 const loginFallbackDelaySeconds = 20;
-// A person in several sellers gets one enqueue after another inside the 30 seconds Cloudflare
-// gives `waitUntil` after the response.
+// With the direct send after it, this stays inside the 30 seconds Cloudflare gives `waitUntil`
+// after the response.
 const enqueueLimitMs = 3_000;
 const maxQueueDelaySeconds = 86_400;
 const providerNames: Record<string, string> = {
@@ -149,27 +150,19 @@ export async function sendLoginLink(
       "email enqueue timed out",
     );
   } catch (error) {
-    log("warn", "login link has no queued fallback", { emailId: id, error });
-    try {
-      if (ctx.mailer === null) throw error;
-      await deliverEmail(ctx, message);
-      return true;
-    } catch (failure) {
-      // Nothing will retry this link, so zero attempts keep it out of the cap above.
+    if (ctx.mailer === null) {
       await ctx.db
         .update(emails)
-        .set({
-          status: "failed",
-          attempts: 0,
-          error: "enqueue failed",
-          updatedAt: ctx.now().toISOString(),
-        })
+        .set({ status: "failed", error: "enqueue failed", updatedAt: ctx.now().toISOString() })
         .where(eq(emails.id, id));
-      throw failure;
+      throw error;
     }
+    log("warn", "login link has no queued fallback", { emailId: id, error });
+    await deliverEmail(ctx, message, directSendLimitMs);
+    return true;
   }
   if (ctx.mailer !== null) {
-    ctx.waitUntil(deliverEmail(ctx, message).catch(() => undefined));
+    ctx.waitUntil(deliverEmail(ctx, message, directSendLimitMs).catch(() => undefined));
   }
   return true;
 }
@@ -343,7 +336,11 @@ async function render(
 
 export class PermanentMailError extends Error {}
 
-export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): Promise<void> {
+export async function deliverEmail(
+  ctx: OpContext,
+  message: SellerMailMessage,
+  sendLimitMs?: number,
+): Promise<void> {
   const now = ctx.now();
   const staleBefore = (ms: number) => new Date(now.getTime() - ms).toISOString();
   const staleClaim = sql`(status = 'sending' AND updated_at <
@@ -407,14 +404,18 @@ export async function deliverEmail(ctx: OpContext, message: SellerMailMessage): 
     const emailFrom = (brand && ctx.brandEmailFrom(brand.sellerId, brand.id)) ?? ctx.emailFrom;
     if (ctx.mailer === null || emailFrom === null) throw new Error("email sending is not set up");
     const replyTo = row.template === usageLimitTemplate ? usageLimitReplyTo : brand?.fromEmail;
-    await sendMail(ctx.mailer, {
-      from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
-      to: row.to,
-      ...(replyTo ? { replyTo } : {}),
-      subject: rendered.subject,
-      text: rendered.text,
-      html: rendered.html,
-    });
+    await sendMail(
+      ctx.mailer,
+      {
+        from: { email: emailFrom, name: brand?.fromName ?? brand?.name ?? "Ownkey" },
+        to: row.to,
+        ...(replyTo ? { replyTo } : {}),
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+      },
+      sendLimitMs,
+    );
     await ctx.db
       .update(emails)
       .set({

@@ -18,7 +18,8 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
     .where(eq(users.email, email.trim().toLowerCase()))
     .orderBy(sellerUsers.createdAt)
     .limit(5);
-  for (const row of rows) {
+  // One seller's failed or slow link must not hold back the others.
+  const links = rows.map(async (row) => {
     const { token } = await issueSession(
       ctx.d1,
       "signin_code",
@@ -38,6 +39,9 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
       },
       true,
     );
+  });
+  for (const link of await Promise.allSettled(links)) {
+    if (link.status === "rejected") throw link.reason;
   }
 }
 

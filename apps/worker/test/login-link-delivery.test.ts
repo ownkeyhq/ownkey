@@ -196,9 +196,22 @@ it("gives up on a hung send in the email queue and delivers the messages behind 
   fakeTimeouts();
   const batch = consume(queued.map((q) => q.message));
   await vi.waitFor(() => expect(links()).toHaveLength(1), { interval: 1 });
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(60_000);
   const result = await batch;
   expect(result.retryMessages).toEqual([{ msgId: "m0" }]);
   expect(result.explicitAcks).toEqual(["m1"]);
   expect(links()).toHaveLength(2);
+});
+
+it("sends a person's other sellers their links when the queue is down and one send fails", async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sellers (id, name) VALUES (?, 'Second')").bind(`sel_second${seq}`),
+    env.DB.prepare(
+      "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+    ).bind(`sus_second${seq}`, `sel_second${seq}`, `usr_login${seq}`),
+  ]);
+  vi.mocked(env.EMAIL_QUEUE.send).mockRejectedValue(new Error("synthetic queue outage"));
+  vi.mocked(env.EMAIL.send).mockRejectedValueOnce(new Error("synthetic refusal"));
+  await waitOnExecutionContext(await askAsSeller());
+  expect((await rows()).map((row) => row.status).sort()).toEqual(["failed", "sent"]);
 });
