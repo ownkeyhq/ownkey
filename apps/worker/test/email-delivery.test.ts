@@ -201,7 +201,7 @@ it("stores no addresses or subject from an event", async () => {
       status: "bounced",
       at: "2026-12-10T10:00:00.000Z",
       recipient,
-      reason: `550 5.1.1 <${recipient.toUpperCase()}>: jane.doe+shop not found,\r\n forwarded to "Jane Roe"@example.test and other@example.test https://help.example.test/?user=jane%40mail.example.test`,
+      reason: `550 5.1.1 <${recipient.toUpperCase()}>: jane.doe+shop not found,\r\n forwarded to "Jane \\"JR\\" Roe"@example.test and other@example.test https://help.example.test/?user=jane%40mail.example.test`,
     }),
   );
   const stored = await env.DB.prepare("SELECT * FROM email_deliveries WHERE message_id = ?")

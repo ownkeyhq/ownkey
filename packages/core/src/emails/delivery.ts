@@ -31,7 +31,7 @@ export function parseDeliveryEvent(body: unknown): DeliveryEvent | null {
 }
 
 const reasonLimit = 500;
-const addressInText = /(?:"[^"]*"|[^\s<>"'(),;:]+)(?:@|%40)[^\s<>"'(),;:]+/gi;
+const addressInText = /(?:"(?:\\.|[^"\\])*"|[^\s<>"'(),;:]+)(?:@|%40)[^\s<>"'(),;:]+/gi;
 
 function literal(text: string): RegExp {
   return new RegExp(

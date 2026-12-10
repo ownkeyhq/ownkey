@@ -268,7 +268,7 @@ function EmailStatus({ email }: { email: Output<"emails.list">["emails"][number]
   }
   if (email.delivery_status === null) return null;
   const { label, tone } = deliveryStates[email.delivery_status];
-  if (email.delivery_status !== "delivered" || email.delivered_at === null) {
+  if (email.delivered_at === null) {
     return <Status tone={tone}>{label}</Status>;
   }
   const accepted = `Accepted ${formatDateTime(email.delivered_at)}`;
