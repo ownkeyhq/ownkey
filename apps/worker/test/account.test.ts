@@ -190,7 +190,7 @@ describe("rule-17: a sign-in link", () => {
     expect(noBrand.status).toBe(known.status);
   });
 
-  it("carries its code in the URL fragment and stores only its hash, for 15 minutes", async () => {
+  it("carries its code in the URL fragment and stores only its hash, for one hour", async () => {
     const link = await linkFor(buyer);
     const url = new URL(link);
     expect(`${url.origin}${url.pathname}`).toBe(`${origin}/account/${world.brand.slug}`);
@@ -203,7 +203,7 @@ describe("rule-17: a sign-in link", () => {
       ).all<Json>()
     ).results;
     expect(row.hash).not.toContain(code);
-    expect(Date.parse(row.expires_at) - Date.parse(row.created_at)).toBe(15 * 60 * 1000);
+    expect(Date.parse(row.expires_at) - Date.parse(row.created_at)).toBe(60 * 60 * 1000);
     const stored = JSON.stringify((await env.DB.prepare("SELECT * FROM emails").all()).results);
     expect(stored).not.toContain(code);
   });
@@ -218,7 +218,7 @@ describe("rule-17: a sign-in link", () => {
     expect((await post("/v1/account/sessions", { code })).body.error.code).toBe("invalid_code");
   });
 
-  it("stops working after 15 minutes", async () => {
+  it("stops working once it expires", async () => {
     const code = codeOf(await linkFor(buyer));
     await env.DB.prepare(
       "UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE kind = 'signin_code' AND used_at IS NULL",
