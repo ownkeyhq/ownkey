@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorReport } from "./telemetry";
+import { errorReport, httpHandler } from "./telemetry";
 
 describe("Sentry error reports", () => {
   it("retains the first-party frame without sending buyer or license details", () => {
@@ -231,13 +231,14 @@ it("distinguishes HTTP handlers after filtering the Worker stack without exposin
       },
       {},
     );
-  const webhook = report("webhook");
+  const webhook = report(httpHandler("/webhooks/provider/:connection_id"));
   expect(webhook?.tags).toEqual({
     runtime: "worker",
     surface: "worker_http",
     stack_status: "filtered",
     handler: "webhook",
   });
+  expect(report(httpHandler("/v1/licenses/:id"))?.tags).toHaveProperty("handler", "api");
   expect(report("api")?.fingerprint).not.toEqual(webhook?.fingerprint);
   expect(JSON.stringify(report("/account/private-path"))).not.toContain("private-path");
 });

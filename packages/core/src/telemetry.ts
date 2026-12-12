@@ -51,6 +51,25 @@ const browserCaptureSources = new Map([
   ["auto.browser.browserapierrors.xhr.onprogress", "xhr_callback"],
   ["auto.browser.browserapierrors.xhr.onreadystatechange", "xhr_callback"],
 ]);
+const httpHandlers = new Map([
+  ["v1", "api"],
+  ["wp", "wordpress"],
+  ["webhooks", "webhook"],
+  ["download", "download"],
+  ["account", "buyer_account"],
+  ["app", "dashboard"],
+  ["assets", "asset"],
+  ["embed.js", "embed"],
+  ["mcp", "mcp"],
+  ["*", "page"],
+]);
+const handlerNames = new Set([...httpHandlers.values(), "other"]);
+
+export function httpHandler(routePattern: string) {
+  if (routePattern.startsWith("/app/account/")) return "buyer_account";
+  return httpHandlers.get(routePattern.split("/")[1] ?? routePattern) ?? "other";
+}
+
 const downloadStages = new Set(["authorization", "rate-limit", "storage"]);
 const browserAsset =
   /^(?:https:\/\/(?:app|api)(?:-staging)?\.ownkey\.dev)?\/assets\/[a-zA-Z0-9_.-]+\.js$/;
@@ -144,6 +163,12 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       operation && typeof event.tags?.stage === "string" && downloadStages.has(event.tags.stage)
         ? event.tags.stage
         : undefined;
+    const handler =
+      surface === "worker_http" &&
+      typeof event.tags?.handler === "string" &&
+      handlerNames.has(event.tags.handler)
+        ? event.tags.handler
+        : undefined;
     const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
     const stackStatus = ownPaths.size
       ? "first_party"
@@ -167,6 +192,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         stack_status: stackStatus,
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
+        ...(handler ? { handler } : {}),
         ...browserTags,
       },
       ...(!ownPaths.size
@@ -178,6 +204,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
               operation ?? "unclassified",
               stage ?? "unknown",
               values.at(-1)?.type ?? "Error",
+              ...(handler ? [handler] : []),
               ...Object.values(browserTags),
             ],
           }
