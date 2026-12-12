@@ -242,3 +242,13 @@ it("distinguishes HTTP handlers after filtering the Worker stack without exposin
   expect(report("api")?.fingerprint).not.toEqual(webhook?.fingerprint);
   expect(JSON.stringify(report("/account/private-path"))).not.toContain("private-path");
 });
+
+it.each([
+  "/theme.js",
+  "/sw.js",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+])("classifies the static route %s as an asset", (route) => {
+  expect(httpHandler(route)).toBe("asset");
+});
