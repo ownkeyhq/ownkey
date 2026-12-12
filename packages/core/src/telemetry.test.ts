@@ -218,3 +218,26 @@ describe("Sentry error reports", () => {
     expect(JSON.stringify(untrusted)).not.toContain("customer@example.test");
   });
 });
+
+it("distinguishes HTTP handlers after filtering the Worker stack without exposing a path", () => {
+  const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+  const report = (handler: string) =>
+    filter(
+      {
+        tags: { handler },
+        exception: {
+          values: [{ type: "Error", stacktrace: { frames: [{ filename: "private-path" }] } }],
+        },
+      },
+      {},
+    );
+  const webhook = report("webhook");
+  expect(webhook?.tags).toEqual({
+    runtime: "worker",
+    surface: "worker_http",
+    stack_status: "filtered",
+    handler: "webhook",
+  });
+  expect(report("api")?.fingerprint).not.toEqual(webhook?.fingerprint);
+  expect(JSON.stringify(report("/account/private-path"))).not.toContain("private-path");
+});
