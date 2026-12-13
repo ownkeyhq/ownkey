@@ -1,6 +1,10 @@
 import { createExecutionContext, createScheduledController, env } from "cloudflare:test";
 import { newId } from "@ownkey/core";
-import { hostedTierIds } from "@ownkey/core/billing/tiers";
+import {
+  type HostedBillingInterval,
+  type HostedTierId,
+  hostedTierIds,
+} from "@ownkey/core/billing/tiers";
 import { afterEach, expect, it, vi } from "vitest";
 import type { WorkerBindings } from "../src/context";
 import worker from "../src/index";
@@ -11,7 +15,7 @@ const dayMs = 86_400_000;
 const organization = crypto.randomUUID();
 const products = Object.fromEntries(
   hostedTierIds.map((tier) => [tier, { month: crypto.randomUUID(), year: crypto.randomUUID() }]),
-);
+) as Record<HostedTierId, Record<HostedBillingInterval, string>>;
 const bindings: WorkerBindings = {
   ...env,
   HOSTED_POLAR_CATALOG: JSON.stringify({ organization, products }),
