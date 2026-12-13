@@ -3,7 +3,9 @@ import {
   admit,
   deactivate,
   findActivation,
+  isLemonKey,
   type LicenseForProduct,
+  lemonKeyForOtherProduct,
   mayDownload,
   Refusal,
   resolve,
@@ -16,7 +18,6 @@ import { type AppEnv, publicOpContext } from "./context";
 // each answers in its own words, so the answer follows the key's shape.
 type Dialect = "lemonsqueezy" | "edd";
 
-const uuidV4 = /^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/i;
 const maxBodyBytes = 16_384;
 
 const messages = {
@@ -70,7 +71,7 @@ async function body(c: Context<AppEnv>): Promise<WpRequest | null> {
 }
 
 function dialectOf(license: string): Dialect {
-  return license === "" || uuidV4.test(license) ? "lemonsqueezy" : "edd";
+  return license === "" || isLemonKey(license) ? "lemonsqueezy" : "edd";
 }
 
 function fail(c: Context<AppEnv>, error: string, status: 400 | 429 = 400) {
@@ -90,7 +91,7 @@ export async function wordpress(c: Context<AppEnv>) {
   }
   const request = await body(c);
   if (request === null) return fail(c, "The body must be a JSON object");
-  const lemonKey = uuidV4.test(request.license);
+  const lemonKey = isLemonKey(request.license);
   const ctx = publicOpContext(c, lemonKey);
   const dialect = dialectOf(request.license);
   const now = ctx.now();
@@ -107,22 +108,15 @@ export async function wordpress(c: Context<AppEnv>) {
     now,
   );
 
-  const sellerId = await ctx.proxySellerId();
+  const sellerId = await ctx.proxySellerId?.();
   const proxiedLemon = license?.source === "lemonsqueezy" && license.sellerId === sellerId;
-  if (action !== "deactivate" && lemonKey && license === null && product !== null) {
-    if (
-      sellerId === product.sellerId &&
-      (await ctx.d1
-        .prepare(
-          `SELECT 1 FROM licenses l
-         WHERE l.seller_id = ? AND l.key_normalized = upper(?) AND l.source = 'lemonsqueezy'
-           AND NOT EXISTS (SELECT 1 FROM plan_grants g WHERE g.plan_id = l.plan_id AND g.product_id = ?)`,
-        )
-        .bind(sellerId, request.license, product.id)
-        .first())
-    ) {
-      return fail(c, messages.lemonsqueezy.wrongProduct);
-    }
+  if (
+    action !== "deactivate" &&
+    license === null &&
+    product !== null &&
+    (await lemonKeyForOtherProduct(ctx, product, request.license))
+  ) {
+    return fail(c, messages.lemonsqueezy.wrongProduct);
   }
 
   if (action === "update") {
