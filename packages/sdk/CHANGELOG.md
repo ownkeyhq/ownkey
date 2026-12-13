@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+- Use `paddle_billing` in `connections.create` and in the `payments.list` provider filter.
+- Read the requirements for Paddle Billing and Polar in the exported OpenAPI description for `checkouts.createForPlan`.
 - Read the exact webhook endpoint in `webhook_url` on connection responses. The field is null when the connection cannot receive events on the current deployment.
 - Export seller data as JSON or CSV with `export.run`.
 - Scan and upload archived Lemon Squeezy receipts with `lemonReceipts.list` and `lemonReceipts.upload`.
