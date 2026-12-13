@@ -58,8 +58,8 @@ function reportedInvocation<Result>(
 }
 
 async function recordLegacyWordPressMinute(bucket: R2Bucket, key: string): Promise<void> {
+  if (await bucket.head(key).catch(() => null)) return;
   try {
-    if (await bucket.head(key)) return;
     await bucket.put(key, "", { onlyIf: { etagDoesNotMatch: "*" } });
   } catch {
     // R2 can throttle concurrent writes to the same minute even when another write succeeds.
@@ -75,8 +75,11 @@ export default {
         const { hostname } = new URL(request.url);
         if (hostname === "api.ownkey.dev" || hostname === "app.ownkey.dev") {
           const minute = new Date().toISOString().slice(0, 16);
+          const key = `ops/legacy-wordpress/${hostname}/${minute}`;
           ctx.waitUntil(
-            recordLegacyWordPressMinute(env.FILES, `ops/legacy-wordpress/${hostname}/${minute}`),
+            recordLegacyWordPressMinute(env.FILES, key).catch(() =>
+              recordLegacyWordPressMinute(env.D1_BACKUPS, key),
+            ),
           );
         }
       }

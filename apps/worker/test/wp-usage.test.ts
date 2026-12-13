@@ -64,12 +64,44 @@ it("records both production hosts before dispatch without request data", async (
   }
 });
 
+it("writes a marker after a transient R2 lookup failure", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-02T03:06:01Z"));
+  const head = vi.spyOn(env.FILES, "head").mockRejectedValueOnce(new Error("lookup unavailable"));
+  try {
+    await request("api.ownkey.dev", "/wp/v1");
+    expect(await env.FILES.head(`${prefix}api.ownkey.dev/2026-01-02T03:06`)).not.toBeNull();
+  } finally {
+    head.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a readable marker in the second bucket when the primary write fails", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-02T03:07:01Z"));
+  const put = vi.spyOn(env.FILES, "put").mockRejectedValue(new Error("storage unavailable"));
+  try {
+    const response = await request("api.ownkey.dev", "/wp/v1");
+    expect(response.status).toBe(404);
+    const key = `${prefix}api.ownkey.dev/2026-01-02T03:07`;
+    expect(await env.FILES.head(key)).toBeNull();
+    expect((await env.D1_BACKUPS.head(key))?.size).toBe(0);
+  } finally {
+    put.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("leaves the legacy response available and reports an unconfirmed storage write", async () => {
   const ctx = createExecutionContext();
   const background = vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
     void promise.catch(() => {});
   });
   const put = vi.spyOn(env.FILES, "put").mockRejectedValue(new Error("storage unavailable"));
+  const backupPut = vi
+    .spyOn(env.D1_BACKUPS, "put")
+    .mockRejectedValue(new Error("storage unavailable"));
   try {
     const response = await worker.fetch(
       new Request("https://api.ownkey.dev/wp/v1/unknown/activate", {
@@ -88,6 +120,7 @@ it("leaves the legacy response available and reports an unconfirmed storage writ
     await expect(marker).rejects.toThrow("Legacy WordPress usage marker unavailable");
   } finally {
     put.mockRestore();
+    backupPut.mockRestore();
     background.mockRestore();
   }
 });
