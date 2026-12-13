@@ -13,6 +13,7 @@ import {
   markDeadEmails,
   PermanentError,
   PermanentMailError,
+  PolarHostedBilling,
   type PushMessage,
   parseDeliveryEvent,
   pollPolarDisputes,
@@ -36,7 +37,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { checkOperationalAlerts, observeOperationalSignal } from "./alerts";
 import { backgroundContext } from "./background";
 import { backupCron, scheduleBackup } from "./backup";
-import { mailOf, sandboxProvidersOnly, signupEnabled, type WorkerBindings } from "./context";
+import {
+  hostedPolarOf,
+  mailOf,
+  sandboxProvidersOnly,
+  signupEnabled,
+  type WorkerBindings,
+} from "./context";
 
 type EventMessage = { eventId: string };
 
@@ -404,7 +411,12 @@ export async function scheduled(
         : []),
       (async () => {
         await recordDailyUsage(env.DB, controller.scheduledTime);
-        const ids = await applyUsageLimits(env.DB, controller.scheduledTime);
+        const config = hostedPolarOf(env);
+        const ids = await applyUsageLimits(
+          env.DB,
+          controller.scheduledTime,
+          config ? new PolarHostedBilling(config, fetch) : undefined,
+        );
         if (env.EMAIL) await enqueueEmails(mailOf(env), ids);
       })(),
       Promise.resolve().then(() =>

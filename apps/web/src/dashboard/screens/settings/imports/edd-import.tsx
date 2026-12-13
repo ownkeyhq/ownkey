@@ -1,12 +1,15 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../../../../shared/errors.ts";
 import { type Output, op, upload } from "../../../api.ts";
+import { Button as ButtonPrimitive } from "../../../components/ui/button.tsx";
 import {
   Button,
+  CopyButton,
   Drawer,
   Empty,
   Field,
   Input,
+  Mono,
   RoleContext,
   Section,
   Status,
@@ -25,6 +28,10 @@ type Receipt = Output<"imports.edd.status">;
 type Attempt = { controller: AbortController; job: string | undefined };
 
 const fileLimit = 10 * 1024 * 1024;
+const exportCommand = `umask 077
+export_dir=$(mktemp -d) || exit
+wp --path=/path/to/wordpress --skip-plugins --skip-themes \\
+  eval-file /private/path/to/export.php --use-include > "$export_dir/edd-export.json"`;
 
 function statusKey(job: string) {
   return ["imports.edd.status", { job }] as const;
@@ -219,6 +226,25 @@ export function EddImport({
   } else if (!receipt || receipt.status === "uploading") {
     body = (
       <>
+        <p className="text-muted">
+          Export your EDD store first: run the exporter with WP-CLI on your server or on a private
+          copy of its database. Keep the script and the export outside the web root, because the
+          export holds license keys and customer details. On multisite, add your store's{" "}
+          <Mono>--url</Mono>. Use the export only when the command exits with status 0.
+        </p>
+        <pre className="overflow-x-auto rounded-input border border-border px-3 py-2 font-mono text-[13px]">
+          {exportCommand}
+        </pre>
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <ButtonPrimitive variant="secondary" size="sm" asChild>
+              <a href="/app/imports/edd/export.php" download>
+                Download export.php
+              </a>
+            </ButtonPrimitive>
+          )}
+          <CopyButton value={exportCommand} label="Copy command" />
+        </div>
         <p className="text-muted">
           Choose the envelope: one JSON file with the EDD export and your mappings, up to 10 MB.
           Ownkey keeps it private and deletes it 24 hours after the import starts.

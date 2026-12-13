@@ -226,6 +226,13 @@ export const polarAdapter: ProviderAdapter = {
     price: ensurePrice,
     create: async (ctx, connection, request) =>
       createPolarCheckout(await polarFor(ctx, connection), request),
+    canReplace: async (ctx, connection, id) => {
+      const { status } = await (await polarFor(ctx, connection)).request<{ status: string }>(
+        "GET",
+        `/v1/checkouts/${encodeURIComponent(id)}`,
+      );
+      return status === "expired" || status === "failed";
+    },
   },
   cancelAtPeriodEnd: async (ctx, connection, externalSubscriptionId) => {
     await cancelAtPeriodEnd(await polarFor(ctx, connection), externalSubscriptionId);

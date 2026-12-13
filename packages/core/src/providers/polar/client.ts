@@ -62,7 +62,7 @@ export class Polar {
   }
 
   async setCustomerExternalId(id: string, externalId: string): Promise<boolean> {
-    const response = await this.send("PATCH", `/v1/customers/${encodeURIComponent(id)}`, {
+    const response = await this.requestOnce("PATCH", `/v1/customers/${encodeURIComponent(id)}`, {
       external_id: externalId,
     });
     await response.body?.cancel();
@@ -117,14 +117,14 @@ export class Polar {
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
-      const res = await this.send(method, path, body, signal, version);
+      const res = await this.requestOnce(method, path, body, signal, version);
       if ((res.status !== 429 && res.status < 500) || attempt === 2) return res;
       await res.body?.cancel();
       await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
     }
   }
 
-  private send(
+  requestOnce(
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,

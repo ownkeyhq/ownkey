@@ -6,6 +6,7 @@ import {
   purchaseAccountUrl,
 } from "../account/brand";
 import { purchaseEmailLink } from "../account/purchase";
+import { hostedBillingReady } from "../billing/hosted";
 import { type HostedTierId, hostedTierIds, hostedTiers, nextHostedTier } from "../billing/tiers";
 import { dailyUsageHour, usageLimitReplyTo, usageLimitTemplate } from "../billing/usage-limits";
 import { open, seal } from "../crypto/secretbox";
@@ -192,7 +193,7 @@ async function render(
   };
   if (row.template === usageLimitTemplate) {
     const limit = await ctx.d1
-      .prepare(`SELECT limits.tier, coalesce((
+      .prepare(`SELECT limits.tier, s.trial_ends_at, coalesce((
           SELECT u.valid_licenses FROM usage_daily u
           WHERE u.seller_id = limits.seller_id ORDER BY u.date DESC LIMIT 1
         ), limits.valid_licenses) AS valid_licenses
@@ -201,7 +202,7 @@ async function render(
         WHERE limits.seller_id = ? AND limits.email_id = ? AND limits.advanced_on IS NULL
           AND s.plan = limits.tier AND (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL)`)
       .bind(row.sellerId, row.id)
-      .first<{ tier: HostedTierId; valid_licenses: number }>();
+      .first<{ tier: HostedTierId; valid_licenses: number; trial_ends_at: string | null }>();
     if (
       !limit ||
       !hostedTierIds.includes(limit.tier) ||
@@ -216,7 +217,14 @@ async function render(
     if (nextHostedTier(limit.tier) && untilTick >= 0 && untilTick <= 15 * 60_000) {
       return { delaySeconds: Math.max(1, Math.ceil(untilTick / 1000)) };
     }
-    return usageLimitNotice(identity, limit.tier, limit.valid_licenses, now);
+    const interval =
+      limit.trial_ends_at !== null && (await hostedBillingReady(ctx.d1))
+        ? await ctx.d1
+            .prepare("SELECT interval FROM seller_hosted_billing WHERE seller_id = ?")
+            .bind(row.sellerId)
+            .first<"month" | "year">("interval")
+        : null;
+    return usageLimitNotice(identity, limit.tier, limit.valid_licenses, now, interval ?? "month");
   }
   if (isLicenseNotice(row.template)) {
     const { licenseId, template, customerId } = row;

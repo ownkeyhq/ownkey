@@ -5,6 +5,7 @@ export { browserSessionSeconds } from "./auth/browser-sessions";
 export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
+export { applyHostedSubscription, hostedBillingReady } from "./billing/hosted";
 export {
   applyRefundCancellation,
   refundCancellationEvent,
@@ -72,6 +73,11 @@ export { applyPaddleClassicAlert } from "./providers/paddle-classic/events";
 export { authenticatePaddleClassic } from "./providers/paddle-classic/webhook";
 export { PermanentError } from "./providers/plan-changes";
 export { pollPolarDisputes } from "./providers/polar/disputes";
+export {
+  acceptHostedPolarWebhook,
+  hostedPolarConfig,
+  PolarHostedBilling,
+} from "./providers/polar/hosted";
 export { reconcilePolarPaymentMoney } from "./providers/polar/reconcile-money";
 export { signStandardWebhook, verifyStandardWebhook } from "./providers/polar/webhook";
 export { sweepStorageReservations } from "./releases/quota";

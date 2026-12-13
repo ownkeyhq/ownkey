@@ -22,7 +22,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(44);
+    expect(schemaTables).toHaveLength(45);
   });
 
   it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
@@ -62,6 +62,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX release_assets_r2_key_unique ON release_assets (r2_key)",
       "CREATE UNIQUE INDEX release_assets_release_filename_unique ON release_assets (release_id,filename)",
       "CREATE UNIQUE INDEX releases_product_version_unique ON releases (product_id,version)",
+      "CREATE UNIQUE INDEX seller_hosted_billing_seller_unique ON seller_hosted_billing (seller_id)",
       "CREATE UNIQUE INDEX seller_signup_links_hash_unique ON seller_signup_links (hash)",
       "CREATE UNIQUE INDEX seller_usage_limits_seller_unique ON seller_usage_limits (seller_id)",
       "CREATE UNIQUE INDEX sessions_hash_unique ON sessions (hash)",

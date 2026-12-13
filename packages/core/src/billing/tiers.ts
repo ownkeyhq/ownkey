@@ -10,6 +10,7 @@ export const hostedTierIds = [
 ] as const;
 
 export type HostedTierId = (typeof hostedTierIds)[number];
+export type HostedBillingInterval = "month" | "year";
 
 export const hostedTiers: Record<
   HostedTierId,
@@ -31,6 +32,10 @@ export function nextHostedTier(tier: HostedTierId): HostedTierId | undefined {
 
 export function licenseTier(validLicenses: number): HostedTierId | "custom" {
   return hostedTierIds.find((id) => validLicenses <= hostedTiers[id].licenses) ?? "custom";
+}
+
+export function hostedTierPrice(tier: HostedTierId, interval: HostedBillingInterval): number {
+  return hostedTiers[tier].monthlyPrice * (interval === "year" ? 10 : 1);
 }
 
 export function monthlyDownloadThreshold(id: HostedTierId): number {
