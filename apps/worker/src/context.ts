@@ -215,10 +215,7 @@ async function registeredProxyHash(
   return hash === sharedHash || hash === alternateHash ? hash : null;
 }
 
-export function publicOpContext(
-  c: Context<AppEnv>,
-  allowProxyIdentity = false,
-): OpContext & { proxySellerId: () => Promise<string | null> } {
+export function publicOpContext(c: Context<AppEnv>, allowProxyIdentity = false): OpContext {
   const ctx = opContext(c, { sellerId: "", scope: "public", apiKeyId: "" });
   const resolveAdmission = async () => {
     const direct = { ip: connectionIp(c), proxySellerId: null };
@@ -247,7 +244,7 @@ export function publicOpContext(
   return {
     ...ctx,
     publicClientIp: async () => (await admit()).ip,
-    proxySellerId: async () => (await admit()).proxySellerId,
+    ...(allowProxyIdentity ? { proxySellerId: async () => (await admit()).proxySellerId } : {}),
   };
 }
 

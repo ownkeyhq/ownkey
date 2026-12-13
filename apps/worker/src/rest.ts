@@ -83,9 +83,13 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
           ? queryInput(nonPathInput(op), new URL(c.req.url))
           : await jsonInput(c);
         const upload = op.upload ? uploadOf(c) : null;
+        const legacyPlugin =
+          (op.name === "licenses.activate" || op.name === "releases.checkUpdate") &&
+          c.req.header("X-Ownkey-Legacy-Plugin") === "1";
+        if (legacyPlugin) c.header("Cache-Control", "no-store");
         const result = await runOp(
           registry,
-          which === "public" ? publicOpContext(c) : opContext(c, c.get("auth")),
+          which === "public" ? publicOpContext(c, legacyPlugin) : opContext(c, c.get("auth")),
           op.name,
           { ...rest, ...params },
           upload,
