@@ -83,12 +83,12 @@ interface DashboardOps {
   "hostedBilling.get": {
     input: Record<string, never>;
     output:
-      | { state: "unavailable" | "custom" }
+      | { state: "unavailable" | "custom" | "checkout_open" }
       | { state: "trial"; ends_at: string }
       | { state: "subscribe"; tier: HostedTierId }
       | { state: "subscribed"; payment_due: boolean };
   };
-  "hostedBilling.checkout": { input: Record<string, never>; output: { url: string } };
+  "hostedBilling.checkout": { input: { check_payment?: boolean }; output: { url: string } };
   "hostedBilling.portal": { input: Record<string, never>; output: { url: string } };
   "notifications.list": {
     input: { before?: string; limit?: number };

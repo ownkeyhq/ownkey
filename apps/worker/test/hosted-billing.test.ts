@@ -52,9 +52,9 @@ async function seller(
     ...user,
     call: (name: string, body: object = {}) =>
       dashboard(`/app/ops/${name}`, { body, cookie, bindings: enabled }),
-    billing: (op: "get" | "checkout" | "portal", bindings?: WorkerBindings) =>
+    billing: (op: "get" | "checkout" | "portal", bindings?: WorkerBindings, body: object = {}) =>
       dashboard(`/app/ops/hostedBilling.${op}`, {
-        body: {},
+        body,
         cookie,
         bindings: bindings ?? enabled,
       }),
@@ -81,6 +81,7 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
   };
   const writes: unknown[] = [];
   let checkoutStatus = "open";
+  let checkoutSubscription: string | null = null;
   let upgradeFailure: "none" | "before" | "after" = "none";
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (request, init) => {
     const url = new URL(String(request));
@@ -94,6 +95,7 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
       url: checkoutUrl,
       external_customer_id: sellerId,
       status: checkoutStatus,
+      subscription_id: checkoutSubscription,
     };
     if (url.pathname === "/v1/checkouts/" || url.pathname === `/v1/checkouts/${checkoutId}`) {
       return Response.json(checkout);
@@ -146,6 +148,9 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
     writes,
     checkoutStatus: (value: string) => {
       checkoutStatus = value;
+    },
+    checkoutSubscription: (value: string) => {
+      checkoutSubscription = value;
     },
     upgradeFailure: (value: typeof upgradeFailure) => {
       upgradeFailure = value;
@@ -334,6 +339,31 @@ async function createKeys(owner: Awaited<ReturnType<typeof seller>>) {
   ]);
 }
 
+it("keeps an open checkout offer and recovers a successful payment even without a webhook", async () => {
+  const owner = await seller();
+  const polar = fixturePolar(owner.sellerId);
+  expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
+  expect(polar.writes).toEqual([]);
+  expect((await owner.billing("checkout")).status).toBe(200);
+  await createKeys(owner);
+  expect(await (await owner.billing("get")).json()).toEqual({ state: "checkout_open" });
+  expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
+  expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
+
+  polar.checkoutStatus("succeeded");
+  polar.checkoutSubscription(polar.subscription.id);
+  const matchingCheckout = polar.subscription.checkout_id;
+  polar.subscription.checkout_id = crypto.randomUUID();
+  expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
+  expect(await owner.plan()).toBeNull();
+  polar.subscription.checkout_id = matchingCheckout;
+  expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
+  expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+});
+
 function tick(days: number, bindings = enabled) {
   const time = now + days * day;
   vi.setSystemTime(time);
@@ -364,7 +394,7 @@ it.each(["before", "after"] as const)(
     expect(await owner.plan()).toBe("start");
     polar.upgradeFailure(failure);
     await Promise.all([tick(30), tick(30)]);
-    expect(await owner.plan()).toBe("start");
+    expect(await owner.plan()).toBe(failure === "before" ? "start" : "indie");
     expect(polar.writes.slice(1)).toEqual([
       {
         path: `/v1/subscriptions/${polar.subscription.id}`,

@@ -38,9 +38,14 @@ export async function applyUsageLimits(
   const now = new Date(scheduledTime).toISOString();
   const day = now.slice(0, 10);
   const oldEnough = new Date(scheduledTime - graceDays * dayMs).toISOString();
+  const hostedReady = await hostedBillingReady(db);
+  const managedByPolar = hostedReady
+    ? sql`EXISTS (SELECT 1 FROM seller_hosted_billing b WHERE b.seller_id = s.id AND b.subscription_id IS NOT NULL)`
+    : sql`0`;
   // The seller-first join uses the (seller_id, date) index without scanning earlier snapshots.
   const observed = sql`WITH observed AS (
     SELECT s.id, s.plan, s.trial_ends_at, u.valid_licenses,
+      ${managedByPolar} AS managed_by_polar,
       (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL) AND u.valid_licenses > ${licenseLimit} AS over_limit
     FROM sellers s
     CROSS JOIN usage_daily u ON u.seller_id = s.id
@@ -101,7 +106,7 @@ export async function applyUsageLimits(
       WHERE advanced_on IS NULL AND EXISTS (
         SELECT 1 FROM observed o JOIN emails e ON e.id = limits.email_id
         WHERE o.id = limits.seller_id AND o.plan = limits.tier AND o.over_limit
-          AND o.trial_ends_at IS NULL
+          AND NOT o.managed_by_polar
           AND o.plan <> ${hostedTierIds.at(-1)}
           AND e.status = 'sent' AND e.sent_at <= ${oldEnough}
       )`,
@@ -110,17 +115,17 @@ export async function applyUsageLimits(
       db,
       sql`
       UPDATE sellers AS s SET plan = ${nextTier}, updated_at = ${now}
-      WHERE s.trial_ends_at IS NULL AND EXISTS (
+      WHERE NOT ${managedByPolar} AND EXISTS (
         SELECT 1 FROM seller_usage_limits limits WHERE limits.seller_id = s.id
           AND limits.tier = s.plan AND limits.advanced_on = ${day}
       )`,
     ),
   ]);
-  if (polar && (await hostedBillingReady(db))) {
+  if (polar && hostedReady) {
     const { results } = await statement(
       db,
       sql`${observed}, due AS (
-      SELECT o.id, b.subscription_id, o.plan
+      SELECT o.id
       FROM observed o JOIN seller_hosted_billing b ON b.seller_id = o.id
       JOIN seller_usage_limits limits ON limits.seller_id = o.id AND limits.tier = o.plan
       JOIN emails e ON e.id = limits.email_id
@@ -150,7 +155,13 @@ export async function applyUsageLimits(
         }
         const next = nextHostedTier(tier);
         if (!next || current.cancel_at_period_end || current.pending_update) continue;
-        const updated = await polar.upgrade(sellerId, current, next);
+        const updated = await polar
+          .upgrade(sellerId, current, next)
+          .catch(async (error: unknown) => {
+            const latest = await polar.readSubscription(sellerId, subscriptionId);
+            if (latest.product_id === current.product_id) throw error;
+            return latest;
+          });
         await applyHostedSubscription(db, polar.config, updated, new Date(now));
       } catch {
         log("warn", "hosted Polar subscription upgrade failed");

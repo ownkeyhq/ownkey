@@ -75,6 +75,7 @@ const checkoutSchema = z.object({
   url: polarUrl,
   status: z.enum(["open", "expired", "confirmed", "succeeded", "failed"]),
   external_customer_id: z.string().nullable(),
+  subscription_id: z.uuid().nullable(),
 });
 const productSchema = z.object({
   id: z.uuid(),

@@ -26,6 +26,7 @@ export const hostedBillingStatusSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("unavailable") }),
   z.object({ state: z.literal("trial"), ends_at: z.iso.datetime() }),
   z.object({ state: z.literal("custom") }),
+  z.object({ state: z.literal("checkout_open") }),
   z.object({ state: z.literal("subscribe"), tier: z.enum(hostedTierIds) }),
   z.object({ state: z.literal("subscribed"), payment_due: z.boolean() }),
 ]);
@@ -71,6 +72,11 @@ async function status(
   if (Date.parse(account.trial_ends_at) > +ctx.now()) {
     return { state: "trial", ends_at: new Date(account.trial_ends_at).toISOString() };
   }
+  if (account.checkout_id) return { state: "checkout_open" };
+  return checkoutOffer(ctx);
+}
+
+async function checkoutOffer(ctx: OpContext) {
   const count = await ctx.d1
     .prepare(`
     SELECT count(*) AS valid FROM licenses
@@ -79,7 +85,9 @@ async function status(
     .bind(ctx.auth.sellerId, ctx.now().toISOString())
     .first<number>("valid");
   const tier = licenseTier(count ?? 0);
-  return tier === "custom" ? { state: "custom" } : { state: "subscribe", tier };
+  return tier === "custom"
+    ? ({ state: "custom" } as const)
+    : ({ state: "subscribe", tier } as const);
 }
 
 export async function hostedBillingStatus(ctx: OpContext) {
@@ -100,22 +108,38 @@ function checkoutPending() {
   return new Refusal("checkout_pending", "A checkout is in progress. Try again in a moment.", 409);
 }
 
-export async function hostedBillingCheckout(ctx: OpContext) {
+export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolean) {
   const account = await billingAccount(ctx);
   if (!ctx.hostedPolar || !account) throw billingUnavailable();
-  const offer = await status(ctx, account);
-  if (offer.state === "custom") {
-    throw new Refusal("custom_tier", "Contact support@ownkey.dev for a Custom plan.", 422);
-  }
-  if (offer.state !== "subscribe") throw billingUnavailable();
+  const state = await status(ctx, account);
+  const returnUrl = ctx.appOrigin + hostedBillingPath;
+  if (checkPayment && state.state === "subscribed") return { url: returnUrl };
+  if (!["subscribe", "checkout_open", "custom"].includes(state.state)) throw billingUnavailable();
   await billingRateLimit(ctx);
   const sellerId = ctx.auth.sellerId;
   const polar = new PolarHostedBilling(ctx.hostedPolar, ctx.fetch);
   if (account.checkout_id) {
     const checkout = await polar.readCheckout(sellerId, account.checkout_id);
+    if (checkout.status === "succeeded" && checkout.subscription_id) {
+      const sub = await polar.readSubscription(sellerId, checkout.subscription_id);
+      if (sub.checkout_id === checkout.id) {
+        await applyHostedSubscription(ctx.d1, ctx.hostedPolar, sub, ctx.now());
+        if ((await billingAccount(ctx))?.checkout_id === null) return { url: returnUrl };
+      }
+    }
+    if (checkPayment || checkout.status === "confirmed" || checkout.status === "succeeded") {
+      throw checkoutPending();
+    }
     if (checkout.status === "open") return { url: checkout.url };
-    if (checkout.status === "confirmed" || checkout.status === "succeeded") throw checkoutPending();
   }
+  if (checkPayment) {
+    throw new Refusal("checkout_not_found", "There is no payment awaiting confirmation.", 409);
+  }
+  const offer = state.state === "checkout_open" ? await checkoutOffer(ctx) : state;
+  if (offer.state === "custom") {
+    throw new Refusal("custom_tier", "Contact support@ownkey.dev for a Custom plan.", 422);
+  }
+  if (offer.state !== "subscribe") throw billingUnavailable();
 
   const now = ctx.now();
   const startedAt = now.toISOString();
@@ -142,11 +166,7 @@ export async function hostedBillingCheckout(ctx: OpContext) {
     .first();
   if (!claim) throw checkoutPending();
   try {
-    const checkout = await polar.createCheckout(
-      sellerId,
-      offer.tier,
-      ctx.appOrigin + hostedBillingPath,
-    );
+    const checkout = await polar.createCheckout(sellerId, offer.tier, returnUrl);
     const saved = await ctx.d1
       .prepare(`
       UPDATE seller_hosted_billing SET checkout_id = ?, checkout_started_at = NULL, updated_at = ?

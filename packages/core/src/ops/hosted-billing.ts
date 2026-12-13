@@ -24,9 +24,9 @@ export const hostedBillingOps = [
     summary: "Open a Polar checkout for the owner's current hosted tier.",
     scope: "admin",
     http: { method: "POST", path: "/app/hosted-billing/checkout" },
-    input: z.object({}),
+    input: z.object({ check_payment: z.boolean().optional() }),
     output: link,
-    handler: hostedBillingCheckout,
+    handler: (ctx, input) => hostedBillingCheckout(ctx, input.check_payment === true),
   }),
   defineOp({
     name: "hostedBilling.portal",

@@ -125,6 +125,58 @@
       ]
     },
     {
+      "id": "settings-hosted-billing-confirm",
+      "title": "Refresh the storage quota when Polar confirms payment",
+      "path": "/settings/usage?billing=return",
+      "route": "/settings/usage",
+      "url": "^/settings/usage\\?billing=return$",
+      "steps": [
+        {
+          "respond": "**/app/ops/releases.storageUsage",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "tier": "inactive",
+                "storage_limit_bytes": 0,
+                "file_limit_bytes": 0,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 0,
+                "products": []
+              }
+            },
+            {
+              "status": 200,
+              "body": {
+                "tier": "start",
+                "storage_limit_bytes": 25000000000,
+                "file_limit_bytes": 5000000000,
+                "committed_bytes": 0,
+                "reserved_bytes": 0,
+                "available_bytes": 25000000000,
+                "products": []
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.get",
+          "with": [
+            { "status": 200, "body": { "state": "subscribe", "tier": "start" } },
+            {
+              "status": 200,
+              "after": "text=\"Waiting for Polar to confirm your payment.\"",
+              "body": { "state": "subscribed", "payment_due": false }
+            }
+          ]
+        }
+      ],
+      "proof": ["text=\"Start\"", "role=button[name=\"Manage billing\"s]"],
+      "seller": "empty",
+      "code": ["apps/web/src/dashboard/screens/settings/usage.tsx"]
+    },
+    {
       "id": "notifications-empty",
       "title": "Show the notification list empty state for a user without notifications",
       "path": "/notifications",
