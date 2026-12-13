@@ -11,6 +11,11 @@ import { newId } from "../ids";
 import { log } from "../log";
 import { adapterFor, capabilitiesOf } from "../providers/adapter";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
+import {
+  PaddleBilling,
+  paddleAccountPattern,
+  paddleKeyFor,
+} from "../providers/paddle-billing/client";
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
 import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
 import { Polar } from "../providers/polar/client";
@@ -29,8 +34,9 @@ import {
   unique,
 } from "./shared";
 
-const provider = z.enum(["lemonsqueezy", "polar", "paddle_classic"]);
+const provider = z.enum(["lemonsqueezy", "polar", "paddle_classic", "paddle_billing"]);
 const storeShape = {
+  paddle_billing: paddleAccountPattern,
   paddle_classic: /^[1-9][0-9]{0,19}$/,
   lemonsqueezy: /^\d{1,12}$/,
   polar: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -125,6 +131,22 @@ export async function polarFor(ctx: OpContext, row: ConnectionRow): Promise<Pola
     throw new Refusal("invalid_input", `Connection ${row.id} is not a Polar connection`, 400);
   }
   return new Polar((await connectionCredentials(ctx, row)).api_key, row.mode, ctx.fetch);
+}
+
+export async function paddleBillingFor(ctx: OpContext, row: ConnectionRow): Promise<PaddleBilling> {
+  const { api_key } = await connectionCredentials(ctx, row);
+  return paddleBillingClient(ctx, api_key, row.mode);
+}
+
+function paddleBillingClient(ctx: OpContext, key: string, mode: ConnectionRow["mode"]) {
+  if (!paddleKeyFor(key, mode)) {
+    throw new Refusal(
+      "invalid_input",
+      "api_key: Supply a Paddle Billing API key for this mode",
+      400,
+    );
+  }
+  return new PaddleBilling(key, mode, ctx.fetch);
 }
 
 export async function paddleClassicReceiptFor(
@@ -314,7 +336,7 @@ export const connectionOps = [
   defineOp({
     name: "connections.create",
     summary:
-      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned.",
+      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned.",
     scope: "admin",
     input: z
       .object({
@@ -328,7 +350,7 @@ export const connectionOps = [
       })
       .refine((i) => storeShape[i.provider].test(i.store_id), {
         message:
-          "store_id: the Lemon Squeezy store number, Polar organization ID or Paddle Classic vendor ID",
+          "store_id: the Lemon Squeezy store number, Polar organization ID Paddle Classic vendor ID or Paddle Billing account ID",
         path: ["store_id"],
       }),
     output: connectionOut,
@@ -368,6 +390,12 @@ export const connectionOps = [
               AbortSignal.timeout(2000),
             ).catch(() => null)
           : null;
+      let paddleTax = null;
+      if (input.provider === "paddle_billing") {
+        const paddle = paddleBillingClient(ctx, input.api_key, input.mode);
+        await paddle.account(input.store_id);
+        if (hasTaxBehavior) paddleTax = await paddle.defaultTaxBehavior();
+      }
       const credentials: LemonSqueezyCredentials = { api_key: input.api_key };
       const encryptedCredentials = await seal(
         ctx.secrets.credentialsKey,
@@ -383,7 +411,9 @@ export const connectionOps = [
               sealContext(row, "webhook_secret"),
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
-      const policyValue = hasTaxBehavior ? sql`, ${checked?.taxBehavior ?? null}` : sql``;
+      const policyValue = hasTaxBehavior
+        ? sql`, ${checked?.taxBehavior ?? paddleTax ?? null}`
+        : sql``;
       const slugColumn = hasStoreSlug ? sql`, external_store_slug` : sql``;
       const slugValue = hasStoreSlug ? sql`, ${checked?.slug ?? null}` : sql``;
       await unique(
@@ -452,6 +482,12 @@ export const connectionOps = [
       const verificationKey = input.public_key ?? input.webhook_secret;
       const credentials: LemonSqueezyCredentials | null =
         input.api_key === undefined ? null : { api_key: input.api_key };
+      let paddleTax: Awaited<ReturnType<PaddleBilling["defaultTaxBehavior"]>> | undefined;
+      if (row.provider === "paddle_billing" && credentials) {
+        const paddle = paddleBillingClient(ctx, credentials.api_key, row.mode);
+        await paddle.account(row.externalStoreId);
+        paddleTax = await paddle.defaultTaxBehavior();
+      }
       await ctx.db
         .update(connections)
         .set({
@@ -473,6 +509,9 @@ export const connectionOps = [
                   sealContext(row, "webhook_secret"),
                 ),
               }),
+          ...(paddleTax === undefined || !(await hasConnectionTaxBehavior(ctx))
+            ? {}
+            : { taxBehavior: paddleTax }),
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
@@ -492,6 +531,36 @@ export const connectionOps = [
     http: { method: "POST", path: "/v1/connections/{connection}/test" },
     handler: async (ctx, input) => {
       const row = await findPaymentConnection(ctx, input.connection);
+      if (row.provider === "paddle_billing") {
+        try {
+          const paddle = await paddleBillingFor(ctx, row);
+          const account = await paddle.account(row.externalStoreId);
+          if (await hasConnectionTaxBehavior(ctx)) {
+            const behavior = await paddle.defaultTaxBehavior();
+            await ctx.db
+              .update(connections)
+              .set({ taxBehavior: behavior, updatedAt: nowIso(ctx) })
+              .where(
+                and(
+                  eq(connections.id, row.id),
+                  eq(connections.sellerId, row.sellerId),
+                  eq(connections.credentials, row.credentials),
+                ),
+              );
+          }
+          return {
+            ok: true,
+            store: {
+              id: account.id,
+              name: account.display_name ?? account.legal_name ?? "Paddle Billing",
+              url: account.website ?? null,
+            },
+            error: null,
+          };
+        } catch {
+          return { ok: false, store: null, error: "Could not verify the Paddle Billing account" };
+        }
+      }
       if (row.provider === "paddle_classic") {
         const { api_key } = await connectionCredentials(ctx, row);
         const vendorId = row.externalStoreId;

@@ -23,7 +23,7 @@ type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 type CredentialField = "api_key" | "webhook_secret" | "public_key";
 type CreateField = CredentialField | "store_id";
-type CreateProvider = "polar" | "paddle_classic";
+type CreateProvider = "polar" | "paddle_classic" | "paddle_billing";
 
 type Credential = {
   field: CredentialField;
@@ -71,6 +71,9 @@ export function connectionFields(provider: string) {
   if (provider === "polar") {
     return { key: accessToken, verification: webhookSecret, store: "Organization ID" };
   }
+  if (provider === "paddle_billing") {
+    return { key: apiKey, verification: webhookSecret, store: "Account ID" };
+  }
   if (provider === "paddle_classic") {
     return { key: authCode, verification: publicKey, store: "Vendor ID" };
   }
@@ -81,6 +84,11 @@ const providerOptions = [
   {
     value: "polar",
     label: <ProviderLabel provider="polar" />,
+    hint: "New purchases and subscriptions",
+  },
+  {
+    value: "paddle_billing",
+    label: <ProviderLabel provider="paddle_billing" />,
     hint: "New purchases and subscriptions",
   },
   {
@@ -98,6 +106,7 @@ const publicKeyHelp = "Paste the whole key, including the BEGIN and END lines.";
 const invalidPublicKey = "This is not a Paddle Classic public key.";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digitsPattern = /^[0-9]+$/;
+const paddleAccountPattern = /^slr_[a-z0-9]{26}$/;
 
 function inputRefusal(error: unknown, field: CreateField) {
   return (
@@ -206,10 +215,25 @@ export function AddConnection({
   const { busy, error, run, setError } = useBusyAction();
   const create = useOpMutation("connections.create", { invalidates: ["connections"] });
   const polar = provider === "polar";
+  const classic = provider === "paddle_classic";
   const { key, verification, store } = connectionFields(provider);
-  const storeError = polar
-    ? "Enter the organization ID, a UUID."
-    : "Enter the vendor ID, a number.";
+  const {
+    help,
+    error: storeError,
+    pattern,
+  } = {
+    polar: { help: "A UUID.", error: "Enter the organization ID, a UUID.", pattern: uuidPattern },
+    paddle_billing: {
+      help: "Starts with slr_.",
+      error: "Enter the Paddle Billing account ID.",
+      pattern: paddleAccountPattern,
+    },
+    paddle_classic: {
+      help: "A number, such as 12345.",
+      error: "Enter the vendor ID, a number.",
+      pattern: digitsPattern,
+    },
+  }[provider];
 
   function change(field: CreateField) {
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
@@ -226,8 +250,8 @@ export function AddConnection({
     const secret = String(data.get(verification.field) ?? "").trim();
     const errors: Partial<Record<CreateField, string>> = {};
     if (api_key.length < key.minimum) errors.api_key = key.missing;
-    if (!(polar ? uuidPattern : digitsPattern).test(store_id)) errors.store_id = storeError;
-    if ((!polar || secret) && secret.length < verification.minimum) {
+    if (!pattern.test(store_id)) errors.store_id = storeError;
+    if ((classic || secret) && secret.length < verification.minimum) {
       errors[verification.field] = verification.missing;
     }
     setFieldErrors(errors);
@@ -240,7 +264,7 @@ export function AddConnection({
       mode,
       api_key,
       store_id,
-      ...(polar ? (secret ? { webhook_secret: secret } : {}) : { public_key: secret }),
+      ...(classic ? { public_key: secret } : secret ? { webhook_secret: secret } : {}),
     };
     const result = await run(async () => {
       try {
@@ -248,8 +272,10 @@ export function AddConnection({
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 409) {
           setFieldErrors({ store_id: "This account is connected already." });
-        } else if (!polar && inputRefusal(failure, "public_key")) {
+        } else if (classic && inputRefusal(failure, "public_key")) {
           setFieldErrors({ public_key: invalidPublicKey });
+        } else if (provider === "paddle_billing" && inputRefusal(failure, "api_key")) {
+          setFieldErrors({ api_key: "Enter a Paddle Billing API key for this mode." });
         } else if (inputRefusal(failure, "store_id")) {
           setFieldErrors({ store_id: storeError });
         } else {
@@ -261,11 +287,7 @@ export function AddConnection({
   }
 
   const idField = (
-    <Field
-      label={store}
-      help={polar ? "A UUID." : "A number, such as 12345."}
-      error={fieldErrors.store_id}
-    >
+    <Field label={store} help={help} error={fieldErrors.store_id}>
       {(attrs) => (
         <Input
           {...attrs}
@@ -345,8 +367,12 @@ export function AddConnection({
           {polar ? idField : null}
           <CredentialInput
             credential={verification}
-            label={polar ? "Webhook secret (optional now)" : verification.label}
-            help={polar ? `From the webhook you add in Polar. ${verificationHelp}` : publicKeyHelp}
+            label={classic ? verification.label : "Webhook secret (optional now)"}
+            help={
+              classic
+                ? publicKeyHelp
+                : `From the webhook you add in ${polar ? "Polar" : "Paddle Billing"}. ${verificationHelp}`
+            }
             error={fieldErrors[verification.field]}
             busy={busy}
             onChange={() => change(verification.field)}

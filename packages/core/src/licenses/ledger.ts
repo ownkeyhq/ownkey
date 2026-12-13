@@ -250,6 +250,7 @@ export interface NewRefund {
   refunded: number;
   providerTotal: number;
   refundedAt: string;
+  evidence?: { taxAmount: number; feeAmount: number | null };
 }
 
 export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): Statement[] {
@@ -270,15 +271,22 @@ export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): State
 export function insertRefund(d1: D1Database, r: NewRefund, now: string): Statement {
   const full = r.refunded >= r.providerTotal || r.providerTotal <= 0;
   // An initial invoice can confirm that a refund already reported by its order was full.
-  const canCorrect = r.kind === "refund" && full;
+  const canCorrect = r.kind === "refund" && full && !r.evidence;
   const otherRefunds = canCorrect ? sql`AND x.external_refund_id <> ${r.externalRefundId}` : sql``;
   const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id ${otherRefunds}), 0)`;
   const recordedRefunds = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id AND x.kind = 'refund' ${otherRefunds}), 0)`;
-  const share = full
-    ? sql`p.amount`
-    : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
-  const previous =
-    r.kind === "refund" ? recordedRefunds : r.amountMode === "delta" ? sql`0` : recorded;
+  const share = r.evidence
+    ? sql`${r.refunded}`
+    : full
+      ? sql`p.amount`
+      : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const previous = r.evidence
+    ? sql`0`
+    : r.kind === "refund"
+      ? recordedRefunds
+      : r.amountMode === "delta"
+        ? sql`0`
+        : recorded;
   const amount = sql`min(${share} - ${previous}, p.amount - ${recorded})`;
   const conflict = canCorrect
     ? sql`DO UPDATE SET amount = excluded.amount, refunded_at = excluded.refunded_at,
@@ -286,14 +294,18 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
       WHERE refunds.payment_id = excluded.payment_id AND refunds.kind = 'refund'
         AND refunds.amount < excluded.amount`
     : sql`DO NOTHING`;
+  const evidenceColumns = r.evidence ? sql`, tax_amount, fee_amount` : sql``;
+  const evidenceValues = r.evidence
+    ? sql`, ${r.evidence.taxAmount}, ${r.evidence.feeAmount}`
+    : sql``;
   return statement(
     d1,
     sql`
     INSERT INTO refunds
       (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency,
-       refunded_at, created_at, updated_at)
+       refunded_at, created_at, updated_at${evidenceColumns})
     SELECT ${r.id}, p.seller_id, p.id, p.connection_id, ${r.externalRefundId}, ${r.kind},
-      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}
+      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}${evidenceValues}
     FROM payments p
     WHERE p.seller_id = ${r.sellerId} AND p.connection_id = ${r.connectionId}
       AND p.external_payment_id = ${r.externalPaymentId}

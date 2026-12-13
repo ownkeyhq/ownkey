@@ -1,10 +1,17 @@
 import type { SQL } from "drizzle-orm";
 import type { RefundCancellationTarget } from "../billing/refund-cancellation";
-import type { ConnectionRow, connections, payments, subscriptions } from "../db/schema";
+import type {
+  CheckoutOffer,
+  ConnectionRow,
+  connections,
+  payments,
+  subscriptions,
+} from "../db/schema";
 import type { Statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { eddDashboardLinks } from "./edd/dashboard";
 import { lemonSqueezyAdapter } from "./lemonsqueezy/adapter";
+import { paddleBillingAdapter } from "./paddle-billing/adapter";
 import { paddleClassicAdapter } from "./paddle-classic/adapter";
 import { polarAdapter } from "./polar/adapter";
 
@@ -12,7 +19,7 @@ export type CheckoutKind = "new" | "renewal";
 
 export interface CheckoutRequest {
   kind: CheckoutKind;
-  offers: readonly { productId: string; amount: number; currency: string }[];
+  offers: readonly CheckoutOffer[];
   snapshot?: boolean;
   discountId?: string | undefined;
   metadata?: Readonly<Record<string, string>> | undefined;
@@ -82,6 +89,7 @@ export interface ProviderAdapter {
   };
   checkout?: {
     kinds: readonly CheckoutKind[];
+    reserveRenewals?: true;
     price: (
       amount: number,
       currency: string,
@@ -166,6 +174,7 @@ function table() {
     ["polar", polarAdapter],
     ["lemonsqueezy", lemonSqueezyAdapter],
     ["paddle_classic", paddleClassicAdapter],
+    ["paddle_billing", paddleBillingAdapter],
     ["edd", { ...importOnly, dashboardLinks: eddDashboardLinks }],
   ]);
   return registry;

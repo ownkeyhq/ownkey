@@ -5455,7 +5455,7 @@
       },
       "post": {
         "operationId": "connections.create",
-        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned.",
+        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned.",
         "tags": [
           "connections"
         ],
@@ -5479,7 +5479,8 @@
                     "enum": [
                       "lemonsqueezy",
                       "polar",
-                      "paddle_classic"
+                      "paddle_classic",
+                      "paddle_billing"
                     ]
                   },
                   "mode": {
@@ -17658,6 +17659,7 @@
                 "lemonsqueezy",
                 "polar",
                 "paddle_classic",
+                "paddle_billing",
                 "edd"
               ]
             }
@@ -17749,7 +17751,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "maxItems": 4,
+              "maxItems": 5,
               "type": "array",
               "items": {
                 "type": "string",
@@ -17757,6 +17759,7 @@
                   "lemonsqueezy",
                   "polar",
                   "paddle_classic",
+                  "paddle_billing",
                   "edd"
                 ]
               }
