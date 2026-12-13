@@ -212,7 +212,7 @@ JS
 
 cat > types.mts <<'TS'
 import { run, type Io } from '@ownkeyhq/cli';
-import { createClient, type Input, type Output } from '@ownkeyhq/sdk';
+import { createClient, type Input, type OpName, type Output } from '@ownkeyhq/sdk';
 import type { operations, paths } from './node_modules/@ownkeyhq/sdk/dist/src/openapi.js';
 
 declare const io: Io;
@@ -287,19 +287,34 @@ const upload: typeof receipt = await client.call('imports.edd.upload', job, {
 const paddle: Input<'payments.list'> = { provider: 'paddle_billing' };
 const polar: Input<'payments.list'> = { provider: 'polar' };
 const readonlyProviders = { providers: ['paddle_billing', 'polar'] } as const;
-const combinedProviders: Input<'payments.list'> = readonlyProviders;
+const combinedProviders: Input<'payments.list'> = { providers: [...readonlyProviders.providers] };
+function appendProvider(filters: Input<'payments.list'>) {
+  if ('providers' in filters) filters.providers?.push('polar');
+}
+appendProvider(combinedProviders);
+const frozenProviders = Object.freeze(['polar'] as const);
+const paymentTypes: 'new'[] = ['new'];
 const omittedProvider: Input<'payments.list'> = { provider: undefined };
 await client.call('payments.list', paddle);
 await client.call('payments.list', polar);
 await client.call('payments.list', readonlyProviders);
-await client.call('payments.list', combinedProviders);
+await client.call('payments.list', { providers: frozenProviders, types: paymentTypes });
+await client.call('payments.list', { providers: combinedProviders.providers, types: ['new'] as const });
+function callWithInput<N extends OpName>(name: N, input: Input<N>): Promise<Output<N>> {
+  return client.call<N>(name, input);
+}
+await callWithInput('payments.list', combinedProviders);
 await client.call('payments.list', omittedProvider);
 await client.call('payments.list', {});
+// @ts-expect-error Copy a readonly array before storing it in a mutable Input.
+const frozenInput: Input<'payments.list'> = { providers: frozenProviders };
 const unsupportedProvider = { provider: 'stripe' } as const;
 // @ts-expect-error The API only accepts supported payment providers.
 const unsupportedFilter: Input<'payments.list'> = unsupportedProvider;
 // @ts-expect-error The installed client must reject the same provider.
 await client.call('payments.list', unsupportedProvider);
+// @ts-expect-error Input also checks individual provider array elements.
+const unsupportedProviders: Input<'payments.list'> = { providers: ['stripe'] };
 // @ts-expect-error Arrays of provider filters only accept supported providers.
 await client.call('payments.list', { providers: ['stripe'] } as const);
 const customerQuery: Input<'customers.find'> = { email: 'buyer@example.invalid' };
@@ -308,6 +323,24 @@ await client.call('customers.find', customerQuery);
 const missingEmail: Input<'customers.find'> = {};
 // @ts-expect-error The installed client requires the same email.
 await client.call('customers.find', {});
+// @ts-expect-error The API requires a product path parameter.
+const missingProduct: Input<'releases.checkUpdate'> = {};
+// @ts-expect-error The installed client requires the same product path parameter.
+await client.call('releases.checkUpdate', {});
+const readonlyPlanIds = ['pln_fixture'] as const;
+const releaseAsset = { release: 'rel_fixture', filename: 'fixture.zip' };
+const assetUpload = { body: new Uint8Array([1]), length: 1 };
+await client.call('releases.addAsset', { ...releaseAsset, plan_ids: readonlyPlanIds }, assetUpload);
+// @ts-expect-error The API requires a filename alongside the optional plan IDs.
+await client.call('releases.addAsset', { release: releaseAsset.release, plan_ids: readonlyPlanIds }, assetUpload);
 TS
-"$root/packages/sdk/node_modules/.bin/tsc" --noEmit --strict --exactOptionalPropertyTypes --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable types.mts
-echo 'TypeScript resolved installed CLI and SDK declarations.'
+check_types() {
+  "$root/packages/sdk/node_modules/.bin/tsc" --noEmit --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable "$@" types.mts
+}
+echo 'Checking installed CLI and SDK declarations with default TypeScript settings.'
+check_types
+echo 'Checking installed CLI and SDK declarations with strict TypeScript settings.'
+check_types --strict
+echo 'Checking installed CLI and SDK declarations with exact optional property types.'
+check_types --strict --exactOptionalPropertyTypes
+echo 'TypeScript resolved installed CLI and SDK declarations in all three modes.'

@@ -7,19 +7,29 @@ type Part<T> = [T] extends [undefined] ? object : NonNullable<T>;
 type FilterValue<T> = T extends unknown[] ? Readonly<T> : T;
 
 // The query serializer skips undefined and reads array filters without mutating them.
-type Query<P> = P extends { query: infer Q }
-  ? Q
+type Query<P, AcceptReadonly extends boolean> = P extends { query: infer Q }
+  ? AcceptReadonly extends true
+    ? { [K in keyof Q]: FilterValue<Q[K]> }
+    : Q
   : P extends { query?: infer Q }
-    ? Part<{ [K in keyof Q]: FilterValue<Q[K]> | undefined }>
+    ? Part<{ [K in keyof Q]: (AcceptReadonly extends true ? FilterValue<Q[K]> : Q[K]) | undefined }>
     : object;
 
 type JsonBody<O> = O extends { requestBody: { content: { "application/json": infer B } } }
   ? B
   : object;
 
-export type Input<N extends OpName> = N extends OpName
-  ? Part<Spec[N]["parameters"]["path"]> & Query<Spec[N]["parameters"]> & JsonBody<Spec[N]>
+type OperationInput<N extends OpName, AcceptReadonly extends boolean> = N extends OpName
+  ? Part<Spec[N]["parameters"]["path"]> &
+      Query<Spec[N]["parameters"], AcceptReadonly> &
+      JsonBody<Spec[N]>
   : never;
+
+/**
+ * An operation input with mutable query filter arrays. Pass a readonly array directly to
+ * `client.call`, or copy it with `[...values]` when assigning it to `Input`.
+ */
+export type Input<N extends OpName> = OperationInput<N, false>;
 export type Output<N extends OpName> = Spec[N]["responses"][200]["content"]["application/json"];
 
 export type JsonSchema = {
@@ -122,7 +132,11 @@ function scalar(value: unknown): string {
 }
 
 export interface Client {
-  call<N extends OpName>(name: N, input: Input<N>, upload?: Upload): Promise<Output<N>>;
+  call<N extends OpName>(
+    name: N,
+    input: Input<N> | OperationInput<N, true>,
+    upload?: Upload,
+  ): Promise<Output<N>>;
 }
 
 export function createClient(options: Omit<ClientOptions, "key"> & { key?: never }): Client;
