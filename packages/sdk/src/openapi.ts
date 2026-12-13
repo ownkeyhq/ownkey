@@ -3425,7 +3425,7 @@ export interface operations {
                             closes_at: string | null;
                             external_store_id: string | null;
                             has_webhook_secret: boolean;
-                            /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                            /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                             webhook_url: string | null;
                             capabilities: {
                                 new_payments: boolean;
@@ -3495,7 +3495,7 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
-                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;
@@ -3603,7 +3603,7 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
-                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;
@@ -3715,7 +3715,7 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
-                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;

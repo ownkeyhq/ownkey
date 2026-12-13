@@ -16,12 +16,12 @@ beforeEach(async () => {
   brandId = brand.body.id;
 });
 
-async function insertConnection(provider: string, state: string) {
+async function insertConnection(provider: string, state: string, mode = "sandbox") {
   const id = newId("con");
   await env.DB.prepare(
-    "INSERT INTO connections (id, seller_id, brand_id, provider, mode, state, credentials) VALUES (?, ?, ?, ?, 'sandbox', ?, 'unused')",
+    "INSERT INTO connections (id, seller_id, brand_id, provider, mode, state, credentials) VALUES (?, ?, ?, ?, ?, ?, 'unused')",
   )
-    .bind(id, seller.sellerId, brandId, provider, state)
+    .bind(id, seller.sellerId, brandId, provider, mode, state)
     .run();
   return id;
 }
@@ -83,5 +83,36 @@ describe("connection webhook_url", () => {
     expect(res.status).toBe(200);
     const { connections } = (await res.json()) as Json;
     expect(connections[0].webhook_url).toBe(`${selfHosted}/webhooks/polar/${polar}`);
+  });
+
+  it("is null for a live connection on a sandbox-only deployment, which the route refuses", async () => {
+    const live = await insertConnection("polar", "active", "live");
+    const sandbox = await insertConnection("polar", "active");
+    const sandboxOnly = { ...env, PROVIDER_CONNECTION_MODE: "sandbox" };
+    const call = (url: string, init: RequestInit = {}) =>
+      worker.fetch(
+        new Request(url, {
+          ...init,
+          headers: { "CF-Connecting-IP": clientIp(), ...init.headers },
+        }),
+        sandboxOnly,
+        createExecutionContext(),
+      );
+
+    const res = await call("https://api-staging.ownkey.dev/v1/connections", {
+      headers: { Authorization: `Bearer ${seller.read}` },
+    });
+    const urls = new Map<string, string | null>(
+      ((await res.json()) as Json).connections.map((c: Json) => [c.id, c.webhook_url]),
+    );
+    expect(urls.get(live)).toBeNull();
+    expect(urls.get(sandbox)).toBe(`https://api-staging.ownkey.dev/webhooks/polar/${sandbox}`);
+    const refused = await call(`https://api-staging.ownkey.dev/webhooks/polar/${live}`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(refused.status).toBe(404);
+    const served = await call(urls.get(sandbox) as string, { method: "POST", body: "{}" });
+    expect(served.status).not.toBe(404);
   });
 });

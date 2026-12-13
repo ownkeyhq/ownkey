@@ -50,7 +50,7 @@ const connectionOut = z.object({
     .string()
     .nullable()
     .describe(
-      "The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks.",
+      "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
     ),
   capabilities: z.object({
     new_payments: z.boolean(),
@@ -63,6 +63,7 @@ const connectionOut = z.object({
 function webhookUrl(ctx: OpContext, row: ConnectionRow): string | null {
   const webhook = adapterFor(row).webhook;
   if (!webhook || row.state === "closed") return null;
+  if (ctx.providerMode !== undefined && row.mode !== ctx.providerMode) return null;
   return new URL(`/webhooks/${webhook.path}/${row.id}`, ctx.apiOrigin).href;
 }
 
