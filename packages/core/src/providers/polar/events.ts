@@ -246,21 +246,27 @@ async function paidCheckout(
   connection: ConnectionRow,
   order: PolarOrder,
 ): Promise<{ checkout: CheckoutRow | null; offer: CheckoutOffer | null }> {
-  const { metadata, checkout_id: providerId } = order;
+  const initial =
+    order.billing_reason === "purchase" || order.billing_reason === "subscription_create";
+  const metadata =
+    initial && order.metadata.ownkey_checkout_id === undefined
+      ? (order.subscription?.metadata ?? order.metadata)
+      : order.metadata;
+  const providerId = order.checkout_id ?? (initial ? order.subscription?.checkout_id : null);
   let checkout = await checkoutOf(ctx, connection, metadata, providerId);
-  if (order.billing_reason !== "purchase" && order.billing_reason !== "subscription_create") {
+  if (!initial) {
     return { checkout, offer: null };
   }
 
   const localId = metadata.ownkey_checkout_id;
   const marked =
-    Object.hasOwn(metadata, checkoutOffersMetadataKey) ||
+    Object.hasOwn(order.metadata, checkoutOffersMetadataKey) ||
     Object.hasOwn(order.subscription?.metadata ?? {}, checkoutOffersMetadataKey);
   const validLocalId = ownkeyCheckoutId.safeParse(localId).data;
   if (providerId && localId !== undefined && providerId !== checkout?.externalCheckoutId) {
     const byProvider = await checkoutOf(ctx, connection, {}, providerId);
     if (byProvider?.id === localId) checkout = byProvider;
-    else if (byProvider?.kind === "new") {
+    else if (byProvider && byProvider.kind !== "upgrade") {
       throw new PermanentError("Paid order checkout identities disagree");
     }
   }
@@ -271,8 +277,10 @@ async function paidCheckout(
     if (marked || validLocalId) throw new Error("Paid order checkout is not available yet");
     return { checkout, offer: null };
   }
-  if (checkout.kind !== "new") {
-    if (marked) throw new PermanentError("Paid offer did not match a new checkout");
+  if (checkout.kind === "upgrade") {
+    if (marked) {
+      throw new PermanentError("Paid offer did not match a purchase or renewal checkout");
+    }
     return { checkout, offer: null };
   }
   if (
@@ -282,22 +290,19 @@ async function paidCheckout(
     throw new PermanentError("Paid order checkout identities disagree");
   }
 
-  const [snapshot] = (await hasCheckoutOffers(ctx.d1))
-    ? await ctx.db
-        .select()
-        .from(checkoutOffers)
-        .where(
-          and(eq(checkoutOffers.id, checkout.id), eq(checkoutOffers.sellerId, connection.sellerId)),
-        )
-    : [];
+  const snapshot = await checkoutOfferSnapshot(ctx, checkout);
   if (!snapshot) {
     if (marked) throw new Error("Paid checkout offers are not available yet");
     return { checkout, offer: null };
   }
+  const productId =
+    checkout.kind === "renewal"
+      ? (order.product_id ?? order.subscription?.product_id ?? null)
+      : order.product_id;
   const offer =
-    order.product_id === null && snapshot.offers.length === 1
+    productId === null && checkout.kind === "new" && snapshot.offers.length === 1
       ? snapshot.offers[0]
-      : snapshot.offers.find((offered) => offered.productId === order.product_id);
+      : snapshot.offers.find((offered) => offered.productId === productId);
   if (!offer || offer.currency !== currencyCode(order.currency)) {
     throw new PermanentError("Paid order did not select an offered product and currency");
   }
@@ -305,6 +310,41 @@ async function paidCheckout(
     throw new PermanentError("Paid order selection differs from the recorded plan");
   }
   return { checkout, offer };
+}
+
+async function checkoutOfferSnapshot(ctx: OpContext, checkout: CheckoutRow) {
+  if (!(await hasCheckoutOffers(ctx.d1))) return undefined;
+  const [snapshot] = await ctx.db
+    .select()
+    .from(checkoutOffers)
+    .where(and(eq(checkoutOffers.id, checkout.id), eq(checkoutOffers.sellerId, checkout.sellerId)));
+  return snapshot;
+}
+
+async function renewalKeepsPlan(
+  s: Scope,
+  sub: PolarSubscription,
+  checkout: CheckoutRow | null,
+  planId: string,
+) {
+  if (!(await hasCheckoutOffers(s.d1))) return false;
+  const knownCheckout = checkout?.kind === "renewal" ? checkout.id : null;
+  const match = await statement(
+    s.d1,
+    sql`SELECT 1 FROM checkout_offers o JOIN checkouts c ON c.id = o.id
+      WHERE c.id IN (
+        SELECT ${knownCheckout}
+        UNION ALL
+        SELECT p.checkout_id FROM payments p
+        WHERE p.connection_id = ${s.connectionId} AND p.external_subscription_id = ${sub.id}
+          AND p.seller_id = ${s.sellerId} AND p.checkout_id IS NOT NULL
+      )
+        AND c.seller_id = ${s.sellerId} AND c.connection_id = ${s.connectionId}
+        AND c.kind = 'renewal' AND c.plan_id = ${planId}
+        AND json_extract(o.offers, '$[0].productId') = ${sub.product_id}
+      LIMIT 1`,
+  ).first();
+  return match !== null;
 }
 
 function statusOf(sub: PolarSubscription): "active" | "past_due" | "canceled" | "ended" {
@@ -668,6 +708,7 @@ async function orderPaid(
         },
         `Polar product ${sub.product_id}`,
         async (currentPlanId) => {
+          if (await renewalKeepsPlan(s, sub, checkout, currentPlanId)) return undefined;
           const next = await planOfPolarProduct(
             ctx,
             connection.id,
@@ -952,8 +993,12 @@ export async function applyPolarEvent(
   if (subscriptionEvents.has(event.type)) {
     const sub = parse(polarSubscription);
     const checkout = await checkoutOf(ctx, connection, sub.metadata, sub.checkout_id);
+    const awaitingRenewalPayment =
+      checkout?.kind === "renewal" &&
+      checkout.status !== "paid" &&
+      (await checkoutOfferSnapshot(ctx, checkout)) !== undefined;
     const license =
-      checkout?.licenseId != null
+      checkout?.licenseId != null && !awaitingRenewalPayment
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
     const notices = async (onlyIf?: SQL) => [
@@ -987,6 +1032,7 @@ export async function applyPolarEvent(
         },
         `Polar product ${sub.product_id}`,
         async (planId) => {
+          if (await renewalKeepsPlan(s, sub, checkout, planId)) return undefined;
           const mapped = await planOfPolarProduct(ctx, connection.id, sub.product_id, planId);
           if (mapped?.fromEarlierProduct) {
             processedWhen = sql`EXISTS (

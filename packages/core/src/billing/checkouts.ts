@@ -293,14 +293,61 @@ async function productMapping(
   priceKey: PriceKey,
 ) {
   const mapping = await mappedProduct(ctx, connectionId, planId, priceKey);
-  if (!mapping) {
+  if (!mapping) throw unmappedPlan();
+  return mapping;
+}
+
+function unmappedPlan() {
+  return new Refusal(
+    "plan_not_mapped",
+    "The plan has no product on the brand's checkout connection",
+    409,
+  );
+}
+
+async function equivalentRenewalProduct(
+  ctx: OpContext,
+  connectionId: string,
+  plan: typeof plans.$inferSelect,
+) {
+  const [candidate, other] = await ctx.db
+    .select({
+      productId: providerPrices.externalProductId,
+      sharedProduct: sql<number>`EXISTS (
+        SELECT 1 FROM provider_prices other
+        WHERE other.connection_id = ${providerPrices.connectionId}
+          AND other.kind = 'new' AND other.external_product_id = ${providerPrices.externalProductId}
+          AND other.plan_id <> ${providerPrices.planId}
+      )`,
+    })
+    .from(providerPrices)
+    .innerJoin(plans, eq(plans.id, providerPrices.planId))
+    .where(
+      and(
+        eq(providerPrices.connectionId, connectionId),
+        eq(providerPrices.sellerId, ctx.auth.sellerId),
+        eq(providerPrices.kind, "new"),
+        sql`length(${providerPrices.externalProductId}) > 0`,
+        eq(plans.sellerId, ctx.auth.sellerId),
+        eq(plans.productId, plan.productId),
+        sql`lower(trim(${plans.name})) = lower(trim(${plan.name}))`,
+        eq(plans.kind, plan.kind),
+        sql`${plans.interval} IS ${plan.interval}`,
+        eq(plans.intervalCount, plan.intervalCount),
+        sql`${providerPrices.interval} IS ${plan.interval}`,
+        eq(providerPrices.intervalCount, plan.intervalCount),
+      ),
+    )
+    .groupBy(plans.id, providerPrices.externalProductId)
+    .limit(2);
+  if (other || candidate?.sharedProduct) {
     throw new Refusal(
-      "plan_not_mapped",
-      "The plan has no product on the brand's checkout connection",
+      "ambiguous_plan_mapping",
+      "More than one Polar mapping matches this license's plan",
       409,
     );
   }
-  return mapping;
+  return candidate?.productId ?? null;
 }
 
 type Price = { amount: number; currency: string };
@@ -506,7 +553,29 @@ export async function createRenewalCheckout(
     route ??
     (await checkoutConnection(ctx, await brandOfProduct(ctx, row.license.productId), "renewal"));
   const mapping =
-    route?.mapping ?? (await productMapping(ctx, connection.id, row.license.planId, priceKey));
+    route?.mapping ?? (await mappedProduct(ctx, connection.id, row.license.planId, priceKey));
+  const equivalent =
+    !mapping &&
+    !route &&
+    row.license.source === "lemonsqueezy" &&
+    row.license.productId === row.plan.productId &&
+    priceKey === "product"
+      ? await equivalentRenewalProduct(ctx, connection.id, row.plan)
+      : null;
+  const productId = mapping?.productId ?? equivalent;
+  if (productId === null) throw unmappedPlan();
+  if (equivalent !== null) {
+    if (row.license.lockedRenewalAmount === null || row.license.lockedRenewalCurrency === null) {
+      throw new Refusal("no_price", "The license has no locked renewal price", 409);
+    }
+    if (!(await hasCheckoutOffers(ctx.d1))) {
+      throw new Refusal(
+        "checkout_offers_unavailable",
+        "Checkout offers are temporarily unavailable",
+        503,
+      );
+    }
+  }
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
@@ -517,7 +586,7 @@ export async function createRenewalCheckout(
       existing.amount === amount &&
       existing.currency === currency &&
       existing.expiresAt !== null &&
-      Date.parse(existing.expiresAt) - now.getTime() > reuseMarginMs;
+      Date.parse(existing.expiresAt) - now.getTime() > (equivalent === null ? reuseMarginMs : 0);
     if (fresh) return existing;
     await ctx.db
       .update(checkouts)
@@ -526,15 +595,21 @@ export async function createRenewalCheckout(
   }
 
   const id = newId("chk");
+  const offer = {
+    productId,
+    planId: row.license.planId,
+    ...checkout.price(amount, currency, connection),
+  };
   const created = await checkout.create(ctx, connection, {
     kind: "renewal",
-    offers: [{ productId: mapping.productId, ...checkout.price(amount, currency, connection) }],
+    offers: [offer],
+    snapshot: equivalent !== null,
     customer: row.customer,
     ownkeyCheckoutId: id,
     successUrl: await renewalSuccessUrl(ctx, brand, licenseId, id),
   });
   try {
-    await ctx.db.insert(checkouts).values({
+    const insert = ctx.db.insert(checkouts).values({
       id,
       sellerId: ctx.auth.sellerId,
       brandId: brand.id,
@@ -550,6 +625,13 @@ export async function createRenewalCheckout(
       status: "open",
       expiresAt: new Date(created.expiresAt).toISOString(),
     });
+    if (equivalent === null) await insert;
+    else {
+      await ctx.db.batch([
+        insert,
+        ctx.db.insert(checkoutOffers).values({ id, sellerId, offers: [offer] }),
+      ]);
+    }
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const other = await openCheckout(ctx, licenseId);

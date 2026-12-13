@@ -212,7 +212,7 @@ An EDD-bound license's renewal route:
 ### Renewing from the account page
 
 1. The customer presses Renew on a renewable key.
-2. Ownkey reuses the license's `open` checkout if one exists, otherwise creates one: the plan's provider product, the locked price, quantity 1, the customer's email, and metadata `ownkey_checkout_id`.
+2. Ownkey reuses the license's `open` checkout if one exists, otherwise creates one: the plan's provider product, the locked price, quantity 1, the customer's email, and metadata `ownkey_checkout_id`. If a renewable Lemon Squeezy key's original plan has no new-price mapping on the brand's active Polar connection, Ownkey accepts one mapped equivalent plan under "Upgrades" below. The mapped price must also have the original billing interval and count. Ownkey uses the equivalent's Polar product and the key's locked price and currency. Missing or ambiguous equivalents and missing locked prices prevent checkout.
 3. The provider's webhook returns `ownkey_checkout_id` (in Paddle Classic's `passthrough`). Ownkey records the payment, adds a period by the date rule, attaches the new subscription to the same license, and marks the checkout paid.
 4. When the new subscription starts, Ownkey cancels every other subscription on that license at period end through its own adapter, if that provider is still reachable. Paddle Classic has no period-end cancel and stops its subscription at once, which leaves the license's `paid_until` as it is (section 10).
 5. If a provider sends the id on some events only, Ownkey also stores the provider's checkout or order id and matches on it.
@@ -231,7 +231,7 @@ An EDD-bound license's renewal route:
 
 An upgrade (for example Personal to Agency) changes the plan on the same key. The provider's subscription changes product with proration where the provider supports it, otherwise the customer pays the prorated difference as a one-time `upgrade` checkout. An upgrade payment adds no time: `paid_until` stays, the new activation limit applies at once, and the locked price becomes the new plan's `renewal_amount`.
 
-A Polar product switch that resolves to the license's current plan keeps the license's terms. For a Polar subscription linked to its Lemon Squeezy predecessor, an equivalent plan also keeps the existing plan, activation limit and locked renewal amount and currency. Plans are equivalent here when they belong to the same Ownkey product and have the same plan name (ignoring ASCII letter case and surrounding spaces), kind and billing interval including its count.
+A Polar product switch that resolves to the license's current plan keeps the license's terms. For a Polar subscription linked to its Lemon Squeezy predecessor, an equivalent plan also keeps the existing plan, activation limit and locked renewal amount and currency. Plans are equivalent here when they belong to the same Ownkey product and have the same plan name (ignoring ASCII letter case and surrounding spaces), kind and billing interval including its count. A Polar renewal checkout using an equivalent saves its offered product with the original plan. Payments and subscription snapshots for that product keep the original plan and license terms. A subsequent switch to a different Polar product follows the usual plan-change rules.
 
 ### Refunds and chargebacks
 
