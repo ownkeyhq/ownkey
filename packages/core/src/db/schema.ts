@@ -45,18 +45,20 @@ export const sellers = sqliteTable("sellers", {
   ...timestamps(),
 });
 
-export const sellerHostedBilling = sqliteTable("seller_hosted_billing", {
-  sellerId: text("seller_id")
-    .primaryKey()
-    .references(() => sellers.id),
-  checkoutId: text("checkout_id"),
-  checkoutStartedAt: text("checkout_started_at"),
-  subscriptionId: text("subscription_id"),
-  subscriptionStatus: text("subscription_status"),
-  subscriptionVersion: text("subscription_version"),
-  interval: text("interval", { enum: ["month", "year"] }),
-  upgradeAttemptedOn: text("upgrade_attempted_on"),
-});
+export const sellerHostedBilling = sqliteTable(
+  "seller_hosted_billing",
+  {
+    ...owned("shb"),
+    checkoutId: text("checkout_id"),
+    checkoutStartedAt: text("checkout_started_at"),
+    subscriptionId: text("subscription_id"),
+    subscriptionStatus: text("subscription_status"),
+    subscriptionVersion: text("subscription_version"),
+    interval: text("interval", { enum: ["month", "year"] }),
+    upgradeAttemptedOn: text("upgrade_attempted_on"),
+  },
+  (t) => [uniqueIndex("seller_hosted_billing_seller_unique").on(t.sellerId)],
+);
 
 export const users = sqliteTable(
   "users",

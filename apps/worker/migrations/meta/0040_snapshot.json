@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "860be5fc-dabe-41cc-85af-34318a5eae80",
+  "id": "4f0c1375-ab39-45a7-93ea-8c60c5f46fdf",
   "prevId": "307e40a0-d8ec-4434-8298-717830135773",
   "tables": {
     "licenses": {
@@ -4906,12 +4906,35 @@
     "seller_hosted_billing": {
       "name": "seller_hosted_billing",
       "columns": {
-        "seller_id": {
-          "name": "seller_id",
+        "id": {
+          "name": "id",
           "type": "text",
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false
+        },
+        "seller_id": {
+          "name": "seller_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
         },
         "checkout_id": {
           "name": "checkout_id",
@@ -4963,7 +4986,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "seller_hosted_billing_seller_unique": {
+          "name": "seller_hosted_billing_seller_unique",
+          "columns": [
+            "seller_id"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {
         "seller_hosted_billing_seller_id_sellers_id_fk": {
           "name": "seller_hosted_billing_seller_id_sellers_id_fk",

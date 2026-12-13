@@ -128,7 +128,7 @@ export async function applyUsageLimits(
         AND b.subscription_status = 'active' AND limits.advanced_on IS NULL
         AND e.status = 'sent' AND e.sent_at <= ${oldEnough}
     )
-    UPDATE seller_hosted_billing AS b SET upgrade_attempted_on = ${day}
+    UPDATE seller_hosted_billing AS b SET upgrade_attempted_on = ${day}, updated_at = ${now}
     WHERE (b.upgrade_attempted_on IS NULL OR b.upgrade_attempted_on < ${day})
       AND EXISTS (SELECT 1 FROM due WHERE due.id = b.seller_id)
     RETURNING seller_id, subscription_id,

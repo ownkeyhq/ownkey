@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -122,13 +123,22 @@ export async function hostedBillingCheckout(ctx: OpContext) {
   // can be retried after the provider request deadline, without exposing two payable sessions.
   const claim = await ctx.d1
     .prepare(`
-    INSERT INTO seller_hosted_billing (seller_id, checkout_started_at)
-    SELECT id, ? FROM sellers WHERE id = ? AND plan IS NULL
-    ON CONFLICT (seller_id) DO UPDATE SET checkout_started_at = excluded.checkout_started_at
+    INSERT INTO seller_hosted_billing (id, seller_id, checkout_started_at, created_at, updated_at)
+    SELECT ?, id, ?, ?, ? FROM sellers WHERE id = ? AND plan IS NULL
+    ON CONFLICT (seller_id) DO UPDATE SET checkout_started_at = excluded.checkout_started_at,
+      updated_at = excluded.updated_at
     WHERE checkout_id IS ? AND (checkout_started_at IS NULL OR checkout_started_at < ?)
     RETURNING seller_id
   `)
-    .bind(startedAt, sellerId, account.checkout_id, new Date(+now - 60_000).toISOString())
+    .bind(
+      newId("shb"),
+      startedAt,
+      startedAt,
+      startedAt,
+      sellerId,
+      account.checkout_id,
+      new Date(+now - 60_000).toISOString(),
+    )
     .first();
   if (!claim) throw checkoutPending();
   try {
@@ -139,22 +149,29 @@ export async function hostedBillingCheckout(ctx: OpContext) {
     );
     const saved = await ctx.d1
       .prepare(`
-      UPDATE seller_hosted_billing SET checkout_id = ?, checkout_started_at = NULL
+      UPDATE seller_hosted_billing SET checkout_id = ?, checkout_started_at = NULL, updated_at = ?
       WHERE seller_id = ? AND checkout_started_at = ? AND checkout_id IS ?
         AND EXISTS (SELECT 1 FROM sellers WHERE id = ? AND plan IS NULL)
       RETURNING seller_id
     `)
-      .bind(checkout.id, sellerId, startedAt, account.checkout_id, sellerId)
+      .bind(
+        checkout.id,
+        ctx.now().toISOString(),
+        sellerId,
+        startedAt,
+        account.checkout_id,
+        sellerId,
+      )
       .first();
     if (!saved) throw checkoutPending();
     return { url: checkout.url };
   } catch (error) {
     await ctx.d1
       .prepare(`
-      UPDATE seller_hosted_billing SET checkout_started_at = NULL
+      UPDATE seller_hosted_billing SET checkout_started_at = NULL, updated_at = ?
       WHERE seller_id = ? AND checkout_started_at = ?
     `)
-      .bind(sellerId, startedAt)
+      .bind(ctx.now().toISOString(), sellerId, startedAt)
       .run();
     throw error;
   }
@@ -198,7 +215,7 @@ export async function applyHostedSubscription(
       sql`
       UPDATE seller_hosted_billing
       SET subscription_id = ${sub.id}, subscription_status = ${sub.status}, subscription_version = ${version},
-        interval = ${sub.recurring_interval},
+        interval = ${sub.recurring_interval}, updated_at = ${now.toISOString()},
         checkout_id = CASE WHEN checkout_id = ${sub.checkout_id}
           AND ${!pending} THEN NULL ELSE checkout_id END
       WHERE seller_id = ${sellerId} AND EXISTS (
