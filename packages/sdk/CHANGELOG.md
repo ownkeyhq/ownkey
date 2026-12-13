@@ -7,7 +7,7 @@
 - Read the exact webhook endpoint in `webhook_url` on connection responses. The field is null when the connection cannot receive events on the current deployment.
 - Export seller data as JSON or CSV with `export.run`.
 - Scan and upload archived Lemon Squeezy receipts with `lemonReceipts.list` and `lemonReceipts.upload`.
-- Keep earlier Polar product IDs mapped to the same plan with `plans.rememberPolarProduct`.
+- Restore an earlier Polar product mapping to the same plan with `plans.rememberPolarProduct` and `dry_run: false`.
 - Read delivery outcomes from `emails.list` and payment grace deadlines from `payment_grace_until` on license responses.
 
 ## 0.4.0
