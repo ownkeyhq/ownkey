@@ -529,6 +529,7 @@ export interface CheckoutOffer {
   planId: string;
   amount: number;
   currency: string;
+  billingCycle?: { interval: "month" | "year"; count: number } | null;
 }
 
 export const checkoutOffers = sqliteTable("checkout_offers", {

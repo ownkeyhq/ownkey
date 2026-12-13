@@ -295,7 +295,7 @@ export interface paths {
         /** List provider connections, optionally of one brand. Credentials are never returned. */
         get: operations["connections.list"];
         put?: never;
-        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned. */
+        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned. */
         post: operations["connections.create"];
         delete?: never;
         options?: never;
@@ -3467,7 +3467,7 @@ export interface operations {
                     /** @description brand id or slug */
                     brand: string;
                     /** @enum {string} */
-                    provider: "lemonsqueezy" | "polar" | "paddle_classic";
+                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing";
                     /** @enum {string} */
                     mode: "live" | "sandbox";
                     api_key: string;
@@ -7599,7 +7599,7 @@ export interface operations {
         parameters: {
             query?: {
                 brand?: string;
-                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "edd";
                 from?: string;
                 to?: string;
                 before?: string;
@@ -7607,7 +7607,7 @@ export interface operations {
                 q?: string;
                 product?: string;
                 products?: string[];
-                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "edd")[];
                 types?: ("new" | "renewal" | "upgrade" | "refunded")[];
                 sort?: "newest" | "oldest" | "amount";
                 currency?: string;
