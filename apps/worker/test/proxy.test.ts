@@ -77,6 +77,7 @@ async function sellerRequest(
     originHeader,
     eddKey,
     secondaryKey,
+    legacyPlugin = false,
   }: {
     method?: string;
     body?: string;
@@ -86,6 +87,7 @@ async function sellerRequest(
     originHeader?: string;
     eddKey?: string;
     secondaryKey?: string;
+    legacyPlugin?: boolean;
   } = {},
 ) {
   const ctx = createExecutionContext();
@@ -97,6 +99,7 @@ async function sellerRequest(
         ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
         ...(forwarded === undefined ? {} : { "X-Ownkey-Client-IP": forwarded }),
         ...(originHeader === undefined ? {} : { Origin: originHeader }),
+        ...(legacyPlugin ? { "X-Ownkey-Legacy-Plugin": "1" } : {}),
       },
       ...(body === undefined ? {} : { body }),
     }),
@@ -485,6 +488,165 @@ describe("registered WordPress Lemon compatibility", () => {
     });
     expect(await action("deactivate", alias, "", null)).toEqual({ success: true });
     expect(await action("activate", alias, site)).toEqual(original);
+  });
+});
+
+describe("registered legacy plugin requests on v1", () => {
+  const site = "https://legacy.example.com/";
+
+  it("distinguishes a wrong-product Lemon key only for its own registered proxy", async () => {
+    const world = await seedWorld();
+    const { id, key } = await seedLicense(world, { key: crypto.randomUUID() });
+    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?").bind(id).run();
+    const { product } = await seedCatalog(world.seller, "-other");
+    const otherSeller = await seedSeller();
+    const proxy = (await issueProxy(world.seller.admin)).key;
+    const secondary = (await issueProxy(world.seller.admin)).key;
+    const outsider = (await issueProxy(otherSeller.admin)).key;
+    const revoked = await issueProxy(world.seller.admin);
+    expect(
+      (await api(world.seller.admin, "POST", `/v1/api-keys/${revoked.id}/revoke`)).status,
+    ).toBe(200);
+    const unknown = crypto.randomUUID();
+
+    for (const action of ["licenses/activate", "update"]) {
+      const request = async (
+        license: string,
+        bearer: string | null,
+        registered = proxy,
+        options: Parameters<typeof sellerRequest>[3] = {},
+      ) => {
+        const res = await sellerRequest(
+          `/v1/products/${product.id}/${action}`,
+          bearer,
+          registered,
+          {
+            method: "POST",
+            legacyPlugin: true,
+            body: JSON.stringify({ key: license, site_url: site }),
+            ...options,
+          },
+        );
+        return { status: res.status, body: await res.json() };
+      };
+
+      const mismatch = {
+        status: 400,
+        body: {
+          error: {
+            code: "license_wrong_product",
+            message: "This license key is for a different product.",
+          },
+        },
+      };
+      expect(await request(key, proxy)).toEqual(mismatch);
+      expect(await request(key, secondary, proxy, { secondaryKey: secondary })).toEqual(mismatch);
+      expect(await request(unknown, proxy)).toMatchObject({
+        status: 404,
+        body: { error: { code: "license_not_found" } },
+      });
+
+      const publicReply = await request(unknown, null);
+      expect(await request(key, null)).toEqual(publicReply);
+      expect(await request(key, proxy, proxy, { legacyPlugin: false, forwarded: client })).toEqual(
+        publicReply,
+      );
+      expect(await request(key, proxy, proxy, { originHeader: site })).toEqual(publicReply);
+      expect(await request(key, outsider, outsider)).toEqual(publicReply);
+      expect(await request(key, proxy, outsider)).toEqual(publicReply);
+      expect(await request(key, revoked.key, revoked.key)).toEqual(publicReply);
+      expect(await request(key, world.seller.admin, world.seller.admin)).toEqual(publicReply);
+      expect(await request(key, proxy, outsider, { eddKey: proxy })).toEqual(publicReply);
+    }
+    expect(await activations(id)).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "serves a license-bound plan ZIP when a newer release exists: %s",
+    async (newer) => {
+      const world = await seedWorld();
+      const { id, key } = await seedLicense(world, { key: crypto.randomUUID() });
+      const proxy = (await issueProxy(world.seller.admin)).key;
+      const outsider = (await issueProxy((await seedSeller()).admin)).key;
+      const path = `/v1/products/${world.product.id}/update`;
+      const bytes = new Uint8Array([42]);
+      const release = async (version: string, plan: string) => {
+        const created = await api(world.seller.admin, "POST", "/v1/releases", {
+          product: world.product.id,
+          version,
+        });
+        expect(created.status).toBe(200);
+        expect(
+          (await upload(world.seller.admin, created.body.id, "plugin.zip", bytes, [plan])).status,
+        ).toBe(200);
+      };
+      await release("1.0.0", world.personal.id);
+      if (newer) await release("2.0.0", world.agency.id);
+
+      const request = (bearer: string, legacyPlugin = true) =>
+        sellerRequest(path, bearer, bearer, {
+          method: "POST",
+          legacyPlugin,
+          body: JSON.stringify({ key }),
+        });
+      const publicReply = { version: newer ? "2.0.0" : "1.0.0", notes: null, download_link: null };
+      expect(await (await request(proxy, false)).json()).toEqual(publicReply);
+      expect(await (await request(outsider)).json()).toEqual(publicReply);
+      const link = await request(proxy);
+      expect(link.status).toBe(200);
+      const update = await link.json<{ version: string; download_link: string }>();
+      expect(update).toEqual({
+        version: "1.0.0",
+        notes: null,
+        download_link: expect.stringContaining("/download/"),
+      });
+      expect(link.headers.get("Cache-Control")).toBe("no-store");
+      const archive = await SELF.fetch(update.download_link, {
+        headers: { "CF-Connecting-IP": client },
+      });
+      expect(archive.status).toBe(200);
+      expect(new Uint8Array(await archive.arrayBuffer())).toEqual(bytes);
+
+      expect((await api(world.seller.admin, "POST", `/v1/licenses/${id}/disable`)).status).toBe(
+        200,
+      );
+      expect(
+        (await SELF.fetch(update.download_link, { headers: { "CF-Connecting-IP": client } }))
+          .status,
+      ).toBe(403);
+      const disabled = await request(proxy);
+      expect(disabled.status).toBe(403);
+      expect(await disabled.json()).toMatchObject({ error: { code: "license_disabled" } });
+    },
+  );
+
+  it("distinguishes expired recurring and lifetime download rights without a release", async () => {
+    const world = await seedWorld();
+    await env.DB.prepare("UPDATE plans SET downloads = 'lifetime' WHERE id = ?")
+      .bind(world.agency.id)
+      .run();
+    const paidUntil = "2025-01-01T00:00:00.000Z";
+    const recurring = await seedLicense(world, { key: crypto.randomUUID(), paidUntil });
+    const lifetime = await seedLicense(world, {
+      key: crypto.randomUUID(),
+      paidUntil,
+      plan: world.agency,
+    });
+    const proxy = (await issueProxy(world.seller.admin)).key;
+    const path = `/v1/products/${world.product.id}/update`;
+    const request = (key: string) =>
+      sellerRequest(path, proxy, proxy, {
+        method: "POST",
+        legacyPlugin: true,
+        body: JSON.stringify({ key }),
+      });
+
+    const expired = await request(recurring.key);
+    expect(expired.status).toBe(403);
+    expect(await expired.json()).toMatchObject({ error: { code: "license_expired" } });
+    const allowed = await request(lifetime.key);
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toEqual({ version: null, notes: null, download_link: null });
   });
 });
 
