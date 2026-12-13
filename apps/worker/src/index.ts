@@ -1,5 +1,6 @@
 import { errorReport, type WorkerSurface } from "@ownkey/core/telemetry";
 import { withSentry } from "@sentry/cloudflare";
+import { getPath } from "hono/utils/url";
 import { app } from "./app";
 import type { AppEnv } from "./context";
 import { queue, scheduled } from "./queues";
@@ -56,8 +57,33 @@ function reportedInvocation<Result>(
   };
 }
 
+async function recordLegacyWordPressMinute(bucket: R2Bucket, key: string): Promise<void> {
+  if (await bucket.head(key).catch(() => null)) return;
+  try {
+    await bucket.put(key, "", { onlyIf: { etagDoesNotMatch: "*" } });
+  } catch {
+    // R2 can throttle concurrent writes to the same minute even when another write succeeds.
+    if (!(await bucket.head(key))) throw new Error("Legacy WordPress usage marker unavailable");
+  }
+}
+
 export default {
   fetch(request: Request, env: AppEnv["Bindings"], ctx: ExecutionContext) {
+    if (env.ENVIRONMENT === "production") {
+      const path = getPath(request);
+      if (path === "/wp/v1" || path.startsWith("/wp/v1/")) {
+        const { hostname } = new URL(request.url);
+        if (hostname === "api.ownkey.dev" || hostname === "app.ownkey.dev") {
+          const minute = new Date().toISOString().slice(0, 16);
+          const key = `ops/legacy-wordpress/${hostname}/${minute}`;
+          ctx.waitUntil(
+            recordLegacyWordPressMinute(env.FILES, key).catch(() =>
+              recordLegacyWordPressMinute(env.D1_BACKUPS, key),
+            ),
+          );
+        }
+      }
+    }
     const run = () => app.fetch(request, env, ctx);
     return env.SENTRY_DSN
       ? reports.fetch(request, reportedInvocation(env, "worker_http", run), ctx)

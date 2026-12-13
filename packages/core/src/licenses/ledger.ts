@@ -3,7 +3,7 @@ import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
 import { newId } from "../ids";
 import type { ProviderMoney } from "../providers/money";
 import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
-import { addIntervalSql } from "./dates";
+import { addIntervalSql, type Interval } from "./dates";
 
 export type Statement = D1PreparedStatement;
 
@@ -75,7 +75,12 @@ export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
   );
 }
 
-export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
+export function settle(
+  d1: D1Database,
+  license: SQL,
+  now: string,
+  charged?: { paymentId: string; interval: Interval | null; count: number | null },
+): Statement[] {
   const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
   const voidedAt = reversedAt(sql.raw("license_periods.payment_id"));
   const voidRefunded = statement(
@@ -108,8 +113,12 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
     pay AS (
       SELECT p.id, p.paid_at, p.created_at AS recorded_at,
         row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
-        CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
-        CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
+        CASE WHEN per.id IS NOT NULL THEN per.interval
+          ${charged ? sql`WHEN p.id = ${charged.paymentId} THEN ${charged.interval}` : sql``}
+          ELSE lic.iv END AS iv,
+        CASE WHEN per.id IS NOT NULL THEN per.interval_count
+          ${charged ? sql`WHEN p.id = ${charged.paymentId} THEN ${charged.count}` : sql``}
+          ELSE lic.ic END AS ic,
         coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone
       FROM payments p
       JOIN lic ON lic.id = p.license_id
@@ -250,6 +259,7 @@ export interface NewRefund {
   refunded: number;
   providerTotal: number;
   refundedAt: string;
+  evidence?: { taxAmount: number; feeAmount: number | null };
 }
 
 export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): Statement[] {
@@ -270,15 +280,22 @@ export function recordChargebackPeriod(d1: D1Database, refund: NewRefund): State
 export function insertRefund(d1: D1Database, r: NewRefund, now: string): Statement {
   const full = r.refunded >= r.providerTotal || r.providerTotal <= 0;
   // An initial invoice can confirm that a refund already reported by its order was full.
-  const canCorrect = r.kind === "refund" && full;
+  const canCorrect = r.kind === "refund" && full && !r.evidence;
   const otherRefunds = canCorrect ? sql`AND x.external_refund_id <> ${r.externalRefundId}` : sql``;
   const recorded = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id ${otherRefunds}), 0)`;
   const recordedRefunds = sql`coalesce((SELECT sum(x.amount) FROM refunds x WHERE x.payment_id = p.id AND x.kind = 'refund' ${otherRefunds}), 0)`;
-  const share = full
-    ? sql`p.amount`
-    : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
-  const previous =
-    r.kind === "refund" ? recordedRefunds : r.amountMode === "delta" ? sql`0` : recorded;
+  const share = r.evidence
+    ? sql`${r.refunded}`
+    : full
+      ? sql`p.amount`
+      : sql`min(p.amount - ${r.kind === "refund" ? 1 : 0}, cast(round(${r.refunded} * p.amount * 1.0 / ${r.providerTotal}) AS integer))`;
+  const previous = r.evidence
+    ? sql`0`
+    : r.kind === "refund"
+      ? recordedRefunds
+      : r.amountMode === "delta"
+        ? sql`0`
+        : recorded;
   const amount = sql`min(${share} - ${previous}, p.amount - ${recorded})`;
   const conflict = canCorrect
     ? sql`DO UPDATE SET amount = excluded.amount, refunded_at = excluded.refunded_at,
@@ -286,14 +303,18 @@ export function insertRefund(d1: D1Database, r: NewRefund, now: string): Stateme
       WHERE refunds.payment_id = excluded.payment_id AND refunds.kind = 'refund'
         AND refunds.amount < excluded.amount`
     : sql`DO NOTHING`;
+  const evidenceColumns = r.evidence ? sql`, tax_amount, fee_amount` : sql``;
+  const evidenceValues = r.evidence
+    ? sql`, ${r.evidence.taxAmount}, ${r.evidence.feeAmount}`
+    : sql``;
   return statement(
     d1,
     sql`
     INSERT INTO refunds
       (id, seller_id, payment_id, connection_id, external_refund_id, kind, amount, currency,
-       refunded_at, created_at, updated_at)
+       refunded_at, created_at, updated_at${evidenceColumns})
     SELECT ${r.id}, p.seller_id, p.id, p.connection_id, ${r.externalRefundId}, ${r.kind},
-      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}
+      max(0, ${amount}), p.currency, ${r.refundedAt}, ${now}, ${now}${evidenceValues}
     FROM payments p
     WHERE p.seller_id = ${r.sellerId} AND p.connection_id = ${r.connectionId}
       AND p.external_payment_id = ${r.externalPaymentId}

@@ -415,7 +415,7 @@ export async function scheduled(
         const ids = await applyUsageLimits(
           env.DB,
           controller.scheduledTime,
-          config ? new PolarHostedBilling(config, fetch) : undefined,
+          config ? new PolarHostedBilling(config, (input, init) => fetch(input, init)) : undefined,
         );
         if (env.EMAIL) await enqueueEmails(mailOf(env), ids);
       })(),

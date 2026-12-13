@@ -189,7 +189,19 @@ async function subscriptionRenewabilityFor(
     .from(subscriptions)
     .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
     .where(
-      and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, licenseId)),
+      and(
+        eq(subscriptions.sellerId, ctx.auth.sellerId),
+        sql`(${subscriptions.licenseId} = ${licenseId} OR (
+          ${subscriptions.licenseId} IS NULL AND ${connections.provider} = 'paddle_billing'
+          AND (${ctx.providerMode ?? null} IS NULL OR ${connections.mode} = ${ctx.providerMode ?? null})
+          AND EXISTS (
+            SELECT 1 FROM match_queue m, json_each(m.candidates) candidate
+            WHERE m.seller_id = ${ctx.auth.sellerId} AND m.connection_id = ${subscriptions.connectionId}
+              AND m.external_subscription_id = ${subscriptions.externalSubscriptionId} AND m.resolved_at IS NULL
+              AND candidate.value = ${licenseId}
+          )
+        ))`,
+      ),
     );
   return licenseRenewability(license, subs, ctx.now());
 }
@@ -258,7 +270,7 @@ async function checkoutConnection(ctx: OpContext, brandId: string, kind: Checkou
   if (!usable) {
     throw new Refusal(
       "no_checkout_connection",
-      "The brand's checkout connection is not an active Polar connection",
+      "The brand's checkout connection cannot accept this checkout",
       409,
     );
   }
@@ -594,8 +606,22 @@ export async function createRenewalCheckout(
     }
   }
 
+  if (checkout.reserveRenewals && !(await hasCheckoutOffers(ctx.d1))) {
+    throw new Refusal(
+      "checkout_offers_unavailable",
+      "Checkout offers are temporarily unavailable",
+      503,
+    );
+  }
+
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
+  const previous =
+    existing &&
+    (existing.connectionId === connection.id
+      ? connection
+      : await connectionRow(ctx, eq(connections.id, existing.connectionId)));
+  const previousCheckout = previous && adapterFor(previous).checkout;
   const savedProduct = async (stored: CheckoutRow) =>
     await ctx.d1
       .prepare(
@@ -604,13 +630,18 @@ export async function createRenewalCheckout(
       .bind(stored.id, sellerId)
       .first<string>("product_id");
   const previousProduct =
-    existing?.kind === "renewal" &&
-    row.license.source === "lemonsqueezy" &&
-    priceKey === "product" &&
-    (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))
+    existing &&
+    (checkout.reserveRenewals ||
+      (row.license.source === "lemonsqueezy" &&
+        priceKey === "product" &&
+        (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))))
       ? await savedProduct(existing)
       : null;
-  const reserve = equivalent !== null || previousProduct !== null;
+  const reserve =
+    checkout.reserveRenewals ||
+    previousCheckout?.reserveRenewals ||
+    equivalent !== null ||
+    previousProduct !== null;
   const remainingMs = (existing: CheckoutRow) =>
     existing.expiresAt === null ? 0 : Date.parse(existing.expiresAt) - now.getTime();
   const reusable = (existing: CheckoutRow, saved: string | null) =>
@@ -621,21 +652,19 @@ export async function createRenewalCheckout(
     (!reserve || (existing.planId === row.license.planId && saved === productId)) &&
     remainingMs(existing) > (reserve ? 0 : reuseMarginMs);
   if (existing) {
-    if (reusable(existing, previousProduct)) return existing;
-    if (reserve) {
+    const state =
+      previous && existing.externalCheckoutId && remainingMs(existing) > 0
+        ? await previousCheckout?.renewalState?.(ctx, previous, existing.externalCheckoutId)
+        : undefined;
+    if (state === "processing") throw checkoutPending();
+    const canceled = state === "canceled";
+    if (!canceled && reusable(existing, previousProduct)) return existing;
+    if (reserve && !canceled) {
       if (remainingMs(existing) > 0) throw checkoutPending();
       if (existing.externalCheckoutId !== null) {
-        const previous =
-          existing.connectionId === connection.id
-            ? connection
-            : await connectionRow(ctx, eq(connections.id, existing.connectionId));
         if (
           !previous ||
-          !(await adapterFor(previous).checkout?.canReplace?.(
-            ctx,
-            previous,
-            existing.externalCheckoutId,
-          ))
+          !(await previousCheckout?.canReplace?.(ctx, previous, existing.externalCheckoutId))
         ) {
           throw checkoutPending();
         }
@@ -649,6 +678,13 @@ export async function createRenewalCheckout(
     productId,
     planId: row.license.planId,
     ...checkout.price(amount, currency, connection),
+    ...(checkout.reserveRenewals
+      ? {
+          billingCycle: row.plan.interval
+            ? { interval: row.plan.interval, count: row.plan.intervalCount }
+            : null,
+        }
+      : {}),
   };
   const values = {
     id,
@@ -826,7 +862,7 @@ function offerPrice(
   ) {
     throw new Refusal(
       "price_differs",
-      "This plan's first price differs from its renewal price; Polar would keep charging the first price",
+      "The first price and renewal price must match because checkout uses one recurring price",
       409,
     );
   }
@@ -837,7 +873,16 @@ function offerPrice(
   if (amount === null || currency === null) {
     throw new Refusal("no_price", "An offered plan has no fixed checkout price and currency", 409);
   }
-  return checkout.price(amount, currency, connection);
+  return {
+    ...checkout.price(amount, currency, connection),
+    ...(checkout.reserveRenewals
+      ? {
+          billingCycle: plan.interval
+            ? { interval: plan.interval, count: plan.intervalCount }
+            : null,
+        }
+      : {}),
+  };
 }
 
 function checkoutReturnUrl(brand: typeof brands.$inferSelect, returnUrl: string): string {
