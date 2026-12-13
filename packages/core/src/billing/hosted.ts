@@ -13,6 +13,7 @@ import {
 import { hostedTierIds, licenseTier } from "./tiers";
 
 export const hostedBillingPath = "/settings/usage";
+const checkoutClaimMs = 60_000;
 
 export async function hostedBillingReady(db: D1Database) {
   return (
@@ -133,11 +134,21 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
     }
     if (checkout.status === "open") return { url: checkPayment ? returnUrl : checkout.url };
     if (checkPayment || !ctx.hostedCheckoutEnabled) {
-      await ctx.d1
-        .prepare(`UPDATE seller_hosted_billing SET checkout_id = NULL, updated_at = ?
-          WHERE seller_id = ? AND checkout_id = ? AND checkout_started_at IS NULL`)
-        .bind(ctx.now().toISOString(), sellerId, checkout.id)
-        .run();
+      const now = ctx.now();
+      const retired = await ctx.d1
+        .prepare(`UPDATE seller_hosted_billing
+          SET checkout_id = NULL, checkout_started_at = NULL, updated_at = ?
+          WHERE seller_id = ? AND checkout_id = ?
+            AND (checkout_started_at IS NULL OR checkout_started_at < ?)
+          RETURNING seller_id`)
+        .bind(
+          now.toISOString(),
+          sellerId,
+          checkout.id,
+          new Date(+now - checkoutClaimMs).toISOString(),
+        )
+        .first();
+      if (!retired) throw checkoutPending();
       return { url: returnUrl };
     }
   }
@@ -171,7 +182,7 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
       startedAt,
       sellerId,
       account.checkout_id,
-      new Date(+now - 60_000).toISOString(),
+      new Date(+now - checkoutClaimMs).toISOString(),
     )
     .first();
   if (!claim) throw checkoutPending();

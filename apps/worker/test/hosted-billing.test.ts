@@ -368,17 +368,31 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   expect(polar.writes).toHaveLength(1);
 });
 
-it("releases an expired checkout after checking payment without opening another", async () => {
-  const owner = await seller();
-  const polar = fixturePolar(owner.sellerId);
-  expect((await owner.billing("checkout")).status).toBe(200);
-  polar.checkoutStatus("expired");
-  expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
-    url: `${env.APP_ORIGIN}/settings/usage`,
-  });
-  expect(await (await owner.billing("get")).json()).toEqual({ state: "subscribe", tier: "start" });
-  expect(polar.writes).toHaveLength(1);
-});
+it.each([null, new Date(now - 60_001).toISOString()])(
+  "releases an expired checkout with replacement claim %s",
+  async (claim) => {
+    const owner = await seller();
+    const polar = fixturePolar(owner.sellerId);
+    expect((await owner.billing("checkout")).status).toBe(200);
+    await env.DB.prepare(
+      "UPDATE seller_hosted_billing SET checkout_started_at = ? WHERE seller_id = ?",
+    )
+      .bind(claim, owner.sellerId)
+      .run();
+    polar.checkoutStatus("expired");
+    const closed = { ...enabled, SELLER_SIGNUP_ENABLED: "false" };
+    expect(await (await owner.billing("checkout", closed, { check_payment: true })).json()).toEqual(
+      {
+        url: `${env.APP_ORIGIN}/settings/usage`,
+      },
+    );
+    expect(await (await owner.billing("get")).json()).toEqual({
+      state: "subscribe",
+      tier: "start",
+    });
+    expect(polar.writes).toHaveLength(1);
+  },
+);
 
 function tick(days: number, bindings = enabled) {
   const time = now + days * day;
