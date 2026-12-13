@@ -657,6 +657,89 @@ it("links a Paddle Classic import by its exact subscription reference and keeps 
   ).toBe(1000);
 });
 
+it.each(["another brand's mapped product", "an unmapped product"])(
+  "queues a Classic import arriving on another brand's Billing connection with %s",
+  async (mapping) => {
+    const world = await setup();
+    const { checkout, transaction } = await open(world);
+    const original = subscription(world, transaction.items);
+    await apply(
+      world.connection,
+      event("transaction.completed", paid(world, { ...transaction, origin: "api" }, original.id)),
+    );
+    const license = await env.DB.prepare("SELECT license_id FROM checkouts WHERE id = ?")
+      .bind(checkout.id)
+      .first<string>("license_id");
+    const other = await seedCatalog(world.seller, "-other");
+    const classic = newId("con");
+    const oldReference = "12345678";
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials) VALUES (?, ?, ?, 'paddle_classic', 'sandbox', 'fixture')",
+      ).bind(classic, world.seller.sellerId, other.brand.id),
+      env.DB.prepare(
+        "UPDATE subscriptions SET status = 'ended' WHERE connection_id = ? AND external_subscription_id = ?",
+      ).bind(world.connection, original.id),
+      env.DB.prepare(
+        "INSERT INTO subscriptions (id, seller_id, connection_id, external_subscription_id, license_id, status) VALUES (?, ?, ?, ?, ?, 'canceled')",
+      ).bind(newId("sub"), world.seller.sellerId, classic, oldReference, license),
+    ]);
+    const account = fixtureId("slr");
+    const product = fixtureId("pro");
+    const paddle = fakePaddle(account, product);
+    const target = await api(world.seller.admin, "POST", "/v1/connections", {
+      ...world.input,
+      brand: other.brand.id,
+      store_id: account,
+    });
+    expect(target.status, target.text).toBe(200);
+    const connection = target.body.id as string;
+    if (mapping === "another brand's mapped product") {
+      const saved = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/plans/${other.plan.id}/provider-prices`,
+        {
+          connection_id: connection,
+          kind: "new",
+          amount: 4900,
+          currency: "USD",
+          external_product_id: product,
+        },
+      );
+      expect(saved.status, saved.text).toBe(200);
+    }
+    const [item] = transaction.items;
+    const migrated = {
+      ...subscription(world, [{ ...item, price: { ...item.price, product_id: product } }]),
+      customer_id: paddle.customer,
+      import_meta: { imported_from: "paddle_classic", external_id: oldReference },
+    };
+    await apply(connection, event("subscription.imported", migrated));
+    await apply(connection, event("subscription.imported", migrated));
+    expect(
+      await env.DB.prepare(
+        "SELECT license_id, migrated_from_id, status FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+      )
+        .bind(connection, migrated.id)
+        .first(),
+    ).toEqual({ license_id: null, migrated_from_id: null, status: "active" });
+    expect(
+      (
+        await env.DB.prepare(
+          "SELECT reason, candidates, resolved_at FROM match_queue WHERE connection_id = ? AND external_subscription_id = ?",
+        )
+          .bind(connection, migrated.id)
+          .all()
+      ).results,
+    ).toEqual([
+      { reason: "subscription_conflict", candidates: JSON.stringify([license]), resolved_at: null },
+    ]);
+    const held = await api(world.seller.admin, "POST", `/v1/licenses/${license}/renewal-checkout`);
+    expect(held.body.error.code).toBe("not_renewable");
+  },
+);
+
 it("rule-05: a Paddle chargeback delivered before a one-time purchase waits for its payment and disables only that key", async () => {
   const world = await setup();
   await env.DB.prepare("UPDATE plans SET interval = NULL, renewal_amount = NULL WHERE id = ?")
