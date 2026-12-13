@@ -58,11 +58,14 @@ export async function paddleMigrationWrites(
   // A shared Classic vendor can port subscriptions for several Ownkey brands into one Paddle account.
   // Recurring add-ons can appear alongside the product that renews the license.
   const productMatches = sql`COALESCE((
-    SELECT MAX(mapped_plan.product_id = l.product_id)
-    FROM provider_prices mapping
-    JOIN plans mapped_plan ON mapped_plan.id = mapping.plan_id AND mapped_plan.seller_id = mapping.seller_id
-    WHERE mapping.connection_id = ${s.connectionId} AND mapping.seller_id = ${s.sellerId}
-      AND mapping.external_product_id IN (SELECT value FROM json_each(${JSON.stringify(recurringProducts)}))
+    SELECT MAX(matches_license) FROM (
+      SELECT MIN(mapped_plan.product_id = l.product_id) AS matches_license
+      FROM provider_prices mapping
+      JOIN plans mapped_plan ON mapped_plan.id = mapping.plan_id AND mapped_plan.seller_id = mapping.seller_id
+      WHERE mapping.connection_id = ${s.connectionId} AND mapping.seller_id = ${s.sellerId}
+        AND mapping.external_product_id IN (SELECT value FROM json_each(${JSON.stringify(recurringProducts)}))
+      GROUP BY mapping.external_product_id
+    )
   ), EXISTS (
     SELECT 1 FROM products p JOIN connections dest ON dest.brand_id = p.brand_id
     WHERE p.id = l.product_id AND p.seller_id = l.seller_id
