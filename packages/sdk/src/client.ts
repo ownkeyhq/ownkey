@@ -3,7 +3,12 @@ import type { operations as Spec } from "./openapi.ts";
 
 export type OpName = keyof Spec & string;
 
-type Part<T> = [T] extends [never] ? object : T extends undefined ? object : NonNullable<T>;
+// The client omits undefined query values even with exactOptionalPropertyTypes enabled.
+type Part<T, Present = NonNullable<T>> = [Present] extends [never]
+  ? object
+  : [T] extends [Present]
+    ? Present
+    : { [K in keyof Present]: Present[K] | undefined };
 type JsonBody<O> = O extends { requestBody: { content: { "application/json": infer B } } }
   ? B
   : object;
