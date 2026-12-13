@@ -36,6 +36,11 @@ it("derives the dashboard flags from what each adapter can do", () => {
     renewals: true,
     price_mapping: "price",
   });
+  expect(capabilitiesOf({ provider: "paddle_billing" })).toEqual({
+    new_payments: true,
+    renewals: true,
+    price_mapping: "product",
+  });
 });
 
 it("builds provider dashboard links only from verified templates", () => {
