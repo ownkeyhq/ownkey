@@ -603,6 +603,12 @@ export async function createRenewalCheckout(
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
+  const previous =
+    existing &&
+    (existing.connectionId === connection.id
+      ? connection
+      : await connectionRow(ctx, eq(connections.id, existing.connectionId)));
+  const previousCheckout = previous && adapterFor(previous).checkout;
   const savedProduct = async (stored: CheckoutRow) =>
     await ctx.d1
       .prepare(
@@ -618,7 +624,11 @@ export async function createRenewalCheckout(
         (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))))
       ? await savedProduct(existing)
       : null;
-  const reserve = checkout.reserveRenewals || equivalent !== null || previousProduct !== null;
+  const reserve =
+    checkout.reserveRenewals ||
+    previousCheckout?.reserveRenewals ||
+    equivalent !== null ||
+    previousProduct !== null;
   const remainingMs = (existing: CheckoutRow) =>
     existing.expiresAt === null ? 0 : Date.parse(existing.expiresAt) - now.getTime();
   const reusable = (existing: CheckoutRow, saved: string | null) =>
@@ -633,17 +643,9 @@ export async function createRenewalCheckout(
     if (reserve) {
       if (remainingMs(existing) > 0) throw checkoutPending();
       if (existing.externalCheckoutId !== null) {
-        const previous =
-          existing.connectionId === connection.id
-            ? connection
-            : await connectionRow(ctx, eq(connections.id, existing.connectionId));
         if (
           !previous ||
-          !(await adapterFor(previous).checkout?.canReplace?.(
-            ctx,
-            previous,
-            existing.externalCheckoutId,
-          ))
+          !(await previousCheckout?.canReplace?.(ctx, previous, existing.externalCheckoutId))
         ) {
           throw checkoutPending();
         }
@@ -834,7 +836,7 @@ function offerPrice(
   ) {
     throw new Refusal(
       "price_differs",
-      "This plan's first price differs from its renewal price; Polar would keep charging the first price",
+      "The first price and renewal price must match because checkout uses one recurring price",
       409,
     );
   }

@@ -33,9 +33,22 @@ export const stripeAdapter: ProviderAdapter = {
       const session = await (await stripeFor(ctx, connection)).request(
         "GET",
         `checkout/sessions/${id}`,
-        z.object({ status: z.string() }),
+        z.object({
+          status: z.string(),
+          payment_status: z.string().optional(),
+          subscription: z.object({ status: z.string() }).nullish(),
+          invoice: z.object({ status: z.string() }).nullish(),
+        }),
+        { "expand[0]": "subscription", "expand[1]": "invoice" },
       );
-      return session.status === "expired";
+      return (
+        session.status === "expired" ||
+        (session.status === "complete" &&
+          session.payment_status === "unpaid" &&
+          session.invoice?.status === "void" &&
+          (session.subscription?.status === "incomplete_expired" ||
+            session.subscription?.status === "canceled"))
+      );
     },
   },
   cancelAtPeriodEnd: (ctx, connection, id) => cancelStripeSubscription(ctx, connection, id, false),
@@ -76,7 +89,11 @@ export const stripeAdapter: ProviderAdapter = {
       );
       const url = stripeUrl(portal.url, ["billing.stripe.com"]);
       if (!url)
-        throw new Refusal("provider_error", "Stripe did not return a customer portal URL", 502);
+        throw new Refusal(
+          "provider_error",
+          "The Stripe customer portal requires the default billing.stripe.com domain",
+          502,
+        );
       return url;
     },
   },

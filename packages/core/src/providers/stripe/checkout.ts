@@ -156,6 +156,13 @@ export async function createStripeCheckout(
   connection: ConnectionRow,
   request: CheckoutRequest,
 ) {
+  if (connection.webhookSecret === null) {
+    throw new Refusal(
+      "webhook_secret_required",
+      "Set the Stripe webhook signing secret before opening checkout",
+      409,
+    );
+  }
   const [offer] = request.offers;
   if (!offer || request.offers.length !== 1 || request.discountId) {
     throw new Refusal(
@@ -252,6 +259,11 @@ export async function createStripeCheckout(
     request.ownkeyCheckoutId,
   );
   const url = stripeUrl(session.url, ["checkout.stripe.com"]);
-  if (!url) throw new Refusal("provider_error", "Stripe did not return a hosted Checkout URL", 502);
+  if (!url)
+    throw new Refusal(
+      "provider_error",
+      "Stripe Checkout requires the default checkout.stripe.com domain",
+      502,
+    );
   return { id: session.id, url, expiresAt: session.expires_at };
 }

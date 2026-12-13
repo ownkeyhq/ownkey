@@ -8,7 +8,7 @@ import {
   graceSnapshotColumns,
   graceSnapshotWrite,
 } from "../../licenses/subscription-grace";
-import { subscriptionNotices } from "../../notifications/notices";
+import { noticesReady, subscriptionNotices } from "../../notifications/notices";
 import { stripeFor } from "../../ops/connections";
 import type { OpContext } from "../../ops/context";
 import { PermanentError } from "../plan-changes";
@@ -63,6 +63,7 @@ export interface StripeScope {
   connectionId: string;
   now: string;
   graceColumns: GraceSnapshotColumns;
+  notices: boolean;
 }
 
 export async function stripeScope(ctx: OpContext, connection: ConnectionRow): Promise<StripeScope> {
@@ -72,6 +73,7 @@ export async function stripeScope(ctx: OpContext, connection: ConnectionRow): Pr
     connectionId: connection.id,
     now: ctx.now().toISOString(),
     graceColumns: await graceSnapshotColumns(ctx.d1),
+    notices: await noticesReady(ctx.d1),
   };
 }
 
@@ -86,9 +88,9 @@ export function retrieveSubscription(stripe: Stripe, id: string) {
 
 function stripeStatus(sub: Subscription) {
   if (["canceled", "incomplete_expired", "unpaid"].includes(sub.status)) return "ended";
+  if (sub.status === "incomplete" || sub.status === "past_due") return "past_due";
   if (cancelsBeforeNextCharge(sub)) return "canceled";
   if (sub.status === "paused" || sub.pause_collection) return "paused";
-  if (sub.status === "incomplete" || sub.status === "past_due") return "past_due";
   return "active";
 }
 
@@ -109,11 +111,13 @@ export function subscriptionWrites(
     single?.price.unit_amount != null && currency
       ? (single.price.unit_amount * (single.quantity ?? 1)) / currencyFactor(currency)
       : null;
+  // Stripe's event timestamps only have second precision. The data came from a fresh API read.
+  const refreshSameTime = sql`updated_at <= ${s.now}`;
   const grace = graceSnapshotWrite(
-    s,
+    { ...s, refreshSameTime },
     sub.id,
     at,
-    !["active", "past_due"].includes(status) || sub.status === "incomplete",
+    cancel || !["active", "past_due"].includes(status) || sub.status === "incomplete",
     onlyIf,
   );
   return [
@@ -143,7 +147,7 @@ export function subscriptionWrites(
         amount = excluded.amount, currency = excluded.currency, current_period_end = excluded.current_period_end,
         provider_updated_at = excluded.provider_updated_at, updated_at = excluded.updated_at
       WHERE subscriptions.provider_updated_at IS NULL OR subscriptions.provider_updated_at < excluded.provider_updated_at
-        OR (subscriptions.provider_updated_at = excluded.provider_updated_at AND excluded.status = 'ended')`,
+        OR (subscriptions.provider_updated_at = excluded.provider_updated_at AND ${refreshSameTime})`,
     ),
     statement(
       s.d1,
@@ -179,7 +183,8 @@ export async function cancelStripeSubscription(
 
 async function storeStripeSnapshot(ctx: OpContext, connection: ConnectionRow, sub: Subscription) {
   const s = await stripeScope(ctx, connection);
-  await ctx.d1.batch(subscriptionWrites(s, sub, s.now, sql`NULL`));
+  const at = `${s.now.slice(0, 19)}.000Z`;
+  await ctx.d1.batch(subscriptionWrites(s, sub, at, sql`NULL`));
 }
 
 export async function moveStripeCharge(

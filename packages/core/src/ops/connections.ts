@@ -508,7 +508,9 @@ export const connectionOps = [
               sealContext(row, "webhook_secret"),
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
-      const policyValue = hasTaxBehavior ? sql`, ${checked?.taxBehavior ?? stripeTax}` : sql``;
+      const policyValue = hasTaxBehavior
+        ? sql`, ${checked?.taxBehavior ?? stripeTax ?? null}`
+        : sql``;
       const slugColumn = hasStoreSlug ? sql`, external_store_slug` : sql``;
       const slugValue = hasStoreSlug ? sql`, ${checked?.slug ?? null}` : sql``;
       const stripeColumn = input.stripe_mode ? sql`, stripe_mode` : sql``;

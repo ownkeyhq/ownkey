@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { newId } from "@ownkey/core";
 import { afterEach, expect, it, vi } from "vitest";
-import { api, type Json, seedSeller } from "./helpers";
+import { api, createFixtureConnection, type Json, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
 
 const secret = "whsec_OwnkeyFixtureSigningOnly";
@@ -10,7 +10,7 @@ const epoch = (date: string) => Date.parse(date) / 1000;
 const paidAt = epoch("2026-01-15T12:00:00Z");
 const nextCharge = epoch("2027-01-15T12:00:00Z");
 
-function fakeStripe(account: string, periodEnd = nextCharge) {
+function fakeStripe(account: string, taxSettings: boolean) {
   const calls: {
     method: string;
     path: string;
@@ -20,7 +20,7 @@ function fakeStripe(account: string, periodEnd = nextCharge) {
   const sessions = new Map<string, Json>();
   const prices = new Map<string, Json>();
   const subs = new Map<string, Json>();
-  const invoices = new Map<string, string>();
+  const invoices = new Map<string, { invoice: string; amount_paid: number }>();
   const billingSnapshot = {
     status: "active",
     cancel_at_period_end: false,
@@ -28,7 +28,7 @@ function fakeStripe(account: string, periodEnd = nextCharge) {
     billing_mode: { type: "classic" },
     items: {
       has_more: false,
-      data: [{ current_period_end: periodEnd, price: { currency: "usd", unit_amount: 4900 } }],
+      data: [{ current_period_end: nextCharge, price: { currency: "usd", unit_amount: 4900 } }],
     },
   };
   const mappedPrice = {
@@ -55,7 +55,9 @@ function fakeStripe(account: string, periodEnd = nextCharge) {
     if (path === "/v1/account")
       return Response.json({ id: account, business_profile: { name: "Fixture Stripe account" } });
     if (path === "/v1/tax/settings")
-      return Response.json({ status: "active", defaults: { tax_behavior: "exclusive" } });
+      return taxSettings
+        ? Response.json({ status: "active", defaults: { tax_behavior: "exclusive" } })
+        : new Response(null, { status: 403 });
     if (path === "/v1/prices/price_fixture") return Response.json(mappedPrice);
     if (path === "/v1/prices" && method === "GET") {
       const stored = prices.get(fields["lookup_keys[0]"] ?? "");
@@ -97,11 +99,19 @@ function fakeStripe(account: string, periodEnd = nextCharge) {
       return Response.json(snapshot);
     }
     if (path === "/v1/invoice_payments") {
-      const invoice = invoices.get(fields["payment[payment_intent]"] ?? "");
-      return Response.json({ data: invoice ? [{ invoice }] : [] });
+      const allocation = invoices.get(fields["payment[payment_intent]"] ?? "");
+      return Response.json({ data: allocation ? [allocation] : [] });
     }
     if (path === "/v1/customers/cus_fixtureBuyer") return Response.json({ discount: null });
-    if (path === "/v1/checkout/sessions" && method === "GET") return Response.json({ data: [] });
+    if (path === "/v1/checkout/sessions" && method === "GET") {
+      return Response.json({
+        data: [...sessions.values()].filter(
+          (session) => fields.subscription && session.subscription === fields.subscription,
+        ),
+      });
+    }
+    if (path.startsWith("/v1/checkout/sessions/"))
+      return Response.json(sessions.get(path.split("/").at(-1) ?? ""));
     if (path.startsWith("/v1/invoices/"))
       return Response.json({ hosted_invoice_url: "https://invoice.stripe.com/i/fixture" });
     if (path === "/v1/billing_portal/sessions")
@@ -119,10 +129,14 @@ function fakeStripe(account: string, periodEnd = nextCharge) {
   return { calls, subs, invoices, billingSnapshot, sessions };
 }
 
-async function setup(mode: "billing" | "managed_payments", interval: "year" | null = "year") {
+async function setup(
+  mode: "billing" | "managed_payments",
+  interval: "year" | null = "year",
+  options: { taxSettings?: boolean; webhook?: boolean } = {},
+) {
   const seller = await seedSeller("Stripe fixture");
   const account = `acct_${seller.sellerId.replaceAll("_", "")}`;
-  const stripe = fakeStripe(account);
+  const stripe = fakeStripe(account, options.taxSettings ?? true);
   vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
   vi.spyOn(env.EVENTS, "sendBatch").mockResolvedValue(undefined as never);
   vi.spyOn(env.EMAIL_QUEUE, "sendBatch").mockResolvedValue(undefined as never);
@@ -158,7 +172,7 @@ async function setup(mode: "billing" | "managed_payments", interval: "year" | nu
     stripe_mode: mode,
     api_key: key,
     store_id: account,
-    webhook_secret: secret,
+    ...(options.webhook === false ? {} : { webhook_secret: secret }),
   };
   const made = await api(seller.admin, "POST", "/v1/connections", input);
   expect(made.status, made.text).toBe(200);
@@ -304,6 +318,57 @@ it("stores the Stripe service and refuses credentials for another account or mod
   ).toBe(400);
 });
 
+it("connects Stripe Billing with a key that has no Tax settings access", async () => {
+  const world = await setup("billing", "year", { taxSettings: false });
+  expect(
+    await env.DB.prepare("SELECT tax_behavior FROM connections WHERE id = ?")
+      .bind(world.connection)
+      .first("tax_behavior"),
+  ).toBeNull();
+  await open(world);
+  expect(world.stripe.calls.at(-1)?.fields).not.toHaveProperty("automatic_tax[enabled]");
+});
+
+it("refuses Stripe Checkout until the signing secret is set", async () => {
+  const world = await setup("billing", "year", { webhook: false });
+  const checkout = await api(world.seller.admin, "POST", `/v1/plans/${world.plan}/checkouts`, {});
+  expect(checkout.body.error?.code).toBe("webhook_secret_required");
+  expect(world.stripe.calls.filter(({ path }) => path === "/v1/checkout/sessions")).toHaveLength(0);
+});
+
+it("fulfills the first Stripe charge after a confirmed free trial", async () => {
+  const world = await setup("billing");
+  const user = newId("usr");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email, name) VALUES (?, ?, 'Fixture owner')").bind(
+      user,
+      `${user}@example.test`,
+    ),
+    env.DB.prepare(
+      "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+    ).bind(newId("sus"), world.seller.sellerId, user),
+  ]);
+  const checkout = await open(world);
+  const trial = invoice("in_trial", checkout, { total: 0, subtotal: 0 });
+  Object.assign(world.stripe.sessions.get("cs_test_fixture0"), {
+    subscription: "sub_fixture",
+    invoice: trial,
+  });
+  await deliver(world.connection, stripeEvent("invoice.paid", trial, paidAt - 1));
+  const first = invoice("in_afterTrial", checkout, { kind: "subscription_cycle" });
+  await deliver(world.connection, stripeEvent("invoice.paid", first));
+  expect(
+    await env.DB.prepare("SELECT kind, external_payment_id FROM payments WHERE checkout_id = ?")
+      .bind(checkout)
+      .first(),
+  ).toEqual({ kind: "new", external_payment_id: "in_afterTrial" });
+  expect(
+    await env.DB.prepare("SELECT kind FROM notifications WHERE seller_id = ? AND user_id = ?")
+      .bind(world.seller.sellerId, user)
+      .first("kind"),
+  ).toBe("sale");
+});
+
 it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period and refunds only its own period", async () => {
   const world = await setup("billing");
   const checkout = await open(world);
@@ -390,9 +455,24 @@ it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period 
     ),
   );
   subscription.cancel_at_period_end = true;
+  subscription.status = "past_due";
   await deliver(
     world.connection,
-    stripeEvent("customer.subscription.updated", { id: "sub_fixture" }, nextCharge + 1),
+    stripeEvent("customer.subscription.updated", { id: "sub_fixture" }, nextCharge),
+  );
+  expect(
+    await env.DB.prepare("SELECT status FROM subscriptions WHERE connection_id = ?")
+      .bind(world.connection)
+      .first("status"),
+  ).toBe("past_due");
+  expect(
+    (await api(world.seller.admin, "POST", `/v1/licenses/${purchase?.id}/renewal-checkout`)).body
+      .error.code,
+  ).toBe("not_renewable");
+  subscription.status = "active";
+  await deliver(
+    world.connection,
+    stripeEvent("customer.subscription.updated", { id: "sub_fixture" }, nextCharge),
   );
   expect(
     await env.DB.prepare("SELECT status FROM subscriptions WHERE connection_id = ?")
@@ -404,7 +484,28 @@ it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period 
       .bind(purchase?.id)
       .first("paid_until"),
   ).toBe("2028-01-15T12:00:00.000Z");
-  world.stripe.invoices.set("pi_cycle", "in_cycle");
+  world.stripe.invoices.set("pi_split", { invoice: "in_cycle", amount_paid: 2940 });
+  await deliver(
+    world.connection,
+    stripeEvent(
+      "charge.refunded",
+      {
+        id: "ch_split",
+        payment_intent: "pi_split",
+        currency: "usd",
+        amount: 2940,
+        amount_refunded: 2940,
+      },
+      nextCharge + 1,
+    ),
+    "failed",
+  );
+  expect(
+    await env.DB.prepare("SELECT count(*) AS n FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .first("n"),
+  ).toBe(0);
+  world.stripe.invoices.set("pi_cycle", { invoice: "in_cycle", amount_paid: 5880 });
   const refund = { id: "ch_cycle", payment_intent: "pi_cycle", currency: "usd", amount: 5880 };
   await deliver(
     world.connection,
@@ -464,7 +565,7 @@ it("rule-08 and rule-09: Managed Payments renews the same key at its locked Stri
     api(world.seller.admin, "POST", route),
     api(world.seller.admin, "POST", route),
   ]);
-  const renewed = [a, b].find(({ status }) => status === 200);
+  let renewed = [a, b].find(({ status }) => status === 200);
   expect(renewed).toBeDefined();
   expect(renewed?.body).toMatchObject({ amount: 3900, kind: "renewal" });
   expect((await api(world.seller.admin, "POST", route)).body.id).toBe(renewed?.body.id);
@@ -484,6 +585,54 @@ it("rule-08 and rule-09: Managed Payments renews the same key at its locked Stri
       .bind(world.connection)
       .first(),
   ).toEqual({ external_price_id: "price_locked", amount: 3900 });
+  const polar = await createFixtureConnection(world.seller.admin, {
+    brand: world.brand,
+    provider: "polar",
+    mode: "sandbox",
+    api_key: "polar_oat_fixture_renewal_switch",
+    store_id: "00000000-0000-4000-8000-000000000098",
+  });
+  expect(polar.status, polar.text).toBe(200);
+  expect(
+    (
+      await api(world.seller.admin, "POST", `/v1/plans/${world.plan}/provider-prices`, {
+        connection_id: polar.body.id,
+        kind: "new",
+        amount: 4900,
+        currency: "USD",
+        external_product_id: "prod_fixturePolar",
+      })
+    ).status,
+  ).toBe(200);
+  const brandCheckout = `/v1/brands/${world.brand}/checkout-connection`;
+  expect(
+    (await api(world.seller.admin, "PUT", brandCheckout, { connection_id: polar.body.id })).status,
+  ).toBe(200);
+  expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe("checkout_pending");
+  expect(
+    (await api(world.seller.admin, "PUT", brandCheckout, { connection_id: world.connection }))
+      .status,
+  ).toBe(200);
+  const previous = await env.DB.prepare("SELECT external_checkout_id FROM checkouts WHERE id = ?")
+    .bind(renewed?.body.id)
+    .first<string>("external_checkout_id");
+  const pending = world.stripe.sessions.get(previous ?? "");
+  Object.assign(pending, {
+    status: "complete",
+    payment_status: "unpaid",
+    subscription: { status: "incomplete" },
+    invoice: { status: "open" },
+  });
+  await env.DB.prepare("UPDATE checkouts SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?")
+    .bind(renewed?.body.id)
+    .run();
+  expect((await api(world.seller.admin, "POST", route)).body.error.code).toBe("checkout_pending");
+  Object.assign(pending, {
+    subscription: { status: "incomplete_expired" },
+    invoice: { status: "void" },
+  });
+  renewed = await api(world.seller.admin, "POST", route);
+  expect(renewed.status, renewed.text).toBe(200);
   const early = epoch("2026-07-01T12:00:00Z");
   world.stripe.subs.set("sub_replacement", {
     ...world.stripe.billingSnapshot,

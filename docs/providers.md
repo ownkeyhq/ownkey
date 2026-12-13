@@ -30,6 +30,7 @@ has only `dashboardLinks.order`.
 | `checkout.kinds` | Which checkouts the provider opens: `new`, `renewal` | `createPlanCheckout`, `createRenewalCheckout`, dashboard flags |
 | `checkout.price` | Returns the amount and currency the checkout charges (SPEC section 5, `ensurePrice`) | `packages/core/src/billing/checkouts.ts` |
 | `checkout.create` | Opens a hosted checkout and returns its id, URL and expiry | `packages/core/src/billing/checkouts.ts` |
+| `checkout.reserveRenewals`, `checkout.canReplace` | Reserve one renewal per license and confirm the earlier provider session can no longer take payment before replacing it | `createRenewalCheckout` |
 | `cancelAtPeriodEnd` | Stops a subscription's future charges: an active, past-due or paused one | `cancelOtherSubscriptions` in `packages/core/src/billing/follow-up.ts` |
 | `moveNextCharge` | Moves the next charge to the license's `paid_until` and stores the new snapshot | `afterOrder` in `packages/core/src/billing/follow-up.ts` |
 | `manage.pages`, `manage.link` | The provider pages the account offers for a subscription (`portal`, `update_payment`, `cancel`; none hides Manage), and the URL of one | `account.get`, `account.manageSubscription` |
@@ -158,15 +159,20 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 
 1. In a Stripe sandbox create a restricted key for the account. Grant account, customer, charge, payment intent and invoice reads, Checkout Session and customer portal writes, and subscription reads and writes. Grant price reads and, for Managed Payments, price writes so Ownkey can create a locked price. Stripe Tax settings read access lets Ownkey detect active Stripe Tax on a Billing connection. Verify the permissions through the sandbox before reusing them in live mode.
 2. In Ownkey add Stripe, choose Test, select Stripe Billing or Managed Payments and enter the Stripe account ID and restricted key. Run Test to verify the account. Billing leaves tax responsibility with the seller and enables Stripe Tax when the connection can verify that the account has activated it. In Managed Payments, Stripe handles eligible taxes. Activate Managed Payments in Stripe and map each Ownkey plan to a Stripe price on a product with an eligible tax code. [Stripe setup](https://docs.stripe.com/payments/managed-payments/set-up), [tax coverage](https://docs.stripe.com/payments/managed-payments/tax-compliance).
-3. In Stripe Workbench add the connection's `/webhooks/stripe/{connection_id}` URL as a snapshot event destination for the account. Set the API version to `2026-11-18.endive` and select the events in SPEC section 10. Add the endpoint signing secret to the connection. Configure Stripe's Customer Portal for subscription management and payment methods. Leave portal plan changes off when Ownkey is responsible for controlling entitlements. [Stripe webhooks](https://docs.stripe.com/webhooks), [portal configuration](https://docs.stripe.com/customer-management/configure-portal).
+3. In Stripe Workbench add the connection's `/webhooks/stripe/{connection_id}` URL as a snapshot event destination for the account. Set the API version to `2026-11-18.endive` and select the events in SPEC section 10. Save the signing secret before opening checkout. Configure Stripe's Customer Portal for subscription management and payment methods. Use Stripe's default hosted domains for Checkout, the portal and receipts. Leave portal plan changes off when Ownkey is responsible for controlling entitlements. [Stripe webhooks](https://docs.stripe.com/webhooks), [portal configuration](https://docs.stripe.com/customer-management/configure-portal).
 4. In each sandbox run the checkout, renewal and refund path below. For Managed Payments, verify the hosted checkout identifies Stripe as the merchant of record, confirm the invoice carries the subscription's Ownkey metadata, and use an early renewal to check that the next charge reaches `paid_until` without a proration or duplicate charge. Use a mapped price that differs from the license's locked amount to exercise the cached catalog price. Confirm the next invoice uses that locked price. [Checkout Session API](https://docs.stripe.com/api/checkout/sessions/create), [invoice payments](https://docs.stripe.com/api/invoice-payment/list), [subscription update API](https://docs.stripe.com/api/subscriptions/update).
 
 Stripe Billing uses inline prices on the product behind the mapped price. Managed Payments
-uses the documented catalog path. Its adaptive pricing can show a buyer a local currency at
+uses the catalog path so the seller's existing product and tax code stay attached to the sale.
+Its adaptive pricing can show a buyer a local currency at
 Checkout. Ownkey locks the plan currency and amount when issuing the key. It records payment
 and tax in the currency Stripe reports on the payment or invoice. An existing subscription
 keeps its Stripe service when the seller adopts Managed Payments for new checkouts.
 [Managed Payments Checkout changes](https://docs.stripe.com/payments/managed-payments/update-checkout).
+
+Use one Stripe payment per subscription invoice. Ownkey flags an adjustment on a split invoice
+in Activity for review and leaves the license's paid period intact.
+[Partial invoice payments](https://docs.stripe.com/invoicing/partial-payments).
 
 Stripe can reset a classic-billing subscription's anchor via a future `trial_end`. Existing
 flexible subscriptions keep their Stripe charge schedule. Both still keep the full paid term in

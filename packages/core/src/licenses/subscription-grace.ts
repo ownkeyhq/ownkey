@@ -33,6 +33,7 @@ export function graceSnapshotWrite(
     sellerId: string;
     graceColumns?: GraceSnapshotColumns;
     acceptStoredTimestamp?: boolean;
+    refreshSameTime?: SQL;
   },
   subscriptionId: string,
   at: string,
@@ -52,7 +53,7 @@ export function graceSnapshotWrite(
     ? sql`(grace_invoice_floor_at IS NULL OR grace_invoice_floor_at < ${at})`
     : sql`1`;
   const newer = withTimestamp
-    ? sql`(grace_snapshot_at < ${at} AND ${afterInvoiceFloor}) OR (
+    ? sql`((grace_snapshot_at < ${at} OR (grace_snapshot_at = ${at} AND ${s.refreshSameTime ?? sql`0`})) AND ${afterInvoiceFloor}) OR (
         grace_snapshot_at IS NULL AND (${floor} IS NULL OR ${afterFloor})
       )`
     : sql`${floor} IS NULL OR ${afterFloor}`;

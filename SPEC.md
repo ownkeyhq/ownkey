@@ -185,7 +185,7 @@ Historical adjustments appear in payment and refund reads. They are stored outsi
 * An upgrade sets the locked price to the new plan's current `renewal_amount`.
 * When Ownkey needs a checkout at a locked amount, the adapter's `ensurePrice(plan, amount, currency, interval)` returns a provider price. If the provider keeps an inline (ad-hoc) checkout price on every renewal, it uses that. Otherwise it creates a catalog price for that amount through the provider's API once and caches it in `provider_prices` (kind `locked`). Whether Polar renews an ad-hoc price at the same amount is unproven: check it in the Polar sandbox before M4, and use a cached catalog price if it does not.
 * When an active Polar connection has a recorded inclusive account default, the seller dashboard and price preparation warn that tax may reduce what the seller receives if inclusive tax applies. The recorded default is an account observation. A checkout may use different tax treatment. A null or location-based observation leaves the checkout's tax treatment unknown. The warning preserves the locked amount and currency and sends the existing provider price unchanged.
-* Only new-purchase Polar checkouts accept discount codes configured in Polar. Polar applies a coupon to invoices according to its configured duration.
+* New-purchase Polar and Stripe checkouts accept promotion codes configured in the provider. The provider applies a coupon to invoices according to its configured duration. Renewal checkouts leave promotion codes off.
 * A new-purchase checkout for a plan accepts up to 5 attribution values, such as an analytics visitor id, and copies them to the provider checkout metadata unchanged. Keys starting with `ownkey_` are reserved, so a storefront cannot replace the values Ownkey matches payments by.
 * A migrated subscription whose amount differs from the locked price is listed in the dashboard before its next charge, with three actions: keep it, change it through the provider where the provider allows it, or cancel it at period end and send Renew at the locked price.
 
@@ -493,10 +493,10 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 | Stripe event | Action |
 |---|---|
 | `checkout.session.completed`, `checkout.session.async_payment_succeeded` | Fulfill a paid one-time Checkout Session using its payment intent ID. A pending payment waits for success. |
-| `invoice.paid` | Use the invoice ID for the first subscription payment and every paid renewal. The first invoice uses the Ownkey checkout reference and later invoices use the linked subscription. A zero-value trial invoice adds no period. A paid subscription update records an adjustment without adding time. |
+| `invoice.paid` | Use the invoice ID for the first charge and every paid renewal. The first charge uses the Ownkey checkout reference, including the first charge after a confirmed free trial. Later invoices use the linked subscription. A zero-value trial invoice adds no period. A paid subscription update records an adjustment without adding time. |
 | `customer.subscription.created`, `updated`, `deleted`, `paused`, `resumed`, `invoice.payment_failed` | Refresh the known subscription from Stripe, using the item-level billing period. Older events cannot overwrite a newer snapshot. |
 | `customer.updated` | Fill a missing country for a linked customer. |
-| `charge.refunded` | Apply the cumulative refunded amount to its Ownkey payment. Use Stripe Invoice Payments to resolve a charge's payment intent to the original subscription invoice. |
+| `charge.refunded` | Apply the cumulative refunded amount to its Ownkey payment. Use Stripe Invoice Payments to verify that the charge covered the whole subscription invoice. Flag split invoice payments for review before changing access. |
 | `charge.dispute.created`, `charge.dispute.funds_withdrawn` | Apply a Stripe dispute by dispute ID, including a warning that later becomes a debit. |
 
 * `POST /v1/subscriptions/{id}` schedules cancellation with `cancel_at_period_end`. A full refund or chargeback queues `DELETE /v1/subscriptions/{id}` as in section 5. For a single-item classic-billing subscription Ownkey shifts a later paid-through date with `trial_end` and `proration_behavior=none` and saves the returned date. Other Stripe billing modes keep the provider's charge date.

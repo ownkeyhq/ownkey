@@ -28,7 +28,12 @@ import type { EventMarks } from "../adapter";
 import { fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import type { ProviderMoney } from "../money";
 import { PermanentError } from "../plan-changes";
-import { currencyFactor, stripeReference } from "./client";
+import {
+  currencyFactor,
+  stripeAmount as providerAmount,
+  stripeId,
+  stripeReference,
+} from "./client";
 import {
   retrieveSubscription,
   type StripeScope,
@@ -208,8 +213,15 @@ async function applyPaid(
   at: string,
   marks: EventMarks,
 ) {
+  const existing = paid.subscriptionId
+    ? await subscriptionOf(ctx, s, paid.subscriptionId)
+    : undefined;
+  const possibleFirstCharge =
+    paid.kind === "renewal" && !existing?.licenseId && paid.subscriptionId !== null;
   const sale =
-    paid.kind === "new" && paid.checkoutId ? await checkoutOf(ctx, s, paid.checkoutId) : undefined;
+    (paid.kind === "new" || possibleFirstCharge) && paid.checkoutId
+      ? await checkoutOf(ctx, s, paid.checkoutId)
+      : undefined;
   if (paid.kind === "new" && paid.checkoutId && !sale)
     throw new Error("The Stripe checkout is not available yet");
   if (sale && paid.sessionId && sale.checkout.externalCheckoutId !== paid.sessionId) {
@@ -222,9 +234,34 @@ async function applyPaid(
   ) {
     throw new PermanentError("The Stripe payment does not match the checkout plan");
   }
-  const existing = paid.subscriptionId
-    ? await subscriptionOf(ctx, s, paid.subscriptionId)
-    : undefined;
+  if (sale && possibleFirstCharge && paid.subscriptionId) {
+    const stripe = await stripeFor(ctx, connection);
+    const sessions = await stripe.request(
+      "GET",
+      "checkout/sessions",
+      z.object({
+        data: z.array(
+          z.object({
+            id: stripeId,
+            invoice: z
+              .object({ status: z.string().nullable(), total: z.int(), subtotal: z.int() })
+              .nullish(),
+          }),
+        ),
+      }),
+      { subscription: paid.subscriptionId, "expand[0]": "data.invoice", limit: "1" },
+    );
+    const [session] = sessions.data;
+    if (
+      !session ||
+      session.id !== sale.checkout.externalCheckoutId ||
+      session.invoice?.status !== "paid" ||
+      session.invoice.total !== 0 ||
+      session.invoice.subtotal > 0
+    ) {
+      throw new Error("The Stripe subscription is awaiting its first paid invoice");
+    }
+  }
   if (
     sale &&
     existing?.licenseId &&
@@ -303,7 +340,7 @@ async function applyPaid(
         externalPaymentId: paid.id,
         externalSubscriptionId: paid.subscriptionId,
         externalOrderId: paid.id,
-        kind: checkout?.kind === "renewal" ? "renewal" : paid.kind,
+        kind: checkout?.kind === "new" || checkout?.kind === "renewal" ? checkout.kind : paid.kind,
         amount,
         currency: paid.currency,
         money,
@@ -368,13 +405,14 @@ async function adjustmentWrites(
   if (refunded <= 0) return [];
   const { payment_intent: intent } = charged;
   const query = s.d1.prepare(
-    "SELECT external_payment_id, license_id, currency FROM payments WHERE connection_id = ? AND external_payment_id = ?",
+    "SELECT external_payment_id, license_id, currency, amount + coalesce(tax_amount, 0) AS gross FROM payments WHERE connection_id = ? AND external_payment_id = ?",
   );
   const findPayment = (id: string) =>
     query.bind(s.connectionId, id).first<{
       external_payment_id: string;
       license_id: string;
       currency: string;
+      gross: number;
     }>();
   const oneTime = await findPayment(intent);
   const invoicePayments = oneTime
@@ -382,7 +420,11 @@ async function adjustmentWrites(
     : await stripe.request(
         "GET",
         "invoice_payments",
-        z.object({ data: z.array(z.object({ invoice: stripeReference })) }),
+        z.object({
+          data: z.array(
+            z.object({ invoice: stripeReference, amount_paid: providerAmount.nullable() }),
+          ),
+        }),
         {
           "payment[type]": "payment_intent",
           "payment[payment_intent]": intent,
@@ -392,7 +434,8 @@ async function adjustmentWrites(
       );
   if (invoicePayments && invoicePayments.data.length > 1)
     throw new PermanentError("The Stripe charge belongs to more than one invoice");
-  const invoiceId = invoicePayments?.data[0]?.invoice;
+  const allocation = invoicePayments?.data[0];
+  const invoiceId = allocation?.invoice;
   const payment = oneTime ?? (invoiceId ? await findPayment(invoiceId) : null);
   if (!payment) {
     const sessions = await stripe.request(
@@ -426,6 +469,15 @@ async function adjustmentWrites(
     (dispute && dispute.currency !== charged.currency)
   ) {
     throw new PermanentError("Stripe adjustment currency differs from the original payment");
+  }
+  if (
+    allocation &&
+    (allocation.amount_paid !== charged.amount ||
+      charged.amount !== payment.gross * currencyFactor(payment.currency))
+  ) {
+    throw new PermanentError(
+      "The Stripe charge does not cover the whole invoice. Review the split payment in Stripe.",
+    );
   }
   const refund: NewRefund = {
     id: newId("ref"),
