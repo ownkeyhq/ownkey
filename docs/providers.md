@@ -175,6 +175,10 @@ applied to the invoice when refunding that charge. Ownkey flags invoices funded 
 Stripe charges in Activity for review and leaves the license's paid period intact.
 [Partial invoice payments](https://docs.stripe.com/invoicing/partial-payments).
 
+If the first paid invoice after a trial never reached Ownkey, resend its event from Stripe
+Workbench before replaying a later invoice in Ownkey's Activity. Stripe limits the window for
+resending stored events. [Stripe webhook retries](https://docs.stripe.com/webhooks#manual-retries).
+
 Stripe can reset a classic-billing subscription's anchor via a future `trial_end`. Existing
 flexible subscriptions keep their Stripe charge schedule. Both still keep the full paid term in
 Ownkey's ledger. Complete the sandbox early-renewal check before enabling either mode for

@@ -416,6 +416,12 @@ it("keeps a paused Stripe term out of grace, reports same-second cancellation, a
   const subscription = world.stripe.subs.get("sub_fixture");
   const change = () =>
     deliver(world.connection, stripeEvent("customer.subscription.updated", { id: "sub_fixture" }));
+  subscription.status = "unpaid";
+  await change();
+  expect(await stored.first()).toEqual({ status: "paused", grace_blocked: 1 });
+  subscription.status = "active";
+  await change();
+  expect(await stored.first()).toEqual({ status: "active", grace_blocked: 0 });
   Object.assign(subscription, {
     status: "past_due",
     pause_collection: { behavior: "keep_as_draft" },
@@ -424,10 +430,10 @@ it("keeps a paused Stripe term out of grace, reports same-second cancellation, a
   expect(await stored.first()).toEqual({ status: "paused", grace_blocked: 1 });
   Object.assign(subscription, {
     status: "active",
-    pause_collection: null,
     cancel_at_period_end: true,
   });
   await change();
+  expect(await stored.first()).toEqual({ status: "canceled", grace_blocked: 1 });
   expect(
     await env.DB.prepare(
       "SELECT count(*) AS n FROM notifications WHERE seller_id = ? AND kind = 'subscription_canceled'",
@@ -437,7 +443,11 @@ it("keeps a paused Stripe term out of grace, reports same-second cancellation, a
   ).toBe(1);
   subscription.status = "canceled";
   await change();
-  Object.assign(subscription, { status: "active", cancel_at_period_end: false });
+  Object.assign(subscription, {
+    status: "active",
+    pause_collection: null,
+    cancel_at_period_end: false,
+  });
   await change();
   expect(await stored.first()).toEqual({ status: "ended", grace_blocked: 1 });
 });

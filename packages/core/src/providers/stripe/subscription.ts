@@ -87,10 +87,13 @@ export function retrieveSubscription(stripe: Stripe, id: string) {
 }
 
 function stripeStatus(sub: Subscription) {
-  if (["canceled", "incomplete_expired", "unpaid"].includes(sub.status)) return "ended";
-  if (sub.status === "paused" || sub.pause_collection) return "paused";
-  if (sub.status === "incomplete" || sub.status === "past_due") return "past_due";
+  if (sub.status === "canceled" || sub.status === "incomplete_expired") return "ended";
+  if (sub.status === "incomplete" || sub.status === "past_due") {
+    return sub.pause_collection ? "paused" : "past_due";
+  }
   if (cancelsBeforeNextCharge(sub)) return "canceled";
+  // Stripe can resume an unpaid subscription when the buyer pays its outstanding invoice.
+  if (sub.status === "unpaid" || sub.status === "paused" || sub.pause_collection) return "paused";
   return "active";
 }
 
