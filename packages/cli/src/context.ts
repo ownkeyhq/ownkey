@@ -29,14 +29,15 @@ export class Failure extends Error {
   }
 }
 
-export async function clientFor(io: Io): Promise<Client> {
+export async function clientFor(io: Io, allowAnonymous = false): Promise<Client> {
   const config = await io.readConfig();
   const key = io.env.OWNKEY_API_KEY || config?.key;
-  if (!key) {
+  if (!key && !allowAnonymous) {
     throw new Failure("no_key", "No API key. Run ownkey login --key <key>, or set OWNKEY_API_KEY.");
   }
   const baseUrl = io.env.OWNKEY_API_URL || config?.url || defaultUrl;
-  return createClient({ baseUrl, key, fetch: io.fetch });
+  const options = { baseUrl, fetch: io.fetch };
+  return key ? createClient({ ...options, key }) : createClient(options);
 }
 
 export function print(io: Io, value: unknown, json: boolean): void {
