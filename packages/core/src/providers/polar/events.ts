@@ -994,9 +994,16 @@ export async function applyPolarEvent(
     const sub = parse(polarSubscription);
     const checkout = await checkoutOf(ctx, connection, sub.metadata, sub.checkout_id);
     const awaitingRenewalPayment =
-      checkout?.kind === "renewal" &&
-      checkout.status !== "paid" &&
-      (await checkoutOfferSnapshot(ctx, checkout)) !== undefined;
+      checkout?.kind === "renewal" && checkout.status !== "paid"
+        ? await checkoutOfferSnapshot(ctx, checkout)
+        : undefined;
+    if (
+      awaitingRenewalPayment &&
+      event.type === "subscription.updated" &&
+      !awaitingRenewalPayment.offers.some((offer) => offer.productId === sub.product_id)
+    ) {
+      throw new Error("Polar product change is waiting for the renewal payment");
+    }
     const license =
       checkout?.licenseId != null && !awaitingRenewalPayment
         ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`

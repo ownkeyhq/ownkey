@@ -311,15 +311,7 @@ async function equivalentRenewalProduct(
   plan: typeof plans.$inferSelect,
 ) {
   const [candidate, other] = await ctx.db
-    .select({
-      productId: providerPrices.externalProductId,
-      sharedProduct: sql<number>`EXISTS (
-        SELECT 1 FROM provider_prices other
-        WHERE other.connection_id = ${providerPrices.connectionId}
-          AND other.kind = 'new' AND other.external_product_id = ${providerPrices.externalProductId}
-          AND other.plan_id <> ${providerPrices.planId}
-      )`,
-    })
+    .select({ productId: providerPrices.externalProductId })
     .from(providerPrices)
     .innerJoin(plans, eq(plans.id, providerPrices.planId))
     .where(
@@ -340,7 +332,7 @@ async function equivalentRenewalProduct(
     )
     .groupBy(plans.id, providerPrices.externalProductId)
     .limit(2);
-  if (other || candidate?.sharedProduct) {
+  if (other) {
     throw new Refusal(
       "ambiguous_plan_mapping",
       "More than one Polar mapping matches this license's plan",
@@ -495,6 +487,17 @@ async function openCheckout(ctx: OpContext, licenseId: string): Promise<Checkout
 
 const reuseMarginMs = 10 * 60 * 1000;
 
+function checkoutPending() {
+  return new Refusal("checkout_pending", "A renewal checkout is still open or processing", 409);
+}
+
+async function expireCheckout(ctx: OpContext, checkoutId: string) {
+  await ctx.db
+    .update(checkouts)
+    .set({ status: "expired", updatedAt: ctx.now().toISOString() })
+    .where(and(eq(checkouts.id, checkoutId), eq(checkouts.status, "open")));
+}
+
 function successUrl(ctx: OpContext, brand: typeof brands.$inferSelect, id: string) {
   const storefront = buyerStorefront(brand);
   if (storefront === null) return accountUrlOf(ctx, brand);
@@ -536,12 +539,15 @@ export async function createRenewalCheckout(
     .where(and(eq(licenses.sellerId, sellerId), eq(licenses.id, licenseId)))
     .limit(1);
   if (!row) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  const r = await renewabilityFor(ctx, licenseId, {
-    disabledAt: row.license.disabledAt,
-    interval: row.plan.interval,
-    eddBound: row.eddBound,
-  });
-  if (!r.renewable) throw new Refusal("not_renewable", reasonText[r.reason], 409);
+  const assertRenewable = async () => {
+    const r = await renewabilityFor(ctx, licenseId, {
+      disabledAt: row.license.disabledAt,
+      interval: row.plan.interval,
+      eddBound: row.eddBound,
+    });
+    if (!r.renewable) throw new Refusal("not_renewable", reasonText[r.reason], 409);
+  };
+  await assertRenewable();
   const route = row.eddBound ? await eddRenewalRoute(ctx, licenseId) : null;
   if (row.eddBound && !route) {
     throw new Refusal("not_renewable", reasonText.edd_billing_unverified, 409);
@@ -579,19 +585,50 @@ export async function createRenewalCheckout(
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
+  const reserve =
+    equivalent !== null ||
+    (existing?.kind === "renewal" &&
+      row.license.source === "lemonsqueezy" &&
+      priceKey === "product" &&
+      (await hasCheckoutOffers(ctx.d1)) &&
+      (
+        await ctx.db
+          .select({ id: checkoutOffers.id })
+          .from(checkoutOffers)
+          .where(and(eq(checkoutOffers.id, existing.id), eq(checkoutOffers.sellerId, sellerId)))
+          .limit(1)
+      ).length > 0);
+  const remainingMs = (existing: CheckoutRow) =>
+    existing.expiresAt === null ? 0 : Date.parse(existing.expiresAt) - now.getTime();
+  const reusable = (existing: CheckoutRow) =>
+    existing.url !== null &&
+    existing.connectionId === connection.id &&
+    existing.planId === row.license.planId &&
+    existing.amount === amount &&
+    existing.currency === currency &&
+    remainingMs(existing) > (reserve ? 0 : reuseMarginMs);
   if (existing) {
-    const fresh =
-      existing.url !== null &&
-      existing.connectionId === connection.id &&
-      existing.amount === amount &&
-      existing.currency === currency &&
-      existing.expiresAt !== null &&
-      Date.parse(existing.expiresAt) - now.getTime() > (equivalent === null ? reuseMarginMs : 0);
-    if (fresh) return existing;
-    await ctx.db
-      .update(checkouts)
-      .set({ status: "expired", updatedAt: now.toISOString() })
-      .where(and(eq(checkouts.id, existing.id), eq(checkouts.status, "open")));
+    if (reusable(existing)) return existing;
+    if (reserve) {
+      if (remainingMs(existing) > 0) throw checkoutPending();
+      if (existing.externalCheckoutId !== null) {
+        const previous =
+          existing.connectionId === connection.id
+            ? connection
+            : await connectionRow(ctx, eq(connections.id, existing.connectionId));
+        if (
+          !previous ||
+          !(await adapterFor(previous).checkout?.canReplace?.(
+            ctx,
+            previous,
+            existing.externalCheckoutId,
+          ))
+        ) {
+          throw checkoutPending();
+        }
+      }
+    }
+    await expireCheckout(ctx, existing.id);
   }
 
   const id = newId("chk");
@@ -600,42 +637,81 @@ export async function createRenewalCheckout(
     planId: row.license.planId,
     ...checkout.price(amount, currency, connection),
   };
-  const created = await checkout.create(ctx, connection, {
+  const values = {
+    id,
+    sellerId,
+    brandId: brand.id,
+    connectionId: connection.id,
+    customerId: row.customer.id,
+    licenseId,
+    planId: row.license.planId,
     kind: "renewal",
-    offers: [offer],
-    snapshot: equivalent !== null,
-    customer: row.customer,
-    ownkeyCheckoutId: id,
-    successUrl: await renewalSuccessUrl(ctx, brand, licenseId, id),
-  });
-  try {
-    const insert = ctx.db.insert(checkouts).values({
-      id,
-      sellerId: ctx.auth.sellerId,
-      brandId: brand.id,
-      connectionId: connection.id,
-      customerId: row.customer.id,
-      licenseId,
-      planId: row.license.planId,
+    amount,
+    currency,
+  } as const;
+  const create = async () => {
+    const created = await checkout.create(ctx, connection, {
       kind: "renewal",
-      amount,
-      currency,
+      offers: [offer],
+      customer: row.customer,
+      ownkeyCheckoutId: id,
+      successUrl: await renewalSuccessUrl(ctx, brand, licenseId, id),
+    });
+    return {
       externalCheckoutId: created.id,
       url: created.url,
-      status: "open",
       expiresAt: new Date(created.expiresAt).toISOString(),
-    });
-    if (equivalent === null) await insert;
-    else {
+    };
+  };
+  if (reserve) {
+    try {
       await ctx.db.batch([
-        insert,
+        ctx.db
+          .insert(checkouts)
+          .values({ ...values, expiresAt: new Date(now.getTime() + reuseMarginMs).toISOString() }),
         ctx.db.insert(checkoutOffers).values({ id, sellerId, offers: [offer] }),
       ]);
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const other = await openCheckout(ctx, licenseId);
+      if (other && reusable(other)) return other;
+      throw checkoutPending();
     }
+    try {
+      await assertRenewable();
+      const created = await create();
+      await assertRenewable();
+      const [ready] = await ctx.db
+        .update(checkouts)
+        .set({ ...created, updatedAt: ctx.now().toISOString() })
+        .where(
+          and(
+            eq(checkouts.id, id),
+            eq(checkouts.status, "open"),
+            sql`EXISTS (SELECT 1 FROM licenses WHERE id = ${licenseId} AND seller_id = ${sellerId}
+              AND disabled_at IS NULL AND plan_id = ${row.license.planId}
+              AND paid_until IS ${row.license.paidUntil}
+              AND locked_renewal_amount IS ${row.license.lockedRenewalAmount}
+              AND locked_renewal_currency IS ${row.license.lockedRenewalCurrency})`,
+          ),
+        )
+        .returning();
+      if (ready) return ready;
+      throw checkoutPending();
+    } catch (error) {
+      await expireCheckout(ctx, id);
+      throw error;
+    }
+  }
+
+  const created = await create();
+  try {
+    await ctx.db.insert(checkouts).values({ ...values, ...created });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const other = await openCheckout(ctx, licenseId);
-    if (other) return other;
+    if (other?.url) return other;
+    if (other) throw checkoutPending();
     throw error;
   }
   return (await ctx.db.select().from(checkouts).where(eq(checkouts.id, id)))[0] as CheckoutRow;

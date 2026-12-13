@@ -2530,8 +2530,16 @@ describe("renewal checkouts", () => {
 
       const session = await api(world.seller.admin, "POST", `/v1/customers/${customerId}/sessions`);
       const buyerPath = `/v1/account/licenses/${licenseId}/renew`;
-      const buyerCheckout = await api(session.body.token, "POST", buyerPath);
-      expect(buyerCheckout.status, buyerCheckout.text).toBe(200);
+      const attempts = await Promise.all([
+        api(session.body.token, "POST", buyerPath),
+        api(session.body.token, "POST", buyerPath),
+      ]);
+      const buyerCheckout = attempts.find((response) => response.status === 200);
+      expect(buyerCheckout).toBeDefined();
+      for (const response of attempts) {
+        if (response.status === 200) expect(response.body.url).toBe(buyerCheckout?.body.url);
+        else expect(response.body.error?.code).toBe("checkout_pending");
+      }
       const result = await api(world.seller.admin, "POST", path);
       expect(result.status, result.text).toBe(200);
       expect(result.body).toMatchObject({
@@ -2541,28 +2549,82 @@ describe("renewal checkouts", () => {
         amount: 3900,
         currency: "USD",
       });
-      expect(result.body.url).toBe(buyerCheckout.body.url);
+      expect(result.body.url).toBe(buyerCheckout?.body.url);
       await rows(
         "UPDATE checkouts SET expires_at = ? WHERE id = ?",
         new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         result.body.id,
       );
       expect((await api(session.body.token, "POST", buyerPath)).body.url).toBe(result.body.url);
+      const setPrice = (amount: number) =>
+        api(world.seller.admin, "PUT", `/v1/licenses/${licenseId}/locked-price`, {
+          amount,
+          currency: "USD",
+        });
+      expect((await setPrice(4200)).status).toBe(200);
+      expect((await api(session.body.token, "POST", buyerPath)).body.error?.code).toBe(
+        "checkout_pending",
+      );
+      expect((await setPrice(3900)).status).toBe(200);
+      const [oldCheckout] = await rows(
+        "UPDATE checkouts SET expires_at = '2026-01-01T00:00:00.000Z' WHERE id = ? RETURNING external_checkout_id",
+        result.body.id,
+      );
+      providers.checkoutDetails.set(oldCheckout.external_checkout_id, { status: "confirmed" });
+      expect((await api(session.body.token, "POST", buyerPath)).body.error?.code).toBe(
+        "checkout_pending",
+      );
       expect(providers.calls.filter((call) => call.path.endsWith("/v1/checkouts/"))).toMatchObject([
         {
           body: {
             products: ["prod-personal-1"],
+            metadata: { ownkey_checkout_id: result.body.id },
             prices: { "prod-personal-1": [{ price_amount: 3900, price_currency: "usd" }] },
             allow_discount_codes: false,
           },
         },
       ]);
+      expect(
+        providers.calls.find((call) => call.path.endsWith("/v1/checkouts/"))?.body.metadata,
+      ).not.toHaveProperty("ownkey_checkout_offers");
 
       const id = ids();
       const metadata = { ownkey_checkout_id: result.body.id };
       const sub = subscription(id.sub, { metadata, amount: 3900 });
       providers.subs.set(id.sub, sub);
       await deliverPolar(world.connection, event("subscription.updated", sub));
+      const tier = await api(world.seller.admin, "POST", "/v1/plans", {
+        product: world.product.id,
+        name: "Agency renewal fixture",
+        activation_limit: 20,
+        interval: "year",
+        renewal_amount: 5900,
+        currency: "USD",
+      });
+      expect(tier.status, tier.text).toBe(200);
+      const otherProduct = `prod-agency-${id.sub}`;
+      const mappedTier = await api(
+        world.seller.admin,
+        "POST",
+        `/v1/plans/${tier.body.id}/provider-prices`,
+        {
+          connection_id: world.connection,
+          kind: "new",
+          amount: 5900,
+          currency: "USD",
+          interval: "year",
+          interval_count: 1,
+          external_product_id: otherProduct,
+          external_price_id: `price-agency-${id.sub}`,
+        },
+      );
+      expect(mappedTier.status, mappedTier.text).toBe(200);
+      const change = event("subscription.updated", {
+        ...sub,
+        product_id: otherProduct,
+        modified_at: "2026-12-02T00:00:00Z",
+      });
+      expect((await deliverPolar(world.connection, change))?.retryMessages).toHaveLength(1);
       const paid = order(id.order, {
         subscription: sub,
         externalId: customerId,
@@ -2616,10 +2678,14 @@ describe("renewal checkouts", () => {
       const blocked = await api(session.body.token, "POST", buyerPath);
       expect(blocked.body.error?.code).toBe("not_renewable");
       expect(providers.subs.get(id.sub)?.current_period_end).toBe(`${renewedUntil}T00:00:00.000Z`);
+      expect((await deliverPolar(world.connection, change))?.retryMessages).toEqual([]);
+      expect(
+        await rows("SELECT plan_id, activation_limit FROM licenses WHERE id = ?", licenseId),
+      ).toEqual([{ plan_id: tier.body.id, activation_limit: 20 }]);
     },
   );
 
-  it("refuses an unmapped Lemon tier with the wrong cadence or multiple equivalents", async () => {
+  it("requires one equivalent cadence and provider-confirmed expiry to replace a renewal", async () => {
     const name = "Renewal fixture tier";
     const createPlan = async (count: number) => {
       const response = await api(world.seller.admin, "POST", "/v1/plans", {
@@ -2661,11 +2727,21 @@ describe("renewal checkouts", () => {
     await mapPlan(2);
     expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe("plan_not_mapped");
     await mapPlan(1);
+    const first = await api(world.seller.admin, "POST", path);
+    expect(first.status, first.text).toBe(200);
+    const [expired] = await rows(
+      "UPDATE checkouts SET expires_at = '2026-01-01T00:00:00.000Z' WHERE id = ? RETURNING external_checkout_id",
+      first.body.id,
+    );
+    providers.checkoutDetails.set(expired.external_checkout_id, { status: "expired" });
+    const replacement = await api(world.seller.admin, "POST", path);
+    expect(replacement.status, replacement.text).toBe(200);
+    expect(replacement.body.url).not.toBe(first.body.url);
     await mapPlan(1);
     expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe(
       "ambiguous_plan_mapping",
     );
-    expect(providers.calls.filter((call) => call.path.endsWith("/v1/checkouts/"))).toEqual([]);
+    expect(providers.calls.filter((call) => call.path.endsWith("/v1/checkouts/"))).toHaveLength(2);
   });
 
   it.each(["inclusive", "exclusive", "location", null])(
