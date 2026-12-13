@@ -105,11 +105,17 @@ export const paddleBillingAdapter: ProviderAdapter = {
           z.object({ url: z.string() }),
         );
         const url = httpsUrl(invoice.url);
-        const host =
-          connection.mode === "sandbox"
-            ? "paddle-sandbox-invoice-service-pdfs.s3.amazonaws.com"
-            : "paddle-production-invoice-service-pdfs.s3.amazonaws.com";
-        if (!url || url.host !== host || !url.pathname.startsWith("/invoices/"))
+        const sandbox = connection.mode === "sandbox";
+        const bucket = sandbox
+          ? "paddle-sandbox-invoice-service-pdfs"
+          : "paddle-production-invoice-service-pdfs";
+        const bucketHost =
+          url?.host === `${bucket}.s3.amazonaws.com` && url.pathname.startsWith("/invoices/");
+        const sandboxPath =
+          sandbox &&
+          url?.host === "s3.us-east-1.amazonaws.com" &&
+          url.pathname.startsWith(`/${bucket}/invoices/`);
+        if (!url || (!bucketHost && !sandboxPath))
           throw new Refusal(
             "provider_error",
             "Paddle Billing returned an unexpected invoice link",

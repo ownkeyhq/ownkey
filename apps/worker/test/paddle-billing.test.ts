@@ -391,11 +391,26 @@ it("rule-05 and rule-07: fulfills payment once and settles independent Paddle re
     (await api(session.body.token, "POST", `/v1/account/payments/${license?.payment}/receipt-link`))
       .body,
   ).toEqual({ url: receipt });
-  world.paddle.settings.receipt = "https://other.example.test/invoices/fixture.pdf";
+  const regionalReceipt =
+    "https://s3.us-east-1.amazonaws.com/paddle-sandbox-invoice-service-pdfs/invoices/fixture.pdf?X-Amz-Signature=fixture-only";
+  world.paddle.settings.receipt = regionalReceipt;
   expect(
     (await api(session.body.token, "POST", `/v1/account/payments/${license?.payment}/receipt-link`))
-      .status,
-  ).toBe(502);
+      .body,
+  ).toEqual({ url: regionalReceipt });
+  for (const url of [
+    "https://other.example.test/invoices/fixture.pdf",
+    "https://s3.us-east-1.amazonaws.com/paddle-production-invoice-service-pdfs/invoices/fixture.pdf",
+    "https://s3.us-east-1.amazonaws.com/paddle-sandbox-invoice-service-pdfs/fixture.pdf",
+  ]) {
+    world.paddle.settings.receipt = url;
+    const response = await api(
+      session.body.token,
+      "POST",
+      `/v1/account/payments/${license?.payment}/receipt-link`,
+    );
+    expect(response.status).toBe(502);
+  }
   const half = refund(later, 2450);
   await apply(
     world.connection,
