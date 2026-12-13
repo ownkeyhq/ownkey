@@ -5,6 +5,8 @@ import { readPage, renewalReturn } from "../src/account/context.ts";
 import {
   activationUsage,
   licenseState,
+  renewalUnavailable,
+  renewalUnavailableCodes,
   siteLabel,
   usageText,
 } from "../src/account/license-state.ts";
@@ -109,17 +111,104 @@ test("manual renewal guidance appears in Billing while disabled guidance stays b
     paid_until: "2099-12-31T00:00:00.000Z",
     renewable: true,
     subscription: null,
+    plan: { interval: "year", interval_count: 1 },
+    key_visible: true,
   };
   const renewable = licenseState(license);
   assert.equal(renewable.notice, null);
   assert.equal(
     renewable.billingNotice,
-    "This license does not renew by itself. Renew before Dec 31, 2099 to keep updates. Renewing early loses nothing.",
+    "This license does not renew by itself. Renew before Dec 31, 2099 to keep updates. You pay now, the new year is added after Dec 31, 2099, and the key stays the same. Then it renews every year until you cancel.",
+  );
+  assert.equal(
+    licenseState({
+      ...license,
+      plan: { interval: "month", interval_count: 3 },
+      key_visible: false,
+    }).billingNotice,
+    "This license does not renew by itself. Renew before Dec 31, 2099 to keep updates. You pay now, the next 3 months are added after Dec 31, 2099. Then it renews every 3 months until you cancel.",
   );
 
   const disabled = licenseState({ ...license, status: "disabled", renewable: false });
   assert.equal(disabled.billingNotice, null);
   assert.equal(disabled.notice, "This license was disabled. Contact support if this is a mistake.");
+});
+
+test("a subscription its provider will not charge again explains renewal without its billing or manage actions", () => {
+  const subscription = {
+    status: "active",
+    provider: "lemonsqueezy",
+    cancel_at_period_end: false,
+    current_period_end: "2099-12-31T00:00:00.000Z",
+    manageable: true,
+  };
+  const license = {
+    status: "valid",
+    paid_until: "2099-12-31T00:00:00.000Z",
+    renewable: true,
+    renew_blocked_by: null,
+    subscription,
+    plan: { interval: "year", interval_count: 1 },
+    key_visible: true,
+  };
+  const moved = licenseState(license, "Lemon Squeezy");
+  assert.equal(moved.providerLeft, true);
+  assert.equal(moved.billing, "Paid until Dec 31, 2099.");
+  assert.equal(
+    moved.billingNotice,
+    "Your Lemon Squeezy subscription will not charge again, because the store has moved its payments. Renew before Dec 31, 2099 to keep updates. You pay now, the new year is added after Dec 31, 2099, and the key stays the same. Then it renews every year until you cancel.",
+  );
+
+  const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+  const ending = licenseState(
+    { ...license, paid_until: soon, subscription: { ...subscription, current_period_end: soon } },
+    "Lemon Squeezy",
+  );
+  assert.equal(ending.status?.label, "Ends in 10 days");
+  assert.match(
+    ending.notice ?? "",
+    /^Your Lemon Squeezy subscription will not charge again, because the store has moved its payments\. Renew before .+ to keep updates\. Renewing early loses nothing\.$/,
+  );
+
+  const pastDue = { ...subscription, status: "past_due" };
+  assert.equal(
+    licenseState({
+      ...license,
+      renewable: false,
+      renew_blocked_by: "past_due",
+      subscription: pastDue,
+    }).providerLeft,
+    false,
+  );
+  const charging = licenseState({
+    ...license,
+    renewable: false,
+    renew_blocked_by: "subscription_active",
+  });
+  assert.equal(charging.providerLeft, false);
+  assert.equal(charging.billing, "Renews on Dec 31, 2099.");
+  const canceled = licenseState(
+    { ...license, subscription: { ...subscription, cancel_at_period_end: true } },
+    "Lemon Squeezy",
+  );
+  assert.equal(canceled.providerLeft, false);
+  assert.equal(canceled.billing, "Canceled. Updates continue until Dec 31, 2099.");
+  assert.match(canceled.billingNotice ?? "", /^This license does not renew by itself\./);
+});
+
+test("an unavailable renewal names the end of updates only while the license is valid", () => {
+  assert.equal(
+    renewalUnavailable({ status: "valid", paid_until: "2099-12-31T00:00:00.000Z" }),
+    "Online renewal is not available for this license yet. Updates continue until Dec 31, 2099.",
+  );
+  assert.equal(
+    renewalUnavailable({ status: "expired", paid_until: "2020-01-01T00:00:00.000Z" }),
+    "Online renewal is not available for this license yet.",
+  );
+  for (const code of ["plan_not_mapped", "no_price", "no_checkout_connection"]) {
+    assert.equal(renewalUnavailableCodes.has(code), true);
+  }
+  assert.equal(renewalUnavailableCodes.has("not_renewable"), false);
 });
 
 test("renewal guidance mentions key reuse only when the buyer can see the key", () => {

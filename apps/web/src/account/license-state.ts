@@ -4,7 +4,18 @@ import type { License } from "./api.ts";
 
 type Status = { label: string; tone: "warn" | "danger" };
 
-export function licenseState(license: License) {
+function renewalTerms({ plan, key_visible }: Pick<License, "plan" | "key_visible">, end: string) {
+  if (plan.interval === null) return "";
+  const one = plan.interval_count === 1;
+  const added = one
+    ? `the new ${plan.interval} is`
+    : `the next ${plan.interval_count} ${plan.interval}s are`;
+  const key = key_visible === true ? ", and the key stays the same" : "";
+  const every = one ? plan.interval : `${plan.interval_count} ${plan.interval}s`;
+  return ` You pay now, ${added} added after ${end}${key}. Then it renews every ${every} until you cancel.`;
+}
+
+export function licenseState(license: License, providerLabel: string | null = null) {
   const subscription = license.subscription;
   const paid = license.paid_until;
   const days = paid === null ? Infinity : Math.ceil((Date.parse(paid) - Date.now()) / 86_400_000);
@@ -23,6 +34,8 @@ export function licenseState(license: License) {
       ? formatMoney(subscription.amount, subscription.currency)
       : null;
   const renewal = periodEnd ? formatDate(periodEnd) : end;
+  const providerLeft =
+    license.renewable && subscription?.status === "active" && !subscription.cancel_at_period_end;
 
   let status: Status | null = null;
   let notice: string | null = null;
@@ -62,14 +75,17 @@ export function licenseState(license: License) {
   } else if (renews && renewal !== null) {
     billing = `Renews on ${renewal}${price === null ? "" : ` for ${price}`}.`;
   } else if (end !== null) {
+    const stops = providerLeft
+      ? `${providerLabel ? `Your ${providerLabel} subscription` : "Your subscription"} will not charge again, because the store has moved its payments.`
+      : "This license does not renew by itself.";
     if (days <= 30) {
       status = { label: `Ends in ${days} ${days === 1 ? "day" : "days"}`, tone: "warn" };
       notice = license.renewable
-        ? `Renew before ${end} to keep updates. Renewing early loses nothing.`
+        ? `${providerLeft ? `${stops} ` : ""}Renew before ${end} to keep updates. Renewing early loses nothing.`
         : `Updates stop on ${end}.`;
     }
     if (license.renewable) {
-      billingNotice = `This license does not renew by itself. Renew before ${end} to keep updates. Renewing early loses nothing.`;
+      billingNotice = `${stops} Renew before ${end} to keep updates.${renewalTerms(license, end)}`;
     }
     billing =
       subscription?.status === "canceled" || subscription?.cancel_at_period_end
@@ -93,10 +109,24 @@ export function licenseState(license: License) {
             ? "Lifetime updates"
             : `Paid until ${end}`,
     renewPrimary: canRenew && (license.status === "expired" || days <= 30),
+    providerLeft,
     canRenew,
     resumePage,
     updatePayment: subscription?.status === "past_due",
   };
+}
+
+export const renewalUnavailableCodes = new Set([
+  "plan_not_mapped",
+  "no_price",
+  "no_checkout_connection",
+]);
+
+export function renewalUnavailable(license: Pick<License, "status" | "paid_until">) {
+  const unavailable = "Online renewal is not available for this license yet.";
+  return license.status === "valid" && license.paid_until !== null
+    ? `${unavailable} Updates continue until ${formatDate(license.paid_until)}.`
+    : unavailable;
 }
 
 export function activationUsage(license: Pick<License, "sites" | "devices" | "site_exemption">) {

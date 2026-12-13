@@ -13,7 +13,7 @@ import { type AccountAccess, api, type License, type ManagePage, type Release } 
 import { BundleDownloads } from "./BundleDownloads.tsx";
 import type { Page } from "./context.ts";
 import { InstructionText } from "./InstructionText.tsx";
-import { licenseState } from "./license-state.ts";
+import { licenseState, renewalUnavailable, renewalUnavailableCodes } from "./license-state.ts";
 import { ProductLogo } from "./ProductLogo.tsx";
 import type { RenewalPhase } from "./renewal-confirm.ts";
 
@@ -29,7 +29,8 @@ type Action =
 type Feedback =
   | { action: Action; kind: "error"; message: string }
   | { action: Action; kind: "status"; message: string }
-  | { action: Action; kind: "blocked"; url: string; label: string };
+  | { action: Action; kind: "blocked"; url: string; label: string }
+  | { action: Action; kind: "unavailable" };
 type Panel = "install" | "versions";
 type ReleaseLoad =
   | { kind: "loading" }
@@ -107,7 +108,10 @@ export function LicensePage({
     else tab.opener = null;
   }
 
-  const state = licenseState(license);
+  const subscription = license.subscription;
+  const provider = subscription ? providerName(subscription.provider) : null;
+  const state = licenseState(license, provider);
+  const billedBy = state.providerLeft ? null : subscription;
   const licenseReturn =
     page.returnUrl !== null && parseAbsoluteUrl(page.returnUrl) !== null
       ? withLicense(page.returnUrl, license.id)
@@ -122,11 +126,9 @@ export function LicensePage({
     { label: "Activate", html: keyVisible ? license.product.activate_html : null },
   ].filter((step) => step.html);
   const showDownload = release !== null;
-  const showManage = license.subscription?.manageable;
+  const showManage = billedBy?.manageable;
   const paymentPrimary = license.status !== "disabled" && state.updatePayment && showManage;
   const billingPrimary = state.renewPrimary || paymentPrimary;
-  const subscription = license.subscription;
-  const provider = subscription ? providerName(subscription.provider) : null;
   const renewPrice = license.renewal_price;
   const interval = license.plan.interval;
   const count = license.plan.interval_count;
@@ -175,6 +177,23 @@ export function LicensePage({
       return (
         <p className="muted small" role="status">
           {feedback.message}
+        </p>
+      );
+    }
+    if (feedback.kind === "unavailable") {
+      return (
+        <p className="small wrap" role="status">
+          {renewalUnavailable(license)}{" "}
+          {page.supportUrl === null ? (
+            "Try again later."
+          ) : (
+            <>
+              <a href={page.supportUrl} target="_top">
+                Contact support
+              </a>{" "}
+              to renew it.
+            </>
+          )}
         </p>
       );
     }
@@ -239,7 +258,16 @@ export function LicensePage({
               openTab(url, "Open the payment method page", "renew");
               return;
             }
-            const { url } = await api.renew(access, license.id);
+            let url: string;
+            try {
+              ({ url } = await api.renew(access, license.id));
+            } catch (error) {
+              if (!(error instanceof ApiError) || !renewalUnavailableCodes.has(error.code)) {
+                throw error;
+              }
+              if (alive.current) setFeedback({ action: "renew", kind: "unavailable" });
+              return;
+            }
             if (page.embedded) openTab(url, "Open the checkout", "renew");
             else if (alive.current) location.assign(url);
           })
@@ -606,18 +634,18 @@ export function LicensePage({
         {state.billingNotice && statePrimary !== "renew" && renewal === null && (
           <p className="billing-note small muted wrap">{state.billingNotice}</p>
         )}
-        {(subscription || license.support_until) && (
+        {(billedBy || license.support_until) && (
           <div className="row small muted provider-line">
-            {subscription && (
+            {billedBy && (
               <>
                 <span>Billed by</span>
-                <ProviderMark provider={subscription.provider} className="provider-mark" />
+                <ProviderMark provider={billedBy.provider} className="provider-mark" />
                 <span>{provider}</span>
               </>
             )}
             {license.support_until && (
               <span>
-                {subscription ? "· " : ""}Support until {formatDate(license.support_until)}
+                {billedBy ? "· " : ""}Support until {formatDate(license.support_until)}
               </span>
             )}
           </div>

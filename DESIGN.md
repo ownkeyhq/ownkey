@@ -284,6 +284,7 @@ and keys and versions use monospace.
 |---|---|---|
 | Renews automatically | | Billing shows the date and known price. Download is primary. |
 | Canceled, more than 30 days | | Renewable licenses explain when to renew. Download is primary. |
+| Provider will not charge again | | Billing names the old provider, says it will not charge again, and explains renewal: pay now, the new period starts at the end date, the key stays, then it renews each period. The old provider's billing line and manage action are hidden. Within 30 days the bar carries the first two points and Renew. |
 | Renewable, ends within 30 days | Ends in N days | Renew is primary. |
 | Past due | Payment failed | Update payment method is primary when available. |
 | Paused | | Billing shows the pause. Download is primary. When paying resumes the subscription, Billing offers Renew and says the card is charged at once. |
@@ -297,4 +298,5 @@ spans the bar. Billing keeps the facts and any other action, never a second copy
 action. Routine manual-renewal guidance belongs in Billing when no bar shows. The account
 avatar sits at the right of the brand row. The embed has no brand row, so there the avatar sits
 at the right of the page title. License expiry copy explains renewal without promising
-what the product does after expiry.
+what the product does after expiry. When the store cannot take a renewal online, the account says
+so, gives the date updates continue to, and links support instead of showing the server's error.
