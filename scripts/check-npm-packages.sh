@@ -286,9 +286,13 @@ const upload: typeof receipt = await client.call('imports.edd.upload', job, {
 
 const paddle: Input<'payments.list'> = { provider: 'paddle_billing' };
 const polar: Input<'payments.list'> = { provider: 'polar' };
+const readonlyProviders = { providers: ['paddle_billing', 'polar'] } as const;
+const combinedProviders: Input<'payments.list'> = readonlyProviders;
 const omittedProvider: Input<'payments.list'> = { provider: undefined };
 await client.call('payments.list', paddle);
 await client.call('payments.list', polar);
+await client.call('payments.list', readonlyProviders);
+await client.call('payments.list', combinedProviders);
 await client.call('payments.list', omittedProvider);
 await client.call('payments.list', {});
 const unsupportedProvider = { provider: 'stripe' } as const;
@@ -296,6 +300,8 @@ const unsupportedProvider = { provider: 'stripe' } as const;
 const unsupportedFilter: Input<'payments.list'> = unsupportedProvider;
 // @ts-expect-error The installed client must reject the same provider.
 await client.call('payments.list', unsupportedProvider);
+// @ts-expect-error Arrays of provider filters only accept supported providers.
+await client.call('payments.list', { providers: ['stripe'] } as const);
 const customerQuery: Input<'customers.find'> = { email: 'buyer@example.invalid' };
 await client.call('customers.find', customerQuery);
 // @ts-expect-error The API requires a customer email.
