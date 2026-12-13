@@ -136,7 +136,8 @@ export const publicLicenseOps = [
         if (!mayDownload(license)) {
           throw activationRefusal(license.state === "disabled" ? "disabled" : "expired");
         }
-        const info = await updateInfo(ctx, product, license, now);
+        // A release yanked at another edge can still be in the local release cache.
+        const info = await updateInfo({ ...ctx, cache: null }, product, license, now);
         return { version: info.version, notes: null, download_link: info.downloadLink };
       }
       return publicUpdateInfo(ctx, product, license, input);
