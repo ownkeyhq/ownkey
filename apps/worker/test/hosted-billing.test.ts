@@ -527,9 +527,6 @@ it.each(["confirmed", "open", "retired"] as const)(
     expect((await owner.billing("checkout")).status).toBe(200);
     polar.checkoutStatus("succeeded");
     polar.checkoutSubscription(polar.subscription.id);
-    polar.listSubscriptions(async () => {
-      throw new Error("An explicit subscription ID must use only the direct lookup");
-    });
     polar.readSubscription(async () => {
       if (state === "confirmed") {
         expect((await notify(polar.subscription, "subscription.active")).status).toBe(200);
@@ -543,6 +540,10 @@ it.each(["confirmed", "open", "retired"] as const)(
     });
 
     const result = await checkPayment();
+    const subscriptionRequests = polar.fetcher.mock.calls
+      .map(([request]) => new URL(String(request)).pathname)
+      .filter((path) => path.startsWith("/v1/subscriptions/"));
+    expect(subscriptionRequests).toEqual([`/v1/subscriptions/${polar.subscription.id}`]);
     if (state === "confirmed") {
       expect(result.status).toBe(200);
       expect(await result.json()).toEqual({ url: `${env.APP_ORIGIN}/settings/usage` });
