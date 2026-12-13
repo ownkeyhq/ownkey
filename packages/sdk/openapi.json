@@ -5350,6 +5350,13 @@
                           "has_webhook_secret": {
                             "type": "boolean"
                           },
+                          "webhook_url": {
+                            "description": "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "capabilities": {
                             "type": "object",
                             "properties": {
@@ -5397,6 +5404,7 @@
                           "closes_at",
                           "external_store_id",
                           "has_webhook_secret",
+                          "webhook_url",
                           "capabilities",
                           "created_at",
                           "updated_at"
@@ -5559,6 +5567,13 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "webhook_url": {
+                      "description": "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "capabilities": {
                       "type": "object",
                       "properties": {
@@ -5606,6 +5621,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "webhook_url",
                     "capabilities",
                     "created_at",
                     "updated_at"
@@ -5840,6 +5856,13 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "webhook_url": {
+                      "description": "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "capabilities": {
                       "type": "object",
                       "properties": {
@@ -5887,6 +5910,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "webhook_url",
                     "capabilities",
                     "created_at",
                     "updated_at"
@@ -6156,6 +6180,13 @@
                     "has_webhook_secret": {
                       "type": "boolean"
                     },
+                    "webhook_url": {
+                      "description": "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "capabilities": {
                       "type": "object",
                       "properties": {
@@ -6203,6 +6234,7 @@
                     "closes_at",
                     "external_store_id",
                     "has_webhook_secret",
+                    "webhook_url",
                     "capabilities",
                     "created_at",
                     "updated_at"
