@@ -999,6 +999,7 @@ export async function applyPolarEvent(
         : undefined;
     if (
       awaitingRenewalPayment &&
+      checkout?.status === "open" &&
       event.type === "subscription.updated" &&
       !awaitingRenewalPayment.offers.some((offer) => offer.productId === sub.product_id)
     ) {

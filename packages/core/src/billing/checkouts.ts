@@ -311,7 +311,18 @@ async function equivalentRenewalProduct(
   plan: typeof plans.$inferSelect,
 ) {
   const [candidate, other] = await ctx.db
-    .select({ productId: providerPrices.externalProductId })
+    .select({
+      productId: providerPrices.externalProductId,
+      differentCadence: sql<number>`EXISTS (
+        SELECT 1 FROM provider_prices other JOIN plans other_plan ON other_plan.id = other.plan_id
+        WHERE other.connection_id = ${providerPrices.connectionId}
+          AND other.kind = 'new' AND other.external_product_id = ${providerPrices.externalProductId}
+          AND (other.interval IS NOT ${providerPrices.interval}
+            OR other.interval_count IS NOT ${providerPrices.intervalCount}
+            OR other_plan.interval IS NOT ${plans.interval}
+            OR other_plan.interval_count IS NOT ${plans.intervalCount})
+      )`,
+    })
     .from(providerPrices)
     .innerJoin(plans, eq(plans.id, providerPrices.planId))
     .where(
@@ -332,7 +343,7 @@ async function equivalentRenewalProduct(
     )
     .groupBy(plans.id, providerPrices.externalProductId)
     .limit(2);
-  if (other) {
+  if (other || candidate?.differentCadence) {
     throw new Refusal(
       "ambiguous_plan_mapping",
       "More than one Polar mapping matches this license's plan",
@@ -585,30 +596,32 @@ export async function createRenewalCheckout(
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
-  const reserve =
-    equivalent !== null ||
-    (existing?.kind === "renewal" &&
-      row.license.source === "lemonsqueezy" &&
-      priceKey === "product" &&
-      (await hasCheckoutOffers(ctx.d1)) &&
-      (
-        await ctx.db
-          .select({ id: checkoutOffers.id })
-          .from(checkoutOffers)
-          .where(and(eq(checkoutOffers.id, existing.id), eq(checkoutOffers.sellerId, sellerId)))
-          .limit(1)
-      ).length > 0);
+  const savedProduct = async (stored: CheckoutRow) =>
+    await ctx.d1
+      .prepare(
+        "SELECT json_extract(offers, '$[0].productId') AS product_id FROM checkout_offers WHERE id = ? AND seller_id = ?",
+      )
+      .bind(stored.id, sellerId)
+      .first<string>("product_id");
+  const previousProduct =
+    existing?.kind === "renewal" &&
+    row.license.source === "lemonsqueezy" &&
+    priceKey === "product" &&
+    (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))
+      ? await savedProduct(existing)
+      : null;
+  const reserve = equivalent !== null || previousProduct !== null;
   const remainingMs = (existing: CheckoutRow) =>
     existing.expiresAt === null ? 0 : Date.parse(existing.expiresAt) - now.getTime();
-  const reusable = (existing: CheckoutRow) =>
+  const reusable = (existing: CheckoutRow, saved: string | null) =>
     existing.url !== null &&
     existing.connectionId === connection.id &&
-    existing.planId === row.license.planId &&
     existing.amount === amount &&
     existing.currency === currency &&
+    (!reserve || (existing.planId === row.license.planId && saved === productId)) &&
     remainingMs(existing) > (reserve ? 0 : reuseMarginMs);
   if (existing) {
-    if (reusable(existing)) return existing;
+    if (reusable(existing, previousProduct)) return existing;
     if (reserve) {
       if (remainingMs(existing) > 0) throw checkoutPending();
       if (existing.externalCheckoutId !== null) {
@@ -674,16 +687,21 @@ export async function createRenewalCheckout(
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const other = await openCheckout(ctx, licenseId);
-      if (other && reusable(other)) return other;
+      if (other && reusable(other, await savedProduct(other))) return other;
       throw checkoutPending();
     }
+    let created: Awaited<ReturnType<typeof create>> | undefined;
     try {
       await assertRenewable();
-      const created = await create();
+      created = await create();
+      await ctx.db
+        .update(checkouts)
+        .set({ externalCheckoutId: created.externalCheckoutId, expiresAt: created.expiresAt })
+        .where(and(eq(checkouts.id, id), eq(checkouts.status, "open")));
       await assertRenewable();
       const [ready] = await ctx.db
         .update(checkouts)
-        .set({ ...created, updatedAt: ctx.now().toISOString() })
+        .set({ url: created.url, updatedAt: ctx.now().toISOString() })
         .where(
           and(
             eq(checkouts.id, id),
@@ -699,7 +717,7 @@ export async function createRenewalCheckout(
       if (ready) return ready;
       throw checkoutPending();
     } catch (error) {
-      await expireCheckout(ctx, id);
+      if (!created) await expireCheckout(ctx, id);
       throw error;
     }
   }

@@ -2700,9 +2700,11 @@ describe("renewal checkouts", () => {
       expect(response.status, response.text).toBe(200);
       return response.body;
     };
-    const mapPlan = async (count: number) => {
+    const mapPlan = async (count: number, sharedProduct?: string) => {
       const target = await createPlan(count);
       const id = ids().sub;
+      const product = sharedProduct ?? `product-${id}`;
+      const price = `price-${id}`;
       const response = await api(
         world.seller.admin,
         "POST",
@@ -2714,21 +2716,37 @@ describe("renewal checkouts", () => {
           currency: "USD",
           interval: "year",
           interval_count: count,
-          external_product_id: `product-${id}`,
-          external_price_id: `price-${id}`,
+          external_product_id: product,
+          external_price_id: price,
         },
       );
       expect(response.status, response.text).toBe(200);
+      return { product, price };
     };
     const legacy = await createPlan(1);
     const { licenseId } = await importedLicense(3900);
     await rows("UPDATE licenses SET plan_id = ? WHERE id = ?", legacy.id, licenseId);
     const path = `/v1/licenses/${licenseId}/renewal-checkout`;
-    await mapPlan(2);
+    const otherCadence = await mapPlan(2);
     expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe("plan_not_mapped");
-    await mapPlan(1);
+    const mapped = await mapPlan(1, otherCadence.product);
+    expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe(
+      "ambiguous_plan_mapping",
+    );
+    await rows(
+      "DELETE FROM provider_prices WHERE connection_id = ? AND external_price_id = ?",
+      world.connection,
+      otherCadence.price,
+    );
     const first = await api(world.seller.admin, "POST", path);
     expect(first.status, first.text).toBe(200);
+    await rows(
+      "UPDATE provider_prices SET external_product_id = ? WHERE connection_id = ? AND external_price_id = ?",
+      "product-remapped",
+      world.connection,
+      mapped.price,
+    );
+    expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe("checkout_pending");
     const [expired] = await rows(
       "UPDATE checkouts SET expires_at = '2026-01-01T00:00:00.000Z' WHERE id = ? RETURNING external_checkout_id",
       first.body.id,
