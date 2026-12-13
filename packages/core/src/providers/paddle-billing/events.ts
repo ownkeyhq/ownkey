@@ -17,7 +17,7 @@ import {
 } from "../../db/schema";
 import { newId } from "../../ids";
 import { normalizeKey } from "../../licenses/access";
-import { addInterval } from "../../licenses/dates";
+import { addInterval, type Interval } from "../../licenses/dates";
 import { newLicenseKey } from "../../licenses/keys";
 import {
   insertPayment,
@@ -35,7 +35,7 @@ import type { OpContext } from "../../ops/context";
 import type { EventMarks } from "../adapter";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError } from "../plan-changes";
-import { paddleCustomerId } from "./client";
+import { paddleCustomerId, paddleSubscriptionId } from "./client";
 import { paddleMigrationWrites } from "./migration";
 import {
   getPaddleSubscription,
@@ -106,6 +106,18 @@ function paymentOf(ctx: OpContext, s: PaddleScope, id: string) {
     .get();
 }
 
+async function isClassicMigration(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  subscriptionId: string,
+) {
+  const paddle = await paddleBillingFor(ctx, connection);
+  return (
+    (await getPaddleSubscription(paddle, subscriptionId)).import_meta?.imported_from ===
+    "paddle_classic"
+  );
+}
+
 async function applyTransaction(
   ctx: OpContext,
   connection: ConnectionRow,
@@ -130,8 +142,7 @@ async function applyTransaction(
   if (!checkout && !(renewal && existing?.licenseId)) {
     const imported =
       renewal && subscriptionId && !checkoutId
-        ? (await getPaddleSubscription(await paddleBillingFor(ctx, connection), subscriptionId))
-            .import_meta?.imported_from === "paddle_classic"
+        ? await isClassicMigration(ctx, connection, subscriptionId)
         : false;
     if (imported || (checkoutId && (initial || renewal)))
       throw new Error(
@@ -150,19 +161,21 @@ async function applyTransaction(
     await marks.processed().run();
     return;
   }
+  const [item] = txn.items;
+  const quote = sale?.offers?.[0];
+  const cycle = item?.price.billing_cycle;
   if (sale && checkout) {
-    const [item] = txn.items;
     if (
       checkout.externalCheckoutId !== txn.id ||
       checkout.kind === "upgrade" ||
-      (sale.plan.interval !== null) !== (subscriptionId !== null) ||
+      quote?.billingCycle === undefined ||
+      (quote.billingCycle !== null) !== (subscriptionId !== null) ||
       txn.items.length !== 1 ||
       !item ||
       item.quantity !== 1 ||
-      (sale.offers?.[0] && item.price.product_id !== sale.offers[0].productId) ||
-      item.price.billing_cycle?.interval !== (sale.plan.interval ?? undefined) ||
-      item.price.billing_cycle?.frequency !==
-        (sale.plan.interval ? (sale.plan.intervalCount ?? 1) : undefined) ||
+      item.price.product_id !== quote.productId ||
+      cycle?.interval !== quote.billingCycle?.interval ||
+      cycle?.frequency !== quote.billingCycle?.count ||
       item.price.tax_mode !== "external" ||
       Number(item.price.unit_price.amount) !== checkout.amount ||
       item.price.unit_price.currency_code !== checkout.currency ||
@@ -174,6 +187,12 @@ async function applyTransaction(
     )
       throw new PermanentError("Paddle Billing payment does not match the recorded checkout");
   }
+  const period: { interval: Interval | null; count: number | null } | null =
+    quote?.billingCycle === null
+      ? { interval: null, count: null }
+      : cycle && (cycle.interval === "month" || cycle.interval === "year")
+        ? { interval: cycle.interval, count: cycle.frequency }
+        : null;
   const paidAt = txn.payments
     .flatMap((payment) =>
       payment.status === "captured" && payment.captured_at
@@ -242,8 +261,8 @@ async function applyTransaction(
         plan_id, customer_id, paid_until, support_until, activation_limit, locked_renewal_amount,
         locked_renewal_currency, source, external_order_id, created_at, updated_at)
         SELECT ${licenseId}, ${s.sellerId}, ${key}, ${normalizeKey(key)}, ${plan.productId}, ${plan.id},
-          ${customer}, ${paid}, ${support}, ${plan.activationLimit}, ${plan.interval ? checkout.amount : null},
-          ${plan.interval ? checkout.currency : null}, 'paddle_billing', ${txn.id}, ${s.now}, ${s.now}
+          ${customer}, ${paid}, ${support}, ${plan.activationLimit}, ${quote?.billingCycle ? checkout.amount : null},
+          ${quote?.billingCycle ? checkout.currency : null}, 'paddle_billing', ${txn.id}, ${s.now}, ${s.now}
         WHERE ${onlyIf} AND ${customer} IS NOT NULL ON CONFLICT (id) DO NOTHING`,
       ),
       statement(
@@ -257,6 +276,7 @@ async function applyTransaction(
       ),
     );
   }
+  const paymentId = newId("pay");
   out.push(
     statement(
       s.d1,
@@ -269,7 +289,7 @@ async function applyTransaction(
     insertPayment(
       s.d1,
       {
-        id: newId("pay"),
+        id: paymentId,
         sellerId: s.sellerId,
         connectionId: s.connectionId,
         customerId: customer,
@@ -319,7 +339,7 @@ async function applyTransaction(
     WHERE id = ${checkout.id} AND ${license} IS NOT NULL AND status <> 'paid' AND ${onlyIf}`,
       ),
     );
-  out.push(...settle(s.d1, license, s.now));
+  out.push(...settle(s.d1, license, s.now, period ? { paymentId, ...period } : undefined));
   await ctx.d1.batch(out);
   if (!(await paymentOf(ctx, s, txn.id))?.licenseId)
     throw new PermanentError("Paddle Billing payment has no matching buyer and license");
@@ -348,13 +368,15 @@ async function adjustmentWrites(
       "GET",
       `transactions/${adjustment.transaction_id}`,
       z.object({
-        subscription_id: z.string().nullable(),
+        subscription_id: paddleSubscriptionId.nullable(),
         custom_data: z.object({ ownkey_checkout_id: z.string().optional() }).nullish(),
       }),
     );
     if (
       txn.custom_data?.ownkey_checkout_id ||
-      (txn.subscription_id && (await subscriptionOf(ctx, s, txn.subscription_id))?.licenseId)
+      (txn.subscription_id &&
+        ((await subscriptionOf(ctx, s, txn.subscription_id))?.licenseId ||
+          (await isClassicMigration(ctx, connection, txn.subscription_id))))
     ) {
       throw new Error("Paddle Billing adjustment is waiting for its original payment");
     }

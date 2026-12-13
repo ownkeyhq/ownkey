@@ -15,6 +15,7 @@ const cancellationTarget = z.union([
   z.object({ orderId: z.string().min(1) }),
 ]);
 export const refundCancellationKey = "refund-cancel:";
+export const paymentCancellationKey = `${refundCancellationKey}payment:`;
 export type RefundCancellationTarget = z.infer<typeof cancellationTarget>;
 export type QueuedEventRow = { queuedEventId?: string };
 
@@ -27,7 +28,9 @@ export function recordRefundCancellation(
 ) {
   if (refund.kind === "refund" && !refund.evidence && refund.refunded < refund.providerTotal)
     return [];
-  const reference = refund.evidence ? refund.externalPaymentId : refund.externalRefundId;
+  const key = refund.evidence
+    ? paymentCancellationKey + refund.externalPaymentId
+    : refundCancellationKey + refund.externalRefundId;
   const body = sql`CASE WHEN p.external_subscription_id IS NOT NULL
     THEN json_object('subscriptionId', p.external_subscription_id)
     ELSE json_object('orderId', ${orderId ?? null}) END`;
@@ -36,7 +39,7 @@ export function recordRefundCancellation(
       d1,
       sql`INSERT INTO provider_events
       (id, seller_id, connection_id, external_event_id, type, status, received_at, body, created_at, updated_at)
-      SELECT ${newId("evt")}, r.seller_id, r.connection_id, ${refundCancellationKey + reference},
+      SELECT ${newId("evt")}, r.seller_id, r.connection_id, ${key},
         ${refundCancellationEvent}, 'pending', ${now}, ${body}, ${now}, ${now}
       FROM refunds r JOIN payments p ON p.id = r.payment_id
       WHERE r.connection_id = ${refund.connectionId} AND r.external_refund_id = ${refund.externalRefundId}

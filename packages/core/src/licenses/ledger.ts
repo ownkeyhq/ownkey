@@ -3,7 +3,7 @@ import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
 import { newId } from "../ids";
 import type { ProviderMoney } from "../providers/money";
 import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
-import { addIntervalSql } from "./dates";
+import { addIntervalSql, type Interval } from "./dates";
 
 export type Statement = D1PreparedStatement;
 
@@ -75,7 +75,12 @@ export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
   );
 }
 
-export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
+export function settle(
+  d1: D1Database,
+  license: SQL,
+  now: string,
+  charged?: { paymentId: string; interval: Interval | null; count: number | null },
+): Statement[] {
   const lic = sql`(SELECT id FROM licenses WHERE id = ${license})`;
   const voidedAt = reversedAt(sql.raw("license_periods.payment_id"));
   const voidRefunded = statement(
@@ -108,8 +113,12 @@ export function settle(d1: D1Database, license: SQL, now: string): Statement[] {
     pay AS (
       SELECT p.id, p.paid_at, p.created_at AS recorded_at,
         row_number() OVER (ORDER BY p.paid_at, p.id) AS n,
-        CASE WHEN per.id IS NULL THEN lic.iv ELSE per.interval END AS iv,
-        CASE WHEN per.id IS NULL THEN lic.ic ELSE per.interval_count END AS ic,
+        CASE WHEN per.id IS NOT NULL THEN per.interval
+          ${charged ? sql`WHEN p.id = ${charged.paymentId} THEN ${charged.interval}` : sql``}
+          ELSE lic.iv END AS iv,
+        CASE WHEN per.id IS NOT NULL THEN per.interval_count
+          ${charged ? sql`WHEN p.id = ${charged.paymentId} THEN ${charged.count}` : sql``}
+          ELSE lic.ic END AS ic,
         coalesce(${reversedAt(sql.raw("p.id"))}, per.voided_at) AS gone
       FROM payments p
       JOIN lic ON lic.id = p.license_id

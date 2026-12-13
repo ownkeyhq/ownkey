@@ -5,7 +5,7 @@ import { paddleBillingFor } from "../../ops/connections";
 import { Refusal } from "../../ops/registry";
 import type { ProviderAdapter } from "../adapter";
 import { PermanentError } from "../plan-changes";
-import { createPaddleCheckout, replacePaddleCheckout } from "./checkout";
+import { createPaddleCheckout, isPaddleCheckoutCanceled, replacePaddleCheckout } from "./checkout";
 import {
   httpsUrl,
   PaddleBillingError,
@@ -29,6 +29,7 @@ export const paddleBillingAdapter: ProviderAdapter = {
     price: (amount, currency) => ({ amount, currency }),
     reserveRenewals: true,
     create: createPaddleCheckout,
+    isCanceled: isPaddleCheckoutCanceled,
     canReplace: replacePaddleCheckout,
   },
   cancelAtPeriodEnd: (ctx, connection, id) => cancelPaddleSubscription(ctx, connection, id, false),

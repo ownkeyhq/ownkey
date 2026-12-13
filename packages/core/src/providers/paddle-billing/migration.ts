@@ -19,9 +19,9 @@ export async function paddleMigrationWrites(
   if (from?.imported_from !== "paddle_classic") return [];
   const oldId = classicSubscriptionId.safeParse(from.external_id).data ?? "";
   const source = sql`FROM subscriptions src JOIN connections c ON c.id = src.connection_id
-    JOIN licenses l ON l.id = src.license_id JOIN products p ON p.id = l.product_id
+    JOIN licenses l ON l.id = src.license_id
     WHERE src.seller_id = ${s.sellerId} AND c.seller_id = ${s.sellerId} AND l.seller_id = ${s.sellerId}
-      AND c.provider = 'paddle_classic' AND c.mode = ${connection.mode} AND p.brand_id = ${connection.brandId}
+      AND c.provider = 'paddle_classic' AND c.mode = ${connection.mode}
       AND src.external_subscription_id = ${oldId}`;
   const candidates = await ctx.db.all<{ id: string; license_id: string; customer_id: string }>(sql`
     SELECT src.id, l.id AS license_id, l.customer_id ${source} ORDER BY src.id`);

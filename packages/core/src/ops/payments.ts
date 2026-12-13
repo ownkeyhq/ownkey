@@ -31,10 +31,13 @@ import {
   refunds,
   subscriptions,
 } from "../db/schema";
+import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import { graceSnapshotColumns } from "../licenses/subscription-grace";
 import { log } from "../log";
+import { linkedCustomerId } from "../providers/customer-country";
 import { type DashboardUrl, dashboardUrls } from "../providers/dashboard-links";
+import { getPaddleSubscription } from "../providers/paddle-billing/subscription";
 import { hasHistoricalPaddleAdjustments } from "../providers/paddle-classic/history";
 import {
   importedPaddleOrder,
@@ -47,12 +50,13 @@ import {
   subscriptionLinkRecords,
   subscriptionRecords,
 } from "../providers/polar/events";
+import { paddleBillingFor } from "./connections";
 import type { OpContext } from "./context";
 import { containsText, customerQuery, customerSearchTerms } from "./customer-summary";
 import { findCustomer } from "./customers";
 import { paymentProductFilter, readPaymentProducts } from "./payment-products";
 import { defineOp, Refusal } from "./registry";
-import { chunks, currency, id, isoTime, timestamps } from "./shared";
+import { chunks, currency, findPaymentConnection, id, isoTime, timestamps } from "./shared";
 
 const refundOut = z.object({
   id: z.string(),
@@ -166,7 +170,7 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
   }
 
   const selectedLicense = await ctx.db
-    .select({ id: licenses.id })
+    .select({ id: licenses.id, customerId: licenses.customerId })
     .from(licenses)
     .where(and(eq(licenses.sellerId, sellerId), eq(licenses.id, license)))
     .get();
@@ -175,8 +179,9 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
   const { connectionId, externalSubscriptionId } = row;
   const subscriptionKey = sql`${subscriptions.connectionId} = ${connectionId} AND ${subscriptions.externalSubscriptionId} = ${externalSubscriptionId}`;
   const existing = await ctx.db
-    .select({ licenseId: subscriptions.licenseId })
+    .select({ licenseId: subscriptions.licenseId, provider: connections.provider })
     .from(subscriptions)
+    .innerJoin(connections, eq(connections.id, subscriptions.connectionId))
     .where(subscriptionKey)
     .get();
   const renewsElsewhere = "This subscription already renews another license";
@@ -220,6 +225,23 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
     WHERE ${subscriptionKey} AND license_id <> ${license})`;
   const now = checkedAt.toISOString();
   const scope = { d1: ctx.d1, sellerId, connectionId, now };
+  let paddleCustomer: string | null = null;
+  if (existing?.provider === "paddle_billing") {
+    const connection = await findPaymentConnection(ctx, connectionId);
+    const paddle = await paddleBillingFor(ctx, connection);
+    paddleCustomer = (await getPaddleSubscription(paddle, externalSubscriptionId)).customer_id;
+  }
+  const linkedBuyer = paddleCustomer ? linkedCustomerId(scope, paddleCustomer) : sql`NULL`;
+  const compatibleCustomer = paddleCustomer
+    ? sql`(${linkedBuyer} IS NULL OR ${linkedBuyer} = ${selectedLicense.customerId})
+    AND EXISTS (SELECT 1 FROM licenses WHERE id = ${license} AND seller_id = ${sellerId} AND customer_id = ${selectedLicense.customerId})`
+    : sql`1`;
+  if (
+    paddleCustomer &&
+    !(await ctx.db.get<{ allowed: number }>(sql`SELECT (${compatibleCustomer}) AS allowed`)).allowed
+  ) {
+    throw new Refusal("conflict", "The Paddle Billing customer is linked to another buyer", 409);
+  }
   const won = sql`EXISTS (SELECT 1 FROM match_queue WHERE ${matchKey}
     AND resolved_license_id = ${license} AND resolved_at = ${now}) AND ${snapshotMatches}`;
   const targetLicense = sql`${license}`;
@@ -262,9 +284,23 @@ async function resolveMatch(ctx: OpContext, { item, license }: { item: string; l
     statement(
       ctx.d1,
       sql`UPDATE match_queue SET resolved_license_id = ${license}, resolved_at = ${now}, updated_at = ${now}
-        WHERE ${matchKey} AND resolved_at IS NULL AND NOT ${renewsAnotherLicense} AND ${snapshotMatches}`,
+        WHERE ${matchKey} AND resolved_at IS NULL AND NOT ${renewsAnotherLicense} AND ${snapshotMatches} AND (${compatibleCustomer})`,
     ),
     ...linkRecords,
+    ...(paddleCustomer
+      ? [
+          statement(
+            ctx.d1,
+            sql`
+      INSERT INTO customer_accounts (id, seller_id, connection_id, external_customer_id, customer_id, created_at, updated_at)
+      SELECT ${newId("cac")}, ${sellerId}, ${connectionId}, ${paddleCustomer}, l.customer_id, ${now}, ${now}
+      FROM licenses l JOIN subscriptions sub ON sub.license_id = l.id AND sub.seller_id = l.seller_id
+      WHERE l.id = ${license} AND l.seller_id = ${sellerId} AND sub.connection_id = ${connectionId}
+        AND sub.external_subscription_id = ${externalSubscriptionId} AND ${won}
+      ON CONFLICT (connection_id, external_customer_id) DO NOTHING`,
+          ),
+        ]
+      : []),
     ...(old
       ? [
           statement(

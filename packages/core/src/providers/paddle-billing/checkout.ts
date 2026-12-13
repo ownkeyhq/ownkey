@@ -136,6 +136,20 @@ export async function createPaddleCheckout(
   connection: ConnectionRow,
   request: CheckoutRequest,
 ) {
+  if (!connection.webhookSecret) {
+    throw new Refusal(
+      "paddle_checkout_setup",
+      "Set the Paddle Billing webhook secret before taking payments",
+      409,
+    );
+  }
+  if (!request.snapshot && request.kind === "new") {
+    throw new Refusal(
+      "checkout_offers_unavailable",
+      "Checkout offers are temporarily unavailable",
+      503,
+    );
+  }
   const [offer] = request.offers;
   if (request.offers.length !== 1 || !offer || request.discountId) {
     throw new Refusal(
@@ -179,8 +193,8 @@ export async function createPaddleCheckout(
         price: {
           description: plan.name,
           product_id: product.data,
-          billing_cycle: plan.interval
-            ? { interval: plan.interval, frequency: plan.intervalCount ?? 1 }
+          billing_cycle: offer.billingCycle
+            ? { interval: offer.billingCycle.interval, frequency: offer.billingCycle.count }
             : null,
           trial_period: null,
           tax_mode: "external",
@@ -210,6 +224,18 @@ export async function createPaddleCheckout(
     url: url.href,
     expiresAt: new Date(ctx.now().getTime() + 24 * 60 * 60 * 1000).toISOString(),
   };
+}
+
+export async function isPaddleCheckoutCanceled(
+  ctx: OpContext,
+  connection: ConnectionRow,
+  id: string,
+) {
+  if (!paddleTransactionId.safeParse(id).success) return false;
+  const paddle = await paddleBillingFor(ctx, connection);
+  return (
+    (await paddle.request("GET", `transactions/${id}`, transactionState)).status === "canceled"
+  );
 }
 
 export async function replacePaddleCheckout(ctx: OpContext, connection: ConnectionRow, id: string) {

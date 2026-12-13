@@ -100,6 +100,11 @@ export interface ProviderAdapter {
       connection: ConnectionRow,
       request: CheckoutRequest,
     ) => Promise<ProviderCheckout>;
+    isCanceled?: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      externalCheckoutId: string,
+    ) => Promise<boolean>;
     canReplace?: (
       ctx: OpContext,
       connection: ConnectionRow,

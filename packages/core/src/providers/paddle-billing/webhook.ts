@@ -131,6 +131,12 @@ export function parsePaddleEvent(raw: string): PaddleEvent | "ignored" | null {
   const { data: event } = envelope.safeParse(value);
   if (!event) return null;
   if (!Object.hasOwn(payloads, event.event_type)) return "ignored";
+  if (
+    event.event_type === "transaction.completed" &&
+    typeof event.data.origin === "string" &&
+    !["api", "web", "subscription_recurring"].includes(event.data.origin)
+  )
+    return "ignored";
   const data = payloads[event.event_type as keyof Payloads].safeParse(event.data);
   return data.success ? ({ ...event, data: data.data } as PaddleEvent) : null;
 }

@@ -1,5 +1,9 @@
 import { and, DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
-import { refundCancellationEvent, refundCancellationKey } from "../billing/refund-cancellation";
+import {
+  paymentCancellationKey,
+  refundCancellationEvent,
+  refundCancellationKey,
+} from "../billing/refund-cancellation";
 import {
   connections,
   externalRefs,
@@ -66,7 +70,8 @@ function hasGraceSubscription(condition: SQL) {
       AND ${refunds.sellerId} = ${payments.sellerId}
     LEFT JOIN ${providerEvents} ON ${providerEvents.connectionId} = ${refunds.connectionId}
       AND ${providerEvents.sellerId} = ${refunds.sellerId}
-      AND ${providerEvents.externalEventId} = ${refundCancellationKey} || ${refunds.externalRefundId}
+      AND ${providerEvents.externalEventId} IN (${refundCancellationKey} || ${refunds.externalRefundId},
+        ${paymentCancellationKey} || ${payments.externalPaymentId})
       AND ${providerEvents.type} = ${refundCancellationEvent}
     LEFT JOIN ${licensePeriods} ON ${licensePeriods.paymentId} = ${payments.id}
       AND ${licensePeriods.sellerId} = ${payments.sellerId}
