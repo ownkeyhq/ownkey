@@ -1,0 +1,229 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { statement } from "../licenses/ledger";
+import type { OpContext } from "../ops/context";
+import { Refusal } from "../ops/registry";
+import {
+  type HostedPolarConfig,
+  type HostedPolarSubscription,
+  hostedProduct,
+  PolarHostedBilling,
+} from "../providers/polar/hosted";
+import { hostedTierIds, licenseTier } from "./tiers";
+
+export const hostedBillingPath = "/settings/usage";
+
+export async function hostedBillingReady(db: D1Database) {
+  return (
+    (await db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE name = 'seller_hosted_billing'")
+      .first()) !== null
+  );
+}
+
+export const hostedBillingStatusSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("unavailable") }),
+  z.object({ state: z.literal("trial"), ends_at: z.iso.datetime() }),
+  z.object({ state: z.literal("custom") }),
+  z.object({ state: z.literal("subscribe"), tier: z.enum(hostedTierIds) }),
+  z.object({ state: z.literal("subscribed"), payment_due: z.boolean() }),
+]);
+
+type HostedBillingStatus = z.infer<typeof hostedBillingStatusSchema>;
+
+interface BillingAccount {
+  plan: string | null;
+  trial_ends_at: string;
+  subscription_id: string | null;
+  subscription_status: string | null;
+  checkout_id: string | null;
+}
+
+async function billingAccount(ctx: OpContext) {
+  const { sellerId, apiKeyId } = ctx.auth;
+  if (!ctx.hostedPolar || !apiKeyId.startsWith("user:") || !(await hostedBillingReady(ctx.d1)))
+    return null;
+  return ctx.d1
+    .prepare(`
+    SELECT s.plan, s.trial_ends_at, b.subscription_id, b.subscription_status, b.checkout_id
+    FROM sellers s
+    LEFT JOIN seller_hosted_billing b ON b.seller_id = s.id
+    WHERE s.id = ? AND s.trial_ends_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM seller_users su WHERE su.seller_id = s.id AND su.user_id = ? AND su.role = 'owner'
+    )`)
+    .bind(sellerId, apiKeyId.slice("user:".length))
+    .first<BillingAccount>();
+}
+
+async function status(
+  ctx: OpContext,
+  account: BillingAccount | null,
+): Promise<HostedBillingStatus> {
+  if (!account) return { state: "unavailable" };
+  if (
+    account.subscription_id &&
+    ["active", "past_due", "paused", "trialing"].includes(account.subscription_status ?? "")
+  ) {
+    return { state: "subscribed", payment_due: account.subscription_status === "past_due" };
+  }
+  if (!ctx.hostedCheckoutEnabled || account.plan !== null) return { state: "unavailable" };
+  if (Date.parse(account.trial_ends_at) > +ctx.now()) {
+    return { state: "trial", ends_at: new Date(account.trial_ends_at).toISOString() };
+  }
+  const count = await ctx.d1
+    .prepare(`
+    SELECT count(*) AS valid FROM licenses
+    WHERE seller_id = ? AND disabled_at IS NULL AND (paid_until IS NULL OR julianday(paid_until) > julianday(?))
+  `)
+    .bind(ctx.auth.sellerId, ctx.now().toISOString())
+    .first<number>("valid");
+  const tier = licenseTier(count ?? 0);
+  return tier === "custom" ? { state: "custom" } : { state: "subscribe", tier };
+}
+
+export async function hostedBillingStatus(ctx: OpContext) {
+  return status(ctx, await billingAccount(ctx));
+}
+
+function billingUnavailable() {
+  return new Refusal("billing_unavailable", "Billing is unavailable for this account.", 404);
+}
+
+async function billingRateLimit(ctx: OpContext) {
+  if (!(await ctx.rateLimit("key", `hosted-billing:${ctx.auth.sellerId}`))) {
+    throw new Refusal("rate_limited", "Too many requests. Try again in a minute.", 429);
+  }
+}
+
+function checkoutPending() {
+  return new Refusal("checkout_pending", "A checkout is in progress. Try again in a moment.", 409);
+}
+
+export async function hostedBillingCheckout(ctx: OpContext) {
+  const account = await billingAccount(ctx);
+  if (!ctx.hostedPolar || !account) throw billingUnavailable();
+  const offer = await status(ctx, account);
+  if (offer.state === "custom") {
+    throw new Refusal("custom_tier", "Contact support@ownkey.dev for a Custom plan.", 422);
+  }
+  if (offer.state !== "subscribe") throw billingUnavailable();
+  await billingRateLimit(ctx);
+  const sellerId = ctx.auth.sellerId;
+  const polar = new PolarHostedBilling(ctx.hostedPolar, ctx.fetch);
+  if (account.checkout_id) {
+    const checkout = await polar.readCheckout(sellerId, account.checkout_id);
+    if (checkout.status === "open") return { url: checkout.url };
+    if (checkout.status === "confirmed" || checkout.status === "succeeded") throw checkoutPending();
+  }
+
+  const now = ctx.now();
+  const startedAt = now.toISOString();
+  // Only the request that records this attempt may return its Polar URL. An abandoned attempt
+  // can be retried after the provider request deadline, without exposing two payable sessions.
+  const claim = await ctx.d1
+    .prepare(`
+    INSERT INTO seller_hosted_billing (seller_id, checkout_started_at)
+    SELECT id, ? FROM sellers WHERE id = ? AND plan IS NULL
+    ON CONFLICT (seller_id) DO UPDATE SET checkout_started_at = excluded.checkout_started_at
+    WHERE checkout_id IS ? AND (checkout_started_at IS NULL OR checkout_started_at < ?)
+    RETURNING seller_id
+  `)
+    .bind(startedAt, sellerId, account.checkout_id, new Date(+now - 60_000).toISOString())
+    .first();
+  if (!claim) throw checkoutPending();
+  try {
+    const checkout = await polar.createCheckout(
+      sellerId,
+      offer.tier,
+      ctx.appOrigin + hostedBillingPath,
+    );
+    const saved = await ctx.d1
+      .prepare(`
+      UPDATE seller_hosted_billing SET checkout_id = ?, checkout_started_at = NULL
+      WHERE seller_id = ? AND checkout_started_at = ? AND checkout_id IS ?
+        AND EXISTS (SELECT 1 FROM sellers WHERE id = ? AND plan IS NULL)
+      RETURNING seller_id
+    `)
+      .bind(checkout.id, sellerId, startedAt, account.checkout_id, sellerId)
+      .first();
+    if (!saved) throw checkoutPending();
+    return { url: checkout.url };
+  } catch (error) {
+    await ctx.d1
+      .prepare(`
+      UPDATE seller_hosted_billing SET checkout_started_at = NULL
+      WHERE seller_id = ? AND checkout_started_at = ?
+    `)
+      .bind(sellerId, startedAt)
+      .run();
+    throw error;
+  }
+}
+
+export async function hostedBillingPortal(ctx: OpContext) {
+  const account = await billingAccount(ctx);
+  if (!ctx.hostedPolar || !account?.subscription_id) throw billingUnavailable();
+  await billingRateLimit(ctx);
+  const polar = new PolarHostedBilling(ctx.hostedPolar, ctx.fetch);
+  return {
+    url: await polar.portal(
+      ctx.auth.sellerId,
+      account.subscription_id,
+      ctx.appOrigin + hostedBillingPath,
+    ),
+  };
+}
+
+function subscriptionVersion(sub: HostedPolarSubscription) {
+  const timestamp = sub.modified_at ?? sub.created_at;
+  const microseconds = (timestamp.match(/\.\d{3}(\d+)/)?.[1] ?? "").slice(0, 3).padEnd(3, "0");
+  return `${new Date(timestamp).toISOString().slice(0, -1)}${microseconds}Z`;
+}
+
+export async function applyHostedSubscription(
+  db: D1Database,
+  config: HostedPolarConfig,
+  sub: HostedPolarSubscription,
+  now: Date,
+) {
+  const sellerId = sub.customer.external_id;
+  if (!sellerId || !/^sel_[0-9a-z]{1,40}$/.test(sellerId)) return;
+  const tier = hostedProduct(config, sub.product_id, sub.recurring_interval);
+  if (!tier) return;
+  const version = subscriptionVersion(sub);
+  const pending = sub.status === "incomplete" || sub.status === "trialing";
+  await db.batch([
+    statement(
+      db,
+      sql`
+      UPDATE seller_hosted_billing
+      SET subscription_id = ${sub.id}, subscription_status = ${sub.status}, subscription_version = ${version},
+        interval = ${sub.recurring_interval},
+        checkout_id = CASE WHEN checkout_id = ${sub.checkout_id}
+          AND ${!pending} THEN NULL ELSE checkout_id END
+      WHERE seller_id = ${sellerId} AND EXISTS (
+        SELECT 1 FROM sellers WHERE id = ${sellerId} AND trial_ends_at IS NOT NULL
+      ) AND (
+        (subscription_id = ${sub.id} AND subscription_version < ${version}) OR
+        (subscription_id IS NOT ${sub.id} AND checkout_id = ${sub.checkout_id})
+      )`,
+    ),
+    statement(
+      db,
+      sql`
+      UPDATE sellers SET plan = CASE
+        WHEN ${sub.status} = 'active' THEN ${tier}
+        WHEN ${sub.status} = 'past_due' THEN plan
+        ELSE NULL END, updated_at = ${now.toISOString()}
+      WHERE id = ${sellerId} AND changes() = 1`,
+    ),
+    statement(
+      db,
+      sql`
+      UPDATE seller_usage_limits
+      SET advanced_on = (SELECT upgrade_attempted_on FROM seller_hosted_billing WHERE seller_id = ${sellerId})
+      WHERE seller_id = ${sellerId} AND changes() = 1 AND ${sub.status} = 'active'
+        AND tier <> ${tier} AND advanced_on IS NULL`,
+    ),
+  ]);
+}

@@ -5,6 +5,7 @@ import { html } from "hono/html";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload, receiptDownload } from "./download";
 import { downloadExport } from "./export-download";
+import { hostedPolarWebhook } from "./hosted-polar-webhook";
 import { handleMcp } from "./mcp";
 import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
@@ -78,6 +79,7 @@ app.get("/download/edd/:token", eddDownload);
 app.get("/download/receipt/:token", receiptDownload);
 
 app.post("/wp/v1/:product_id/:action", wordpress);
+app.post("/webhooks/hosted-polar", hostedPolarWebhook);
 for (const { provider, webhook } of webhookAdapters()) {
   app.post(`/webhooks/${webhook.path}/:connection_id`, providerWebhook(provider, webhook));
 }

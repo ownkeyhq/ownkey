@@ -2,6 +2,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { KeyMode } from "../auth/api-keys";
 import type { BrowserAudience } from "../auth/browser-sessions";
 import type { MailMessage } from "../emails/service";
+import type { HostedPolarConfig } from "../providers/polar/hosted";
 import type { DirectUploadSigner } from "../releases/presign";
 import type { Scope } from "./registry";
 
@@ -40,6 +41,8 @@ export interface OpContext {
   emailFrom: string | null;
   brandEmailFrom: (sellerId: string, brandId: string) => string | null;
   appOrigin: string;
+  hostedPolar?: HostedPolarConfig | undefined;
+  hostedCheckoutEnabled?: boolean;
   browserAudience?: BrowserAudience;
   vapidPrivateKey?: string | undefined;
 }

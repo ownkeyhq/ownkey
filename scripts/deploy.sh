@@ -27,6 +27,7 @@ if [ "${BRAND_EMAIL_SENDERS+x}" = x ] || [ "${TRUSTED_PROXY_KEY_SHA256+x}" = x ]
   [ "${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" = x ] ||
   [ "${EDD_LEGACY_PROXY_KEY_SHA256+x}" = x ] || [ "$backup_enabled" = true ] ||
   [[ ${R2_DIRECT_UPLOAD_SIGNER:-} =~ [^[:space:]] ]] ||
+  [[ ${HOSTED_POLAR_CATALOG:-}${HOSTED_POLAR_TOKEN:-}${HOSTED_POLAR_WEBHOOK_SECRET:-} =~ [^[:space:]] ]] ||
   { [ -n "${ALERTS_EMAIL_TO:-}" ] && [ -n "${ALERTS_CF_ANALYTICS_TOKEN:-}" ] &&
     [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; }; then
   ownkey_secrets_file=$(mktemp)
@@ -40,9 +41,20 @@ const {
   BRAND_EMAIL_SENDERS,
   CLOUDFLARE_ACCOUNT_ID,
   D1_BACKUP_API_TOKEN,
+  HOSTED_POLAR_CATALOG,
+  HOSTED_POLAR_TOKEN,
+  HOSTED_POLAR_WEBHOOK_SECRET,
   R2_DIRECT_UPLOAD_SIGNER,
 } = process.env;
 const secrets = {};
+const hostedPolar = [HOSTED_POLAR_CATALOG, HOSTED_POLAR_TOKEN, HOSTED_POLAR_WEBHOOK_SECRET];
+if (hostedPolar.some((value) => value?.trim())) {
+  if (!hostedPolar.every((value) => value?.trim())) {
+    process.stderr.write("Hosted Polar billing requires its catalog, token, and webhook secret.\n");
+    process.exit(1);
+  }
+  Object.assign(secrets, { HOSTED_POLAR_CATALOG, HOSTED_POLAR_TOKEN, HOSTED_POLAR_WEBHOOK_SECRET });
+}
 if (process.argv[3] === "true") {
   const account = CLOUDFLARE_ACCOUNT_ID?.trim();
   if (!account || !/^[a-f0-9]{32}$/i.test(account)) {

@@ -82,6 +82,49 @@
       ]
     },
     {
+      "id": "settings-hosted-billing",
+      "title": "Show the seller's hosted subscription offer and report a checkout failure",
+      "path": "/settings/usage",
+      "route": "/settings/usage",
+      "url": "^/settings/usage$",
+      "steps": [
+        {
+          "respond": "**/app/ops/hostedBilling.get",
+          "with": [{ "status": 200, "body": { "state": "subscribe", "tier": "scale_100k" } }]
+        },
+        {
+          "respond": "**/app/ops/hostedBilling.checkout",
+          "with": [
+            {
+              "status": 502,
+              "body": {
+                "error": {
+                  "code": "provider_error",
+                  "message": "Polar could not complete the billing request. Try again."
+                }
+              }
+            }
+          ]
+        },
+        { "shot": "offer" },
+        { "click": "role=button[name=\"Subscribe\"s]" }
+      ],
+      "proof": [
+        "text=\"Scale 100K · $279/month or $2,790/year\"",
+        "role=button[name=\"Subscribe\"s]",
+        "role=alert >> text=/Something went wrong/"
+      ],
+      "seller": "full",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/usage.tsx",
+        "apps/web/src/dashboard/api.ts",
+        "apps/worker/src/hosted-polar-webhook.ts",
+        "packages/core/src/ops/hosted-billing.ts",
+        "packages/core/src/billing/hosted.ts",
+        "packages/core/src/providers/polar/hosted.ts"
+      ]
+    },
+    {
       "id": "notifications-empty",
       "title": "Show the notification list empty state for a user without notifications",
       "path": "/notifications",

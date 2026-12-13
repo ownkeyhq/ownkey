@@ -12,6 +12,7 @@ export CLOUDFLARE_API_TOKEN=synthetic-token CLOUDFLARE_ACCOUNT_ID=synthetic-acco
 unset BRAND_EMAIL_SENDERS TRUSTED_PROXY_KEY_SHA256 TRUSTED_SECONDARY_PROXY_KEY_SHA256 EDD_LEGACY_PROXY_KEY_SHA256
 unset ALERTS_EMAIL_TO ALERTS_CF_ANALYTICS_TOKEN
 unset D1_BACKUP_API_TOKEN R2_DIRECT_UPLOAD_SIGNER
+unset HOSTED_POLAR_CATALOG HOSTED_POLAR_TOKEN HOSTED_POLAR_WEBHOOK_SECRET
 unset SENTRY_AUTH_TOKEN SENTRY_DSN SENTRY_WEB_DSN
 export EDD_LEGACY_PROXY_KEY="$(printf 'ok_live_%032d' 0)"
 export EDD_LEGACY_PRODUCTS='{"101":"prd_exampleone","102":"prd_exampletwo","103":"prd_examplethree"}'
@@ -79,7 +80,7 @@ case "${0##*/} $*" in
     else
       secrets_file=${9:-}
     fi
-    if [ -n "${BRAND_EMAIL_SENDERS+x}${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ] || [ "${EXPECT_UPLOAD_SIGNER:-}" = true ]; then
+    if [ -n "${BRAND_EMAIL_SENDERS+x}${TRUSTED_SECONDARY_PROXY_KEY_SHA256+x}" ] || [ "${EXPECT_ALERTS:-}" = true ] || [ "${EXPECT_BACKUP:-}" = true ] || [ "${EXPECT_UPLOAD_SIGNER:-}" = true ] || [ "${EXPECT_HOSTED_POLAR:-}" = true ]; then
       expected+=" --secrets-file $secrets_file"
       node -e 'const s = require("node:fs").statSync(process.argv[1]); if ((s.mode & 0o777) !== 0o600) process.exit(1)' "$secrets_file"
       if [ "${EXPECT_BACKUP:-}" = true ]; then
@@ -104,6 +105,15 @@ case "${0##*/} $*" in
           '(.R2_DIRECT_UPLOAD_SIGNER | fromjson) == ($signer | fromjson)' "$secrets_file" >/dev/null
       else
         jq -e 'has("R2_DIRECT_UPLOAD_SIGNER") | not' "$secrets_file" >/dev/null
+      fi
+      if [ "${EXPECT_HOSTED_POLAR:-}" = true ]; then
+        jq -e '
+          .HOSTED_POLAR_CATALOG == env.HOSTED_POLAR_CATALOG and
+          .HOSTED_POLAR_TOKEN == env.HOSTED_POLAR_TOKEN and
+          .HOSTED_POLAR_WEBHOOK_SECRET == env.HOSTED_POLAR_WEBHOOK_SECRET
+        ' "$secrets_file" >/dev/null
+      else
+        jq -e 'keys | all(startswith("HOSTED_POLAR_") | not)' "$secrets_file" >/dev/null
       fi
       if [ "${EXPECT_ALERTS:-}" = true ]; then
         jq -e --arg inbox "$ALERTS_EMAIL_TO" --arg token "$ALERTS_CF_ANALYTICS_TOKEN" \
@@ -226,6 +236,13 @@ check 'API rejects the staging upload signer for production' 1 '' env \
   R2_DIRECT_UPLOAD_SIGNER="$staging_signer" scripts/deploy.sh production
 check 'API ignores an empty upload signer' 0 'build migrate deploy' env \
   EXPECTED_FLAG=false R2_DIRECT_UPLOAD_SIGNER=' ' scripts/deploy.sh production
+
+check 'API deploys the complete hosted billing configuration with the Worker' 0 'build migrate deploy' env \
+  EXPECTED_FLAG=false EXPECT_HOSTED_POLAR=true HOSTED_POLAR_CATALOG='{"fixture":true}' \
+  HOSTED_POLAR_TOKEN=synthetic-polar-token HOSTED_POLAR_WEBHOOK_SECRET=synthetic-webhook-secret \
+  scripts/deploy.sh production
+check 'API rejects a partial hosted billing configuration' 1 '' env \
+  EXPECTED_FLAG=false HOSTED_POLAR_TOKEN=synthetic-polar-token scripts/deploy.sh production
 
 check 'API verifies health when Worker source maps fail to upload' 0 'build migrate deploy sourcemaps health' \
   env EXPECTED_FLAG=false EXPECT_SENTRY_MAPS=true SENTRY_AUTH_TOKEN=synthetic-sentry-token \

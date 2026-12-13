@@ -1,4 +1,10 @@
-import { type HostedTierId, hostedTiers, nextHostedTier } from "../billing/tiers";
+import {
+  type HostedBillingInterval,
+  type HostedTierId,
+  hostedTierPrice,
+  hostedTiers,
+  nextHostedTier,
+} from "../billing/tiers";
 import { usageLimitDeadline } from "../billing/usage-limits";
 import { accentColors, contrastRatio } from "../color";
 import { instructionText } from "../instruction-text";
@@ -301,7 +307,7 @@ interface RenewalEmail extends EmailBrand {
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
 const countFormat = new Intl.NumberFormat("en-US");
-const monthlyPriceFormat = new Intl.NumberFormat("en-US", {
+const hostedPriceFormat = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
   maximumFractionDigits: 0,
@@ -312,15 +318,17 @@ export function usageLimitNotice(
   tier: HostedTierId,
   count: number,
   sentAt: Date,
+  interval: HostedBillingInterval,
 ): Rendered {
   const { name, licenses } = hostedTiers[tier];
   const subject = `Your Ownkey account is over the ${name} plan limit`;
   const lead = `Your account has ${countFormat.format(count)} valid license keys. The ${name} plan includes up to ${countFormat.format(licenses)}. Nothing stops working.`;
   const nextId = nextHostedTier(tier);
   const next = nextId === undefined ? undefined : hostedTiers[nextId];
-  const body = next
-    ? `If you are still over the limit on ${dateFormat.format(usageLimitDeadline(sentAt))}, your plan moves to ${next.name}, which includes up to ${countFormat.format(next.licenses)} keys for ${monthlyPriceFormat.format(next.monthlyPrice / 100)} a month. Questions: reply to this email.`
-    : `Accounts above ${countFormat.format(licenses)} keys are priced by agreement. Reply to this email and we will set up a plan.`;
+  const body =
+    nextId && next
+      ? `If you are still over the limit on ${dateFormat.format(usageLimitDeadline(sentAt))}, your plan moves to ${next.name}, which includes up to ${countFormat.format(next.licenses)} keys for ${hostedPriceFormat.format(hostedTierPrice(nextId, interval) / 100)} a ${interval}. Questions: reply to this email.`
+      : `Accounts above ${countFormat.format(licenses)} keys are priced by agreement. Reply to this email and we will set up a plan.`;
   return layout({ ...identity, subject, title: subject, lead, body: [paragraph(body)] });
 }
 

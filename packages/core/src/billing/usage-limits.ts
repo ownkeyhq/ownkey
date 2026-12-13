@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
 import { statement } from "../licenses/ledger";
-import { hostedTierIds, hostedTiers, nextHostedTier } from "./tiers";
+import { log } from "../log";
+import { hostedProduct, type PolarHostedBilling } from "../providers/polar/hosted";
+import { applyHostedSubscription, hostedBillingReady } from "./hosted";
+import { type HostedTierId, hostedTierIds, hostedTiers, nextHostedTier } from "./tiers";
 
 export const dailyUsageHour = 3;
 export const usageLimitTemplate = "usage_limit";
@@ -23,7 +26,11 @@ const nextTier = sql`CASE s.plan ${sql.join(
   sql` `,
 )} END`;
 
-export async function applyUsageLimits(db: D1Database, scheduledTime: number): Promise<string[]> {
+export async function applyUsageLimits(
+  db: D1Database,
+  scheduledTime: number,
+  polar?: PolarHostedBilling,
+): Promise<string[]> {
   // Keep the daily job compatible with deployments that have not applied the additive migration.
   if (!(await db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'seller_usage_limits'").first()))
     return [];
@@ -33,7 +40,7 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
   const oldEnough = new Date(scheduledTime - graceDays * dayMs).toISOString();
   // The seller-first join uses the (seller_id, date) index without scanning earlier snapshots.
   const observed = sql`WITH observed AS (
-    SELECT s.id, s.plan, u.valid_licenses,
+    SELECT s.id, s.plan, s.trial_ends_at, u.valid_licenses,
       (s.name <> 'nK' OR s.trial_ends_at IS NOT NULL) AND u.valid_licenses > ${licenseLimit} AS over_limit
     FROM sellers s
     CROSS JOIN usage_daily u ON u.seller_id = s.id
@@ -94,6 +101,7 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
       WHERE advanced_on IS NULL AND EXISTS (
         SELECT 1 FROM observed o JOIN emails e ON e.id = limits.email_id
         WHERE o.id = limits.seller_id AND o.plan = limits.tier AND o.over_limit
+          AND o.trial_ends_at IS NULL
           AND o.plan <> ${hostedTierIds.at(-1)}
           AND e.status = 'sent' AND e.sent_at <= ${oldEnough}
       )`,
@@ -102,11 +110,52 @@ export async function applyUsageLimits(db: D1Database, scheduledTime: number): P
       db,
       sql`
       UPDATE sellers AS s SET plan = ${nextTier}, updated_at = ${now}
-      WHERE EXISTS (
+      WHERE s.trial_ends_at IS NULL AND EXISTS (
         SELECT 1 FROM seller_usage_limits limits WHERE limits.seller_id = s.id
           AND limits.tier = s.plan AND limits.advanced_on = ${day}
       )`,
     ),
   ]);
+  if (polar && (await hostedBillingReady(db))) {
+    const { results } = await statement(
+      db,
+      sql`${observed}, due AS (
+      SELECT o.id, b.subscription_id, o.plan
+      FROM observed o JOIN seller_hosted_billing b ON b.seller_id = o.id
+      JOIN seller_usage_limits limits ON limits.seller_id = o.id AND limits.tier = o.plan
+      JOIN emails e ON e.id = limits.email_id
+      WHERE o.trial_ends_at IS NOT NULL AND o.over_limit AND o.plan <> ${hostedTierIds.at(-1)}
+        AND b.subscription_status = 'active' AND limits.advanced_on IS NULL
+        AND e.status = 'sent' AND e.sent_at <= ${oldEnough}
+    )
+    UPDATE seller_hosted_billing AS b SET upgrade_attempted_on = ${day}
+    WHERE (b.upgrade_attempted_on IS NULL OR b.upgrade_attempted_on < ${day})
+      AND EXISTS (SELECT 1 FROM due WHERE due.id = b.seller_id)
+    RETURNING seller_id, subscription_id,
+      (SELECT plan FROM sellers WHERE id = seller_hosted_billing.seller_id) AS tier
+    `,
+    ).all<{ seller_id: string; subscription_id: string; tier: HostedTierId }>();
+    for (const candidate of results) {
+      try {
+        const { seller_id: sellerId, subscription_id: subscriptionId, tier } = candidate;
+        const current = await polar.readSubscription(sellerId, subscriptionId);
+        const currentTier = hostedProduct(
+          polar.config,
+          current.product_id,
+          current.recurring_interval,
+        );
+        if (current.status !== "active" || currentTier !== tier) {
+          await applyHostedSubscription(db, polar.config, current, new Date(now));
+          continue;
+        }
+        const next = nextHostedTier(tier);
+        if (!next || current.cancel_at_period_end || current.pending_update) continue;
+        const updated = await polar.upgrade(sellerId, current, next);
+        await applyHostedSubscription(db, polar.config, updated, new Date(now));
+      } catch {
+        log("warn", "hosted Polar subscription upgrade failed");
+      }
+    }
+  }
   return inserted?.results.map(({ id }) => id) ?? [];
 }
