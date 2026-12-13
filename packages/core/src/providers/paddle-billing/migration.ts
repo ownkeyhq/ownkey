@@ -51,10 +51,27 @@ export async function paddleMigrationWrites(
     old.id,
   );
   const linked = linkedCustomerId(s, sub.customer_id);
-  const oldStillMatches = sql`EXISTS (SELECT 1 ${source} AND src.id = ${old.id} AND l.id = ${old.license_id} AND l.customer_id = ${old.customer_id})
+  const alreadyLinked = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${target} AND license_id = ${old.license_id} AND migrated_from_id = ${old.id})`;
+  const recurringProducts = sub.items
+    .filter(({ price }) => price.billing_cycle !== null)
+    .map(({ price }) => price.product_id);
+  // A shared Classic vendor can port subscriptions for several Ownkey brands into one Paddle account.
+  const productMatches = sql`COALESCE((
+    SELECT MIN(mapped_plan.product_id = l.product_id)
+    FROM provider_prices mapping
+    JOIN plans mapped_plan ON mapped_plan.id = mapping.plan_id AND mapped_plan.seller_id = mapping.seller_id
+    WHERE mapping.connection_id = ${s.connectionId} AND mapping.seller_id = ${s.sellerId}
+      AND mapping.external_product_id IN (SELECT value FROM json_each(${JSON.stringify(recurringProducts)}))
+  ), EXISTS (
+    SELECT 1 FROM products p JOIN connections dest ON dest.brand_id = p.brand_id
+    WHERE p.id = l.product_id AND p.seller_id = l.seller_id
+      AND dest.id = ${s.connectionId} AND dest.seller_id = l.seller_id
+  ))`;
+  const oldStillMatches = sql`EXISTS (SELECT 1 ${source} AND src.id = ${old.id}
+    AND l.id = ${old.license_id} AND l.customer_id = ${old.customer_id}
+    AND (${alreadyLinked} OR ${productMatches}))
     AND NOT EXISTS (SELECT 1 ${source} AND src.id <> ${old.id})`;
   const allowed = sql`(${oldStillMatches}) AND ${snapshotMatches} AND (${linked} IS NULL OR ${linked} = ${old.customer_id})`;
-  const alreadyLinked = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${target} AND license_id = ${old.license_id} AND migrated_from_id = ${old.id})`;
   const targetConflict = sql`EXISTS (SELECT 1 FROM subscriptions WHERE ${target}
     AND (license_id <> ${old.license_id} OR migrated_from_id <> ${old.id}))`;
   const attach = sql`NOT ${queued} AND (${allowed}) AND NOT ${targetConflict}`;
