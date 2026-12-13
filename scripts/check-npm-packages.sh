@@ -330,6 +330,11 @@ await client.call('releases.checkUpdate', {});
 const readonlyPlanIds = ['pln_fixture'] as const;
 const releaseAsset = { release: 'rel_fixture', filename: 'fixture.zip' };
 const assetUpload = { body: new Uint8Array([1]), length: 1 };
+function uploadWithSortedPlans(...args: Parameters<typeof client.call<'releases.addAsset'>>) {
+  args[1].plan_ids?.sort();
+  return client.call(...args);
+}
+await uploadWithSortedPlans('releases.addAsset', { ...releaseAsset, plan_ids: [...readonlyPlanIds] }, assetUpload);
 await client.call('releases.addAsset', { ...releaseAsset, plan_ids: readonlyPlanIds }, assetUpload);
 // @ts-expect-error The API requires a filename alongside the optional plan IDs.
 await client.call('releases.addAsset', { release: releaseAsset.release, plan_ids: readonlyPlanIds }, assetUpload);

@@ -137,6 +137,8 @@ export interface Client {
     input: Input<N> | OperationInput<N, true>,
     upload?: Upload,
   ): Promise<Output<N>>;
+  // Parameters<T> uses the last overload, so wrappers can still mutate their input.
+  call<N extends OpName>(name: N, input: Input<N>, upload?: Upload): Promise<Output<N>>;
 }
 
 export function createClient(options: Omit<ClientOptions, "key"> & { key?: never }): Client;
