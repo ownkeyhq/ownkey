@@ -368,13 +368,15 @@ async function adjustmentWrites(
       "GET",
       `transactions/${adjustment.transaction_id}`,
       z.object({
+        origin: z.string(),
         subscription_id: paddleSubscriptionId.nullable(),
         custom_data: z.object({ ownkey_checkout_id: z.string().optional() }).nullish(),
       }),
     );
     if (
-      txn.custom_data?.ownkey_checkout_id ||
-      (txn.subscription_id &&
+      ((txn.origin === "api" || txn.origin === "web") && txn.custom_data?.ownkey_checkout_id) ||
+      (txn.origin === "subscription_recurring" &&
+        txn.subscription_id &&
         ((await subscriptionOf(ctx, s, txn.subscription_id))?.licenseId ||
           (await isClassicMigration(ctx, connection, txn.subscription_id))))
     ) {

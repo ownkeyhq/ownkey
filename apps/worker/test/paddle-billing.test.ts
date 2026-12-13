@@ -492,8 +492,9 @@ it("rule-08 and rule-09: reuses and safely replaces a Paddle renewal at the exis
   abandoned = world.paddle.transactions.get(
     new URL(reopened.body.url).searchParams.get("_ptxn") ?? "",
   );
-  vi.setSystemTime(new Date("2027-03-03T10:00:00.000Z"));
   abandoned.status = "paid";
+  expect((await api(world.seller.admin, "POST", path)).body.error?.code).toBe("checkout_pending");
+  vi.setSystemTime(new Date("2027-03-03T10:00:00.000Z"));
   expect((await api(world.seller.admin, "POST", path)).body.error.code).toBe("checkout_pending");
   abandoned.status = "draft";
   const replacement = await api(world.seller.admin, "POST", path);
@@ -598,6 +599,9 @@ it("links a Paddle Classic import by its exact subscription reference and keeps 
     world.connection,
     event("transaction.completed", firstRenewal, renewalAt),
   );
+  const unrelated = { ...firstRenewal, id: fixtureId("txn"), origin: "subscription_update" };
+  world.paddle.transactions.set(unrelated.id, unrelated);
+  await apply(world.connection, event("adjustment.created", refund(unrelated, 1000)));
   const adjustment = refund(firstRenewal, 1000);
   const earlyRefund = await queued(world.connection, event("adjustment.created", adjustment));
   await consumeEvents([earlyRefund.id]);

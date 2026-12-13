@@ -226,16 +226,12 @@ export async function createPaddleCheckout(
   };
 }
 
-export async function isPaddleCheckoutCanceled(
-  ctx: OpContext,
-  connection: ConnectionRow,
-  id: string,
-) {
-  if (!paddleTransactionId.safeParse(id).success) return false;
+export async function paddleRenewalState(ctx: OpContext, connection: ConnectionRow, id: string) {
+  if (!paddleTransactionId.safeParse(id).success) return "processing";
   const paddle = await paddleBillingFor(ctx, connection);
-  return (
-    (await paddle.request("GET", `transactions/${id}`, transactionState)).status === "canceled"
-  );
+  const { status } = await paddle.request("GET", `transactions/${id}`, transactionState);
+  if (status === "canceled") return "canceled";
+  return status === "draft" || status === "ready" ? "payable" : "processing";
 }
 
 export async function replacePaddleCheckout(ctx: OpContext, connection: ConnectionRow, id: string) {
