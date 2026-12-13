@@ -776,6 +776,31 @@ describe("Lemon Squeezy import, parts catalog and files", () => {
     expect(res.text + status.text).not.toContain("synthetic-transport-detail");
   });
 
+  it("stops reading a file as soon as its download exceeds the declared size", async () => {
+    fake.setBody("300003", "aa");
+    const cancel = vi.fn();
+    fake.onDownload = (id) => {
+      if (id !== "300003") return;
+      let chunks = 0;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(Uint8Array.of(1, 2, 3));
+            if (++chunks === 4) controller.close();
+          },
+          cancel,
+        }),
+      );
+    };
+
+    const result = await runUntilDone(ghostKit);
+    expect(result.runs[1].counts).toMatchObject({ files_imported: 3, files_failed: 3 });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect((await releasesOf("ghost-kit-pro")).map((release) => release.version)).toEqual([
+      "3.8.0",
+    ]);
+  });
+
   it.each(["request", "body"])(
     "records a failed file download %s without exposing the transport error",
     async (stage) => {
