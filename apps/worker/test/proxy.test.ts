@@ -561,9 +561,9 @@ describe("registered legacy plugin requests on v1", () => {
     expect(await activations(id)).toEqual([]);
   });
 
-  it.each([true, false])(
-    "serves a license-bound plan ZIP when a newer release exists: %s",
-    async (newer) => {
+  it.each(["another plan", "a standalone archive", "a cached yanked release"] as const)(
+    "serves a license-bound plan ZIP with %s",
+    async (scenario) => {
       const world = await seedWorld();
       const { id, key } = await seedLicense(world, { key: crypto.randomUUID() });
       const proxy = (await issueProxy(world.seller.admin)).key;
@@ -579,9 +579,24 @@ describe("registered legacy plugin requests on v1", () => {
         expect(
           (await upload(world.seller.admin, created.body.id, "plugin.zip", bytes, [plan])).status,
         ).toBe(200);
+        return created.body.id as string;
       };
       await release("1.0.0", world.personal.id);
-      if (newer) await release("2.0.0", world.agency.id);
+      if (scenario === "another plan") await release("2.0.0", world.agency.id);
+      if (scenario === "a cached yanked release") {
+        const newest = await release("2.0.0", world.personal.id);
+        const sellerLatest = `/v1/products/${world.product.id}/releases/latest`;
+        expect((await api(world.seller.read, "GET", sellerLatest)).body.release.version).toBe(
+          "2.0.0",
+        );
+        // A yank at another data center leaves this edge's cached release list intact.
+        await env.DB.prepare("UPDATE releases SET yanked_at = ? WHERE id = ?")
+          .bind(new Date().toISOString(), newest)
+          .run();
+        expect((await api(world.seller.read, "GET", sellerLatest)).body.release.version).toBe(
+          "2.0.0",
+        );
+      }
 
       const request = (bearer: string, legacyPlugin = true) =>
         sellerRequest(path, bearer, bearer, {
@@ -589,7 +604,11 @@ describe("registered legacy plugin requests on v1", () => {
           legacyPlugin,
           body: JSON.stringify({ key }),
         });
-      const publicReply = { version: newer ? "2.0.0" : "1.0.0", notes: null, download_link: null };
+      const publicReply = {
+        version: scenario === "another plan" ? "2.0.0" : "1.0.0",
+        notes: null,
+        download_link: null,
+      };
       expect(await (await request(proxy, false)).json()).toEqual(publicReply);
       expect(await (await request(outsider)).json()).toEqual(publicReply);
       const link = await request(proxy);
