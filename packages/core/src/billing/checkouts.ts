@@ -270,7 +270,7 @@ async function checkoutConnection(ctx: OpContext, brandId: string, kind: Checkou
   if (!usable) {
     throw new Refusal(
       "no_checkout_connection",
-      "The brand's checkout connection is not an active Polar connection",
+      "The brand's checkout connection cannot accept this checkout",
       409,
     );
   }

@@ -1606,7 +1606,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a new Polar checkout with the path plan selected by default. The buyer can select any offered plan. Omit email to let the buyer enter it in Polar. */
+        /** Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. */
         post: operations["checkouts.createForPlan"];
         delete?: never;
         options?: never;
@@ -8194,7 +8194,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Ordered alternative plans of the same product. Exclude the default plan. */
+                    /** @description Polar only. Ordered alternative plans of the same product. Exclude the default plan. */
                     alternate_plan_ids?: string[];
                     /**
                      * Format: uuid
