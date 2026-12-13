@@ -284,6 +284,24 @@ const upload: typeof receipt = await client.call('imports.edd.upload', job, {
   body: new Uint8Array([1]), length: 1,
 });
 
+const paddle: Input<'payments.list'> = { provider: 'paddle_billing' };
+const polar: Input<'payments.list'> = { provider: 'polar' };
+const omittedProvider: Input<'payments.list'> = { provider: undefined };
+await client.call('payments.list', paddle);
+await client.call('payments.list', polar);
+await client.call('payments.list', omittedProvider);
+await client.call('payments.list', {});
+const unsupportedProvider = { provider: 'stripe' } as const;
+// @ts-expect-error The API only accepts supported payment providers.
+const unsupportedFilter: Input<'payments.list'> = unsupportedProvider;
+// @ts-expect-error The installed client must reject the same provider.
+await client.call('payments.list', unsupportedProvider);
+const customerQuery: Input<'customers.find'> = { email: 'buyer@example.invalid' };
+await client.call('customers.find', customerQuery);
+// @ts-expect-error The API requires a customer email.
+const missingEmail: Input<'customers.find'> = {};
+// @ts-expect-error The installed client requires the same email.
+await client.call('customers.find', {});
 TS
-"$root/packages/sdk/node_modules/.bin/tsc" --noEmit --strict --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable types.mts
+"$root/packages/sdk/node_modules/.bin/tsc" --noEmit --strict --exactOptionalPropertyTypes --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable types.mts
 echo 'TypeScript resolved installed CLI and SDK declarations.'
