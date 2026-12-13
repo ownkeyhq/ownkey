@@ -550,7 +550,7 @@ it("rule-08 and rule-09: reuses and safely replaces a Paddle renewal at the exis
   ).toEqual({ license_id: id, current_period_end: "2028-03-15T12:00:00.000Z" });
 });
 
-it("links a Paddle Classic import by its exact subscription reference and keeps the existing key and price", async () => {
+it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", async (variant) => {
   const world = await setup();
   const { checkout, transaction } = await open(world);
   const original = subscription(world, transaction.items);
@@ -564,6 +564,48 @@ it("links a Paddle Classic import by its exact subscription reference and keeps 
     .bind(checkout.id)
     .first<{ id: string }>();
   expect(keyBefore?.id).toBeTruthy();
+  const migratedItems = [...transaction.items];
+  if (variant === "mapped add-on") {
+    const addon = await api(world.seller.admin, "POST", "/v1/products", {
+      brand: world.brand.id,
+      slug: "support-addon",
+      name: "Support add-on",
+    });
+    expect(addon.status, addon.text).toBe(200);
+    const plan = await api(world.seller.admin, "POST", "/v1/plans", {
+      product: addon.body.id,
+      name: "Annual support",
+      activation_limit: 1,
+      interval: "year",
+      price_amount: 900,
+      renewal_amount: 900,
+      currency: "USD",
+    });
+    expect(plan.status, plan.text).toBe(200);
+    const product = fixtureId("pro");
+    const mapped = await api(
+      world.seller.admin,
+      "POST",
+      `/v1/plans/${plan.body.id}/provider-prices`,
+      {
+        connection_id: world.connection,
+        kind: "new",
+        amount: 900,
+        currency: "USD",
+        external_product_id: product,
+      },
+    );
+    expect(mapped.status, mapped.text).toBe(200);
+    const [item] = transaction.items;
+    migratedItems.push({
+      ...item,
+      price: {
+        ...item.price,
+        product_id: product,
+        unit_price: { amount: "900", currency_code: "USD" },
+      },
+    });
+  }
   const otherBrand = await api(world.seller.admin, "POST", "/v1/brands", {
     slug: "billing-brand",
     name: "Billing brand",
@@ -599,7 +641,7 @@ it("links a Paddle Classic import by its exact subscription reference and keeps 
       .first(),
   ).toEqual({ reason: "no_match", resolved_license_id: null });
   const migrated = {
-    ...subscription(world, transaction.items),
+    ...subscription(world, migratedItems),
     import_meta: { imported_from: "paddle_classic", external_id: oldReference },
   };
   world.paddle.subscriptions.set(migrated.id, migrated);
