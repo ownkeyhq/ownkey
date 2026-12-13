@@ -35,6 +35,7 @@ export interface OpContext {
   events: Queue<{ eventId: string }> | null;
   clientIp: string | null;
   publicClientIp?: () => Promise<string | null>;
+  proxySellerId?: () => Promise<string | null>;
   rateLimit: (bucket: "ip" | "key" | "proxy", key: string) => Promise<boolean>;
   mailer: SendEmail | null;
   mailQueue: Queue<MailMessage> | null;

@@ -47,6 +47,27 @@ export async function resolve(
   };
 }
 
+export function isLemonKey(key: string): boolean {
+  return /^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/i.test(key);
+}
+
+export async function lemonKeyForOtherProduct(
+  ctx: OpContext,
+  product: ProductRef,
+  key: string,
+): Promise<boolean> {
+  if (!isLemonKey(key) || (await ctx.proxySellerId?.()) !== product.sellerId) return false;
+  const row = await ctx.d1
+    .prepare(
+      `SELECT 1 FROM licenses l
+       WHERE l.seller_id = ? AND l.key_normalized = upper(?) AND l.source = 'lemonsqueezy'
+         AND NOT EXISTS (SELECT 1 FROM plan_grants g WHERE g.plan_id = l.plan_id AND g.product_id = ?)`,
+    )
+    .bind(product.sellerId, key, product.id)
+    .first();
+  return row !== null;
+}
+
 export interface UpdateInfo {
   version: string | null;
   downloadLink: string | null;

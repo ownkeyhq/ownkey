@@ -36,7 +36,13 @@ export { activate, deactivate, findActivation } from "./licenses/activations";
 export { addInterval, addIntervalSql, type Interval } from "./licenses/dates";
 export { newLicenseKey } from "./licenses/keys";
 export { statement } from "./licenses/ledger";
-export { admit, resolve, updateInfo } from "./licenses/service";
+export {
+  admit,
+  isLemonKey,
+  lemonKeyForOtherProduct,
+  resolve,
+  updateInfo,
+} from "./licenses/service";
 export { log } from "./log";
 export {
   deliverPush,

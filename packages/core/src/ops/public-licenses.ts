@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mayDownload, type ProductRef } from "../licenses/access";
 import {
   type ActivateResult,
   activate,
@@ -10,7 +11,14 @@ import {
   hasMachineActivationColumn,
   touch,
 } from "../licenses/activations";
-import { admit, publicUpdateInfo, resolve } from "../licenses/service";
+import {
+  admit,
+  isLemonKey,
+  lemonKeyForOtherProduct,
+  publicUpdateInfo,
+  resolve,
+  updateInfo,
+} from "../licenses/service";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 
@@ -21,6 +29,12 @@ const assetTarget = z.string().min(1).max(80).optional();
 const kind = z.enum(["production", "staging", "local"]);
 
 const notFound = () => new Refusal("license_not_found", "No license for this key and product", 404);
+
+async function legacyLicenseNotFound(ctx: OpContext, product: ProductRef, key: string) {
+  return (await lemonKeyForOtherProduct(ctx, product, key.trim()))
+    ? new Refusal("license_wrong_product", "This license key is for a different product.", 400)
+    : notFound();
+}
 
 const activationOut = z.object({
   instance_id: z.string(),
@@ -114,8 +128,17 @@ export const publicLicenseOps = [
     handler: async (ctx, input) => {
       const key = input.key ?? "";
       await admit(ctx, key);
-      const { product, license } = await resolve(ctx, input.product_id, key);
+      const now = ctx.now();
+      const { product, license } = await resolve(ctx, input.product_id, key, now);
       if (product === null) return { version: null, notes: null, download_link: null };
+      if (isLemonKey(key.trim()) && (await ctx.proxySellerId?.()) === product.sellerId) {
+        if (license === null) throw await legacyLicenseNotFound(ctx, product, key);
+        if (!mayDownload(license)) {
+          throw activationRefusal(license.state === "disabled" ? "disabled" : "expired");
+        }
+        const info = await updateInfo(ctx, product, license, now);
+        return { version: info.version, notes: null, download_link: info.downloadLink };
+      }
       return publicUpdateInfo(ctx, product, license, input);
     },
   }),
@@ -192,7 +215,8 @@ export const publicLicenseOps = [
     handler: async (ctx, input) => {
       await admit(ctx, input.key);
       const { product, license } = await resolve(ctx, input.product_id, input.key);
-      if (product === null || license === null) throw notFound();
+      if (product === null) throw notFound();
+      if (license === null) throw await legacyLicenseNotFound(ctx, product, input.key);
       const result = await activate(
         ctx.d1,
         license,
