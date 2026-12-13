@@ -477,9 +477,13 @@ it.each([
   expect(polar.writes).toHaveLength(1);
 });
 
-it.each(["activates", "revokes"] as const)(
-  "keeps the signed webhook state when it %s during checkout recovery",
-  async (event) => {
+it.each([
+  { status: "active", lookup: "no match" },
+  { status: "canceled", lookup: "stale match" },
+  { status: "active", lookup: "timeout" },
+] as const)(
+  "honors a signed $status webhook during checkout recovery with $lookup",
+  async ({ status, lookup }) => {
     const owner = await seller();
     const polar = fixturePolar(owner.sellerId);
     expect((await owner.billing("checkout")).status).toBe(200);
@@ -487,20 +491,21 @@ it.each(["activates", "revokes"] as const)(
     const sub = polar.subscription;
     polar.listSubscriptions(async () => {
       const webhook = await notify(
-        { ...sub, modified_at: dayAt(1), status: event === "activates" ? "active" : "canceled" },
-        event === "activates" ? "subscription.active" : "subscription.revoked",
+        { ...sub, modified_at: dayAt(1), status },
+        status === "active" ? "subscription.active" : "subscription.revoked",
       );
       expect(webhook.status).toBe(200);
+      if (lookup === "timeout") throw new DOMException("Polar lookup timed out", "TimeoutError");
       return {
-        items: event === "activates" ? [] : [sub],
+        items: lookup === "stale match" ? [sub] : [],
         pagination: { max_page: 1 },
       };
     });
 
     expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(200);
-    expect(await owner.plan()).toBe(event === "activates" ? "start" : null);
+    expect(await owner.plan()).toBe(status === "active" ? "start" : null);
     expect(await (await owner.billing("get")).json()).toEqual(
-      event === "activates"
+      status === "active"
         ? { state: "subscribed", payment_due: false }
         : { state: "subscribe", tier: "start" },
     );

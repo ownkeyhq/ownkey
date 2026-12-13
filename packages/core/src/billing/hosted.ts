@@ -123,14 +123,17 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
   if (account.checkout_id) {
     const checkout = await polar.readCheckout(sellerId, account.checkout_id);
     if (checkout.status === "succeeded") {
-      const sub = checkout.subscription_id
+      const lookup = checkout.subscription_id
         ? await polar.readSubscription(sellerId, checkout.subscription_id)
-        : await polar.findCheckoutSubscription(sellerId, checkout.id);
-      if (sub?.checkout_id === checkout.id) {
-        await applyHostedSubscription(ctx.d1, ctx.hostedPolar, sub, ctx.now());
+        : await polar.findCheckoutSubscription(sellerId, checkout.id).catch((error: unknown) => {
+            if (error instanceof Refusal) return error;
+            throw error;
+          });
+      if (lookup && !(lookup instanceof Refusal) && lookup.checkout_id === checkout.id) {
+        await applyHostedSubscription(ctx.d1, ctx.hostedPolar, lookup, ctx.now());
       }
       if ((await billingAccount(ctx))?.checkout_id === null) return { url: returnUrl };
-      throw checkoutPending();
+      throw lookup instanceof Refusal ? lookup : checkoutPending();
     }
     if (checkout.status === "confirmed") throw checkoutPending();
     if (checkout.status === "open") return { url: checkPayment ? returnUrl : checkout.url };
