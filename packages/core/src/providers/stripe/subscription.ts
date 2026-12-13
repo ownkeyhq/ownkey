@@ -88,9 +88,9 @@ export function retrieveSubscription(stripe: Stripe, id: string) {
 
 function stripeStatus(sub: Subscription) {
   if (["canceled", "incomplete_expired", "unpaid"].includes(sub.status)) return "ended";
+  if (sub.status === "paused" || sub.pause_collection) return "paused";
   if (sub.status === "incomplete" || sub.status === "past_due") return "past_due";
   if (cancelsBeforeNextCharge(sub)) return "canceled";
-  if (sub.status === "paused" || sub.pause_collection) return "paused";
   return "active";
 }
 
@@ -112,7 +112,7 @@ export function subscriptionWrites(
       ? (single.price.unit_amount * (single.quantity ?? 1)) / currencyFactor(currency)
       : null;
   // Stripe's event timestamps only have second precision. The data came from a fresh API read.
-  const refreshSameTime = sql`updated_at <= ${s.now}`;
+  const refreshSameTime = sql`updated_at <= ${s.now} AND (status <> 'ended' OR ${status} = 'ended')`;
   const grace = graceSnapshotWrite(
     { ...s, refreshSameTime },
     sub.id,
@@ -130,6 +130,7 @@ export function subscriptionWrites(
       },
       at,
       onlyIf,
+      sql`sub.updated_at <= ${s.now} AND sub.status <> 'ended'`,
     ),
     ...grace.before,
     statement(

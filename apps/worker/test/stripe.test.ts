@@ -21,6 +21,7 @@ function fakeStripe(account: string, taxSettings: boolean) {
   const prices = new Map<string, Json>();
   const subs = new Map<string, Json>();
   const invoices = new Map<string, { invoice: string; amount_paid: number }>();
+  const invoiceHistory = new Map<string, Json[]>();
   const billingSnapshot = {
     status: "active",
     cancel_at_period_end: false,
@@ -99,8 +100,18 @@ function fakeStripe(account: string, taxSettings: boolean) {
       return Response.json(snapshot);
     }
     if (path === "/v1/invoice_payments") {
+      if (fields.invoice) {
+        return Response.json({
+          data: [...invoices]
+            .filter(([, allocation]) => allocation.invoice === fields.invoice)
+            .map(([intent, allocation]) => ({ id: `inpay_${intent.slice(3)}`, ...allocation })),
+        });
+      }
+      const intent = fields["payment[payment_intent]"] ?? "";
       const allocation = invoices.get(fields["payment[payment_intent]"] ?? "");
-      return Response.json({ data: allocation ? [allocation] : [] });
+      return Response.json({
+        data: allocation ? [{ id: `inpay_${intent.slice(3)}`, ...allocation }] : [],
+      });
     }
     if (path === "/v1/customers/cus_fixtureBuyer") return Response.json({ discount: null });
     if (path === "/v1/checkout/sessions" && method === "GET") {
@@ -112,6 +123,13 @@ function fakeStripe(account: string, taxSettings: boolean) {
     }
     if (path.startsWith("/v1/checkout/sessions/"))
       return Response.json(sessions.get(path.split("/").at(-1) ?? ""));
+    if (path === "/v1/invoices")
+      return Response.json({
+        has_more: false,
+        data: (invoiceHistory.get(fields.subscription ?? "") ?? []).filter(
+          (entry) => entry.created <= Number(fields["created[lte]"] ?? Number.MAX_SAFE_INTEGER),
+        ),
+      });
     if (path.startsWith("/v1/invoices/"))
       return Response.json({ hosted_invoice_url: "https://invoice.stripe.com/i/fixture" });
     if (path === "/v1/billing_portal/sessions")
@@ -126,7 +144,7 @@ function fakeStripe(account: string, taxSettings: boolean) {
       });
     throw new Error(`Unexpected Stripe mock route: ${method} ${path}`);
   });
-  return { calls, subs, invoices, billingSnapshot, sessions };
+  return { calls, subs, invoices, invoiceHistory, billingSnapshot, sessions };
 }
 
 async function setup(
@@ -200,7 +218,10 @@ async function setup(
   return { seller, brand, product, plan, connection, stripe, input };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function stripeEvent(type: string, object: unknown, created = paidAt) {
   return {
@@ -261,6 +282,7 @@ function invoice(
 ) {
   return {
     id,
+    created: options.at ?? paidAt,
     status: "paid",
     billing_reason: options.kind ?? "subscription_create",
     customer: "cus_fixtureBuyer",
@@ -356,6 +378,10 @@ it("fulfills the first Stripe charge after a confirmed free trial", async () => 
   });
   await deliver(world.connection, stripeEvent("invoice.paid", trial, paidAt - 1));
   const first = invoice("in_afterTrial", checkout, { kind: "subscription_cycle" });
+  const later = invoice("in_later", checkout, { kind: "subscription_cycle", at: nextCharge });
+  world.stripe.invoiceHistory.set("sub_fixture", [later, first, trial]);
+  const laterEvent = stripeEvent("invoice.paid", later, nextCharge);
+  await deliver(world.connection, laterEvent, "pending");
   await deliver(world.connection, stripeEvent("invoice.paid", first));
   expect(
     await env.DB.prepare("SELECT kind, external_payment_id FROM payments WHERE checkout_id = ?")
@@ -367,6 +393,86 @@ it("fulfills the first Stripe charge after a confirmed free trial", async () => 
       .bind(world.seller.sellerId, user)
       .first("kind"),
   ).toBe("sale");
+  await deliver(world.connection, laterEvent);
+});
+
+it("keeps a paused Stripe term out of grace, reports same-second cancellation, and preserves its final status", async () => {
+  const world = await setup("billing");
+  const user = newId("usr");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email, name) VALUES (?, ?, 'Fixture owner')").bind(
+      user,
+      `${user}@example.test`,
+    ),
+    env.DB.prepare(
+      "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+    ).bind(newId("sus"), world.seller.sellerId, user),
+  ]);
+  const checkout = await open(world);
+  await deliver(world.connection, stripeEvent("invoice.paid", invoice("in_paused", checkout)));
+  const stored = env.DB.prepare(
+    "SELECT status, grace_blocked FROM subscriptions WHERE connection_id = ?",
+  ).bind(world.connection);
+  const subscription = world.stripe.subs.get("sub_fixture");
+  const change = () =>
+    deliver(world.connection, stripeEvent("customer.subscription.updated", { id: "sub_fixture" }));
+  Object.assign(subscription, {
+    status: "past_due",
+    pause_collection: { behavior: "keep_as_draft" },
+  });
+  await change();
+  expect(await stored.first()).toEqual({ status: "paused", grace_blocked: 1 });
+  Object.assign(subscription, {
+    status: "active",
+    pause_collection: null,
+    cancel_at_period_end: true,
+  });
+  await change();
+  expect(
+    await env.DB.prepare(
+      "SELECT count(*) AS n FROM notifications WHERE seller_id = ? AND kind = 'subscription_canceled'",
+    )
+      .bind(world.seller.sellerId)
+      .first("n"),
+  ).toBe(1);
+  subscription.status = "canceled";
+  await change();
+  Object.assign(subscription, { status: "active", cancel_at_period_end: false });
+  await change();
+  expect(await stored.first()).toEqual({ status: "ended", grace_blocked: 1 });
+});
+
+it("records a refund of the cash portion of a Stripe invoice paid partly with credit", async () => {
+  const world = await setup("billing");
+  const checkout = await open(world);
+  await deliver(world.connection, stripeEvent("invoice.paid", invoice("in_credit", checkout)));
+  world.stripe.invoices.set("pi_credit", { invoice: "in_credit", amount_paid: 2940 });
+  await deliver(
+    world.connection,
+    stripeEvent(
+      "charge.refunded",
+      {
+        id: "ch_credit",
+        payment_intent: "pi_credit",
+        currency: "usd",
+        amount: 2940,
+        amount_refunded: 2940,
+      },
+      paidAt + 1,
+    ),
+  );
+  expect(
+    await env.DB.prepare("SELECT amount FROM refunds WHERE connection_id = ?")
+      .bind(world.connection)
+      .first("amount"),
+  ).toBe(2450);
+  expect(
+    await env.DB.prepare(
+      "SELECT l.disabled_reason FROM checkouts co JOIN licenses l ON l.id = co.license_id WHERE co.id = ?",
+    )
+      .bind(checkout)
+      .first("disabled_reason"),
+  ).toBeNull();
 });
 
 it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period and refunds only its own period", async () => {
@@ -485,6 +591,7 @@ it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period 
       .first("paid_until"),
   ).toBe("2028-01-15T12:00:00.000Z");
   world.stripe.invoices.set("pi_split", { invoice: "in_cycle", amount_paid: 2940 });
+  world.stripe.invoices.set("pi_cycle", { invoice: "in_cycle", amount_paid: 2940 });
   await deliver(
     world.connection,
     stripeEvent(
@@ -505,6 +612,7 @@ it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period 
       .bind(world.connection)
       .first("n"),
   ).toBe(0);
+  world.stripe.invoices.delete("pi_split");
   world.stripe.invoices.set("pi_cycle", { invoice: "in_cycle", amount_paid: 5880 });
   const refund = { id: "ch_cycle", payment_intent: "pi_cycle", currency: "usd", amount: 5880 };
   await deliver(
@@ -542,6 +650,7 @@ it("rule-05 and rule-07: Stripe gives each paid subscription invoice one period 
 });
 
 it("rule-08 and rule-09: Managed Payments renews the same key at its locked Stripe price", async () => {
+  vi.setSystemTime(new Date("2026-07-02T00:00:00Z"));
   const world = await setup("managed_payments");
   const first = await open(world);
   expect(world.stripe.calls.at(-1)?.fields).toMatchObject({

@@ -70,18 +70,20 @@ interface Paid {
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 const stripeAmount = (value: number, currency: string) =>
   Math.round(value / currencyFactor(currency));
+const invoicePaymentsList = z.object({
+  data: z.array(
+    z.object({ id: stripeId, invoice: stripeReference, amount_paid: providerAmount.nullable() }),
+  ),
+});
+
+function isBillable(invoice: { total: number; subtotal: number }) {
+  return invoice.total > 0 || (invoice.total === 0 && invoice.subtotal > 0);
+}
 
 function paidInvoice(invoice: StripeInvoice): Paid | null {
   const details = invoice.parent?.subscription_details;
   const at = invoice.status_transitions.paid_at;
-  if (
-    !details ||
-    invoice.status !== "paid" ||
-    at == null ||
-    invoice.total < 0 ||
-    (invoice.total === 0 && invoice.subtotal <= 0)
-  )
-    return null;
+  if (!details || invoice.status !== "paid" || at == null || !isBillable(invoice)) return null;
   const kind =
     invoice.billing_reason === "subscription_create"
       ? "new"
@@ -261,6 +263,43 @@ async function applyPaid(
     ) {
       throw new Error("The Stripe subscription is awaiting its first paid invoice");
     }
+    const history = await stripe.request(
+      "GET",
+      "invoices",
+      z.object({
+        has_more: z.boolean(),
+        data: z.array(
+          z.object({
+            id: stripeId,
+            created: z.int(),
+            billing_reason: z.string().nullish(),
+            total: z.int(),
+            subtotal: z.int(),
+            status_transitions: z.object({ paid_at: z.int().nullish() }),
+          }),
+        ),
+      }),
+      {
+        subscription: paid.subscriptionId,
+        status: "paid",
+        limit: "100",
+        "created[lte]": String(Date.parse(paid.at) / 1000),
+      },
+    );
+    const first = history.data
+      .flatMap((invoice) => {
+        const { paid_at: paidAt } = invoice.status_transitions;
+        return paidAt != null &&
+          isBillable(invoice) &&
+          (invoice.billing_reason === "subscription_create" ||
+            invoice.billing_reason === "subscription_cycle")
+          ? [{ ...invoice, paidAt }]
+          : [];
+      })
+      .sort((a, b) => a.paidAt - b.paidAt || a.created - b.created || a.id.localeCompare(b.id))[0];
+    if (history.has_more || first?.id !== paid.id) {
+      throw new Error("The first billable Stripe invoice has not been applied yet");
+    }
   }
   if (
     sale &&
@@ -417,21 +456,12 @@ async function adjustmentWrites(
   const oneTime = await findPayment(intent);
   const invoicePayments = oneTime
     ? null
-    : await stripe.request(
-        "GET",
-        "invoice_payments",
-        z.object({
-          data: z.array(
-            z.object({ invoice: stripeReference, amount_paid: providerAmount.nullable() }),
-          ),
-        }),
-        {
-          "payment[type]": "payment_intent",
-          "payment[payment_intent]": intent,
-          status: "paid",
-          limit: "2",
-        },
-      );
+    : await stripe.request("GET", "invoice_payments", invoicePaymentsList, {
+        "payment[type]": "payment_intent",
+        "payment[payment_intent]": intent,
+        status: "paid",
+        limit: "2",
+      });
   if (invoicePayments && invoicePayments.data.length > 1)
     throw new PermanentError("The Stripe charge belongs to more than one invoice");
   const allocation = invoicePayments?.data[0];
@@ -470,14 +500,23 @@ async function adjustmentWrites(
   ) {
     throw new PermanentError("Stripe adjustment currency differs from the original payment");
   }
-  if (
-    allocation &&
-    (allocation.amount_paid !== charged.amount ||
-      charged.amount !== payment.gross * currencyFactor(payment.currency))
-  ) {
-    throw new PermanentError(
-      "The Stripe charge does not cover the whole invoice. Review the split payment in Stripe.",
-    );
+  const providerTotal = allocation
+    ? payment.gross * currencyFactor(payment.currency)
+    : charged.amount;
+  if (allocation && (allocation.amount_paid !== charged.amount || charged.amount > providerTotal)) {
+    throw new PermanentError("The Stripe charge amount does not match the invoice allocation");
+  }
+  if (allocation && charged.amount < providerTotal) {
+    const applied = await stripe.request("GET", "invoice_payments", invoicePaymentsList, {
+      invoice: allocation.invoice,
+      status: "paid",
+      limit: "2",
+    });
+    if (applied.data.length !== 1 || applied.data[0]?.id !== allocation.id) {
+      throw new PermanentError(
+        "The Stripe invoice has multiple payments. Review the adjustment in Stripe.",
+      );
+    }
   }
   const refund: NewRefund = {
     id: newId("ref"),
@@ -488,7 +527,7 @@ async function adjustmentWrites(
     kind: dispute ? "chargeback" : "refund",
     amountMode: "delta",
     refunded,
-    providerTotal: charged.amount,
+    providerTotal,
     refundedAt: at,
   };
   return [

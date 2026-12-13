@@ -170,8 +170,9 @@ and tax in the currency Stripe reports on the payment or invoice. An existing su
 keeps its Stripe service when the seller adopts Managed Payments for new checkouts.
 [Managed Payments Checkout changes](https://docs.stripe.com/payments/managed-payments/update-checkout).
 
-Use one Stripe payment per subscription invoice. Ownkey flags an adjustment on a split invoice
-in Activity for review and leaves the license's paid period intact.
+Use one Stripe charge per subscription invoice. Ownkey accounts for any credit that was also
+applied to the invoice when refunding that charge. Ownkey flags invoices funded by multiple
+Stripe charges in Activity for review and leaves the license's paid period intact.
 [Partial invoice payments](https://docs.stripe.com/invoicing/partial-payments).
 
 Stripe can reset a classic-billing subscription's anchor via a future `trial_end`. Existing
