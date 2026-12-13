@@ -33,6 +33,7 @@ import {
   refusal,
   signupEnabled,
 } from "./context";
+import { downloadEddExporter, eddExporterPath } from "./edd-exporter";
 import { downloadExport } from "./export-download";
 import { mountRest } from "./rest";
 import { siteIcon } from "./site-icon";
@@ -437,6 +438,15 @@ export function mountWeb(app: Hono<AppEnv>): void {
       sessionCookie(c),
     );
     return downloadExport(c, user?.auth ?? null, c.req.param("id"), c.req.param("format"));
+  });
+
+  app.on(["GET", "HEAD"], eddExporterPath, async (c) => {
+    if (!onApp(c)) return notFound(c);
+    const user = await userAuth(
+      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
+      sessionCookie(c),
+    );
+    return downloadEddExporter(c, user?.auth ?? null);
   });
 
   app.post("/app/ops/:name", async (c) => {
