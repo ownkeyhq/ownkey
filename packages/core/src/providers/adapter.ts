@@ -92,6 +92,11 @@ export interface ProviderAdapter {
       connection: ConnectionRow,
       request: CheckoutRequest,
     ) => Promise<ProviderCheckout>;
+    canReplace?: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      externalCheckoutId: string,
+    ) => Promise<boolean>;
   };
   cancelAtPeriodEnd?: (
     ctx: OpContext,
