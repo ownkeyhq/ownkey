@@ -56,8 +56,9 @@ export async function paddleMigrationWrites(
     .filter(({ price }) => price.billing_cycle !== null)
     .map(({ price }) => price.product_id);
   // A shared Classic vendor can port subscriptions for several Ownkey brands into one Paddle account.
+  // Recurring add-ons can appear alongside the product that renews the license.
   const productMatches = sql`COALESCE((
-    SELECT MIN(mapped_plan.product_id = l.product_id)
+    SELECT MAX(mapped_plan.product_id = l.product_id)
     FROM provider_prices mapping
     JOIN plans mapped_plan ON mapped_plan.id = mapping.plan_id AND mapped_plan.seller_id = mapping.seller_id
     WHERE mapping.connection_id = ${s.connectionId} AND mapping.seller_id = ${s.sellerId}
