@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Run public license and update commands without signing in with a seller key.
+- Read the exact webhook endpoint in the `webhook_url` field in `ownkey connections list --json`.
+- Export seller data as JSON or CSV, and scan and upload archived Lemon Squeezy receipts.
+
 ## 0.4.0
 
 - Includes SDK support for product key visibility and the buyer account view.

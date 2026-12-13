@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Read the exact webhook endpoint in `webhook_url` on connection responses. The field is null when the connection cannot receive events on the current deployment.
+- Export seller data as JSON or CSV with `export.run`.
+- Scan and upload archived Lemon Squeezy receipts with `lemonReceipts.list` and `lemonReceipts.upload`.
+- Keep earlier Polar product IDs mapped to the same plan with `plans.rememberPolarProduct`.
+- Read delivery outcomes from `emails.list` and payment grace deadlines from `payment_grace_until` on license responses.
+
 ## 0.4.0
 
 - Use the new buyer account view to omit hidden keys and activation instructions. The legacy account endpoint still returns its required key. Use `X-Ownkey-Key-Visibility: 1` to read product key visibility and its effective value on seller licenses.
