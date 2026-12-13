@@ -427,7 +427,7 @@ it.each([
   "ambiguous across pages",
   "malformed subscription",
   "malformed page",
-] as const)("keeps a succeeded checkout recoverable after a %s lookup", async (scenario) => {
+] as const)("keeps a succeeded checkout recoverable after lookup failure: %s", async (scenario) => {
   const owner = await seller();
   const other = await seller();
   const polar = fixturePolar(owner.sellerId);
