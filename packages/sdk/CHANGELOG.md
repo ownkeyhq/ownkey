@@ -2,6 +2,7 @@
 
 ## 0.5.0
 
+- TypeScript now checks optional query filters. Pass readonly arrays directly to `client.call`, or copy them with `[...values]` when assigning them to a mutable `Input`.
 - Use `paddle_billing` in `connections.create` and in the `payments.list` provider filter.
 - Read the requirements for Paddle Billing and Polar in the exported OpenAPI description for `checkouts.createForPlan`.
 - Read the exact webhook endpoint in `webhook_url` on connection responses. The field is null when the connection cannot receive events on the current deployment.
