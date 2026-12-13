@@ -353,6 +353,9 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
   if (!file.downloadUrl.startsWith(downloadHost)) {
     throw new Error("download URL is not on app.lemonsqueezy.com");
   }
+  if (!Number.isSafeInteger(file.size) || file.size < 0) {
+    throw new Error("file has an invalid size");
+  }
   if (file.size > maxFileBytes) throw new Error(`file is ${file.size} bytes, over ${maxFileBytes}`);
   let url = file.downloadUrl;
   let res: Response;
@@ -382,12 +385,21 @@ async function download(s: Session, file: LsFile): Promise<Uint8Array<ArrayBuffe
       `download answered ${res.status} from ${new URL(url).host}${why.length ? ` (${why.join(", ")})` : ""}`,
     );
   }
-  const data = await res.arrayBuffer().catch(() => {
+  const bytes = new Uint8Array(file.size);
+  let downloaded = 0;
+  try {
+    for await (const chunk of res.body ?? []) {
+      const offset = downloaded;
+      downloaded += chunk.byteLength;
+      if (downloaded > bytes.length) break;
+      bytes.set(chunk, offset);
+    }
+  } catch {
     throw new LemonSqueezyUnreachable();
-  });
-  const bytes = new Uint8Array(data);
-  if (bytes.length !== file.size)
-    throw new Error(`downloaded ${bytes.length} bytes, expected ${file.size}`);
+  }
+  if (downloaded > file.size) throw new Error(`download exceeded ${file.size} bytes`);
+  if (downloaded < file.size)
+    throw new Error(`downloaded ${downloaded} bytes, expected ${file.size}`);
   return bytes;
 }
 
