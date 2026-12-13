@@ -48,7 +48,7 @@ function generic(op: Operation): Command {
       }
       if (op.name === "releases.addAsset" || op.name === "releases.prepareUpload")
         throw new UsageError("this sends a file: use ownkey releases push");
-      const client = await clientFor(io);
+      const client = await clientFor(io, op.scope === "public");
       const call = client.call as (
         name: string,
         input: Record<string, unknown>,
