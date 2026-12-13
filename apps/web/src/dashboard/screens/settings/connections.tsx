@@ -6,6 +6,7 @@ import type { Output } from "../../api.ts";
 import { BrandLabel } from "../../kit/brand-logo.tsx";
 import {
   Confirm,
+  CopyButton,
   Drawer,
   Empty,
   Facts,
@@ -455,6 +456,16 @@ function ConnectionDetails({
         <div className="[&_dt>span]:whitespace-normal">
           <Rows
             items={[
+              ...(connection.webhook_url
+                ? [
+                    {
+                      label: "Webhook URL",
+                      help: "Add it as the webhook endpoint in your provider.",
+                      value: <Mono>{connection.webhook_url}</Mono>,
+                      action: <CopyButton value={connection.webhook_url} />,
+                    },
+                  ]
+                : []),
               {
                 label: key.label,
                 value: "Set",

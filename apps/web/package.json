@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && node scripts/copy-flags.mjs && vite build --config vite.embed.config.ts",
+    "build": "vite build && node scripts/copy-flags.mjs && node scripts/copy-edd-exporter.mjs && vite build --config vite.embed.config.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --experimental-strip-types --test test/*.test.mjs && vitest run"
   },
