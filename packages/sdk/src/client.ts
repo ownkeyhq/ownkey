@@ -3,18 +3,22 @@ import type { operations as Spec } from "./openapi.ts";
 
 export type OpName = keyof Spec & string;
 
-// The client omits undefined query values even with exactOptionalPropertyTypes enabled.
-type Part<T, Present = NonNullable<T>> = [Present] extends [never]
-  ? object
-  : [T] extends [Present]
-    ? Present
-    : { [K in keyof Present]: Present[K] | undefined };
+type Part<T> = [T] extends [undefined] ? object : NonNullable<T>;
+type FilterValue<T> = T extends unknown[] ? Readonly<T> : T;
+
+// The query serializer skips undefined and reads array filters without mutating them.
+type Query<P> = P extends { query: infer Q }
+  ? Q
+  : P extends { query?: infer Q }
+    ? Part<{ [K in keyof Q]: FilterValue<Q[K]> | undefined }>
+    : object;
+
 type JsonBody<O> = O extends { requestBody: { content: { "application/json": infer B } } }
   ? B
   : object;
 
 export type Input<N extends OpName> = N extends OpName
-  ? Part<Spec[N]["parameters"]["path"]> & Part<Spec[N]["parameters"]["query"]> & JsonBody<Spec[N]>
+  ? Part<Spec[N]["parameters"]["path"]> & Query<Spec[N]["parameters"]> & JsonBody<Spec[N]>
   : never;
 export type Output<N extends OpName> = Spec[N]["responses"][200]["content"]["application/json"];
 
