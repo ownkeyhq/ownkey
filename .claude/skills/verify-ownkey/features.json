@@ -5878,6 +5878,8 @@
       ],
       "proof": [
         "role=dialog[name=/^Polar · Test.*Checkout for Verification Studio/] >> text=\"Webhook secret\"",
+        "role=dialog[name=/^Polar · Test/] >> text=/^http:\\/\\/api\\.localhost:\\d+\\/webhooks\\/polar\\/con_verifypolar$/",
+        "role=dialog[name=/^Polar · Test/] >> role=button[name=\"Copy\"]",
         "role=dialog[name=/^Polar · Test/] >> text=/Ownkey recorded a tax-inclusive default/"
       ],
       "code": [

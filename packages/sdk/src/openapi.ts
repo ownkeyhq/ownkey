@@ -3425,6 +3425,8 @@ export interface operations {
                             closes_at: string | null;
                             external_store_id: string | null;
                             has_webhook_secret: boolean;
+                            /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                            webhook_url: string | null;
                             capabilities: {
                                 new_payments: boolean;
                                 renewals: boolean;
@@ -3493,6 +3495,8 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3599,6 +3603,8 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3709,6 +3715,8 @@ export interface operations {
                         closes_at: string | null;
                         external_store_id: string | null;
                         has_webhook_secret: boolean;
+                        /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks. */
+                        webhook_url: string | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;

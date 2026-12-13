@@ -327,7 +327,7 @@ The contract fixtures follow the compatibility logic to `plugins-api` and must p
 
 ### Service endpoints
 
-* `POST /webhooks/{provider}/{connection_id}`: provider events.
+* `POST /webhooks/{path}/{connection_id}`: provider events, where `path` is the provider adapter's webhook path (`polar`, `lemonsqueezy`, `paddle-classic`). Each connection's `webhook_url` gives the full URL on this deployment's API origin, and the connection drawer shows it with Copy. It is null for a closed connection, which the route refuses.
 * `GET /account/*`: customer account. `GET /embed.js`: embed script.
 * `/mcp`: MCP server (Streamable HTTP), authorized with a secret key.
 

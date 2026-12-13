@@ -9,7 +9,7 @@ import {
 } from "../db/schema";
 import { newId } from "../ids";
 import { log } from "../log";
-import { capabilitiesOf } from "../providers/adapter";
+import { adapterFor, capabilitiesOf } from "../providers/adapter";
 import { LemonSqueezy } from "../providers/lemonsqueezy/client";
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
 import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
@@ -46,6 +46,12 @@ const connectionOut = z.object({
   closes_at: z.string().nullable(),
   external_store_id: z.string().nullable(),
   has_webhook_secret: z.boolean(),
+  webhook_url: z
+    .string()
+    .nullable()
+    .describe(
+      "The URL to register as this connection's webhook endpoint with the provider. Null when the connection is closed or the provider sends no webhooks.",
+    ),
   capabilities: z.object({
     new_payments: z.boolean(),
     renewals: z.boolean(),
@@ -54,7 +60,13 @@ const connectionOut = z.object({
   ...timestamps,
 });
 
-function toConnection(row: ConnectionRow): z.input<typeof connectionOut> {
+function webhookUrl(ctx: OpContext, row: ConnectionRow): string | null {
+  const webhook = adapterFor(row).webhook;
+  if (!webhook || row.state === "closed") return null;
+  return new URL(`/webhooks/${webhook.path}/${row.id}`, ctx.apiOrigin).href;
+}
+
+function toConnection(ctx: OpContext, row: ConnectionRow): z.input<typeof connectionOut> {
   return {
     id: row.id,
     brand_id: row.brandId,
@@ -64,6 +76,7 @@ function toConnection(row: ConnectionRow): z.input<typeof connectionOut> {
     closes_at: row.closesAt,
     external_store_id: row.externalStoreId,
     has_webhook_secret: row.webhookSecret !== null,
+    webhook_url: webhookUrl(ctx, row),
     capabilities: capabilitiesOf(row),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -294,7 +307,7 @@ export const connectionOps = [
           ),
         )
         .orderBy(asc(connections.createdAt));
-      return { connections: rows.map(toConnection) };
+      return { connections: rows.map((row) => toConnection(ctx, row)) };
     },
   }),
   defineOp({
@@ -381,7 +394,7 @@ export const connectionOps = [
         `),
         duplicate,
       );
-      return toConnection(await findPaymentConnection(ctx, row.id));
+      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
@@ -462,7 +475,7 @@ export const connectionOps = [
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(await findPaymentConnection(ctx, row.id));
+      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
@@ -573,7 +586,7 @@ export const connectionOps = [
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(await findPaymentConnection(ctx, row.id));
+      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
     },
   }),
   defineOp({
