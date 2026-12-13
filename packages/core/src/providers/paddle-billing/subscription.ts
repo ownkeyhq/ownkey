@@ -109,6 +109,12 @@ export function paddleSubscriptionWrites(
         AND (subscriptions.license_id IS NULL OR excluded.license_id IS NULL OR subscriptions.license_id = excluded.license_id)
         AND (subscriptions.provider_updated_at IS NULL OR subscriptions.provider_updated_at < excluded.provider_updated_at)`,
     ),
+    statement(
+      s.d1,
+      sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
+      WHERE seller_id = ${s.sellerId} AND connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
+        AND license_id IS NULL AND ${license} IS NOT NULL AND (${onlyIf})`,
+    ),
   ];
 }
 

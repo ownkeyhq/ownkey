@@ -730,3 +730,28 @@ it("holds Renew during an ambiguous Classic migration and links the Paddle buyer
     .first("matches");
   expect(linked).toBe(1);
 });
+
+it("attaches a payment without overwriting a newer Paddle snapshot delivered before it", async () => {
+  const world = await setup();
+  const { checkout, transaction } = await open(world);
+  const sub = subscription(world, transaction.items);
+  await apply(
+    world.connection,
+    event("subscription.canceled", {
+      ...sub,
+      status: "canceled",
+      custom_data: { ownkey_checkout_id: checkout.id },
+      updated_at: "2026-03-15T12:00:00.000001Z",
+    }),
+  );
+  await apply(
+    world.connection,
+    event("transaction.completed", paid(world, { ...transaction, origin: "api" }, sub.id)),
+  );
+  const result = await env.DB.prepare(`SELECT s.status, s.license_id = c.license_id AS linked
+    FROM subscriptions s JOIN checkouts c ON c.connection_id = s.connection_id
+    WHERE c.id = ? AND s.external_subscription_id = ?`)
+    .bind(checkout.id, sub.id)
+    .first();
+  expect(result).toEqual({ status: "ended", linked: 1 });
+});

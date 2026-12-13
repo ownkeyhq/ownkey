@@ -37,6 +37,7 @@ export const paddleSubscription = z.object({
   current_billing_period: z.object({ ends_at: paddleDate }).nullable(),
   scheduled_change: z.object({ action: z.string(), effective_at: paddleDate }).nullable(),
   items: z.array(item),
+  custom_data: customData,
   import_meta: z.object({ imported_from: z.string(), external_id: z.string().nullish() }).nullish(),
 });
 export type PaddleSubscription = z.output<typeof paddleSubscription>;

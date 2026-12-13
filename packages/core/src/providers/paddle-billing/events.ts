@@ -442,17 +442,25 @@ export async function applyPaddleEvent(
       );
       break;
     default: {
-      const license = licenseOfSubscription(s.connectionId, event.data.id);
-      if (
-        event.data.import_meta?.imported_from === "paddle_classic" &&
-        !(await subscriptionOf(ctx, s, event.data.id))
-      ) {
-        out = await paddleMigrationWrites(ctx, connection, s, event.data);
-      } else {
-        const known = sql`EXISTS (SELECT 1 FROM subscriptions WHERE seller_id = ${s.sellerId}
-          AND connection_id = ${s.connectionId} AND external_subscription_id = ${event.data.id})`;
-        out = paddleSubscriptionWrites(s, event.data, license, known);
+      const sub = event.data;
+      const existing = await subscriptionOf(ctx, s, sub.id);
+      if (sub.import_meta?.imported_from === "paddle_classic" && !existing) {
+        out = await paddleMigrationWrites(ctx, connection, s, sub);
+        break;
       }
+      const checkoutId = sub.custom_data?.ownkey_checkout_id;
+      const checkout =
+        checkoutId &&
+        sql`EXISTS (SELECT 1 FROM checkouts WHERE id = ${checkoutId}
+        AND seller_id = ${s.sellerId} AND connection_id = ${s.connectionId})`;
+      const known = sql`EXISTS (SELECT 1 FROM subscriptions WHERE seller_id = ${s.sellerId}
+        AND connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id})`;
+      out = paddleSubscriptionWrites(
+        s,
+        sub,
+        licenseOfSubscription(s.connectionId, sub.id),
+        sql`${known} OR ${checkout || sql`0`}`,
+      );
     }
   }
   const results = await ctx.d1.batch<QueuedEventRow>([...out, marks.processed()]);
