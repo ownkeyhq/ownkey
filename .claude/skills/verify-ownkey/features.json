@@ -84,9 +84,9 @@
     {
       "id": "settings-hosted-billing",
       "title": "Show the seller's hosted subscription offer and report a checkout failure",
-      "path": "/settings/usage",
+      "path": "/settings/usage?billing=return",
       "route": "/settings/usage",
-      "url": "^/settings/usage$",
+      "url": "^/settings/usage\\?billing=return$",
       "steps": [
         {
           "respond": "**/app/ops/hostedBilling.get",
@@ -106,6 +106,7 @@
             }
           ]
         },
+        { "wait": "role=button[name=\"Subscribe\"s]" },
         { "shot": "offer" },
         { "click": "role=button[name=\"Subscribe\"s]" }
       ],
@@ -163,7 +164,7 @@
         {
           "respond": "**/app/ops/hostedBilling.get",
           "with": [
-            { "status": 200, "body": { "state": "subscribe", "tier": "start" } },
+            { "status": 200, "body": { "state": "checkout_open" } },
             {
               "status": 200,
               "after": "text=\"Waiting for Polar to confirm your payment.\"",

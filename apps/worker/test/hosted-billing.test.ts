@@ -348,7 +348,9 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   await createKeys(owner);
   expect(await (await owner.billing("get")).json()).toEqual({ state: "checkout_open" });
   expect(await (await owner.billing("checkout")).json()).toEqual({ url: polar.checkoutUrl });
-  expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
+  expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
 
   polar.checkoutStatus("succeeded");
   polar.checkoutSubscription(polar.subscription.id);
@@ -357,10 +359,24 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
   expect(await owner.plan()).toBeNull();
   polar.subscription.checkout_id = matchingCheckout;
-  expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
+  const closed = { ...enabled, SELLER_SIGNUP_ENABLED: "false" };
+  expect(await (await owner.billing("get", closed)).json()).toEqual({ state: "checkout_open" });
+  expect(await (await owner.billing("checkout", closed, { check_payment: true })).json()).toEqual({
     url: `${env.APP_ORIGIN}/settings/usage`,
   });
   expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+});
+
+it("releases an expired checkout after checking payment without opening another", async () => {
+  const owner = await seller();
+  const polar = fixturePolar(owner.sellerId);
+  expect((await owner.billing("checkout")).status).toBe(200);
+  polar.checkoutStatus("expired");
+  expect(await (await owner.billing("checkout", enabled, { check_payment: true })).json()).toEqual({
+    url: `${env.APP_ORIGIN}/settings/usage`,
+  });
+  expect(await (await owner.billing("get")).json()).toEqual({ state: "subscribe", tier: "start" });
   expect(polar.writes).toHaveLength(1);
 });
 

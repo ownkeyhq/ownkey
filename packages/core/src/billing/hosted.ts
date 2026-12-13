@@ -68,11 +68,12 @@ async function status(
   ) {
     return { state: "subscribed", payment_due: account.subscription_status === "past_due" };
   }
-  if (!ctx.hostedCheckoutEnabled || account.plan !== null) return { state: "unavailable" };
+  if (account.plan !== null) return { state: "unavailable" };
+  if (account.checkout_id) return { state: "checkout_open" };
+  if (!ctx.hostedCheckoutEnabled) return { state: "unavailable" };
   if (Date.parse(account.trial_ends_at) > +ctx.now()) {
     return { state: "trial", ends_at: new Date(account.trial_ends_at).toISOString() };
   }
-  if (account.checkout_id) return { state: "checkout_open" };
   return checkoutOffer(ctx);
 }
 
@@ -127,11 +128,20 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
         if ((await billingAccount(ctx))?.checkout_id === null) return { url: returnUrl };
       }
     }
-    if (checkPayment || checkout.status === "confirmed" || checkout.status === "succeeded") {
+    if (checkout.status === "confirmed" || checkout.status === "succeeded") {
       throw checkoutPending();
     }
-    if (checkout.status === "open") return { url: checkout.url };
+    if (checkout.status === "open") return { url: checkPayment ? returnUrl : checkout.url };
+    if (checkPayment || !ctx.hostedCheckoutEnabled) {
+      await ctx.d1
+        .prepare(`UPDATE seller_hosted_billing SET checkout_id = NULL, updated_at = ?
+          WHERE seller_id = ? AND checkout_id = ? AND checkout_started_at IS NULL`)
+        .bind(ctx.now().toISOString(), sellerId, checkout.id)
+        .run();
+      return { url: returnUrl };
+    }
   }
+  if (!ctx.hostedCheckoutEnabled) throw billingUnavailable();
   if (checkPayment) {
     throw new Refusal("checkout_not_found", "There is no payment awaiting confirmation.", 409);
   }

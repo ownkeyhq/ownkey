@@ -4,7 +4,7 @@ Ownkey sells its hosted plans through its own Polar organization. The credential
 
 ## Configuration
 
-Keep `SELLER_SIGNUP_ENABLED=false` until the public registration rollout is approved. Hosted checkout needs both the flag and the billing configuration. For sellers with an existing subscription, the billing portal, webhooks and tier advancement continue when registration closes.
+Keep `SELLER_SIGNUP_ENABLED=false` until the public registration rollout is approved. Creating a hosted checkout needs both the flag and the billing configuration. Owners can still check an existing payment, and the billing portal, webhooks and tier advancement continue when registration closes.
 
 Supply these three values together through the environment's release pipeline. Use the Polar sandbox organization for staging and the approved Ownkey organization for production.
 

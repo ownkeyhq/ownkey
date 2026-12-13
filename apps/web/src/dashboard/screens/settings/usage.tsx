@@ -71,9 +71,7 @@ function HostedBilling() {
     {
       refetchInterval: (query) => {
         const state = query.state.data?.state;
-        return checkingPayment && (state === "checkout_open" || state === "subscribe")
-          ? 3000
-          : false;
+        return checkingPayment && state === "checkout_open" ? 3000 : false;
       },
     },
   );
@@ -93,10 +91,11 @@ function HostedBilling() {
   if (!account || account.state === "unavailable") return null;
 
   const subscribe = account.state === "subscribe" || account.state === "checkout_open";
+  const checkPayment = account.state === "checkout_open" && returnedFromPolar;
   async function openBilling() {
     await run(async () => {
       const { url } = subscribe
-        ? await op("hostedBilling.checkout", { check_payment: returnedFromPolar })
+        ? await op("hostedBilling.checkout", { check_payment: checkPayment })
         : await op("hostedBilling.portal", {});
       location.assign(url);
     });
@@ -114,12 +113,10 @@ function HostedBilling() {
       value = <a href="mailto:support@ownkey.dev">Contact us about a Custom plan</a>;
       break;
     case "checkout_open":
-      value = returnedFromPolar ? paymentStatus : "Checkout started";
+      value = checkPayment ? paymentStatus : "Checkout started";
       break;
     case "subscribe":
-      value = returnedFromPolar
-        ? paymentStatus
-        : `${hostedTiers[account.tier].name} · ${price.format(hostedTierPrice(account.tier, "month") / 100)}/month or ${price.format(hostedTierPrice(account.tier, "year") / 100)}/year`;
+      value = `${hostedTiers[account.tier].name} · ${price.format(hostedTierPrice(account.tier, "month") / 100)}/month or ${price.format(hostedTierPrice(account.tier, "year") / 100)}/year`;
       break;
     case "subscribed":
       value = account.payment_due ? (
@@ -145,7 +142,7 @@ function HostedBilling() {
                 >
                   {account.state === "subscribed"
                     ? "Manage billing"
-                    : returnedFromPolar
+                    : checkPayment
                       ? "Check payment"
                       : account.state === "checkout_open"
                         ? "Resume checkout"
