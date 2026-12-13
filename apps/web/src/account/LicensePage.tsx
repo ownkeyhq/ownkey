@@ -180,23 +180,7 @@ export function LicensePage({
         </p>
       );
     }
-    if (feedback.kind === "unavailable") {
-      return (
-        <p className="small wrap" role="status">
-          {renewalUnavailable(license)}{" "}
-          {page.supportUrl === null ? (
-            "Try again later."
-          ) : (
-            <>
-              <a href={page.supportUrl} target="_top">
-                Contact support
-              </a>{" "}
-              to renew it.
-            </>
-          )}
-        </p>
-      );
-    }
+    if (feedback.kind === "unavailable") return unavailableNote("small wrap");
     return feedback.kind === "error" ? (
       <p className="error small" role="alert">
         {feedback.message}
@@ -207,6 +191,23 @@ export function LicensePage({
         <a href={feedback.url} target="_blank" rel="noopener noreferrer">
           {feedback.label}
         </a>
+      </p>
+    );
+  }
+
+  function unavailableNote(className: string) {
+    return (
+      <p className={className} role="status">
+        {renewalUnavailable(license)}
+        {page.supportUrl !== null && (
+          <>
+            {" "}
+            <a href={page.supportUrl} target="_top">
+              Contact support
+            </a>{" "}
+            to renew it.
+          </>
+        )}
       </p>
     );
   }
@@ -631,9 +632,12 @@ export function LicensePage({
       <section className="section-stack billing">
         <h2>Billing</h2>
         <p className="wrap">{state.billing}</p>
-        {state.billingNotice && statePrimary !== "renew" && renewal === null && (
+        {state.billingNotice && renewal === null && (
           <p className="billing-note small muted wrap">{state.billingNotice}</p>
         )}
+        {state.renewalUnavailable &&
+          feedback?.kind !== "unavailable" &&
+          unavailableNote("billing-note small muted wrap")}
         {(billedBy || license.support_until) && (
           <div className="row small muted provider-line">
             {billedBy && (
