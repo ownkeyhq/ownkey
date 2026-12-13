@@ -82,6 +82,10 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
   const writes: unknown[] = [];
   let checkoutStatus = "open";
   let checkoutSubscription: string | null = null;
+  let listSubscriptions = async (_page: number): Promise<unknown> => ({
+    items: [],
+    pagination: { max_page: 0 },
+  });
   let upgradeFailure: "none" | "before" | "after" = "none";
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (request, init) => {
     const url = new URL(String(request));
@@ -99,6 +103,12 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
     };
     if (url.pathname === "/v1/checkouts/" || url.pathname === `/v1/checkouts/${checkoutId}`) {
       return Response.json(checkout);
+    }
+    if (url.pathname === "/v1/subscriptions/") {
+      expect(init?.method).toBe("GET");
+      expect(url.searchParams.get("external_customer_id")).toBe(sellerId);
+      expect(url.searchParams.get("organization_id")).toBe(organization);
+      return Response.json(await listSubscriptions(Number(url.searchParams.get("page") ?? 1)));
     }
     for (const tier of hostedTierIds) {
       for (const cadence of ["month", "year"] as const) {
@@ -151,6 +161,9 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
     },
     checkoutSubscription: (value: string) => {
       checkoutSubscription = value;
+    },
+    listSubscriptions: (list: typeof listSubscriptions) => {
+      listSubscriptions = list;
     },
     upgradeFailure: (value: typeof upgradeFailure) => {
       upgradeFailure = value;
@@ -356,6 +369,9 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   polar.checkoutSubscription(polar.subscription.id);
   const matchingCheckout = polar.subscription.checkout_id;
   polar.subscription.checkout_id = crypto.randomUUID();
+  polar.listSubscriptions(async () => {
+    throw new Error("An explicit subscription ID must use only the direct lookup");
+  });
   expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(409);
   expect(await owner.plan()).toBeNull();
   polar.subscription.checkout_id = matchingCheckout;
@@ -367,6 +383,130 @@ it("keeps an open checkout offer and recovers a successful payment even without 
   expect(await owner.plan()).toBe("start");
   expect(polar.writes).toHaveLength(1);
 });
+
+it("recovers a succeeded checkout with no subscription ID or webhook", async () => {
+  const owner = await seller();
+  const polar = fixturePolar(owner.sellerId);
+  expect((await owner.billing("checkout")).status).toBe(200);
+  polar.checkoutStatus("succeeded");
+  polar.listSubscriptions(async (page) => ({
+    items:
+      page === 1
+        ? [{ ...polar.subscription, id: crypto.randomUUID(), checkout_id: crypto.randomUUID() }]
+        : [polar.subscription],
+    pagination: { max_page: 2 },
+  }));
+  const closed = { ...enabled, SELLER_SIGNUP_ENABLED: "false" };
+  const checkPayment = () => owner.billing("checkout", closed, { check_payment: true });
+
+  const recovered = await checkPayment();
+  expect(recovered.status).toBe(200);
+  expect(await recovered.json()).toEqual({ url: `${env.APP_ORIGIN}/settings/usage` });
+  expect(await owner.plan()).toBe("start");
+  expect(await (await owner.call("releases.storageUsage")).json()).toMatchObject({
+    tier: "start",
+    storage_limit_bytes: 25_000_000_000,
+  });
+  polar.fetcher.mockClear();
+  expect((await checkPayment()).status).toBe(200);
+  expect(polar.fetcher).not.toHaveBeenCalled();
+  expect((await notify(polar.subscription, "subscription.active")).status).toBe(200);
+  expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+});
+
+it.each([
+  "missing",
+  "different checkout",
+  "wrong seller",
+  "wrong organization",
+  "unknown product",
+  "wrong interval",
+  "trialing",
+  "past due",
+  "ambiguous across pages",
+  "malformed subscription",
+  "malformed page",
+] as const)("keeps a succeeded checkout recoverable after a %s lookup", async (scenario) => {
+  const owner = await seller();
+  const other = await seller();
+  const polar = fixturePolar(owner.sellerId);
+  const sub = polar.subscription;
+  expect((await owner.billing("checkout")).status).toBe(200);
+  polar.checkoutStatus("succeeded");
+  const responses = {
+    missing: [],
+    "different checkout": [{ ...sub, checkout_id: crypto.randomUUID() }],
+    "wrong seller": [{ ...sub, customer: { ...sub.customer, external_id: other.sellerId } }],
+    "wrong organization": [
+      { ...sub, customer: { ...sub.customer, organization_id: crypto.randomUUID() } },
+    ],
+    "unknown product": [{ ...sub, product_id: crypto.randomUUID() }],
+    "wrong interval": [{ ...sub, product_id: products.start.year }],
+    trialing: [{ ...sub, status: "trialing" }],
+    "past due": [{ ...sub, status: "past_due" }],
+    "ambiguous across pages": [sub],
+    "malformed subscription": [{ ...sub, id: "invalid" }],
+    "malformed page": [sub],
+  };
+  polar.listSubscriptions(async (page) => ({
+    items: page === 2 ? [{ ...sub, id: crypto.randomUUID() }] : responses[scenario],
+    pagination: {
+      max_page:
+        scenario === "malformed page" ? "invalid" : scenario === "ambiguous across pages" ? 2 : 1,
+    },
+  }));
+  const checkPayment = () => owner.billing("checkout", enabled, { check_payment: true });
+
+  const declined = await checkPayment();
+  const providerError =
+    scenario === "wrong seller" ||
+    scenario === "wrong organization" ||
+    scenario.startsWith("malformed");
+  expect(declined.status).toBe(providerError ? 502 : 409);
+  expect(await declined.json()).toMatchObject({
+    error: { code: providerError ? "provider_error" : "checkout_pending" },
+  });
+  expect(await owner.plan()).toBeNull();
+  expect(await other.plan()).toBeNull();
+  expect(await (await owner.billing("get")).json()).toEqual({ state: "checkout_open" });
+
+  polar.listSubscriptions(async () => ({ items: [sub], pagination: { max_page: 1 } }));
+  expect((await checkPayment()).status).toBe(200);
+  expect(await owner.plan()).toBe("start");
+  expect(polar.writes).toHaveLength(1);
+});
+
+it.each(["activates", "revokes"] as const)(
+  "keeps the signed webhook state when it %s during checkout recovery",
+  async (event) => {
+    const owner = await seller();
+    const polar = fixturePolar(owner.sellerId);
+    expect((await owner.billing("checkout")).status).toBe(200);
+    polar.checkoutStatus("succeeded");
+    const sub = polar.subscription;
+    polar.listSubscriptions(async () => {
+      const webhook = await notify(
+        { ...sub, modified_at: dayAt(1), status: event === "activates" ? "active" : "canceled" },
+        event === "activates" ? "subscription.active" : "subscription.revoked",
+      );
+      expect(webhook.status).toBe(200);
+      return {
+        items: event === "activates" ? [] : [sub],
+        pagination: { max_page: 1 },
+      };
+    });
+
+    expect((await owner.billing("checkout", enabled, { check_payment: true })).status).toBe(200);
+    expect(await owner.plan()).toBe(event === "activates" ? "start" : null);
+    expect(await (await owner.billing("get")).json()).toEqual(
+      event === "activates"
+        ? { state: "subscribed", payment_due: false }
+        : { state: "subscribe", tier: "start" },
+    );
+    expect(polar.writes).toHaveLength(1);
+  },
+);
 
 it.each([null, new Date(now - 60_001).toISOString()])(
   "releases an expired checkout with replacement claim %s",
