@@ -1,0 +1,1 @@
+ALTER TABLE `connections` ADD `stripe_mode` text;

@@ -59,7 +59,7 @@ export const checkoutOps = [
   defineOp({
     name: "checkouts.createForPlan",
     summary:
-      "Create a new Polar checkout with the path plan selected by default. The buyer can select any offered plan. Omit email to let the buyer enter it in Polar.",
+      "Create a hosted checkout for the plan on the brand's payment connection. Polar can offer alternative plans and preapply a discount. Omit email to let the buyer enter it at checkout.",
     scope: "admin",
     input: z
       .object({
@@ -80,9 +80,7 @@ export const checkoutOps = [
           .url({ protocol: /^https$/ })
           .max(500)
           .optional()
-          .describe(
-            "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
-          ),
+          .describe("URL on the brand domain or a configured HTTPS origin for leaving checkout."),
         email: z
           .email()
           .max(254)

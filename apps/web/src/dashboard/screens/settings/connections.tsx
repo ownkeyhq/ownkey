@@ -143,7 +143,7 @@ export function Connections() {
       ) : defaultBrand ? (
         <Empty
           title="No connections yet"
-          text="Ownkey issues keys when a payment provider reports a paid order. Add a Polar or Paddle Classic account."
+          text="Ownkey issues keys when a payment provider reports a paid order. Add a Polar, Stripe or Paddle Classic account."
           action={<WriteButton onClick={() => setAdding(true)}>Add connection</WriteButton>}
         />
       ) : (
@@ -426,6 +426,22 @@ function ConnectionDetails({
               label: "Provider",
               value: <ProviderLabel provider={connection.provider} />,
             },
+            ...(connection.stripe_mode
+              ? [
+                  {
+                    label: "Stripe service",
+                    value:
+                      connection.stripe_mode === "billing" ? "Stripe Billing" : "Managed Payments",
+                  },
+                  {
+                    label: "Tax responsibility",
+                    value:
+                      connection.stripe_mode === "billing"
+                        ? "Seller"
+                        : "Stripe for eligible transactions",
+                  },
+                ]
+              : []),
             { label: "Mode", value: connection.mode === "sandbox" ? "Test" : "Live" },
             {
               label: "State",

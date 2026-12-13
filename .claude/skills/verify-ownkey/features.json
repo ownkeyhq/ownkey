@@ -6211,6 +6211,25 @@
       "role": "support"
     },
     {
+      "id": "connection-stripe",
+      "title": "Select Stripe Managed Payments in Add connection",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections$",
+      "steps": [
+        { "click": "role=button[name=\"Add connection\"s] >> nth=0" },
+        { "click": "role=dialog >> text=\"Stripe\"" },
+        { "wait": "role=dialog >> text=\"You handle tax as the merchant of record\"" },
+        { "click": "role=dialog >> text=\"Managed Payments\"" }
+      ],
+      "proof": "role=dialog >> label:has(input[value=\"managed_payments\"]:checked) >> text=\"Stripe handles eligible taxes as the merchant of record\"",
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "packages/core/src/providers/stripe/**"
+      ],
+      "role": "owner"
+    },
+    {
       "id": "connection-add-delete",
       "title": "Add a Polar connection, open it, then delete it",
       "path": "/settings/connections",

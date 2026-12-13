@@ -593,6 +593,13 @@ export async function createRenewalCheckout(
       );
     }
   }
+  if (checkout.reserveRenewals && !(await hasCheckoutOffers(ctx.d1))) {
+    throw new Refusal(
+      "checkout_offers_unavailable",
+      "Checkout offers are temporarily unavailable",
+      503,
+    );
+  }
 
   const now = ctx.now();
   const existing = await openCheckout(ctx, licenseId);
@@ -604,13 +611,14 @@ export async function createRenewalCheckout(
       .bind(stored.id, sellerId)
       .first<string>("product_id");
   const previousProduct =
-    existing?.kind === "renewal" &&
-    row.license.source === "lemonsqueezy" &&
-    priceKey === "product" &&
-    (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))
+    existing &&
+    (checkout.reserveRenewals ||
+      (row.license.source === "lemonsqueezy" &&
+        priceKey === "product" &&
+        (equivalent !== null || (await hasCheckoutOffers(ctx.d1)))))
       ? await savedProduct(existing)
       : null;
-  const reserve = equivalent !== null || previousProduct !== null;
+  const reserve = checkout.reserveRenewals || equivalent !== null || previousProduct !== null;
   const remainingMs = (existing: CheckoutRow) =>
     existing.expiresAt === null ? 0 : Date.parse(existing.expiresAt) - now.getTime();
   const reusable = (existing: CheckoutRow, saved: string | null) =>

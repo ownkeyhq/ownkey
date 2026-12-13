@@ -295,7 +295,7 @@ export interface paths {
         /** List provider connections, optionally of one brand. Credentials are never returned. */
         get: operations["connections.list"];
         put?: never;
-        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned. */
+        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store ID. Polar takes an organization access token, organization ID and webhook secret. Paddle Classic takes a vendor ID, auth code and RSA public key. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned. */
         post: operations["connections.create"];
         delete?: never;
         options?: never;
@@ -346,7 +346,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a connection's credentials with one read from the provider. */
+        /** Check a connection's credentials by reading its provider account. */
         post: operations["connections.test"];
         delete?: never;
         options?: never;
@@ -1606,7 +1606,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a new Polar checkout with the path plan selected by default. The buyer can select any offered plan. Omit email to let the buyer enter it in Polar. */
+        /** Create a hosted checkout for the plan on the brand's payment connection. Polar can offer alternative plans and preapply a discount. Omit email to let the buyer enter it at checkout. */
         post: operations["checkouts.createForPlan"];
         delete?: never;
         options?: never;
@@ -3427,6 +3427,7 @@ export interface operations {
                             has_webhook_secret: boolean;
                             /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                             webhook_url: string | null;
+                            stripe_mode?: ("billing" | "managed_payments") | null;
                             capabilities: {
                                 new_payments: boolean;
                                 renewals: boolean;
@@ -3467,13 +3468,15 @@ export interface operations {
                     /** @description brand id or slug */
                     brand: string;
                     /** @enum {string} */
-                    provider: "lemonsqueezy" | "polar" | "paddle_classic";
+                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "stripe";
                     /** @enum {string} */
                     mode: "live" | "sandbox";
                     api_key: string;
                     store_id: string;
                     webhook_secret?: string;
                     public_key?: string;
+                    /** @enum {string} */
+                    stripe_mode?: "billing" | "managed_payments";
                 };
             };
         };
@@ -3497,6 +3500,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3605,6 +3609,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3717,6 +3722,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -8207,7 +8213,7 @@ export interface operations {
                     };
                     /**
                      * Format: uri
-                     * @description URL on the brand domain or a configured HTTPS origin for Polar's Back button.
+                     * @description URL on the brand domain or a configured HTTPS origin for leaving checkout.
                      */
                     return_url?: string;
                     /** Format: email */

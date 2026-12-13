@@ -149,21 +149,23 @@ export const connections = sqliteTable(
     externalStoreId: text("external_store_id"),
     taxBehavior: text("tax_behavior", { enum: connectionTaxBehaviors }),
     externalStoreSlug: text("external_store_slug"),
+    stripeMode: text("stripe_mode", { enum: ["billing", "managed_payments"] }),
   },
   (t) => [
     uniqueIndex("connections_store_unique").on(t.sellerId, t.provider, t.mode, t.externalStoreId),
   ],
 );
 
-// Existing connection queries also run before the tax behavior and store slug migrations.
+// Existing connection queries also run before these columns are migrated.
 export const {
   taxBehavior: _connectionTaxBehavior,
   externalStoreSlug: _connectionExternalStoreSlug,
+  stripeMode: _connectionStripeMode,
   ...connectionColumns
 } = getTableColumns(connections);
 export type ConnectionRow = Omit<
   typeof connections.$inferSelect,
-  "taxBehavior" | "externalStoreSlug"
+  "taxBehavior" | "externalStoreSlug" | "stripeMode"
 >;
 
 export const products = sqliteTable(

@@ -54,6 +54,7 @@ function isMarkedProvider(provider: string): provider is keyof typeof marks {
 }
 
 export function providerName(provider: string, format: "short" | "full" = "short"): string {
+  if (provider === "stripe") return "Stripe";
   const key = provider === "paddleclassic" ? "paddle_classic" : provider;
   if (!isMarkedProvider(key)) return provider;
   const mark: Mark = marks[key];

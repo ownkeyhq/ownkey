@@ -5357,6 +5357,20 @@
                               "null"
                             ]
                           },
+                          "stripe_mode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "billing",
+                                  "managed_payments"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "capabilities": {
                             "type": "object",
                             "properties": {
@@ -5455,7 +5469,7 @@
       },
       "post": {
         "operationId": "connections.create",
-        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Credentials are stored encrypted and never returned.",
+        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store ID. Polar takes an organization access token, organization ID and webhook secret. Paddle Classic takes a vendor ID, auth code and RSA public key. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned.",
         "tags": [
           "connections"
         ],
@@ -5479,7 +5493,8 @@
                     "enum": [
                       "lemonsqueezy",
                       "polar",
-                      "paddle_classic"
+                      "paddle_classic",
+                      "stripe"
                     ]
                   },
                   "mode": {
@@ -5507,6 +5522,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 8000
+                  },
+                  "stripe_mode": {
+                    "type": "string",
+                    "enum": [
+                      "billing",
+                      "managed_payments"
+                    ]
                   }
                 },
                 "required": [
@@ -5572,6 +5594,20 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "capabilities": {
@@ -5863,6 +5899,20 @@
                         "null"
                       ]
                     },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "capabilities": {
                       "type": "object",
                       "properties": {
@@ -5956,7 +6006,7 @@
     "/v1/connections/{connection}/test": {
       "post": {
         "operationId": "connections.test",
-        "summary": "Check a connection's credentials with one read from the provider.",
+        "summary": "Check a connection's credentials by reading its provider account.",
         "tags": [
           "connections"
         ],
@@ -6185,6 +6235,20 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "capabilities": {
@@ -19664,7 +19728,7 @@
     "/v1/plans/{plan}/checkouts": {
       "post": {
         "operationId": "checkouts.createForPlan",
-        "summary": "Create a new Polar checkout with the path plan selected by default. The buyer can select any offered plan. Omit email to let the buyer enter it in Polar.",
+        "summary": "Create a hosted checkout for the plan on the brand's payment connection. Polar can offer alternative plans and preapply a discount. Omit email to let the buyer enter it at checkout.",
         "tags": [
           "checkouts"
         ],
@@ -19719,7 +19783,7 @@
                     }
                   },
                   "return_url": {
-                    "description": "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
+                    "description": "URL on the brand domain or a configured HTTPS origin for leaving checkout.",
                     "type": "string",
                     "maxLength": 500,
                     "format": "uri"

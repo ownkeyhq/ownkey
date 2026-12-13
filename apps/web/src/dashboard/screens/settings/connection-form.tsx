@@ -23,7 +23,8 @@ type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 type CredentialField = "api_key" | "webhook_secret" | "public_key";
 type CreateField = CredentialField | "store_id";
-type CreateProvider = "polar" | "paddle_classic";
+type CreateProvider = "polar" | "paddle_classic" | "stripe";
+type StripeMode = NonNullable<Connection["stripe_mode"]>;
 
 type Credential = {
   field: CredentialField;
@@ -74,6 +75,13 @@ export function connectionFields(provider: string) {
   if (provider === "paddle_classic") {
     return { key: authCode, verification: publicKey, store: "Vendor ID" };
   }
+  if (provider === "stripe") {
+    return {
+      key: { ...apiKey, label: "Restricted API key" },
+      verification: webhookSecret,
+      store: "Account ID",
+    };
+  }
   return { key: apiKey, verification: webhookSecret, store: "Store ID" };
 }
 
@@ -84,9 +92,22 @@ const providerOptions = [
     hint: "New purchases and subscriptions",
   },
   {
+    value: "stripe",
+    label: <ProviderLabel provider="stripe" />,
+    hint: "Stripe Billing or Managed Payments",
+  },
+  {
     value: "paddle_classic",
     label: <ProviderLabel provider="paddle_classic" />,
     hint: "Existing subscriptions only",
+  },
+] as const;
+const stripeOptions = [
+  { value: "billing", label: "Stripe Billing", hint: "You handle tax as the merchant of record" },
+  {
+    value: "managed_payments",
+    label: "Managed Payments",
+    hint: "Stripe handles eligible taxes as the merchant of record",
   },
 ] as const;
 const modeOptions = [
@@ -98,6 +119,7 @@ const publicKeyHelp = "Paste the whole key, including the BEGIN and END lines.";
 const invalidPublicKey = "This is not a Paddle Classic public key.";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digitsPattern = /^[0-9]+$/;
+const stripeAccountPattern = /^acct_[A-Za-z0-9]+$/;
 
 function inputRefusal(error: unknown, field: CreateField) {
   return (
@@ -202,14 +224,21 @@ export function AddConnection({
   const [brand, setBrand] = useState(defaultBrand);
   const [provider, setProvider] = useState<CreateProvider>("polar");
   const [mode, setMode] = useState<Connection["mode"]>("live");
+  const [stripeMode, setStripeMode] = useState<StripeMode>("billing");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CreateField, string>>>({});
   const { busy, error, run, setError } = useBusyAction();
   const create = useOpMutation("connections.create", { invalidates: ["connections"] });
   const polar = provider === "polar";
+  const stripe = provider === "stripe";
+  const classic = provider === "paddle_classic";
   const { key, verification, store } = connectionFields(provider);
+  const idHelp = polar ? "A UUID." : stripe ? "Starts with acct_." : "A number, such as 12345.";
   const storeError = polar
     ? "Enter the organization ID, a UUID."
-    : "Enter the vendor ID, a number.";
+    : stripe
+      ? "Enter the Stripe account ID."
+      : "Enter the vendor ID, a number.";
+  const storePattern = polar ? uuidPattern : stripe ? stripeAccountPattern : digitsPattern;
 
   function change(field: CreateField) {
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
@@ -226,8 +255,8 @@ export function AddConnection({
     const secret = String(data.get(verification.field) ?? "").trim();
     const errors: Partial<Record<CreateField, string>> = {};
     if (api_key.length < key.minimum) errors.api_key = key.missing;
-    if (!(polar ? uuidPattern : digitsPattern).test(store_id)) errors.store_id = storeError;
-    if ((!polar || secret) && secret.length < verification.minimum) {
+    if (!storePattern.test(store_id)) errors.store_id = storeError;
+    if ((classic || secret) && secret.length < verification.minimum) {
       errors[verification.field] = verification.missing;
     }
     setFieldErrors(errors);
@@ -240,7 +269,8 @@ export function AddConnection({
       mode,
       api_key,
       store_id,
-      ...(polar ? (secret ? { webhook_secret: secret } : {}) : { public_key: secret }),
+      ...(classic ? { public_key: secret } : secret ? { webhook_secret: secret } : {}),
+      ...(stripe ? { stripe_mode: stripeMode } : {}),
     };
     const result = await run(async () => {
       try {
@@ -248,7 +278,7 @@ export function AddConnection({
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 409) {
           setFieldErrors({ store_id: "This account is connected already." });
-        } else if (!polar && inputRefusal(failure, "public_key")) {
+        } else if (classic && inputRefusal(failure, "public_key")) {
           setFieldErrors({ public_key: invalidPublicKey });
         } else if (inputRefusal(failure, "store_id")) {
           setFieldErrors({ store_id: storeError });
@@ -261,11 +291,7 @@ export function AddConnection({
   }
 
   const idField = (
-    <Field
-      label={store}
-      help={polar ? "A UUID." : "A number, such as 12345."}
-      error={fieldErrors.store_id}
-    >
+    <Field label={store} help={idHelp} error={fieldErrors.store_id}>
       {(attrs) => (
         <Input
           {...attrs}
@@ -332,6 +358,14 @@ export function AddConnection({
               change("store_id");
             }}
           />
+          {stripe && (
+            <Choice
+              legend="Stripe service"
+              value={stripeMode}
+              options={stripeOptions}
+              onChange={setStripeMode}
+            />
+          )}
         </fieldset>
         <div key={provider} className="grid gap-5">
           {polar ? null : idField}
@@ -345,8 +379,12 @@ export function AddConnection({
           {polar ? idField : null}
           <CredentialInput
             credential={verification}
-            label={polar ? "Webhook secret (optional now)" : verification.label}
-            help={polar ? `From the webhook you add in Polar. ${verificationHelp}` : publicKeyHelp}
+            label={classic ? verification.label : "Webhook secret (optional now)"}
+            help={
+              classic
+                ? publicKeyHelp
+                : `From the webhook you add in ${polar ? "Polar" : "Stripe"}. ${verificationHelp}`
+            }
             error={fieldErrors[verification.field]}
             busy={busy}
             onChange={() => change(verification.field)}

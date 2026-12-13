@@ -4,7 +4,7 @@ Ownkey keeps a seller's license keys, activations, customers, orders, releases a
 
 The first seller is nK, the team building Ownkey: brands Ghost Kit, Lazy Blocks, Visual Portfolio and Priority Vision. We move our own products and files into Ownkey the way a future customer would: through the CLI, the MCP server and the Lemon Squeezy importer, never by copying files into R2 by hand.
 
-Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe sellers retain responsibility for tax. Ownkey does not do marketing email. Its revenue view is a minimal summary: sums and a daily series per currency for a period, filterable by brand and provider, with no MRR, churn or cohorts. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
+Checkout, tax, invoices, recurring charges and affiliates stay outside Ownkey. A merchant of record handles tax and invoicing. Stripe Billing sellers retain responsibility for tax. Stripe Managed Payments handles eligible taxes as merchant of record. Ownkey does not do marketing email. Its revenue view is a minimal summary: sums and a daily series per currency for a period, filterable by brand and provider, with no MRR, churn or cohorts. The public beta serves sellers of any software, including WordPress, web apps, SaaS and desktop apps. Desktop support starts with online machine activations and updates. Offline licensing and signed license files are later work.
 
 The code is licensed under AGPL-3.0-only, except the TypeScript SDK and the CLI, which are MIT ([LICENSING.md](LICENSING.md)). Outside contributors sign the [CLA](CLA.md) on their pull request. The repository is private until Ownkey opens to other sellers.
 
@@ -63,7 +63,7 @@ Every table has `id` (text with a type prefix: `cus_`, `lic_`, …), `seller_id`
 | `seller_users` | seller_id, user_id, role (`owner`, `admin`, `support`), notify_sales, notify_renewals, notify_refunds, notify_subscriptions (push per event, on by default) |
 | `seller_signup_links` | email, seller_name, hash, expires_at, used_at, sending_at, sent_at |
 | `brands` | slug, name, domain, account_url, from_email, from_name, logo_url, colors, embed_origins (list), checkout_connection_id (the provider used for new payments) |
-| `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null) |
+| `connections` | brand_id, provider, mode (`live`, `sandbox`), state (`active`, `legacy`, `closed`), closes_at (the date the provider stops charging, if known), credentials (encrypted), webhook_secret (encrypted), external_store_id, tax_behavior (`location`, `inclusive`, `exclusive`, or null), stripe_mode (`billing`, `managed_payments`, or null for other providers) |
 | `products` | brand_id, slug, name, key_prefix, key_visible (default true), logo_url (nullable), install_instructions, activate_instructions (nullable Markdown, max 2,000 characters each) |
 | `plans` | product_id, name, kind (`single`, `bundle`), activation_limit (null = unlimited, applied per granted product), free_sites (default 10), grace_days (default 14), interval (`month`, `year`, null = lifetime), interval_count, downloads (`while_paid`, `lifetime`), support_interval, support_interval_count (null = no support period), price_amount, renewal_amount, currency |
 | `plan_grants` | plan_id, product_id. Every plan grants its own product; a bundle plan grants several |
@@ -242,7 +242,7 @@ A Polar product switch that resolves to the license's current plan keeps the lic
 | Full refund of a renewal | Unchanged | Void the period paid by that payment | Cancel immediately |
 | Partial refund | Unchanged | Unchanged | Unchanged |
 
-Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. For Polar and Lemon Squeezy, the provider cancellation is queued after the refund is recorded. Polar revokes the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
+Each reversal is recorded in `refunds`. Voiding a period recomputes `paid_until` from the remaining periods. For Polar, Stripe and Lemon Squeezy, the provider cancellation is queued after the refund is recorded. Polar and Stripe end the subscription. Lemon Squeezy cancels future charges immediately and retains the subscription through `ends_at`. A seller can see a failed cancellation and replay it in the provider event list.
 
 Polar disputes are polled per connection. The first run sets the cutoff for existing disputes. An observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first seen as won is recorded as a provider event and leaves the license unchanged.
 
@@ -401,7 +401,7 @@ Capabilities differ by provider (checked against vendor docs on 2026-11-18):
 | Capability | Polar | Paddle Billing | Stripe | Dodo | Creem | Lemon Squeezy | Paddle Classic |
 |---|---|---|---|---|---|---|---|
 | Metadata echoed in webhooks | `metadata` | `custom_data` | `metadata` | `metadata` | `metadata` (some events) | `custom_data` (some events) | `passthrough` |
-| Inline price for a subscription | yes (`prices`, product required) | yes | yes | no, one-time only | no, one-time only | yes (`custom_price`) | yes (pay link) |
+| Inline price for a subscription | yes (`prices`, product required) | yes | Billing uses `price_data`, Managed Payments uses catalog prices | no, one-time only | no, one-time only | yes (`custom_price`) | yes (pay link) |
 | Move the next charge date via API | `current_billing_period_end` (unproven, check in sandbox) | `next_billed_at` | `billing_cycle_anchor` / `trial_end` | `next_billing_date` | no | no | `payments_reschedule` |
 | Cancel at period end via API | yes | yes | yes | yes | yes | yes | no, `users_cancel` deletes at once and charges nothing more |
 | Link to an existing customer | `external_customer_id` | `customer_id` | `customer` | `customer_id` | `customer.id` | email only | email |
@@ -483,6 +483,24 @@ Our EDD customers keep paying through Paddle Classic. EDD itself goes away: Ownk
 * `imports.edd.reconcileActivation` is an admin operation for one exact EDD Software Licensing site on a previously imported license. After EDD activation writes stop, supply the verified source, license, product, site and observation time with the expected Ownkey row or its absence. Ownkey can insert the `edd-{site_id}` row, including an inactive audit row, or change the active state of that exact row. Changed or ambiguous identities, another active row for the same license, product and normalized site, and stale observations conflict. Replays of the same observation are idempotent. Activation timestamps record the cutover observation. The operation preserves existing instance IDs, other activations and the license and its history.
 * Import EDD Software Licensing sites as activations and generate an `instance_id` for each imported site. The public deactivation operation also accepts a key and site URL for clients without an `instance_id`.
 * The EDD source binding keeps renewal reminders off. Renewal checkout for an EDD-bound license goes through its renewal route (section 5) and stays on hold without one. A subscription that charges, is paused, or is past due reports its own reason.
+
+### Stripe Billing and Managed Payments
+
+* One Stripe connection per account and environment uses an account ID (`acct_…`), a restricted key, an endpoint signing secret and `stripe_mode`. Ownkey verifies the key with `GET /v1/account`. Stripe Billing can collect tax through Stripe Tax when `GET /v1/tax/settings` confirms it is active. The seller retains tax responsibility. Managed Payments records `location` tax behavior and Stripe handles tax for eligible transactions. Ownkey leaves existing Stripe subscriptions in their original Stripe mode.
+* `POST /v1/checkout/sessions` creates a hosted session for one plan, with `managed_payments[enabled]`, `metadata[ownkey_checkout_id]`, the return URLs and `customer` or `customer_email` when known. Subscription mode also passes the checkout ID in `subscription_data[metadata]`. Stripe Billing uses `line_items[0][price_data]` referencing the product from `GET /v1/prices/{price}`. Managed Payments takes an eligible catalog price from the mapping or creates and caches the exact price through `GET /v1/prices` and `POST /v1/prices` with a stable lookup key. Renewals use the license's locked amount and leave promotion codes off. Checkout omits an existing Stripe customer with a customer-level discount so Stripe cannot carry it into the new subscription.
+* The webhook URL is `/webhooks/stripe/{connection_id}`. Configure Stripe snapshot events at `2026-11-18.endive`. Ownkey verifies `Stripe-Signature` over the timestamp and raw body with a five-minute tolerance, checks test versus live mode, and uses the event ID for delivery deduplication. It retains only the event fields it uses.
+
+| Stripe event | Action |
+|---|---|
+| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | Fulfill a paid one-time Checkout Session using its payment intent ID. A pending payment waits for success. |
+| `invoice.paid` | Use the invoice ID for the first subscription payment and every paid renewal. The first invoice uses the Ownkey checkout reference and later invoices use the linked subscription. A zero-value trial invoice adds no period. A paid subscription update records an adjustment without adding time. |
+| `customer.subscription.created`, `updated`, `deleted`, `paused`, `resumed`, `invoice.payment_failed` | Refresh the known subscription from Stripe, using the item-level billing period. Older events cannot overwrite a newer snapshot. |
+| `customer.updated` | Fill a missing country for a linked customer. |
+| `charge.refunded` | Apply the cumulative refunded amount to its Ownkey payment. Use Stripe Invoice Payments to resolve a charge's payment intent to the original subscription invoice. |
+| `charge.dispute.created`, `charge.dispute.funds_withdrawn` | Apply a Stripe dispute by dispute ID, including a warning that later becomes a debit. |
+
+* `POST /v1/subscriptions/{id}` schedules cancellation with `cancel_at_period_end`. A full refund or chargeback queues `DELETE /v1/subscriptions/{id}` as in section 5. For a single-item classic-billing subscription Ownkey shifts a later paid-through date with `trial_end` and `proration_behavior=none` and saves the returned date. Other Stripe billing modes keep the provider's charge date.
+* `POST /v1/billing_portal/sessions` opens the linked Stripe customer's portal. Ownkey fetches a hosted invoice or the payment intent's latest charge receipt from Stripe when the buyer asks for it. Stripe keeps the original invoices, payment details and addresses.
 
 ### Public beta and later providers
 

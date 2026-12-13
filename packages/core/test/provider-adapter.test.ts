@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { adapterFor, capabilitiesOf } from "../src/providers/adapter";
 
 it("gives a provider without an adapter no capability", () => {
-  for (const provider of ["edd", "stripe", "toString"]) {
+  for (const provider of ["edd", "dodo", "toString"]) {
     const adapter = adapterFor({ provider });
     expect([
       adapter.webhook,
@@ -33,6 +33,11 @@ it("derives the dashboard flags from what each adapter can do", () => {
   });
   expect(capabilitiesOf({ provider: "paddle_classic" })).toEqual({
     new_payments: false,
+    renewals: true,
+    price_mapping: "price",
+  });
+  expect(capabilitiesOf({ provider: "stripe" })).toEqual({
+    new_payments: true,
     renewals: true,
     price_mapping: "price",
   });
