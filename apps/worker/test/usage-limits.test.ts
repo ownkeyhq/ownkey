@@ -253,6 +253,8 @@ it("applies hosted limits to signups with the same name as the internal seller",
   vi.setSystemTime(start + 1_000);
   await deliver(notice!.id);
   expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: seller.owner }));
+  await tick(31);
+  expect(await seller.plan()).toBe("indie");
 });
 
 it("retries the same notice after a lasting email outage", async () => {

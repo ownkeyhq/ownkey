@@ -1,3 +1,4 @@
+import type { HostedTierId } from "@ownkey/core/billing/tiers";
 import type { OpName, Output } from "@ownkeyhq/sdk";
 // The SDK's Input type keeps an empty body's Record<string, never>, which rejects the path
 // fields of body-less operations; this mirrors it without that until packages/sdk fixes it.
@@ -79,6 +80,16 @@ type ReportBasis = "sales" | "net" | "revenue";
 type ReportInput = { basis?: ReportBasis; currency?: string };
 
 interface DashboardOps {
+  "hostedBilling.get": {
+    input: Record<string, never>;
+    output:
+      | { state: "unavailable" | "custom" | "checkout_open" }
+      | { state: "trial"; ends_at: string }
+      | { state: "subscribe"; tier: HostedTierId }
+      | { state: "subscribed"; payment_due: boolean };
+  };
+  "hostedBilling.checkout": { input: { check_payment?: boolean }; output: { url: string } };
+  "hostedBilling.portal": { input: Record<string, never>; output: { url: string } };
   "notifications.list": {
     input: { before?: string; limit?: number };
     output: { notifications: Notification[]; unread: number };

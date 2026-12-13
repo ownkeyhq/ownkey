@@ -3,6 +3,7 @@ import {
   authenticate,
   bearerKey,
   hashApiKey,
+  hostedPolarConfig,
   isCredentialsKey,
   keyModeFor,
   log,
@@ -24,6 +25,9 @@ export type WorkerBindings = Env & {
   BRAND_EMAIL_SENDERS?: string;
   R2_DIRECT_UPLOAD_SIGNER?: string;
   VAPID_PRIVATE_KEY?: string;
+  HOSTED_POLAR_CATALOG?: string;
+  HOSTED_POLAR_TOKEN?: string;
+  HOSTED_POLAR_WEBHOOK_SECRET?: string;
 };
 
 export type AppEnv = {
@@ -37,6 +41,15 @@ export function signupEnabled(env: Env): boolean {
 
 export function sandboxProvidersOnly(env: Env): boolean {
   return env.ENVIRONMENT === "staging" && env.PROVIDER_CONNECTION_MODE !== "all";
+}
+
+export function hostedPolarOf(env: WorkerBindings) {
+  return hostedPolarConfig(
+    env.HOSTED_POLAR_CATALOG,
+    env.HOSTED_POLAR_TOKEN,
+    env.HOSTED_POLAR_WEBHOOK_SECRET,
+    env.ENVIRONMENT === "production" ? "live" : "sandbox",
+  );
 }
 
 export function secretsOf(env: Env): OpContext["secrets"] {
@@ -113,6 +126,8 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
     ...mailOf(c.env),
     vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
+    hostedPolar: hostedPolarOf(c.env),
+    hostedCheckoutEnabled: signupEnabled(c.env),
   };
 }
 
