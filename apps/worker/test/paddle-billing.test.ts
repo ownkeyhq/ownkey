@@ -550,7 +550,7 @@ it("rule-08 and rule-09: reuses and safely replaces a Paddle renewal at the exis
   ).toEqual({ license_id: id, current_period_end: "2028-03-15T12:00:00.000Z" });
 });
 
-it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", async (variant) => {
+it.each(["base", "add-on", "ambiguous"])("handles a Classic port with %s", async (variant) => {
   const world = await setup();
   const { checkout, transaction } = await open(world);
   const original = subscription(world, transaction.items);
@@ -565,7 +565,7 @@ it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", as
     .first<{ id: string }>();
   expect(keyBefore?.id).toBeTruthy();
   const migratedItems = [...transaction.items];
-  if (variant === "mapped add-on") {
+  if (variant !== "base") {
     const addon = await api(world.seller.admin, "POST", "/v1/products", {
       brand: world.brand.id,
       slug: "support-addon",
@@ -582,7 +582,7 @@ it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", as
       currency: "USD",
     });
     expect(plan.status, plan.text).toBe(200);
-    const product = fixtureId("pro");
+    const product = variant === "add-on" ? fixtureId("pro") : world.product;
     const mapped = await api(
       world.seller.admin,
       "POST",
@@ -596,15 +596,18 @@ it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", as
       },
     );
     expect(mapped.status, mapped.text).toBe(200);
-    const [item] = transaction.items;
-    migratedItems.push({
-      ...item,
-      price: {
-        ...item.price,
-        product_id: product,
-        unit_price: { amount: "900", currency_code: "USD" },
-      },
-    });
+    if (variant === "add-on") {
+      expect(product).not.toBe(world.product);
+      const [item] = transaction.items;
+      migratedItems.push({
+        ...item,
+        price: {
+          ...item.price,
+          product_id: product,
+          unit_price: { amount: "900", currency_code: "USD" },
+        },
+      });
+    }
   }
   const otherBrand = await api(world.seller.admin, "POST", "/v1/brands", {
     slug: "billing-brand",
@@ -675,13 +678,22 @@ it.each(["base product", "mapped add-on"])("keeps the Classic key with a %s", as
   ).toBe("pending");
   await apply(world.connection, event("subscription.imported", migrated));
   await apply(world.connection, event("subscription.imported", migrated));
-  expect(
-    await env.DB.prepare(
-      "SELECT license_id, migrated_from_id FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+  const link = await env.DB.prepare(
+    "SELECT license_id, migrated_from_id FROM subscriptions WHERE connection_id = ? AND external_subscription_id = ?",
+  )
+    .bind(world.connection, migrated.id)
+    .first();
+  if (variant === "ambiguous") {
+    expect(link).toEqual({ license_id: null, migrated_from_id: null });
+    const match = await env.DB.prepare(
+      "SELECT reason FROM match_queue WHERE connection_id = ? AND external_subscription_id = ? AND resolved_at IS NULL",
     )
       .bind(world.connection, migrated.id)
-      .first(),
-  ).toEqual({ license_id: keyBefore?.id, migrated_from_id: predecessor });
+      .first("reason");
+    expect(match).toBe("subscription_conflict");
+    return;
+  }
+  expect(link).toEqual({ license_id: keyBefore?.id, migrated_from_id: predecessor });
   const license = () =>
     env.DB.prepare("SELECT id, key, paid_until, locked_renewal_amount FROM licenses WHERE id = ?")
       .bind(keyBefore?.id)
