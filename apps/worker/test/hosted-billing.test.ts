@@ -82,6 +82,7 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
   const writes: unknown[] = [];
   let checkoutStatus = "open";
   let checkoutSubscription: string | null = null;
+  let readSubscription = async () => subscription;
   let listSubscriptions = async (_page: number): Promise<unknown> => ({
     items: [],
     pagination: { max_page: 0 },
@@ -140,8 +141,9 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
           modified_at: new Date().toISOString(),
         });
         if (upgradeFailure === "after") return new Response(null, { status: 503 });
+        return Response.json(subscription);
       }
-      return Response.json(subscription);
+      return Response.json(await readSubscription());
     }
     if (url.pathname === "/v1/customer-sessions/") {
       return Response.json({
@@ -161,6 +163,9 @@ function fixturePolar(sellerId: string, interval: HostedBillingInterval = "month
     },
     checkoutSubscription: (value: string) => {
       checkoutSubscription = value;
+    },
+    readSubscription: (read: typeof readSubscription) => {
+      readSubscription = read;
     },
     listSubscriptions: (list: typeof listSubscriptions) => {
       listSubscriptions = list;
@@ -509,6 +514,52 @@ it.each([
         ? { state: "subscribed", payment_due: false }
         : { state: "subscribe", tier: "start" },
     );
+    expect(polar.writes).toHaveLength(1);
+  },
+);
+
+it.each(["confirmed", "open", "retired"] as const)(
+  "checks payment when the direct subscription lookup times out and the checkout is %s",
+  async (state) => {
+    const owner = await seller();
+    const polar = fixturePolar(owner.sellerId);
+    const checkPayment = () => owner.billing("checkout", enabled, { check_payment: true });
+    expect((await owner.billing("checkout")).status).toBe(200);
+    polar.checkoutStatus("succeeded");
+    polar.checkoutSubscription(polar.subscription.id);
+    polar.readSubscription(async () => {
+      if (state === "confirmed") {
+        expect((await notify(polar.subscription, "subscription.active")).status).toBe(200);
+      }
+      if (state === "retired") {
+        expect((await notify({ ...polar.subscription, status: "incomplete" })).status).toBe(200);
+        polar.checkoutStatus("expired");
+        expect((await checkPayment()).status).toBe(200);
+      }
+      throw new DOMException("Polar lookup timed out", "TimeoutError");
+    });
+
+    const result = await checkPayment();
+    const subscriptionRequests = polar.fetcher.mock.calls
+      .map(([request]) => new URL(String(request)).pathname)
+      .filter((path) => path.startsWith("/v1/subscriptions/"));
+    expect(subscriptionRequests).toEqual([`/v1/subscriptions/${polar.subscription.id}`]);
+    if (state === "confirmed") {
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ url: `${env.APP_ORIGIN}/settings/usage` });
+      expect(await (await owner.billing("get")).json()).toEqual({
+        state: "subscribed",
+        payment_due: false,
+      });
+      expect(await owner.plan()).toBe("start");
+    } else {
+      expect(result.status).toBe(502);
+      expect(await result.json()).toMatchObject({ error: { code: "provider_error" } });
+      expect(await (await owner.billing("get")).json()).toEqual(
+        state === "retired" ? { state: "subscribe", tier: "start" } : { state: "checkout_open" },
+      );
+      expect(await owner.plan()).toBeNull();
+    }
     expect(polar.writes).toHaveLength(1);
   },
 );
