@@ -143,7 +143,7 @@ export function Connections() {
       ) : defaultBrand ? (
         <Empty
           title="No connections yet"
-          text="Ownkey issues keys when a payment provider reports a paid order. Add a Polar or Paddle Classic account."
+          text="Ownkey issues keys when a payment provider reports a paid order. Add Polar or Paddle Billing for new purchases, or Paddle Classic to keep existing subscriptions renewing."
           action={<WriteButton onClick={() => setAdding(true)}>Add connection</WriteButton>}
         />
       ) : (
