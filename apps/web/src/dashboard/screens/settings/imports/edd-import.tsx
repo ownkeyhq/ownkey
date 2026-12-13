@@ -9,6 +9,7 @@ import {
   Empty,
   Field,
   Input,
+  Mono,
   RoleContext,
   Section,
   Status,
@@ -228,8 +229,8 @@ export function EddImport({
         <p className="text-muted">
           Export your EDD store first: run the exporter with WP-CLI on your server or on a private
           copy of its database. Keep the script and the export outside the web root, because the
-          export holds license keys and customer details. Use the export only when the command exits
-          with status 0.
+          export holds license keys and customer details. On multisite, add your store's{" "}
+          <Mono>--url</Mono>. Use the export only when the command exits with status 0.
         </p>
         <pre className="overflow-x-auto rounded-input border border-border px-3 py-2 font-mono text-[13px]">
           {exportCommand}
