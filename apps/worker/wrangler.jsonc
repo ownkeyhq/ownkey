@@ -215,7 +215,7 @@
         "API_ORIGIN": "https://api.ownkey.dev",
         "APP_ORIGIN": "https://app.ownkey.dev",
         "EMAIL_FROM": "noreply@ownkey.dev",
-        "SELLER_SIGNUP_ENABLED": "false",
+        "SELLER_SIGNUP_ENABLED": "true",
         "D1_BACKUP_MODE": "off",
         "D1_BACKUP_DATABASE_ID": "cc366d25-4f68-49fc-9732-b4785b65717b"
       },
