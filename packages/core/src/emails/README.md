@@ -18,7 +18,7 @@ Onboard the shared domain and each approved first-party domain in the Cloudflare
 
 ## Renewal reminders
 
-The 03:00 UTC cron queues renewal notices 30, 7, and 1 day before the paid period ends and 1 and 30 days after. A late provider cancellation queues its own notice in the provider event batch. The stale-email sweep republishes rows after a queue publication failure. The outbox deduplicates each step per license period and delivery allows one renewal notice per license on a UTC day. Delivery checks the current period, billing eligibility, recipient, and opt-out before it sends.
+See the [renewal reminder schedule and eligibility rules](../../../../docs/email.md#renewal-reminders).
 
 ## Delivery tracking
 

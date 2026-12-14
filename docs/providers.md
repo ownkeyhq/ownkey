@@ -1,7 +1,7 @@
 # Adding a payment provider
 
-[SPEC §10](../SPEC.md#10-providers) defines the provider contract. Use this guide to implement a
-new adapter and verify it in the provider's sandbox. See the [provider setup guide](https://ownkey.dev/docs/payment-providers-kzxty)
+Use the [payment integration reference](provider-reference.md) for existing provider behavior.
+Use this guide to implement a new adapter and verify it in the provider's sandbox. See the [provider setup guide](https://ownkey.dev/docs/payment-providers-kzxty)
 for seller-facing instructions.
 
 ## The adapter
@@ -10,7 +10,9 @@ The interface is `ProviderAdapter` in
 [`packages/core/src/providers/adapter.ts`](../packages/core/src/providers/adapter.ts). Callers get
 one with `adapterFor(connection)`, which looks up `connection.provider`. Each provider's adapter
 lives in `packages/core/src/providers/<provider>/adapter.ts` and is added to the registry table in
-`adapter.ts`.
+`adapter.ts`. Webhook intake and apply, checkout, cancellation, next-charge changes,
+management links and receipts go through the adapter. Credential setup, connection tests,
+imports, reconciliation, and provider switch tools use the provider client directly.
 
 Every capability is optional. A provider that cannot do something leaves the member out, and the
 type makes each caller handle its absence. Never branch on `connection.provider` where a capability is called.
@@ -47,6 +49,16 @@ address holds only the record's ID and values the connection already stores, and
 included. Leave a member out when the provider has no stable address for that record. Never
 guess a template.
 
+## Capability reference
+
+| Capability | Polar | Paddle Billing | Lemon Squeezy | Paddle Classic |
+|---|---|---|---|---|
+| Checkout metadata | `metadata` | `custom_data` | `custom_data` on supported events | `passthrough` |
+| Inline recurring price | `prices` on a product | yes | `custom_price` | pay link |
+| Move next charge | `current_billing_period_end` | `next_billed_at` | unavailable | `payments_reschedule` |
+| Cancel at period end | yes | yes | yes | immediate only |
+| Link known customer | `external_customer_id` | `customer_id` | email | email |
+
 ## 1. Connection inputs and their verification
 
 A connection is one provider account for one brand, created with `connections.create`. A brand's
@@ -77,7 +89,7 @@ event (400). A signed event Ownkey does not use is either recorded and ignored b
 Classic, whose alerts also carry one-off receipts).
 
 `accept` returns `{ kind: "record", eventId, type, body }`. The handler stores it in
-`provider_events` and enqueues it (SPEC section 10, webhook flow). `eventId` must be the same on
+`provider_events` and enqueues it using the queue flow below. `eventId` must be the same on
 every redelivery: the provider's event id when it sends one (Polar `webhook-id`, Paddle Classic
 `alert_id`), otherwise a hash of the raw body (Lemon Squeezy). Strip anything from `body` that
 must not be stored, such as signed account links.
@@ -94,17 +106,26 @@ every event the provider sends for:
 - a subscription created, updated, canceled, resumed, paused, past due and ended, with the
   provider's update time so an older snapshot never overwrites a newer one.
 
-Record the supported events and their effects under the provider's heading in SPEC §10.
+After signature verification, intake inserts the event as `pending`. A duplicate of a
+`processed` event is acknowledged. A duplicate of a `pending` or `failed` event is
+enqueued again. Intake sends the event ID to the queue before replying HTTP 200. If the
+send fails, intake returns HTTP 500 for the provider to retry. The consumer applies the
+event and marks it processed in the same D1 batch. After the last retry, the dead-letter
+consumer marks the event failed. The ten-minute scheduler re-enqueues events still
+pending after ten minutes. The dashboard lists failed events with Replay.
+
+Record each provider's supported events and their effects in the
+[integration reference](provider-reference.md).
 
 ## 3. The API each capability calls
 
-Record the provider constraints that affect checkout, renewal and recovery in SPEC §10.
+Record checkout, renewal, and recovery constraints in the [integration reference](provider-reference.md).
 
 - `checkout.create` passes the Ownkey checkout id in the provider's metadata field
   (`ownkey_checkout_id`), the buyer's email and Ownkey customer id when known, and a success URL
   built by the caller. Webhooks find the checkout through that metadata.
 - `checkout.price` returns a quote that preserves the license's locked base amount and currency.
-  Verify that the provider repeats the amount on subsequent charges. See SPEC §5 for providers
+  Verify that the provider repeats the amount on subsequent charges. See [locked renewal prices](licensing.md#locked-renewal-price) for providers
   that require a catalog price.
 - `cancelAtPeriodEnd` stops every future charge without a refund and without touching the
   license's `paid_until`. Prefer the provider's cancel at period end. It receives active,
@@ -125,7 +146,7 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 
 1. Use an isolated Paddle Billing sandbox. The account ID starts with `slr_`. The server key needs `account.read`, `checkout_settings.read`, `currency_conversion.read`, `customer.read`, `customer.write`, `address.read`, `transaction.read`, `transaction.write`, `subscription.read`, `subscription.write` and `customer_portal_session.write`. `tax_settings.read` lets Ownkey display the account's default tax mode. Use a separate public Paddle.js client token for the checkout page. [Authentication and permissions](https://developer.paddle.com/api-reference/about/permissions/), [sandbox](https://developer.paddle.com/sdks/sandbox/).
 2. In Paddle set a default HTTPS payment link serving Paddle.js for that account and environment. Use the transaction ID in `_ptxn`. Set `checkout.settings.allowLogout` to `false` in `Paddle.Initialize()` so a buyer already attached to an Ownkey renewal cannot change the payment email. [Pass a transaction to Paddle.js](https://developer.paddle.com/build/transactions/pass-transaction-checkout/). Turn off buyer discount codes and automatic currency conversion so the buyer sees the fixed quote. Paddle excludes transactions created through the API from checkout recovery. [Checkout recovery](https://developer.paddle.com/build/checkout/checkout-recovery/). The page can use `ownkey_return` as Paddle.js `successUrl` after checking HTTPS and comparing the URL's origin and path to the brand's configured Ownkey purchase and account destinations. Keep any other return values out of the redirect. In sandbox use `Paddle.Environment.set("sandbox")` before initialization. [Default payment link](https://developer.paddle.com/build/transactions/default-payment-link/), [success redirects](https://developer.paddle.com/build/checkout/handle-success-post-checkout/), [automatic currency conversion](https://developer.paddle.com/api-reference/settings/get-currency-conversions/).
-3. In Ownkey add Paddle Billing, choose Test, enter the account ID and API key, then run Test. Use the displayed `/webhooks/paddle-billing/{connection_id}` URL as a Paddle notification destination for the events in SPEC section 10. Set its signing secret on the connection before taking payments. Map each Ownkey plan to its Paddle product ID (`pro_…`) and select the brand's checkout connection. [Signature verification](https://developer.paddle.com/webhooks/about/signature-verification/), [inline transaction prices](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
+3. In Ownkey add Paddle Billing, choose Test, enter the account ID and API key, then run Test. Use the displayed `/webhooks/paddle-billing/{connection_id}` URL as a Paddle notification destination for the [supported Paddle Billing events](provider-reference.md#paddle-billing). Set its signing secret on the connection before taking payments. Map each Ownkey plan to its Paddle product ID (`pro_…`) and select the brand's checkout connection. [Signature verification](https://developer.paddle.com/webhooks/about/signature-verification/), [inline transaction prices](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
 4. Run section 6. Start with one purchase, then let its subscription charge again and compare both pre-tax amounts and currencies against the locked price. Test an early renewal on the same key and verify the move to `paid_until` does not charge or create a credit. Open the portal and invoice links as the buyer. Refund the renewal, replay the paid and refund events, and verify that only the refunded period is voided. Test a partial refund before completing the rest, a declined payment, a pause and resume, and cancellation of a paused or past-due subscription. Check that the prior invoice or draft can no longer collect before a replacement takes payment. [Change billing dates](https://developer.paddle.com/build/subscriptions/change-billing-dates/), [portal sessions](https://developer.paddle.com/build/customers/integrate-customer-portal/), [transaction invoices](https://developer.paddle.com/api-reference/transactions/get-transaction-invoice/).
 
 The invoice endpoint returns an expiring PDF URL. The exact host `s3.us-east-1.amazonaws.com`
@@ -134,24 +155,14 @@ connections. [Transaction invoices](https://developer.paddle.com/api-reference/t
 
 ### Paddle Classic
 
-See [SPEC §10](../SPEC.md#paddle-classic-edd-subscriptions-stay-here) for Classic's webhook,
-checkout, management and cancellation behavior.
-
-Use the Classic Transactions report and verified subscription payment to import missing EDD
-history with `connections.importPaddleClassicPayment`. The operation records Total minus Tax and
-the reported Tax in minor units. It creates no paid period. Use
-`connections.fillPaddleClassicPaymentTax` when the exact report order matches the EDD payment's
-license and currency within two days and the payment has no tax recorded. Supply Total minus
-Tax as the amount. If the payment stores Total and Tax is positive, the operation corrects the
-stored amount to Total minus Tax. It returns `refunds_exceed_corrected_amount` if live refunds
-and archived adjustments together exceed the corrected amount.
-The order evidence retains the original gross amount for exact EDD import replays.
-Archive verified refunds and chargebacks with `connections.importPaddleClassicAdjustment`.
-Supply the EDD order ID for EDD payments and the exact Classic order ID for both payment sources.
+See [Paddle Classic](provider-reference.md#paddle-classic) for webhooks, checkout,
+management and cancellation, and [historical payments and adjustments](provider-reference.md#historical-payments-and-adjustments)
+for the backfill operations. Order evidence retains the original gross amount for exact EDD
+import replays. Supply the EDD order ID when archiving an adjustment against an EDD payment and
+the exact Classic order ID for either payment source.
 The Refunds and Disputes reports name an adjustment of a subscription's first payment by the bare
 checkout order number, while the Transactions report names the same order `<number>-<payment id>`.
 Match such an adjustment to the transaction with that prefix and the same order date.
-Skip refunds that only return the order tax. The archive leaves license access unchanged.
 
 Classic does not expose its tax setting through the API. Check the vendor account's setting
 before the first live renewal. See the Classic Subscription API, Product API and alert
@@ -159,7 +170,8 @@ references on [classic.paddle.com](https://classic.paddle.com/).
 
 ## 4. Idempotency keys
 
-Use the idempotency keys from [SPEC §3](../SPEC.md#3-data). For provider API writes that create
+Apply each payment and refund once using the connection and external payment or refund ID,
+independently of the webhook event ID. See [data uniqueness](architecture.md#data). For provider API writes that create
 something, such as a catalog price, send the Ownkey row ID in the provider's idempotency header
 when available.
 
@@ -199,7 +211,7 @@ worker test in `apps/worker/test` that fakes the provider API through `ctx.fetch
    nothing changes.
 
 Before the first live connection, answer these questions about the provider from its docs and
-the sandbox, and record each answer in the provider's subsection under section 3:
+the sandbox, and record each answer in the provider's section in the [integration reference](provider-reference.md):
 
 - Does a refund cancel the subscription, or does the subscription keep charging until it is
   canceled on its own? Lemon Squeezy keeps it.
@@ -211,12 +223,12 @@ the sandbox, and record each answer in the provider's subsection under section 3
 - Are prices tax-inclusive or is tax added on top, and can the API read that setting?
 - Which events arrive for each of these, and in which order?
 
-Then run one live renewal in production for a small amount on a test license, refund it and
-cancel the new subscription. Check the payment, the added period, the refund voiding it, and
+Before relying on a new integration for live renewals, run an authorized live renewal on a
+test license, refund it, and cancel the new subscription. Check the payment, the added period, the refund voiding it, and
 the subscription's final state. Watch what the buyer sees when the checkout returns before the
 webhook has landed.
 
-Update the capability table and the provider heading in SPEC §10. Run `pnpm ci:local` from
+Update the capability table below and the provider's section in the [integration reference](provider-reference.md). Run `pnpm ci:local` from
 a committed worktree.
 
 ## 7. Migrating a store onto Ownkey
@@ -261,7 +273,7 @@ Follow section 7 using Paddle Classic's subscription and transaction exports and
 ### Restore an earlier Polar product mapping
 
 For a Polar product replaced before Ownkey kept the link automatically, verify the earlier
-product ID and its plan against the store's cutover records. Read the plan's current `new`
+product ID and its plan against the store's verified migration records. Read the plan's current `new`
 mapping and revision with `plans.list`. Then call `plans.rememberPolarProduct` as an admin
 with the plan ID, the current mapping ID and revision, the earlier `external_product_id`,
 and `dry_run: true`.

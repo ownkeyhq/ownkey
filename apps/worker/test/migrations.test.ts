@@ -25,7 +25,7 @@ describe("migrations", () => {
     expect(schemaTables).toHaveLength(45);
   });
 
-  it("create the unique indexes of SPEC.md section 3 and the M1, M3 and M4 lookups", async () => {
+  it("create the data model's unique indexes and lookup indexes", async () => {
     const indexes = await rows<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql LIKE 'CREATE UNIQUE INDEX%' ORDER BY name",
     );

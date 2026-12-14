@@ -7,7 +7,7 @@ const tables = Object.values(schema as Record<string, unknown>).filter(
   (value): value is SQLiteTable => is(value, SQLiteTable),
 );
 
-describe("schema (SPEC.md section 3)", () => {
+describe("schema (docs/architecture.md#data)", () => {
   it.each(tables.map((table) => [getTableConfig(table).name, table] as const))(
     "%s has id, created_at, updated_at, and seller_id unless it is a global table",
     (name, table) => {

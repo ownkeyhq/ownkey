@@ -4,7 +4,7 @@
     "body": {
       "success": true
     },
-    "why": "SPEC 8: without instance_id, deactivate by key and normalized URL"
+    "why": "WordPress compatibility: without instance_id, deactivate by key and normalized URL"
   },
   "activate-lsq-full": {
     "status": 200,
