@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorReport } from "./telemetry";
+import { errorReport, httpHandler } from "./telemetry";
 
 describe("Sentry error reports", () => {
   it("retains the first-party frame without sending buyer or license details", () => {
@@ -217,4 +217,38 @@ describe("Sentry error reports", () => {
     expect(untrusted?.tags).not.toHaveProperty("stage");
     expect(JSON.stringify(untrusted)).not.toContain("customer@example.test");
   });
+});
+
+it("distinguishes HTTP handlers after filtering the Worker stack without exposing a path", () => {
+  const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+  const report = (handler: string) =>
+    filter(
+      {
+        tags: { handler },
+        exception: {
+          values: [{ type: "Error", stacktrace: { frames: [{ filename: "private-path" }] } }],
+        },
+      },
+      {},
+    );
+  const webhook = report(httpHandler("/webhooks/provider/:connection_id"));
+  expect(webhook?.tags).toEqual({
+    runtime: "worker",
+    surface: "worker_http",
+    stack_status: "filtered",
+    handler: "webhook",
+  });
+  expect(report(httpHandler("/v1/licenses/:id"))?.tags).toHaveProperty("handler", "api");
+  expect(report("api")?.fingerprint).not.toEqual(webhook?.fingerprint);
+  expect(JSON.stringify(report("/account/private-path"))).not.toContain("private-path");
+});
+
+it.each([
+  "/theme.js",
+  "/sw.js",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+])("classifies the static route %s as an asset", (route) => {
+  expect(httpHandler(route)).toBe("asset");
 });
