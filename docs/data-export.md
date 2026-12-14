@@ -1,23 +1,15 @@
-# Export seller data
+# Seller data export format
 
-Open **Settings → Data export** in the Ownkey dashboard and select **Create export**. When the
-export is ready, download **JSON** for migration or **CSV ZIP** to work with individual tables in a
-spreadsheet. Each export covers every brand in the seller account. An owner or admin can use the
-links for 24 hours after the files are ready.
+See [Export your seller data](https://ownkey.dev/docs/data-export-vv2z9) to create and download
+an export. The [OpenAPI document](../packages/sdk/openapi.json) defines the response from
+`POST /v1/exports`.
 
-For automation, call `export.run` with an admin API key over REST, MCP, or the CLI. Generate a UUIDv4
-for each new export. Reuse that ID if a request is interrupted or its response is lost. If the
-server reports that the same export is still being prepared, wait and retry with the same ID.
+## Export lifecycle
 
-```sh
-ownkey export run --run-id 2daaaa3f-59a0-4c79-8b09-91d353b95ce2 --json
-```
-
-The REST equivalent is `POST /v1/exports` with a JSON body containing `run_id`. The response
-contains `export_id`, `export_started_at`, `export_finished_at`, `completed_at`, `expires_at`,
-and both `json` and `csv` link objects. Use their `api_url` with the seller's admin Bearer token or
-`dashboard_url` in a browser signed into the seller's dashboard. A link expires at `expires_at`.
-After it expires, create a new export with a fresh ID.
+An admin starts an export from Settings → Data export or `export.run`. Use the same
+UUIDv4 to retry it. A run becomes available after both files are in private R2. Downloads
+require the same seller's admin credentials and expire 24 hours after completion. Cron
+removes expired files and abandoned artifacts.
 
 ## Version 1 format
 
