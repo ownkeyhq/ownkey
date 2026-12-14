@@ -268,8 +268,8 @@ and keys and versions use monospace.
   site address. Local, staging and unavailable icons use a globe. The account popover shows
   identity, the purchase count and sign-out.
 - Open installation steps and versions in sibling cards beneath the key and download card.
-  Keep one panel open. Escape closes it and returns focus to the trigger. Use inline
-  feedback and disclosure in the iframe, with no fixed overlays or modal dialogs.
+  Keep one panel open. Escape closes it and returns focus to the trigger. Show feedback
+  next to the action and expand disclosures within the iframe's page flow.
 - The payment success moment is one centered status with no card: a 48px accent ring mark, a
   26px title, one muted line, then at most one primary action. While confirming, an arc spins
   on the ring. On payment it closes into the ring (about 380ms), the check draws, and side
