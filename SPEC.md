@@ -116,10 +116,6 @@ Keys, tokens, secrets, machine fingerprints and their hashes never reach logs, i
 
 A seller's secret key never reaches the customer browser or the embedded account. The seller dashboard shows it once, in the creation response with `Cache-Control: no-store`. Dashboard creation requires an owner or admin session less than 15 minutes old. Lists contain only key metadata, and logs never contain the full key. An embed token lives 1 hour, is issued for one customer, and is held in memory by the iframe, not in a cookie. The account iframe loads only on the brand's `embed_origins` (`Content-Security-Policy: frame-ancestors`), and `postMessage` is accepted only from those origins. [rule-15 test](apps/worker/test/rule-15.test.ts#L43)
 
-### rule-16
-
-Overlay: Esc closes it, focus is trapped inside and returns to the element that opened it, and below 640 px it fills the screen. [Overlay requirement](docs/customer-account.md#overlay-requirement). Coverage pending.
-
 ### rule-17
 
 A sign-in link is single-use, lives one hour, carries its code in the URL fragment, and the response is the same whether the

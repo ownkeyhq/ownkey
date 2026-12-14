@@ -61,12 +61,6 @@ suffix of its stored fingerprint hash when no name is recorded. Customer operati
 through REST, the SDK and the first-party browser gateway. The purchase-page recovery operations are app
 routes and are not part of the SDK. The seller MCP transport omits customer operations.
 
-### Overlay requirement
-
-[Rule 16](../SPEC.md#rule-16) defines the accessibility behavior for a customer account
-overlay. The current embed script supports inline accounts and does not expose
-`Ownkey.open({ brand, token })`.
-
 ### Buyer instructions
 
 * Sellers can edit Install and Activate in the product drawer and start from a template. Both fields use
@@ -190,8 +184,7 @@ no access. Logout replies `{"ok":true}`. Account and purchase operations return 
 credential receives HTTP 401 `invalid_session` without a cookie. A storefront code is valid
 for one hour, works once, and is bound to the brand, exact storefront origin and Ownkey
 environment. Existing inline email codes can still exchange through the in-memory flow.
-Public checkout status, purchase proofs and seller-supplied overlay tokens retain their
-existing paths.
+Public checkout status, purchase proofs and embed tokens use the direct account endpoints.
 
 The Worker records failed sign-in exchanges in Analytics Engine with a random attempt ID,
 transport, HTTP status and an allowlisted error code. Storefront exchange errors include the
