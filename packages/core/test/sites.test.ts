@@ -99,7 +99,7 @@ const cases: [string, SiteKind][] = [
   ["My Site", "production"],
 ];
 
-describe("rule-03: site kinds by host (SPEC 6.1)", () => {
+describe("rule-03: site kinds by host", () => {
   it.each(cases)("%s is %s", (url, kind) => {
     expect(siteKind(url)).toBe(kind);
   });

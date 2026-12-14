@@ -59,22 +59,20 @@ registration behind. Its age alone gives no proof of completion. Remove that exa
 only with independent confirmation that the invocation and its storage operations have terminated.
 Keep the pause in place on read errors or ambiguous writer outcomes.
 
-<a id="activate-quotas-and-resume"></a>
-
 ## Resume writes
 
 After drain, apply any recovery deployment through CI. Confirm the expected quota-capable Worker
 serves 100% of traffic and its migrations have applied. Run the required read-only checks for
-the target release. Set `SERIES_COMMIT` to the deployed commit and check both origins while the
+the target release. Set `DEPLOYED_COMMIT` to the deployed commit and check both origins while the
 pause is still in place.
 
 ```sh
 (
   set -eu
-  : "${SERIES_COMMIT:?Set SERIES_COMMIT to the deployed commit}"
+  : "${DEPLOYED_COMMIT:?Set DEPLOYED_COMMIT to the deployed commit}"
   for origin in https://api.ownkey.dev https://app.ownkey.dev; do
     curl -fsS --max-time 10 "$origin/health" |
-      jq -e --arg commit "$SERIES_COMMIT" '.env == "production" and .commit == $commit and .release_file_write_gate == 1'
+      jq -e --arg commit "$DEPLOYED_COMMIT" '.env == "production" and .commit == $commit and .release_file_write_gate == 1'
   done
 )
 ```

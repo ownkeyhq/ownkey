@@ -30,5 +30,5 @@ pnpm check
 ```
 
 After committing, run `pnpm ci:local` from a clean worktree before opening or updating the pull
-request. See [Develop in the README](README.md#develop) for regenerating migrations, API types,
-and Worker bindings.
+request. See [checks and commands](AGENTS.md#checks-and-commands) for regenerating migrations, API
+types, and Worker bindings.

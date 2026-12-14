@@ -6,8 +6,7 @@ one SQL export per UTC date to `ownkey-backups-production/d1/YYYY-MM-DD.sql`. Ke
 private and expire the `d1/` prefix after 30 days. Backups include sensitive D1 data. Store the
 D1 credentials encryption key separately through the existing secret store.
 
-The hosted synthetic drill measured an interruption of at most 3.05 seconds and verified that
-the exported SQL restored. Cloudflare can block D1 queries during an export. The Workflow stops
+Cloudflare can block D1 queries during an export. The Workflow stops
 requesting export results after 30 seconds. It can retry copying a finished export to R2 using
 the same signed URL. Cloudflare controls when D1 resumes serving queries.
 

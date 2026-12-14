@@ -140,8 +140,8 @@ whitespace-only name. The fill uses the job's reservation time for `updated_at`.
 existing nonblank names, emails, countries, creation times, and explicitly mapped profiles.
 Repeat run until `status` is `done`.
 
-After deploying buyer name support, reuse the private envelope from the verified import to
-restore missing names. Keep its snapshot and mappings, including the intended
+To fill missing buyer names, reuse the private envelope from the verified import.
+Keep its snapshot and mappings, including the intended
 `provisionCustomers` selection. For the same registered source, reserve a new job, upload the
 envelope to that job, and check the preflight diagnostics before you run it. Repeat run until
 `status` is `done`, then check the affected customer profiles in Ownkey. A completed job returns
@@ -152,14 +152,13 @@ After expiration, use the saved receipt to check progress. Start a new job for t
 to import any remaining rows. Rows committed by the expired job stay in place and are matched
 on replay.
 
-The staging target is a representative synthetic 6,000-license envelope of about 10 MB.
-Hosted capacity depends on completing the import and measuring Worker CPU, peak memory,
-and D1 calls on staging. Billing verification, refund attribution and provider cutover are
-separate steps.
+For a large import, run a synthetic envelope near the upload limit on staging. Measure
+Worker CPU, peak memory, and D1 calls after completing the import. Check billing, refund
+attribution, and provider cutover separately.
 
 ### Backfill original EDD registration dates
 
-After release, run the updated exporter for the same verified store. Compare its stable customer
+Run the exporter for the same verified store. Compare its stable customer
 IDs, normalized emails and `created_on` values with the source and the previously approved buyer
 selection. Keep only buyers whose identity you can verify. For a date backfill, use those IDs in
 `provisionCustomers` and leave `customers` and `products` empty. Explicitly mapped buyers need
@@ -324,8 +323,8 @@ uninterrupted renewal.
 A repeat with the same mode and identities resolves to the original binding. Submit verified
 bindings independently for distinct licenses. Binding and processing the initial paid alert for
 that subscription and order preserve the imported payment, paid period, customer, plan, key and
-activations. Checkout and reminders remain held pending a separate verified billing release.
-Provider routing is handled separately.
+activations. Verify billing before opening renewal checkout or sending reminders. Switch
+provider routing separately from importing the records.
 
 Use `connections.bindPaddleClassicPayment` with the exact Classic order and subscription payment
 IDs for each covered EDD renewal. A covered renewal waits for its historical payment binding and
@@ -334,8 +333,7 @@ checks. Verify that later signed paid renewals advance the original license once
 amount and tax from the alert. Apply the legacy updater fence and routing separately when all
 affected site state is ready.
 
-Before any paused snapshots are written, this change requires no database migration or data
-cleanup to roll back. Once a binding or signed alert stores `paused`, keep a build that can read
+Once a binding or signed alert stores `paused`, keep a build that can read
 that status, clear its scheduled date and block checkout while it can resume. Older builds can
 fail account and license responses when validating a paused row, and can misclassify later
 pause alerts. Use a forward fix that preserves the paused rows, payment coverage and renewal
@@ -528,7 +526,7 @@ Historical payment diagnostics use one-based positions sorted by numeric EDD ord
 constant codes. Use the private snapshot to identify a row from its position. Refunds, their linked
 parent sales, adjustments, incomplete sales, legacy or extension data with uncertain evidence,
 and mixed purchase kinds go to review. The source can contain backfilled completion dates with
-no surviving evidence of the original date. Before M7 alert ingestion, reconcile EDD order
+no surviving evidence of the original date. Before enabling alert ingestion, reconcile EDD order
 identities with verified Paddle Classic payment IDs to prevent duplicate credits across billing
 connections.
 
@@ -628,9 +626,10 @@ and `EDD_LEGACY_ENABLED=false`.
 
 ### Prepare the enabled versions
 
-1. Store `EDD_LEGACY_PRODUCTS` as an Actions secret. Verify its three distinct EDD item IDs
-   and three distinct Ownkey product IDs against the private cutover mapping. The enabled
-   run uses the existing Actions secret `EDD_LEGACY_PROXY_KEY`.
+1. Store `EDD_LEGACY_PRODUCTS` as an Actions secret. Verify each EDD item ID and distinct
+   Ownkey product ID against the store's migration records. The enabled run uses
+   `EDD_LEGACY_PROXY_KEY`. Review the deployment script's mapping validation and origin values
+   when adapting it for another installation.
 2. Confirm the separate EDD proxy key hash registration is deployed on the API. Set the
    GitHub Actions repository variable `EDD_LEGACY_ENABLED` to `true` for the normal
    CI deploy from `main`. After deployment, verify the registered key with a controlled
@@ -638,8 +637,8 @@ and `EDD_LEGACY_ENABLED=false`.
    An unset, empty or `false` value deploys the API with the bridge off. Any other value
    fails the deploy before migrations.
 3. Confirm the existing edge Worker still has no routes or custom domains. Run **Deploy EDD
-   Worker** from `main` with `mode=enabled`. The workflow deploys the new version with
-   `https://nkdev.info` as the legacy origin and `https://api.ownkey.dev` as the API origin.
+   Worker** from `main` with `mode=enabled`. The workflow uses the legacy and API origins
+   configured in the [deployment script](../deploy-edd-legacy.sh).
    The deployment leaves triggers untouched. Confirm that the deployed version is active,
    that the Worker is still unreachable, and that observability and Logpush are off.
 
@@ -688,7 +687,7 @@ logs and marks bridge replies private and non-cacheable.
 Install [`legacy-origin-fence.php`](legacy-origin-fence.php) as a must-use plugin
 on the legacy WordPress origin. It does nothing until the operator defines
 `OWNKEY_DISABLE_EDD_LICENSE_API` as boolean `true`. At the final cutover, once
-the shared plugin APIs use Ownkey for their imported keys, enable the fence and
+all affected client routes are ready to use Ownkey for their imported keys, enable the fence and
 verify that the origin rejects remote EDD license operations before enabling
 live edge traffic. The fence runs at WordPress's EDD action hooks after request
 parsing. Requests outside the edge parser's supported form can still reach the
@@ -700,11 +699,10 @@ those actions have a replacement. Disable the fence when restoring EDD as the
 authoritative backend after reconciling any changes made in Ownkey.
 
 After the final consistent EDD snapshot has been imported and reconciled, verify the
-fence and both enabled deployments. In a separate cutover operation, the exact route
-candidate is `https://nkdev.info/` for `ownkey-edd-legacy`. This matches the HTTPS
-root URL without a query string. Confirm that the installed updaters send their actions
-as root form POSTs. Cached package URLs with query strings and non-root paths stay
-on the legacy origin. [Cloudflare route matching](https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior)
+fence and both enabled deployments. Attach an exact root route for the store, such as
+`https://store.example.com/`, to the EDD adapter Worker. This matches the HTTPS root URL
+without a query string. Confirm that installed updaters send their actions as root form POSTs.
+Cached package URLs with query strings and non-root paths stay on the legacy origin. [Cloudflare route matching](https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior)
 
 The Worker contract test exercises the adapter, Ownkey REST and D1/R2 redemption
 with synthetic data. Before connecting the route, verify the actual legacy host's

@@ -4,6 +4,13 @@ See [Export your seller data](https://ownkey.dev/docs/data-export-vv2z9) to crea
 an export. The [OpenAPI document](../packages/sdk/openapi.json) defines the response from
 `POST /v1/exports`.
 
+## Export lifecycle
+
+An admin starts an export from Settings → Data export or `export.run`. Use the same
+UUIDv4 to retry it. A run becomes available after both files are in private R2. Downloads
+require the same seller's admin credentials and expire 24 hours after completion. Cron
+removes expired files and abandoned artifacts.
+
 ## Version 1 format
 
 JSON is UTF-8. The top-level `version` is the integer `1`. The `tables` object maps table names to
