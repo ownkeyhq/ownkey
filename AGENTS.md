@@ -3,10 +3,11 @@
 [SPEC.md](SPEC.md) is the product contract. When code and SPEC.md disagree, SPEC.md wins or the
 change updates it.
 
-- Every action is one operation in the registry (`packages/core/src/ops/`, from M1): name, Zod
+- Every action is one operation in the registry (`packages/core/src/ops/`): name, Zod
   input and output, scope, handler. REST, OpenAPI, MCP and the CLI are generated from it and hold
   no logic of their own.
-- Every rule in SPEC.md section 6 is a test named `rule-NN` that fails when the rule breaks.
+- Every rule in [SPEC.md section 6](SPEC.md#6-rules-each-one-a-test) is a test named `rule-NN`
+  that fails when the rule breaks.
 - Webhook intake and event apply, checkout, cancel at period end, next-charge moves, manage links
   and receipts go through the provider's adapter, `adapterFor(connection)` in
   `packages/core/src/providers/adapter.ts`. A missing capability is an absent member, never a
