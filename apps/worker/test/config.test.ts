@@ -21,7 +21,10 @@ function withoutDatabaseIds(block: Block): Record<string, unknown> {
     ...rest,
     vars: Object.fromEntries(
       Object.entries(block.vars ?? {}).filter(
-        ([name]) => name !== "D1_BACKUP_DATABASE_ID" && name !== "PROVIDER_CONNECTION_MODE",
+        ([name]) =>
+          name !== "D1_BACKUP_DATABASE_ID" &&
+          name !== "PROVIDER_CONNECTION_MODE" &&
+          name !== "SELLER_SIGNUP_ENABLED",
       ),
     ),
     d1_databases: block.d1_databases?.map(({ database_id: _, ...rest }) => rest),
@@ -30,10 +33,10 @@ function withoutDatabaseIds(block: Block): Record<string, unknown> {
 }
 
 describe("wrangler config", () => {
-  it("ships with seller signup disabled in both named environments", () => {
-    for (const name of ["staging", "production"]) {
-      expect(config.env[name]?.vars).toMatchObject({ SELLER_SIGNUP_ENABLED: "false" });
-    }
+  it("enables seller signup only in production", () => {
+    expect(config.vars?.SELLER_SIGNUP_ENABLED).toBeUndefined();
+    expect(config.env.staging?.vars?.SELLER_SIGNUP_ENABLED).toBe("false");
+    expect(config.env.production?.vars?.SELLER_SIGNUP_ENABLED).toBe("true");
   });
 
   it.each([

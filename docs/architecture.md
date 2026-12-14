@@ -26,11 +26,10 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
 * **Seller dashboard:** sign-in link by email, session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
 * **Seller signup:** the dashboard requests a signup link with the seller name and email. The response is the same for a new or existing email. The link lives 15 minutes and otherwise follows [rule-17](../SPEC.md#rule-17). Confirming the link creates the seller, its first owner and a dashboard session in one D1 batch. The 14-day trial starts at confirmation. Existing users sign in with their usual link. The dashboard owner can call the existing seller operations to set up the catalog. Dashboard API key issuance follows [rule-15](../SPEC.md#rule-15).
 * **Signup link limits:** requesting a link uses separate buckets for the connection IP and the trimmed,
-  lowercase email. The Cloudflare binding defaults are 10 requests per IP and 3 per email per 60
+  lowercase email. The Cloudflare limits are 10 requests per IP and 3 per email per 60
   seconds, with dedicated namespaces in staging and production. Counts are approximate and local to each
-  Cloudflare location. The checked-in configuration disables signup. Review the limits for the target
-  deployment before enabling it. Confirmation continues to use its existing IP bucket and can create at
-  most one trial per canonical email.
+  Cloudflare location. Confirmation uses a separate IP bucket and can create at most one trial per
+  canonical email. `SELLER_SIGNUP_ENABLED` controls signup for each deployment.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
 * **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless a registered compatibility proxy sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its primary proxy key as `TRUSTED_PROXY_KEY_SHA256` and can register a second key as `TRUSTED_SECONDARY_PROXY_KEY_SHA256`. Keys outside these registrations cannot authorize a forwarded address. The foreground proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits.
