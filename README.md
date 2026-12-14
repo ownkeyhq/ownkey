@@ -6,15 +6,20 @@ provider only takes the money. [SPEC.md](SPEC.md) is the product contract.
 ## Layout
 
 ```
-apps/worker      Cloudflare Worker (Hono): /health today; /v1, /wp, /download, /webhooks, /mcp later
-packages/core    D1 schema (Drizzle), ids, time, the redacting log()
+apps/worker      Cloudflare Worker: API, webhooks, downloads, MCP, queues and cron
+apps/web         seller dashboard and customer account
+packages/core    operation registry, D1 schema, license rules and provider adapters
+packages/embed   embeddable customer account
 packages/sdk     openapi.json dumped from the operation registry, its types, a fetch client
 packages/cli     the ownkey command line, built from the SDK's operation list
 ```
 
 ## Seller documentation
 
-[Connect to MCP and publish a release](docs/seller-mcp.md).
+The [Help Center](https://ownkey.dev/docs) covers using Ownkey, including the
+[CLI](https://ownkey.dev/docs/cli-reference-4q7g0),
+[MCP](https://ownkey.dev/docs/mcp-server-6kxtq) and
+[publishing releases](https://ownkey.dev/docs/releases-and-updates-au92r).
 
 ## Develop
 
@@ -45,12 +50,12 @@ Run the CLI from the checkout with `pnpm ownkey <command>`, for example:
 ```sh
 pnpm ownkey login --key ok_test_… --url https://api-staging.ownkey.dev
 pnpm ownkey brands list
-pnpm ownkey releases push ghost-kit-pro 3.8.1 dist/ghostkit-pro.zip
+pnpm ownkey releases push sample-plugin 1.2.3 dist/sample-plugin.zip --channel beta
 pnpm ownkey help
 ```
 
-The key and the URL are saved to `~/.config/ownkey/config.json` (mode 0600), or to
-`$OWNKEY_CONFIG`. `OWNKEY_API_KEY` and `OWNKEY_API_URL` override the file.
+Use a staging key with `https://api-staging.ownkey.dev/mcp` to test MCP. The CLI accepts
+`OWNKEY_API_KEY` and `OWNKEY_API_URL` for scripted use.
 
 After a change to `apps/worker/wrangler.jsonc`, regenerate the binding types:
 
@@ -72,6 +77,12 @@ also needs a delivery event subscription, see
 migrations to staging, deploys the committed head, and waits until
 `https://api-staging.ownkey.dev/health` reports it. Production deploys only from GitHub Actions,
 after CI passes on `main` (`.github/workflows/deploy.yml`).
+
+## Technical documentation
+
+- [Payment provider adapters and store migrations](docs/providers.md)
+- [Portable export format and self-hosted migration](docs/data-export.md)
+- [Operator runbooks](docs/runbooks)
 
 ## License
 
