@@ -1,5 +1,5 @@
 import { createExecutionContext, env, SELF, waitOnExecutionContext } from "cloudflare:test";
-import { generateApiKey, hashApiKey, verifyDownload } from "@ownkey/core";
+import { generateApiKey, hashApiKey, newId, verifyDownload } from "@ownkey/core";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { dashboard, keyPath, seedDashboardUser, signIn } from "./dashboard-keys";
@@ -493,6 +493,173 @@ describe("registered WordPress Lemon compatibility", () => {
 
 describe("registered legacy plugin requests on v1", () => {
   const site = "https://legacy.example.com/";
+
+  async function legacyLicense(options: Parameters<typeof seedLicense>[1] = {}) {
+    const world = await seedWorld();
+    const { id, key } = await seedLicense(world, { ...options, key: crypto.randomUUID() });
+    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?").bind(id).run();
+    const proxy = (await issueProxy(world.seller.admin)).key;
+    const request = async (
+      action: "activate" | "deactivate",
+      data: Record<string, string>,
+      options: Parameters<typeof sellerRequest>[3] = {},
+      bearer: string | null = proxy,
+      legacy = false,
+    ) => {
+      const path = legacy
+        ? `/wp/v1/${world.product.id}/${action}`
+        : `/v1/products/${world.product.id}/licenses/${action}`;
+      const response = await sellerRequest(path, bearer, proxy, {
+        method: "POST",
+        legacyPlugin: !legacy,
+        body: JSON.stringify({ [legacy ? "license" : "key"]: key, ...data }),
+        ...options,
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    return {
+      id,
+      key,
+      proxy,
+      request,
+      wp: (action: "activate" | "deactivate", data: Record<string, string>) =>
+        request(action, data, {}, proxy, true),
+    };
+  }
+
+  it("activates a long raw URL and selects its active same-site Lemon alias", async () => {
+    const { id, request, wp } = await legacyLicense({ limit: null });
+    const longUrl = `https://example.test/?q=${"x".repeat(510)}`;
+    const original = await wp("activate", { url: "https://example.test" });
+    expect(original).toMatchObject({ status: 200, body: { success: true } });
+    const instance_id = "lemon-alias-".repeat(10);
+    await env.DB.prepare(
+      `INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
+       SELECT ?, seller_id, license_id, ?, id FROM activations WHERE license_id = ?`,
+    )
+      .bind(newId("lai"), instance_id, id)
+      .run();
+
+    expect(await wp("activate", { url: longUrl, instance_id })).toEqual({
+      status: 200,
+      body: { success: true, instance_id },
+    });
+    expect(await request("activate", { site_url: longUrl, instance_id })).toEqual({
+      status: 200,
+      body: { instance_id, site_url: "https://example.test", kind: "production", created: false },
+    });
+    expect(await activations(id)).toHaveLength(1);
+    const otherUrl = longUrl.replace("example.test", "other.test");
+    const other = await request("activate", { site_url: otherUrl, instance_id });
+    expect(other).toEqual({
+      status: 200,
+      body: {
+        instance_id: expect.any(String),
+        site_url: otherUrl,
+        kind: "production",
+        created: true,
+      },
+    });
+    expect(other.body).not.toMatchObject({ instance_id });
+  });
+
+  it.each([
+    ["disabled", { disabled: true }, "This license key is disabled."],
+    ["expired", { paidUntil: "2020-01-01T00:00:00.000Z" }, "This license key is expired."],
+  ] as const)(
+    "returns a %s Lemon refusal before normalizing a slash-only URL",
+    async (state, options, error) => {
+      const { id, request, wp } = await legacyLicense(options);
+      expect(await wp("activate", { url: "///" })).toEqual({
+        status: 400,
+        body: { success: false, error },
+      });
+      const publicReply = {
+        status: 400,
+        body: { error: { code: "invalid_input", message: "site_url: not a site address" } },
+      };
+      expect(await request("activate", { site_url: "///" }, { legacyPlugin: false })).toEqual(
+        publicReply,
+      );
+      expect(await request("activate", { site_url: "///" }, {}, null)).toEqual(publicReply);
+      expect(await request("activate", { site_url: "///" })).toMatchObject({
+        status: 403,
+        body: { error: { code: `license_${state}` } },
+      });
+      expect(await activations(id)).toEqual([]);
+    },
+  );
+
+  it("releases the complete long Lemon instance ID through its same-seller proxy", async () => {
+    const { id, proxy, request, wp } = await legacyLicense();
+    expect(await wp("activate", { url: site })).toMatchObject({
+      status: 200,
+      body: { success: true },
+    });
+    const aliasPrefix = "a".repeat(100);
+    const directId = `${aliasPrefix}canonical`;
+    const instance_id = `${aliasPrefix}alias`;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE activations SET instance_id = ? WHERE license_id = ?").bind(
+        directId,
+        id,
+      ),
+      env.DB.prepare(
+        `INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
+         SELECT ?, seller_id, license_id, ?, id FROM activations WHERE license_id = ?`,
+      ).bind(newId("lai"), instance_id, id),
+    ]);
+
+    expect(await wp("deactivate", { instance_id: `${instance_id}-unknown`, url: site })).toEqual({
+      status: 200,
+      body: { success: true, deactivated: false },
+    });
+    const invalid = {
+      status: 400,
+      body: { error: { code: "invalid_input" } },
+    };
+    expect(await request("deactivate", { instance_id }, { legacyPlugin: false })).toMatchObject(
+      invalid,
+    );
+    expect(await request("deactivate", { instance_id }, {}, null)).toMatchObject(invalid);
+    const foreign = (await issueProxy((await seedSeller()).admin)).key;
+    expect(
+      await request("deactivate", { instance_id }, { secondaryKey: foreign }, foreign),
+    ).toMatchObject(invalid);
+    expect(await request("deactivate", { instance_id }, { originHeader: site })).toMatchObject(
+      invalid,
+    );
+    expect(
+      await request(
+        "deactivate",
+        { instance_id },
+        { secondaryKey: proxy, limits: limiters("proxy") },
+      ),
+    ).toMatchObject({
+      status: 429,
+      body: { error: { code: "rate_limited" } },
+    });
+
+    expect(
+      await request("deactivate", { instance_id: `${instance_id}-unknown`, site_url: site }),
+    ).toEqual({
+      status: 200,
+      body: { deactivated: false },
+    });
+    expect(await request("deactivate", { instance_id })).toEqual({
+      status: 200,
+      body: { deactivated: true },
+    });
+    expect(await wp("deactivate", { instance_id })).toEqual({
+      status: 200,
+      body: { success: true, deactivated: false },
+    });
+    expect(await activations(id)).toMatchObject([{ instance_id: directId, deactivated_at: null }]);
+    expect(await request("deactivate", { instance_id: directId })).toEqual({
+      status: 200,
+      body: { deactivated: true },
+    });
+  });
 
   it("distinguishes a wrong-product Lemon key only for its own registered proxy", async () => {
     const world = await seedWorld();
