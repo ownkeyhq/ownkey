@@ -16,7 +16,7 @@ export interface OpHttp {
   body?: false;
 }
 
-interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
+interface OpShape<I extends z.ZodObject, O extends z.ZodType, L extends z.ZodType = z.ZodType> {
   name: string;
   summary: string;
   scope: Scope;
@@ -26,11 +26,16 @@ interface OpShape<I extends z.ZodObject, O extends z.ZodType> {
   upload?: boolean;
   mcp?: false | z.ZodObject;
   proxy?: true;
+  legacyPluginInput?: L;
 }
 
-export interface OpDefinition<I extends z.ZodObject, O extends z.ZodType, C = OpContext>
-  extends OpShape<I, O> {
-  handler: (ctx: C, input: z.output<I>, upload: Upload | null) => Promise<z.input<O>>;
+export interface OpDefinition<
+  I extends z.ZodObject,
+  O extends z.ZodType,
+  C = OpContext,
+  L extends z.ZodType = I,
+> extends OpShape<I, O, L> {
+  handler: (ctx: C, input: z.output<I> | z.output<L>, upload: Upload | null) => Promise<z.input<O>>;
 }
 
 export interface Op<C = OpContext> extends OpShape<z.ZodObject, z.ZodType> {
@@ -56,9 +61,12 @@ export type OpResult =
 
 const opName = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z]*)+$/;
 
-export function defineOp<I extends z.ZodObject, O extends z.ZodType, C = OpContext>(
-  definition: OpDefinition<I, O, C>,
-): Op<C> {
+export function defineOp<
+  I extends z.ZodObject,
+  O extends z.ZodType,
+  C = OpContext,
+  L extends z.ZodType = I,
+>(definition: OpDefinition<I, O, C, L>): Op<C> {
   return definition as unknown as Op<C>;
 }
 
@@ -95,12 +103,19 @@ export function refused(error: Refusal): OpResult {
   return { ok: false, status: error.status, error: { code: error.code, message: error.message } };
 }
 
-export async function runOp<C extends Pick<OpContext, "auth">>(
+export function parseInput<I extends z.ZodType>(schema: I, input: unknown): z.output<I> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new Refusal("invalid_input", issues(parsed.error), 400);
+  return parsed.data;
+}
+
+export async function runOp<C extends Pick<OpContext, "auth" | "proxySellerId">>(
   registry: Registry<C>,
   ctx: C,
   name: string,
   rawInput: unknown,
   upload: Upload | null = null,
+  legacyContext?: () => C,
 ): Promise<OpResult> {
   const op = registry.get(name);
   if (!op) return refused(new Refusal("unknown_op", `No operation "${name}"`, 404));
@@ -119,13 +134,15 @@ export async function runOp<C extends Pick<OpContext, "auth">>(
   if ((op.scope === "customer") !== (ctx.auth.scope === "customer") && op.scope !== "public") {
     return refused(new Refusal("forbidden", `"${name}" is not open to this session`, 403));
   }
-  const parsed = op.input.safeParse(rawInput ?? {});
-  if (!parsed.success) return refused(new Refusal("invalid_input", issues(parsed.error), 400));
-  if (op.upload && upload === null) {
-    return refused(new Refusal("invalid_input", `"${name}" needs the file as its body`, 400));
-  }
   try {
-    const data = await op.handler(ctx, parsed.data, upload);
+    const legacy = legacyContext && op.legacyPluginInput?.safeParse(rawInput);
+    const candidate = legacy?.success ? legacyContext?.() : undefined;
+    const legacyCtx = (await candidate?.proxySellerId?.()) ? candidate : undefined;
+    const input = legacy?.success && legacyCtx ? legacy.data : parseInput(op.input, rawInput ?? {});
+    if (op.upload && upload === null) {
+      return refused(new Refusal("invalid_input", `"${name}" needs the file as its body`, 400));
+    }
+    const data = await op.handler(legacyCtx ?? ctx, input, upload);
     return { ok: true, data: op.output.parse(data) };
   } catch (error) {
     if (error instanceof Refusal) return refused(error);

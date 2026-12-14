@@ -519,8 +519,6 @@ describe("registered legacy plugin requests on v1", () => {
     };
     return {
       id,
-      key,
-      proxy,
       request,
       wp: (action: "activate" | "deactivate", data: Record<string, string>) =>
         request(action, data, {}, proxy, true),
@@ -529,9 +527,29 @@ describe("registered legacy plugin requests on v1", () => {
 
   it("activates a long raw URL and selects its active same-site Lemon alias", async () => {
     const { id, request, wp } = await legacyLicense({ limit: null });
-    const longUrl = `https://example.test/?q=${"x".repeat(510)}`;
+    const url = "https://example.test/?q=";
+    const budget = 16_384;
+    const bodyOverhead = JSON.stringify({ license: crypto.randomUUID(), url: "" }).length;
+    const longUrl = url.padEnd(budget - bodyOverhead, "x");
+    const invalid = {
+      status: 400,
+      body: { error: { code: "invalid_input" } },
+    };
+    expect(await request("activate", { site_url: longUrl }, { legacyPlugin: false })).toMatchObject(
+      invalid,
+    );
+    expect(await request("activate", { site_url: longUrl }, {}, null)).toMatchObject(invalid);
+    expect(await request("activate", { site_url: `${longUrl}x` })).toMatchObject(invalid);
+    expect(
+      await request("activate", { site_url: `https://example.test/${"x".repeat(501)}` }),
+    ).toMatchObject(invalid);
+    expect(
+      await request("activate", { site_url: longUrl, key: "SYNTHETIC-NOT-LEMON" }),
+    ).toMatchObject(invalid);
     const original = await wp("activate", { url: "https://example.test" });
     expect(original).toMatchObject({ status: 200, body: { success: true } });
+    expect(await wp("activate", { url: longUrl })).toEqual(original);
+    const [canonical] = await activations(id);
     const instance_id = "lemon-alias-".repeat(10);
     await env.DB.prepare(
       `INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
@@ -540,23 +558,32 @@ describe("registered legacy plugin requests on v1", () => {
       .bind(newId("lai"), instance_id, id)
       .run();
 
-    expect(await wp("activate", { url: longUrl, instance_id })).toEqual({
+    expect(await request("activate", { site_url: longUrl })).toMatchObject({
+      status: 200,
+      body: {
+        instance_id: canonical.instance_id,
+        site_url: "https://example.test",
+        created: false,
+      },
+    });
+    const aliasUrl = url.padEnd(600, "x");
+    expect(await wp("activate", { url: aliasUrl, instance_id })).toEqual({
       status: 200,
       body: { success: true, instance_id },
     });
-    expect(await request("activate", { site_url: longUrl, instance_id })).toEqual({
+    expect(await request("activate", { site_url: aliasUrl, instance_id })).toEqual({
       status: 200,
-      body: { instance_id, site_url: "https://example.test", kind: "production", created: false },
+      body: { instance_id, site_url: "https://example.test", kind: "local", created: false },
     });
     expect(await activations(id)).toHaveLength(1);
-    const otherUrl = longUrl.replace("example.test", "other.test");
+    const otherUrl = aliasUrl.replace("example.test", "other.test");
     const other = await request("activate", { site_url: otherUrl, instance_id });
     expect(other).toEqual({
       status: 200,
       body: {
         instance_id: expect.any(String),
         site_url: otherUrl,
-        kind: "production",
+        kind: "local",
         created: true,
       },
     });
@@ -567,7 +594,7 @@ describe("registered legacy plugin requests on v1", () => {
     ["disabled", { disabled: true }, "This license key is disabled."],
     ["expired", { paidUntil: "2020-01-01T00:00:00.000Z" }, "This license key is expired."],
   ] as const)(
-    "returns a %s Lemon refusal before normalizing a slash-only URL",
+    "returns the Lemon %s refusal before normalizing a slash-only URL",
     async (state, options, error) => {
       const { id, request, wp } = await legacyLicense(options);
       expect(await wp("activate", { url: "///" })).toEqual({
@@ -586,12 +613,21 @@ describe("registered legacy plugin requests on v1", () => {
         status: 403,
         body: { error: { code: `license_${state}` } },
       });
+      expect(await wp("activate", { url: "" })).toEqual({
+        status: 400,
+        body: { success: false, error: "The instance name field is required." },
+      });
+      expect(await request("activate", { site_url: "" })).toEqual(publicReply);
+      expect(await request("activate", { key: crypto.randomUUID(), site_url: "" })).toMatchObject({
+        status: 404,
+        body: { error: { code: "license_not_found" } },
+      });
       expect(await activations(id)).toEqual([]);
     },
   );
 
   it("releases the complete long Lemon instance ID through its same-seller proxy", async () => {
-    const { id, proxy, request, wp } = await legacyLicense();
+    const { id, request, wp } = await legacyLicense();
     expect(await wp("activate", { url: site })).toMatchObject({
       status: 200,
       body: { success: true },
@@ -629,16 +665,11 @@ describe("registered legacy plugin requests on v1", () => {
     expect(await request("deactivate", { instance_id }, { originHeader: site })).toMatchObject(
       invalid,
     );
-    expect(
-      await request(
-        "deactivate",
-        { instance_id },
-        { secondaryKey: proxy, limits: limiters("proxy") },
-      ),
-    ).toMatchObject({
-      status: 429,
-      body: { error: { code: "rate_limited" } },
-    });
+    for (const bucket of ["proxy", "ip", "key"] as const) {
+      expect(
+        await request("deactivate", { instance_id }, { limits: limiters(bucket) }),
+      ).toMatchObject({ status: 429, body: { error: { code: "rate_limited" } } });
+    }
 
     expect(
       await request("deactivate", { instance_id: `${instance_id}-unknown`, site_url: site }),
