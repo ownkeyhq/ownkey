@@ -6536,6 +6536,47 @@
       "role": "owner"
     },
     {
+      "id": "connection-stripe-account-mismatch",
+      "title": "Stripe distinguishes a malformed account ID from a key for another account",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections$",
+      "steps": [
+        { "click": "role=button[name=\"Add connection\"s] >> nth=0" },
+        { "click": "role=dialog >> text=\"Stripe\"" },
+        { "click": "role=dialog >> text=\"Test\"" },
+        {
+          "fill": "role=dialog >> input[name=\"api_key\"]",
+          "value": "rk_test_verify_synthetic_key"
+        },
+        { "fill": "role=dialog >> input[name=\"store_id\"]", "value": "invalid" },
+        { "click": "role=dialog >> role=button[name=\"Add connection\"s]" },
+        { "wait": "role=dialog >> role=alert >> text=\"Enter the Stripe account ID.\"" },
+        { "fill": "role=dialog >> input[name=\"store_id\"]", "value": "acct_VerifySynthetic" },
+        {
+          "respond": "**/app/ops/connections.create",
+          "with": [
+            {
+              "status": 400,
+              "body": {
+                "error": {
+                  "code": "invalid_input",
+                  "message": "store_id: This restricted key belongs to a different Stripe account"
+                }
+              }
+            }
+          ]
+        },
+        { "click": "role=dialog >> role=button[name=\"Add connection\"s]" }
+      ],
+      "proof": [
+        "role=dialog >> input[name=\"store_id\"][aria-invalid=\"true\"]",
+        "role=dialog >> input[name=\"store_id\"] + [role=\"alert\"]:text-is(\"Use a restricted key from this Stripe account and environment.\")"
+      ],
+      "code": ["apps/web/src/dashboard/screens/settings/connection-form.tsx"],
+      "role": "owner"
+    },
+    {
       "id": "connection-paddle-billing",
       "title": "Choose Paddle Billing and Test in Add connection",
       "path": "/settings/connections",
