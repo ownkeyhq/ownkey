@@ -310,6 +310,15 @@ export function AddConnection({
           setFieldErrors({ api_key: "Enter a restricted Stripe key for this environment." });
         } else if (stripe && inputRefusal(failure, "webhook_secret")) {
           setFieldErrors({ webhook_secret: "Enter a Stripe signing secret starting with whsec_." });
+        } else if (
+          stripe &&
+          failure instanceof ApiError &&
+          failure.code === "invalid_input" &&
+          failure.message === "store_id: This restricted key belongs to a different Stripe account"
+        ) {
+          setFieldErrors({
+            store_id: "Use a restricted key from this Stripe account and environment.",
+          });
         } else if (inputRefusal(failure, "store_id")) {
           setFieldErrors({ store_id: storeError });
         } else {

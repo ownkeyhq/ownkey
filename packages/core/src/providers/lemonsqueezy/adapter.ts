@@ -2,12 +2,15 @@ import { sql } from "drizzle-orm";
 import { enqueueRefundCancellations, type QueuedEventRow } from "../../billing/refund-cancellation";
 import { insertedNoticeIds, type NoticeInsertRow } from "../../emails/reminders";
 import { enqueueEmails } from "../../emails/service";
+import { statement } from "../../licenses/ledger";
 import { lemonSqueezyFor } from "../../ops/connections";
 import { Refusal } from "../../ops/registry";
 import type { ProviderAdapter } from "../adapter";
 import { PermanentError } from "../plan-changes";
 import { applyWebhook, eventIdOf, parseWebhook, verifySignature } from "./events";
 import { receiptPage } from "./receipt";
+import { applyStripeMigration } from "./stripe-migration";
+import { stripeCutover } from "./successor";
 
 const accountLinks = new Set([
   "update_payment_method",
@@ -47,6 +50,9 @@ export const lemonSqueezyAdapter: ProviderAdapter = {
       if (event === null) {
         throw new PermanentError("the stored body is not a Lemon Squeezy webhook");
       }
+      if (event.meta.event_name === "subscription_migrated") {
+        return applyStripeMigration(ctx, connection, event, marks);
+      }
       const statements = await applyWebhook(
         ctx,
         connection,
@@ -65,6 +71,17 @@ export const lemonSqueezyAdapter: ProviderAdapter = {
     await (await lemonSqueezyFor(ctx, connection)).cancelSubscription(externalSubscriptionId);
   },
   cancelAfterRefund: async (ctx, connection, target) => {
+    const predecessor =
+      "subscriptionId" in target
+        ? { subscription: sql`${target.subscriptionId}` }
+        : { order: sql`${target.orderId}` };
+    if (
+      await statement(
+        ctx.d1,
+        sql`SELECT 1 WHERE ${stripeCutover(connection, predecessor)} IS NOT NULL`,
+      ).first()
+    )
+      return;
     const client = await lemonSqueezyFor(ctx, connection);
     if ("subscriptionId" in target) {
       await client.cancelSubscription(target.subscriptionId, true);
