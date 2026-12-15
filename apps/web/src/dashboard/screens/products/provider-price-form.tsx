@@ -7,6 +7,7 @@ import {
   DrawerForm,
   Field,
   Input,
+  providerName,
   RoleContext,
   useBusyAction,
   useDrawerView,
@@ -40,10 +41,13 @@ const kindNames = { new: "new-purchase", renewal: "renewal", locked: "locked" };
 export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }) {
   const { back } = useDrawerView();
   const { canWrite } = useContext(RoleContext);
-  const connections = useOp("connections.list", { brand });
+  const connections = useOp("connections.list", { brand, include_shared: true });
   const plans = useOp("plans.list", {});
   const brands = useOp("brands.list", {});
   const checkout = brands.data?.brands.find(({ id }) => id === brand)?.checkout_connection_id;
+  const brandNames = new Map(brands.data?.brands.map(({ id, name }) => [id, name]));
+  const connectionError =
+    (!connections.data && connections.error) || (!brands.data && brands.error);
   const mapPrice = useOpMutation("plans.mapProviderPrice", { invalidates: ["plans"] });
   const { busy, error, run, setError } = useBusyAction();
   const [connection, setConnection] = useState<string>();
@@ -66,13 +70,25 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
   const [externalPrice, setExternalPrice] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const choices = distinguishConnections(connections.data?.connections ?? []).filter(
-    ({ capabilities, state }) => capabilities.price_mapping !== null && state !== "closed",
-  );
+  const choices =
+    connections.data && brands.data
+      ? distinguishConnections(connections.data.connections).filter(
+          ({ capabilities, state }) => capabilities.price_mapping !== null && state !== "closed",
+        )
+      : [];
   const selected =
     connection === undefined
-      ? (choices.find(({ id }) => id === checkout) ?? choices[0])
+      ? (choices.find(({ id }) => id === checkout) ??
+        choices.find(({ brand_id }) => brand_id === brand) ??
+        choices[0])
       : choices.find(({ id }) => id === connection);
+  const provider = providerName(selected?.provider ?? "provider");
+  const priceIdName =
+    selected?.provider === "lemonsqueezy"
+      ? "variant ID"
+      : selected?.provider === "paddle_classic"
+        ? "subscription plan ID"
+        : "price ID";
 
   function clearErrors(...fields: (keyof FieldErrors)[]) {
     setErrors((previous) => {
@@ -100,7 +116,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
       next.interval_count = intervalError;
     }
     if (selected.capabilities.price_mapping === "product" && productId === null) {
-      next.external_product_id = "Enter the Polar product ID.";
+      next.external_product_id = `Enter the ${provider} product ID.`;
     }
     const productPurchase = selected.capabilities.price_mapping === "product" && kind === "new";
     const conflictingPrice = productPurchase
@@ -124,7 +140,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         )
       : undefined;
     if (otherPlan) {
-      next.external_product_id = `Another plan, ${otherPlan.name}, already sells this Polar product.`;
+      next.external_product_id = `Another plan, ${otherPlan.name}, already sells this ${provider} product.`;
     }
     if (conflictingPrice) {
       const existingId = conflictingPrice.external_price_id;
@@ -133,7 +149,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
           ? `This plan already has a ${kindNames[kind]} price on this connection, and it can't be changed here yet.`
           : `This plan already has a ${kindNames[kind]} price on this connection. Enter its price ID, ${existingId}, to change it.`;
     } else if (selected.capabilities.price_mapping === "price" && priceId === null) {
-      next.external_price_id = "Enter the Lemon Squeezy variant ID.";
+      next.external_price_id = `Enter the ${provider} ${priceIdName}.`;
     }
     setErrors(next);
     setError(null);
@@ -190,15 +206,21 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
         </>
       }
     >
-      {!connections.data ? (
-        connections.error ? (
-          <LoadFailure error={connections.error} retry={() => void connections.refetch()} />
+      {!connections.data || !brands.data ? (
+        connectionError ? (
+          <LoadFailure
+            error={connectionError}
+            retry={() => {
+              if (connections.error) void connections.refetch();
+              if (brands.error) void brands.refetch();
+            }}
+          />
         ) : (
           <Skeleton label="Loading connections…" />
         )
       ) : choices.length === 0 ? (
         <p className="ok-text-links text-muted">
-          This brand has no Polar or Lemon Squeezy connection.{" "}
+          No connections are available for mapping prices on this brand.{" "}
           <Link to="/settings/connections">View connections</Link>
         </p>
       ) : (
@@ -216,11 +238,14 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
               }}
             >
               {!selected ? <option value="" disabled /> : null}
-              {choices.map(({ id, label }) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
+              {choices.map(({ id, label, brand_id }) => {
+                const sharedBrand = brand_id === brand ? undefined : brandNames.get(brand_id);
+                return (
+                  <option key={id} value={id}>
+                    {sharedBrand ? `${label} · ${sharedBrand}` : label}
+                  </option>
+                );
+              })}
             </select>
           )}
         </Field>
@@ -303,9 +328,7 @@ export function ProviderPriceForm({ plan, brand }: { plan: Plan; brand: string }
       </Field>
       <Field
         label="Provider price ID"
-        help={
-          selected?.provider === "lemonsqueezy" ? "The variant ID in Lemon Squeezy." : undefined
-        }
+        help={priceIdName === "price ID" ? undefined : `The ${priceIdName} in ${provider}.`}
         error={errors.external_price_id}
       >
         {(attrs) => (

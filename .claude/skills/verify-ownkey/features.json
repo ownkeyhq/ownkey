@@ -4820,7 +4820,7 @@
     },
     {
       "id": "plan-map-paddle-billing",
-      "title": "Explain which Paddle Billing product ID to enter",
+      "title": "Explain missing and already mapped Paddle Billing products",
       "path": "/products/prd_verifyblocks?tab=plans",
       "route": "/products",
       "url": "^/products/prd_verifyblocks\\?tab=plans$",
@@ -4831,15 +4831,39 @@
           "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
           "value": "con_verifybilling"
         },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "role=dialog >> text=\"Enter the Paddle Billing product ID.\"" },
+        { "shot": "missing" },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "pro_verifybilling"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider price ID\"s]",
+          "value": "verify-catalog-billing"
+        },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "#product-plans >> tr tr:has-text(\"Paddle Billing · Test\")" },
+        { "click": "#product-plans >> role=button[name=/^Blocks Lifetime(?: |$)/]" },
+        { "click": "#product-plans >> role=button[name=\"Map to plan\"s]" },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
+          "value": "con_verifybilling"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "pro_verifybilling"
+        },
         { "click": "role=dialog >> role=button[name=\"Map price\"s]" }
       ],
-      "proof": "role=dialog >> text=\"Enter the Paddle Billing product ID.\"",
+      "proof": "role=dialog >> text=\"Another plan, Blocks Monthly, already sells this Paddle Billing product.\"",
       "code": [
         "apps/web/src/dashboard/screens/products/provider-price-form.tsx",
         "packages/core/src/ops/connections.ts"
       ],
       "seller": "full",
-      "role": "owner"
+      "role": "owner",
+      "writes": true
     },
     {
       "id": "plan-map-shared-paddle-classic",
@@ -4863,7 +4887,9 @@
         { "shot": "choices" },
         {
           "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
-          "value": "con_verifypaddle"
+          "value": {
+            "label": "Paddle Classic · Test · Verification Studio for Independent Publishers, Designers, Developers, and Other People Who Make Things for the Open Web"
+          }
         },
         { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
         { "wait": "role=dialog >> text=\"Enter the Paddle Classic subscription plan ID.\"" },

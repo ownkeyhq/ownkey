@@ -53,7 +53,7 @@ export function ProductPlans({
   const ownPlans = plans.data?.plans.filter((plan) => plan.product_id === product.id);
   const connections = useOp(
     "connections.list",
-    { brand: product.brand_id },
+    { brand: product.brand_id, include_shared: true },
     {
       enabled: ownPlans?.some((plan) => plan.provider_prices.length > 0) ?? false,
     },
@@ -225,7 +225,7 @@ function ProviderPrices({ plan, plans, brand }: { plan: Plan; plans: Plan[]; bra
   } | null>(null);
   const connections = useOp(
     "connections.list",
-    { brand },
+    { brand, include_shared: true },
     {
       enabled: prices.length + removed.length > 0,
     },

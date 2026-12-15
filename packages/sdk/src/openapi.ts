@@ -3400,6 +3400,7 @@ export interface operations {
         parameters: {
             query?: {
                 brand?: string;
+                include_shared?: boolean;
             };
             header?: never;
             path?: never;
