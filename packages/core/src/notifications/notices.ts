@@ -83,6 +83,7 @@ export function subscriptionNotices(
   next: { canceled: boolean; failed: boolean },
   snapshotAt: string,
   applicable = sql`1`,
+  refreshSameTime = sql`0`,
 ): Statement[] {
   const notice = (kind: "subscription_canceled" | "renewal_failed", before: SQL) =>
     fanOut(
@@ -92,7 +93,8 @@ export function subscriptionNotices(
         FROM subscriptions sub JOIN seller_users su ON su.seller_id = sub.seller_id
         WHERE sub.connection_id = ${s.connectionId}
           AND sub.external_subscription_id = ${externalSubscriptionId}
-          AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotAt})
+          AND (sub.provider_updated_at IS NULL OR sub.provider_updated_at < ${snapshotAt}
+            OR (sub.provider_updated_at = ${snapshotAt} AND ${refreshSameTime}))
           AND ${before} AND ${applicable}`,
     );
   const out: Statement[] = [];

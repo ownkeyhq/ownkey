@@ -295,7 +295,7 @@ export interface paths {
         /** List provider connections, optionally of one brand. Credentials are never returned. */
         get: operations["connections.list"];
         put?: never;
-        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned. */
+        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned. */
         post: operations["connections.create"];
         delete?: never;
         options?: never;
@@ -346,7 +346,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a connection's credentials with one read from the provider. */
+        /** Check a connection's credentials by reading its provider account. */
         post: operations["connections.test"];
         delete?: never;
         options?: never;
@@ -1606,7 +1606,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. */
+        /** Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. Stripe accepts one plan mapped to a Stripe price (price_…). */
         post: operations["checkouts.createForPlan"];
         delete?: never;
         options?: never;
@@ -3428,6 +3428,7 @@ export interface operations {
                             has_webhook_secret: boolean;
                             /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                             webhook_url: string | null;
+                            stripe_mode?: ("billing" | "managed_payments") | null;
                             capabilities: {
                                 new_payments: boolean;
                                 renewals: boolean;
@@ -3468,13 +3469,15 @@ export interface operations {
                     /** @description brand id or slug */
                     brand: string;
                     /** @enum {string} */
-                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing";
+                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe";
                     /** @enum {string} */
                     mode: "live" | "sandbox";
                     api_key: string;
                     store_id: string;
                     webhook_secret?: string;
                     public_key?: string;
+                    /** @enum {string} */
+                    stripe_mode?: "billing" | "managed_payments";
                 };
             };
         };
@@ -3498,6 +3501,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3606,6 +3610,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -3718,6 +3723,7 @@ export interface operations {
                         has_webhook_secret: boolean;
                         /** @description The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment. */
                         webhook_url: string | null;
+                        stripe_mode?: ("billing" | "managed_payments") | null;
                         capabilities: {
                             new_payments: boolean;
                             renewals: boolean;
@@ -7600,7 +7606,7 @@ export interface operations {
         parameters: {
             query?: {
                 brand?: string;
-                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "edd";
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd";
                 from?: string;
                 to?: string;
                 before?: string;
@@ -7608,7 +7614,7 @@ export interface operations {
                 q?: string;
                 product?: string;
                 products?: string[];
-                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "edd")[];
+                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd")[];
                 types?: ("new" | "renewal" | "upgrade" | "refunded")[];
                 sort?: "newest" | "oldest" | "amount";
                 currency?: string;
@@ -8208,7 +8214,7 @@ export interface operations {
                     };
                     /**
                      * Format: uri
-                     * @description URL on the brand domain or a configured HTTPS origin for Polar's Back button.
+                     * @description URL on the brand domain or a configured HTTPS origin for leaving checkout.
                      */
                     return_url?: string;
                     /** Format: email */

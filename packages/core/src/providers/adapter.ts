@@ -14,6 +14,7 @@ import { lemonSqueezyAdapter } from "./lemonsqueezy/adapter";
 import { paddleBillingAdapter } from "./paddle-billing/adapter";
 import { paddleClassicAdapter } from "./paddle-classic/adapter";
 import { polarAdapter } from "./polar/adapter";
+import { stripeAdapter } from "./stripe/adapter";
 
 export type CheckoutKind = "new" | "renewal";
 
@@ -180,6 +181,7 @@ function table() {
     ["lemonsqueezy", lemonSqueezyAdapter],
     ["paddle_classic", paddleClassicAdapter],
     ["paddle_billing", paddleBillingAdapter],
+    ["stripe", stripeAdapter],
     ["edd", { ...importOnly, dashboardLinks: eddDashboardLinks }],
   ]);
   return registry;

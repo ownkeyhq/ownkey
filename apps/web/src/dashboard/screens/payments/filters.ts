@@ -3,6 +3,7 @@ export const paymentProviders = [
   "polar",
   "paddle_classic",
   "paddle_billing",
+  "stripe",
   "edd",
 ] as const;
 

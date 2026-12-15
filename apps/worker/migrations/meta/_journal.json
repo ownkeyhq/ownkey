@@ -288,6 +288,13 @@
       "when": 1797152941335,
       "tag": "0040_seller_hosted_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797155719394,
+      "tag": "0041_stripe_connections",
+      "breakpoints": true
     }
   ]
 }

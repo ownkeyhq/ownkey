@@ -5366,6 +5366,20 @@
                               "null"
                             ]
                           },
+                          "stripe_mode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "billing",
+                                  "managed_payments"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "capabilities": {
                             "type": "object",
                             "properties": {
@@ -5464,7 +5478,7 @@
       },
       "post": {
         "operationId": "connections.create",
-        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned.",
+        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned.",
         "tags": [
           "connections"
         ],
@@ -5489,7 +5503,8 @@
                       "lemonsqueezy",
                       "polar",
                       "paddle_classic",
-                      "paddle_billing"
+                      "paddle_billing",
+                      "stripe"
                     ]
                   },
                   "mode": {
@@ -5517,6 +5532,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 8000
+                  },
+                  "stripe_mode": {
+                    "type": "string",
+                    "enum": [
+                      "billing",
+                      "managed_payments"
+                    ]
                   }
                 },
                 "required": [
@@ -5582,6 +5604,20 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "capabilities": {
@@ -5873,6 +5909,20 @@
                         "null"
                       ]
                     },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "capabilities": {
                       "type": "object",
                       "properties": {
@@ -5966,7 +6016,7 @@
     "/v1/connections/{connection}/test": {
       "post": {
         "operationId": "connections.test",
-        "summary": "Check a connection's credentials with one read from the provider.",
+        "summary": "Check a connection's credentials by reading its provider account.",
         "tags": [
           "connections"
         ],
@@ -6195,6 +6245,20 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "stripe_mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "billing",
+                            "managed_payments"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "capabilities": {
@@ -17669,6 +17733,7 @@
                 "polar",
                 "paddle_classic",
                 "paddle_billing",
+                "stripe",
                 "edd"
               ]
             }
@@ -17760,7 +17825,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "maxItems": 5,
+              "maxItems": 6,
               "type": "array",
               "items": {
                 "type": "string",
@@ -17769,6 +17834,7 @@
                   "polar",
                   "paddle_classic",
                   "paddle_billing",
+                  "stripe",
                   "edd"
                 ]
               }
@@ -19676,7 +19742,7 @@
     "/v1/plans/{plan}/checkouts": {
       "post": {
         "operationId": "checkouts.createForPlan",
-        "summary": "Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies.",
+        "summary": "Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. Stripe accepts one plan mapped to a Stripe price (price_…).",
         "tags": [
           "checkouts"
         ],
@@ -19731,7 +19797,7 @@
                     }
                   },
                   "return_url": {
-                    "description": "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
+                    "description": "URL on the brand domain or a configured HTTPS origin for leaving checkout.",
                     "type": "string",
                     "maxLength": 500,
                     "format": "uri"

@@ -293,3 +293,21 @@ pre-tax amounts, and unresolved disputes remain outside the archive.
   requested. Portal and PDF links are checked against the provider hosts and fetched anew.
 
 * Paddle Billing: [custom prices](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products), [custom data](https://developer.paddle.com/build/transactions/custom-data), [change billing dates](https://developer.paddle.com/build/subscriptions/change-billing-dates)
+
+## Stripe Billing and Managed Payments
+
+* One Stripe connection per account and environment uses an account ID (`acct_…`), a restricted key, an endpoint signing secret and `stripe_mode`. Ownkey verifies the key with `GET /v1/account`. Stripe Billing can collect tax through Stripe Tax when `GET /v1/tax/settings` confirms it is active. The seller retains tax responsibility. Managed Payments records `location` tax behavior and Stripe handles tax for eligible transactions. Ownkey leaves existing Stripe subscriptions in their original Stripe mode.
+* `POST /v1/checkout/sessions` creates a hosted session for one plan, with `managed_payments[enabled]`, `metadata[ownkey_checkout_id]`, the return URLs and `customer` or `customer_email` when known. Subscription mode also passes the checkout ID in `subscription_data[metadata]`. Stripe Billing uses `line_items[0][price_data]` referencing the product from `GET /v1/prices/{price}`. Managed Payments takes an eligible catalog price from the mapping or creates and caches the exact price through `GET /v1/prices` and `POST /v1/prices` with a stable lookup key. Renewals use the license's locked amount and leave promotion codes off. Checkout omits an existing Stripe customer with a customer-level discount so Stripe cannot carry it into the new subscription.
+* The webhook URL is `/webhooks/stripe/{connection_id}`. Configure Stripe snapshot events at `2026-11-18.endive`. Ownkey verifies `Stripe-Signature` over the timestamp and raw body with a five-minute tolerance, checks test versus live mode, and uses the event ID for delivery deduplication. It retains only the event fields it uses.
+
+| Stripe event | Action |
+|---|---|
+| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | Fulfill a paid one-time Checkout Session using its payment intent ID. A pending payment waits for success. |
+| `invoice.paid` | Use the invoice ID for the first charge and every paid renewal. The first charge uses the Ownkey checkout reference, including the first charge after a confirmed free trial. Later invoices use the linked subscription. A zero-value trial invoice adds no period. A paid subscription update records an adjustment without adding time. |
+| `customer.subscription.created`, `updated`, `deleted`, `paused`, `resumed`, `invoice.payment_failed` | Refresh the known subscription from Stripe, using the item-level billing period. Older events cannot overwrite a newer snapshot. |
+| `customer.updated` | Fill a missing country for a linked customer. |
+| `charge.refunded` | Apply the cumulative refunded amount to its Ownkey payment. Use Stripe Invoice Payments to match the charge to the subscription invoice. Prorate against the full invoice when customer credit covered part of it. Flag an invoice funded by multiple Stripe charges for review before changing access. |
+| `charge.dispute.created`, `charge.dispute.funds_withdrawn` | Apply a Stripe dispute by dispute ID, including a warning that later becomes a debit. |
+
+* `POST /v1/subscriptions/{id}` schedules cancellation with `cancel_at_period_end`. A full refund or chargeback queues `DELETE /v1/subscriptions/{id}` through the refund cancellation queue. For a single-item classic-billing subscription Ownkey shifts a later paid-through date with `trial_end` and `proration_behavior=none` and saves the returned date. Other Stripe billing modes keep the provider's charge date.
+* `POST /v1/billing_portal/sessions` opens the linked Stripe customer's portal. Ownkey fetches a hosted invoice or the payment intent's latest charge receipt from Stripe when the buyer asks for it. Stripe keeps the original invoices, payment details and addresses.

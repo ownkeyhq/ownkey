@@ -43,6 +43,8 @@ npx --offline --no @ownkeyhq/cli imports edd upload --help | grep -Fx 'Usage: ow
 npx --offline --no @ownkeyhq/cli provider-events list --help | grep -Fx 'Usage: ownkey provider-events list'
 npx --offline --no @ownkeyhq/cli provider-events get --help | grep -Fx 'Usage: ownkey provider-events get <event>'
 npx --offline --no @ownkeyhq/cli provider-events replay --help | grep -Fx 'Usage: ownkey provider-events replay <event>'
+npx --offline --no @ownkeyhq/cli connections create --help | grep -F -- '--stripe-mode <billing|managed_payments>'
+npx --offline --no @ownkeyhq/cli payments list --help | grep -F 'paddle_billing|stripe|edd'
 
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
@@ -293,7 +295,8 @@ const upload: typeof receipt = await client.call('imports.edd.upload', job, {
 
 const paddle: Input<'payments.list'> = { provider: 'paddle_billing' };
 const polar: Input<'payments.list'> = { provider: 'polar' };
-const readonlyProviders = { providers: ['paddle_billing', 'polar'] } as const;
+const stripe: Input<'payments.list'> = { provider: 'stripe' };
+const readonlyProviders = { providers: ['paddle_billing', 'polar', 'stripe'] } as const;
 const combinedProviders: Input<'payments.list'> = { providers: [...readonlyProviders.providers] };
 function appendProvider(filters: Input<'payments.list'>) {
   if ('providers' in filters) filters.providers?.push('polar');
@@ -304,6 +307,7 @@ const paymentTypes: 'new'[] = ['new'];
 const omittedProvider: Input<'payments.list'> = { provider: undefined };
 await client.call('payments.list', paddle);
 await client.call('payments.list', polar);
+await client.call('payments.list', stripe);
 await client.call('payments.list', readonlyProviders);
 await client.call('payments.list', { providers: frozenProviders, types: paymentTypes });
 await client.call('payments.list', { providers: combinedProviders.providers, types: ['new'] as const });
@@ -315,15 +319,15 @@ await client.call('payments.list', omittedProvider);
 await client.call('payments.list', {});
 // @ts-expect-error Copy a readonly array before storing it in a mutable Input.
 const frozenInput: Input<'payments.list'> = { providers: frozenProviders };
-const unsupportedProvider = { provider: 'stripe' } as const;
+const unsupportedProvider = { provider: 'dodo' } as const;
 // @ts-expect-error The API only accepts supported payment providers.
 const unsupportedFilter: Input<'payments.list'> = unsupportedProvider;
 // @ts-expect-error The installed client must reject the same provider.
 await client.call('payments.list', unsupportedProvider);
 // @ts-expect-error Input also checks individual provider array elements.
-const unsupportedProviders: Input<'payments.list'> = { providers: ['stripe'] };
+const unsupportedProviders: Input<'payments.list'> = { providers: ['dodo'] };
 // @ts-expect-error Arrays of provider filters only accept supported providers.
-await client.call('payments.list', { providers: ['stripe'] } as const);
+await client.call('payments.list', { providers: ['dodo'] } as const);
 const customerQuery: Input<'customers.find'> = { email: 'buyer@example.invalid' };
 await client.call('customers.find', customerQuery);
 // @ts-expect-error The API requires a customer email.

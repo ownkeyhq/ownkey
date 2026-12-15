@@ -43,6 +43,7 @@ import {
   importedPaddleOrder,
   paymentProvider,
   paymentProviderColumns,
+  paymentProviderName,
 } from "../providers/payment-provider";
 import {
   parsePolarWebhook,
@@ -550,13 +551,6 @@ function paidAtBoundary(time: string) {
   return new Date(Date.parse(time) + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0)).toISOString();
 }
 
-const paymentProviderName = z.enum([
-  "lemonsqueezy",
-  "polar",
-  "paddle_classic",
-  "paddle_billing",
-  "edd",
-]);
 const paymentType = z.enum(["new", "renewal", "upgrade", "refunded"]);
 const sellerPaymentListInput = z
   .object({
