@@ -135,6 +135,7 @@ function fixtures() {
       "inclusive",
     ],
     [paddle, mainBrand, "paddle_classic", "sandbox", "active", "1001", null],
+    ["con_verifybilling", mainBrand, "paddle_billing", "sandbox", "active", "slr_verify", null],
     [lemon, plainBrand, "lemonsqueezy", "live", "legacy", "1002", null],
     [omittedFilesStore, plainBrand, "lemonsqueezy", "sandbox", "active", "1005", null],
   ]) {
