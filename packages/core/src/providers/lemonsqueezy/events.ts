@@ -23,7 +23,6 @@ import type { OpContext } from "../../ops/context";
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { PermanentError, planChangeRecords } from "../plan-changes";
 import type { LemonSqueezy } from "./client";
-import { hasPolarSuccessor } from "./polar-successor";
 import {
   invoiceRecords,
   type LsLicenseKey,
@@ -38,9 +37,10 @@ import {
   type Scope,
   subscriptionRecords,
 } from "./records";
+import { hasPolarSuccessor, stripeCutover } from "./successor";
 
 export interface LsWebhook {
-  meta: { event_name: string; test_mode?: boolean };
+  meta: { event_name: string; test_mode?: boolean; migration?: { migrated_at?: unknown } };
   data: { type: string; id: string; attributes: Record<string, unknown> };
 }
 
@@ -244,9 +244,9 @@ export async function applyWebhook(
         : parse(lsSubscription);
     const { order_id: orderId, variant_id: variantId } = sub;
     const terminal = sub.cancelled || sub.status === "cancelled" || sub.status === "expired";
-    const applicable = terminal
-      ? sql`NOT ${hasPolarSuccessor(connection, { subscription: sql`${sub.id}` })}`
-      : sql`1`;
+    const predecessor = { subscription: sql`${sub.id}` };
+    const applicable = sql`${stripeCutover(connection, predecessor)} IS NULL
+      AND ${terminal ? sql`NOT ${hasPolarSuccessor(connection, predecessor)}` : sql`1`}`;
     const planChange =
       orderId !== null &&
       variantId !== null &&
@@ -312,13 +312,16 @@ export async function applyWebhook(
     const terminal =
       name === "license_key_updated" &&
       (key.disabled || key.status === "disabled" || key.status === "expired");
-    const applicable = terminal
-      ? sql`NOT ${hasPolarSuccessor(connection, {
-          license: sql`(SELECT id FROM licenses
+    const applicable = sql`${stripeCutover(connection, { order: sql`${String(key.order_id)}` })} IS NULL
+      AND ${
+        terminal
+          ? sql`NOT ${hasPolarSuccessor(connection, {
+              license: sql`(SELECT id FROM licenses
             WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalizeKey(key.key)})`,
-        })}`
-      : sql`1`;
-    if (terminal && !(await statement(s.d1, sql`SELECT 1 WHERE ${applicable}`).first())) return [];
+            })}`
+          : sql`1`
+      }`;
+    if (!(await statement(s.d1, sql`SELECT 1 WHERE ${applicable}`).first())) return [];
     return licenseRecords(
       s,
       key,
