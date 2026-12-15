@@ -13,6 +13,7 @@ stable and use them in the matching test names.
 | Seller dashboard, account, or embed | [Design](DESIGN.md), [Customer account](docs/customer-account.md) | [Web](apps/web/src), [Embed](packages/embed/src), [local verification](.claude/skills/verify-ownkey/SKILL.md) |
 | Email, notifications, or scheduled work | [Email](docs/email.md), [operator runbooks](docs/runbooks/README.md) | [Email](packages/core/src/emails), [Queue and cron handlers](apps/worker/src/queues.ts) |
 | Persistence or portable data | [Data model](docs/architecture.md#data), [Export format](docs/data-export.md) | [Schema](packages/core/src/db/schema.ts), [migrations](apps/worker/migrations) |
+| User-facing changes and GitHub Releases | [Release notes](.changeset/README.md) | [Changesets](.changeset/) |
 
 ## Checks and commands
 
