@@ -278,6 +278,13 @@ const update: Output<'releases.checkUpdate'> = await client.call('releases.check
 const targeted: typeof update = await client.call('releases.checkUpdate', {
   ...license, platform: 'linux', arch: 'arm64',
 });
+const licensePath: Input<'licenses.enable'> = { license: 'lic_fixture' };
+await client.call('licenses.enable', licensePath);
+await client.call('releases.yank', { release: 'rel_fixture' } as const);
+// @ts-expect-error The API requires a release path parameter.
+await client.call('releases.yank', {});
+// @ts-expect-error The API accepts no JSON fields for this operation.
+await client.call('licenses.enable', { ...licensePath, disabled: false });
 const job: Input<'imports.edd.run'> = { job: 'imp_fixture' };
 const receipt: Output<'imports.edd.run'> = await client.call('imports.edd.run', job);
 const upload: typeof receipt = await client.call('imports.edd.upload', job, {
