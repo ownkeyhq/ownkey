@@ -7996,7 +7996,7 @@ export interface operations {
             query?: {
                 period?: "7d" | "30d" | "90d" | "12m";
                 brand?: string;
-                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd";
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
             };
             header?: never;
             path?: never;

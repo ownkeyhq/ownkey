@@ -25,7 +25,7 @@ const brandFilter = { brand: id("brand").optional() };
 const summaryInput = z.object({
   period: z.enum(["7d", "30d", "90d", "12m"]).default("30d"),
   ...brandFilter,
-  provider: paymentProviderName.optional(),
+  provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
 });
 const tier = z.enum([...hostedTierIds, "custom"]);
 
@@ -105,6 +105,7 @@ const attentionOutput = z.object({
 });
 
 const dashboardReportInput = summaryInput.extend({
+  provider: paymentProviderName.optional(),
   basis: reportBasis.default("net"),
   currency: currencyCode.optional(),
 });
@@ -189,7 +190,11 @@ export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
 
 async function summarize(
   ctx: OpContext,
-  { period, brand, provider }: z.output<typeof summaryInput>,
+  {
+    period,
+    brand,
+    provider,
+  }: Pick<z.output<typeof dashboardReportInput>, "period" | "brand" | "provider">,
   basis: ReportBasis | "legacy" = "legacy",
   wanted?: string,
 ): Promise<z.output<typeof dashboardSummaryOutput>> {

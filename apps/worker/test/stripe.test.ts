@@ -4,7 +4,8 @@ import * as schema from "@ownkey/core/db/schema";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
-import { api, createFixtureConnection, type Json, seedSeller } from "./helpers";
+import { dashboard, signIn } from "./dashboard-keys";
+import { api, callTool, createFixtureConnection, type Json, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
 
 const secret = "whsec_OwnkeyFixtureSigningOnly";
@@ -365,9 +366,14 @@ it("filters seller payments by Stripe in both filter forms", async () => {
       { provider: "stripe", external_payment_id: "in_filter" },
     ]);
   }
+  const tool = await callTool(world.seller.read, "payments_list", { providers: ["stripe"] });
+  expect(tool).toMatchObject({
+    isError: false,
+    data: { payments: [{ provider: "stripe", external_payment_id: "in_filter" }] },
+  });
 });
 
-it("reports Stripe revenue when the seller filters the overview by provider", async () => {
+it("filters dashboard payments and revenue by Stripe", async () => {
   const world = await setup("billing");
   const checkout = await open(world);
   const today = Math.floor(Date.now() / 1000) - 60;
@@ -375,9 +381,33 @@ it("reports Stripe revenue when the seller filters the overview by provider", as
     world.connection,
     stripeEvent("invoice.paid", invoice("in_report", checkout, { at: today })),
   );
-  const result = await api(world.seller.read, "GET", "/v1/overview?provider=stripe");
-  expect(result.status, result.text).toBe(200);
-  expect(result.body.revenue).toMatchObject([{ currency: "USD", amount: 4900 }]);
+  const { sellerId } = world.seller;
+  const userId = newId("usr");
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(
+      userId,
+      `${userId}@example.test`,
+    ),
+    env.DB.prepare(
+      "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+    ).bind(newId("sus"), sellerId, userId),
+  ]);
+  const cookie = await signIn({ sellerId, userId });
+  const listed = await dashboard("/app/ops/payments.listDashboard", {
+    cookie,
+    body: { providers: ["stripe"] },
+  });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toMatchObject({
+    payments: [{ provider: "stripe", external_payment_id: "in_report" }],
+  });
+  const result = await dashboard("/app/ops/overview.summaryForDashboard", {
+    cookie,
+    body: { provider: "stripe", basis: "revenue" },
+  });
+  const body = await result.json<{ revenue: unknown }>();
+  expect(result.status, JSON.stringify(body)).toBe(200);
+  expect(body.revenue).toMatchObject([{ currency: "USD", amount: 4900 }]);
 });
 
 it("refuses Stripe Checkout until the signing secret is set", async () => {
