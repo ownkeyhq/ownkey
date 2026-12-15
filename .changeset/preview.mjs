@@ -5,7 +5,7 @@ import {
   requireCommit,
   requireVersion,
   section,
-  serviceNotes,
+  serviceRelease,
   toolsNotes,
 } from "./notes.mjs";
 
@@ -16,12 +16,20 @@ try {
     throw new Error("Provide at most one commit or version.");
   }
   switch (lane) {
-    case "service":
+    case "service": {
       if (ref) requireCommit(ref);
-      process.stdout.write(
-        section("ownkey", serviceNotes(githubReleases(), ref) || "No pending service notes."),
-      );
+      const release = serviceRelease(githubReleases(), ref);
+      if (!release || release.existing) {
+        const status = release
+          ? `A service release already exists for this commit (${release.existing}).`
+          : "No pending service notes.";
+        process.stdout.write(section("ownkey", status));
+        break;
+      }
+      const confirmation = release.preview ? `Preview ID \`${release.preview}\`\n\n` : "";
+      process.stdout.write(`# Ownkey ${release.version}\n\n${confirmation}${release.body}`);
       break;
+    }
     case "tools": {
       if (ref) {
         requireVersion(ref);

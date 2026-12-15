@@ -18,15 +18,18 @@ Use `ownkey` for the hosted service, including its API, dashboard, and customer
 account. Use `"@ownkeyhq/cli"` or `"@ownkeyhq/sdk"` for changes to the npm tools.
 When a PR affects both audiences, give each audience its own note. Choose
 `patch` for a fix, `minor` for an addition, or `major` for a breaking change.
-These labels describe the change. The release operator chooses the package
-version during the existing npm release preparation.
+The highest pending service bump determines the suggested service version.
+From `0.1.0`, a patch suggests `0.1.1`, a minor suggests `0.2.0`, and an
+intentional breaking release suggests `1.0.0`. The npm release operator still
+chooses the package version during npm release preparation.
 
 ## Preview
 
 From the repository root, use `gh auth login` if needed and fetch the service
-release tags with `git fetch origin main --tags`. The preview prints Markdown.
-It reads the last published service tag through GitHub and leaves files and
-versions intact. For a fork, set `GH_REPO=ownkeyhq/ownkey` for the service preview.
+release tags with `git fetch origin main --tags`. The service preview prints
+the suggested version and notes from GitHub's published release history. A
+preview at a full commit SHA also prints a Preview ID for publication. For a
+fork, set `GH_REPO=ownkeyhq/ownkey` for the service preview.
 
 ```sh
 node .changeset/preview.mjs service             # Pending service notes in this worktree
@@ -43,9 +46,9 @@ release fixture tests with `node --test .changeset/release.test.mjs`.
 ## Publish Ownkey service notes
 
 1. Merge the changes you want to announce into `main` and wait for their
-   production deploy. The first release includes the Stripe Billing and Managed
-   Payments note and any other service notes present in the selected commit.
-2. Read the commit from production and preview that snapshot.
+   production deploy.
+2. Read the commit from production and preview that snapshot using the release
+   scripts from current `main`.
 
    ```sh
    git fetch origin main --tags
@@ -53,24 +56,34 @@ release fixture tests with `node --test .changeset/release.test.mjs`.
    node .changeset/preview.mjs service "$commit"
    ```
 
-3. In GitHub Actions, run **Publish Ownkey release notes** from `main` with that
-   full SHA. Use `gh` for the same dispatch from a terminal.
+3. In GitHub Actions, run **Publish Ownkey release notes** from `main`. Enter the
+   full SHA as `commit`, the version printed next to Ownkey as `version`, and
+   the Preview ID as `preview`. For a breaking release, explicitly confirm the
+   suggested major version in the same `version` field. With those values in
+   `commit`, `version`, and `preview`, the equivalent terminal command is
 
    ```sh
-   gh workflow run release-ownkey.yml --ref main -f commit="$commit"
+   gh workflow run release-ownkey.yml --ref main \
+     -f commit="$commit" -f version="$version" -f preview="$preview"
    ```
 
-The workflow checks the exact production commit before creating a release.
-If production has moved, preview the new deployed commit before dispatching
-again. GitHub may also require the deployed commit to be current on `main` when
-a newer commit changes a workflow file. In that case, wait for the newer deploy.
+The workflow recomputes the preview and checks the exact production commit
+before publishing. If production moves or another service release changes
+the notes, preview the current deployed commit before dispatching again.
+GitHub may also require the deployed commit to be current on `main` when a
+newer commit changes a workflow file. In that case, wait for the newer deploy.
 
-Service releases use `ownkey-YYYY-MM-DD` in UTC, with a suffix such as `-2` for
-another release that day. They become Latest in GitHub Releases. The last
-published service tag is the boundary for new notes, so keep service notes and
-their filenames in Git. Empty and repeated batches create no release.
-Reserve `ownkey-*` tags for this workflow. Dispatching it publishes notes for
-the selected deployment and does not trigger a deploy.
+The first hosted release is `Ownkey 0.1.0` at `v0.1.0`. Its original date tag
+stays at the same commit as an alias. While the existing release is still
+listed under its date tag, the preview treats it as `0.1.0` and excludes its
+published notes. Subsequent releases use `vX.Y.Z` and become Latest in GitHub
+Releases. The highest published service version marks the boundary for new
+notes, so keep service notes and their filenames in Git.
+
+Reserve `vX.Y.Z` tags for hosted releases. The workflow skips empty batches
+and commits already released. After an interrupted publish, retry with the
+same inputs. The workflow can reuse a bare tag at the approved commit.
+Publication and deployment run separately.
 
 ## Publish CLI and TypeScript SDK notes
 

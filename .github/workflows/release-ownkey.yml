@@ -7,6 +7,14 @@ on:
         description: Full commit SHA currently served by api.ownkey.dev/health
         required: true
         type: string
+      version:
+        description: Ownkey version from the commit preview, such as 0.1.1
+        required: true
+        type: string
+      preview:
+        description: Preview ID printed for the selected commit and version
+        required: true
+        type: string
 
 permissions: {}
 
@@ -35,4 +43,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_COMMIT: ${{ inputs.commit }}
-        run: node .changeset/publish.mjs service "$RELEASE_COMMIT"
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_PREVIEW: ${{ inputs.preview }}
+        run: node .changeset/publish.mjs service "$RELEASE_COMMIT" "$RELEASE_VERSION" "$RELEASE_PREVIEW"

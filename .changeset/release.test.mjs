@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const scripts = fileURLToPath(new URL(".", import.meta.url));
-const releaseDate = "2026-12-15";
+const legacyTag = "ownkey-2026-12-15";
+const unusedPreview = "0".repeat(64);
+
+function published(tag_name, published_at = "2026-12-15T12:00:00Z") {
+  return { tag_name, published_at, draft: false, prerelease: false };
+}
 
 const fakeGh = `#!${process.execPath}
 const assert = require("node:assert/strict");
@@ -69,18 +74,12 @@ function fixture(t) {
   const env = { ...process.env, PATH: [bin, process.env.PATH].join(delimiter) };
   const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   const write = (file, content) => writeFileSync(join(cwd, file), content);
-  const clock = join(cwd, "clock.mjs");
-  write(
-    "clock.mjs",
-    `import { mock } from "node:test";
-mock.timers.enable({ apis: ["Date"], now: new Date("${releaseDate}T12:00:00Z") });`,
-  );
   const github = (patch = {}) => write("github.json", JSON.stringify({ releases: [], ...patch }));
   const releases = () => JSON.parse(readFileSync(join(cwd, "github.json"), "utf8")).releases;
   const health = (commit, patch = {}) =>
     write("health.json", JSON.stringify({ ok: true, env: "production", commit, ...patch }));
-  const note = (file, target, body) =>
-    write(`.changeset/${file}.md`, `---\n"${target}": patch\n---\n\n${body}\n`);
+  const note = (file, target, body, bump = "patch") =>
+    write(`.changeset/${file}.md`, `---\n"${target}": ${bump}\n---\n\n${body}\n`);
   const commit = () => {
     git("add", ".changeset", "packages");
     git("commit", "-qm", "Fixture");
@@ -89,7 +88,7 @@ mock.timers.enable({ apis: ["Date"], now: new Date("${releaseDate}T12:00:00Z") }
     return sha;
   };
   const run = (script, ...args) =>
-    spawnSync(process.execPath, ["--import", clock, join(scripts, `${script}.mjs`), ...args], {
+    spawnSync(process.execPath, [join(scripts, `${script}.mjs`), ...args], {
       cwd,
       env,
       encoding: "utf8",
@@ -101,7 +100,14 @@ mock.timers.enable({ apis: ["Date"], now: new Date("${releaseDate}T12:00:00Z") }
   git("config", "user.email", "release@example.test");
   git("config", "commit.gpgsign", "false");
   github();
-  return { changelog, commit, git, github, health, note, releases, run, write };
+  const preview = (sha, version) => {
+    const output = succeeded(run("preview", "service", sha));
+    assert.ok(output.startsWith(`# Ownkey ${version}\n`), output);
+    const id = output.match(/^Preview ID `([a-f0-9]{64})`$/m)?.[1];
+    assert.ok(id, output);
+    return id;
+  };
+  return { changelog, commit, git, github, health, note, preview, releases, run, write };
 }
 
 function succeeded(result) {
@@ -124,7 +130,7 @@ test("previews pending service, CLI and SDK notes without changing the worktree"
   const status = f.git("status", "--porcelain");
   assert.equal(
     succeeded(f.run("preview", "service")),
-    "## Ownkey\n\n- Connect a payment provider.\n- A pending note.\n",
+    "# Ownkey 0.1.0\n\n## Ownkey\n\n- Connect a payment provider.\n- A pending note.\n",
   );
   assert.equal(
     succeeded(f.run("preview", "tools")),
@@ -138,31 +144,115 @@ test("publishes only new service notes from the selected deployed commit, once",
   const f = fixture(t);
   const firstText = "Read `$(echo example)` in a note.";
   f.note("a-service", "ownkey", firstText);
-  f.note("b-cli", "@ownkeyhq/cli", "A CLI note.");
+  f.note("b-cli", "@ownkeyhq/cli", "A CLI note.", "major");
   const first = f.commit();
   f.note("c-service", "ownkey", "A later service note.");
   const second = f.commit();
 
   f.health(first);
-  succeeded(f.run("publish", "service", first));
+  const preview = f.preview(first, "0.1.0");
+  succeeded(f.run("publish", "service", first, "0.1.0", preview));
   const [initial] = f.releases();
-  assert.equal(initial.tag_name, `ownkey-${releaseDate}`);
+  assert.equal(initial.tag_name, "v0.1.0");
   assert.equal(initial.body, `## Ownkey\n\n- ${firstText}\n`);
+  assert.equal(initial.args[initial.args.indexOf("--title") + 1], "Ownkey 0.1.0");
   assert.equal(initial.args[initial.args.indexOf("--target") + 1], first);
   assert.ok(initial.args.includes("--latest"));
-  assert.match(succeeded(f.run("publish", "service", first)), /No new service notes/);
 
   f.health(second);
-  assert.equal(
-    succeeded(f.run("preview", "service", second)),
-    "## Ownkey\n\n- A later service note.\n",
-  );
-  succeeded(f.run("publish", "service", second));
+  const nextPreview = f.preview(second, "0.1.1");
+  succeeded(f.run("publish", "service", second, "0.1.1", nextPreview));
   const [, next] = f.releases();
   assert.equal(next.body, "## Ownkey\n\n- A later service note.\n");
-  assert.equal(next.tag_name, `${initial.tag_name}-2`);
-  refused(f.run("publish", "service", first), /previous service release/);
+  assert.equal(next.tag_name, "v0.1.1");
+  assert.match(succeeded(f.run("publish", "service", first, "0.1.0", preview)), /already exists/);
   assert.equal(f.releases().length, 2);
+});
+
+test("uses the same 0.1.0 baseline before and after the calendar release is retagged", (t) => {
+  const f = fixture(t);
+  f.note("old", "ownkey", "Already released.", "minor");
+  const first = f.commit();
+  f.git("tag", legacyTag, first);
+  f.github({ releases: [published(legacyTag)] });
+  assert.match(succeeded(f.run("preview", "service", first)), /already exists/);
+  f.note("new", "ownkey", "A fix.");
+  const target = f.commit();
+
+  const before = f.preview(target, "0.1.1");
+  f.git("tag", "-a", "v0.1.0", "-m", "Ownkey 0.1.0", first);
+  f.github({ releases: [published("v0.1.0")] });
+  assert.match(succeeded(f.run("preview", "service", first)), /already exists/);
+  assert.equal(f.preview(target, "0.1.1"), before);
+  f.health(target);
+  succeeded(f.run("publish", "service", target, "0.1.1", before));
+  assert.equal(f.releases()[1].body, "## Ownkey\n\n- A fix.\n");
+});
+
+test("uses the highest published service version and the highest pending service bump", (t) => {
+  const f = fixture(t);
+  f.note("older", "ownkey", "An older service note.");
+  const older = f.commit();
+  f.git("tag", "v0.2.0", older);
+  f.note("delivered", "ownkey", "Already delivered.");
+  const baseline = f.commit();
+  f.git("tag", "v0.10.0", baseline);
+  f.note("patch", "ownkey", "A patch.");
+  f.note("minor", "ownkey", "A feature.", "minor");
+  const target = f.commit();
+  f.git("tag", "v9.0.0", target);
+  f.github({
+    releases: [
+      published("v0.10.0"),
+      published("v0.2.0", "2026-12-16T12:00:00Z"),
+      { ...published("v2.0.0"), prerelease: true },
+      { ...published("v3.0.0"), draft: true },
+      published("npm-v9.0.0"),
+    ],
+  });
+  const result = succeeded(f.run("preview", "service", target));
+  assert.match(result, /^# Ownkey 0\.11\.0\n/);
+  assert.match(result, /- A feature.\n- A patch.\n$/);
+  assert.doesNotMatch(result, /Already delivered/);
+});
+
+test("requires explicit major version confirmation", (t) => {
+  const f = fixture(t);
+  f.note("old", "ownkey", "A service note.");
+  const baseline = f.commit();
+  f.git("tag", "v0.1.0", baseline);
+  f.github({ releases: [published("v0.1.0")] });
+  f.note("feature", "ownkey", "A feature.", "minor");
+  f.note("breaking", "ownkey", "A breaking change.", "major");
+  const target = f.commit();
+  f.health(target);
+  const preview = f.preview(target, "1.0.0");
+  refused(f.run("publish", "service", target), /<version>/);
+  refused(f.run("publish", "service", target, "0.2.0", preview), /expected 1\.0\.0/);
+  refused(f.run("publish", "service", target, "1.0.0", unusedPreview), /Preview ID/);
+  succeeded(f.run("publish", "service", target, "1.0.0", preview));
+  assert.equal(f.releases()[1].tag_name, "v1.0.0");
+});
+
+test("refuses an older preview even when its suggested minor version still matches", (t) => {
+  const f = fixture(t);
+  f.note("old", "ownkey", "An earlier change.");
+  const first = f.commit();
+  f.git("tag", "v0.1.0", first);
+  f.github({ releases: [published("v0.1.0")] });
+  f.note("patch", "ownkey", "An intervening fix.");
+  const patch = f.commit();
+  f.note("feature", "ownkey", "A new feature.", "minor");
+  const target = f.commit();
+  const stalePreview = f.preview(target, "0.2.0");
+
+  f.git("tag", "v0.1.1", patch);
+  f.github({ releases: [published("v0.1.0"), published("v0.1.1")] });
+  f.health(target);
+  refused(f.run("publish", "service", target, "0.2.0", stalePreview), /Preview ID/);
+  const preview = f.preview(target, "0.2.0");
+  succeeded(f.run("publish", "service", target, "0.2.0", preview));
+  assert.equal(f.releases()[2].body, "## Ownkey\n\n- A new feature.\n");
 });
 
 test("refuses a stale, non-production or unmerged service commit and skips an empty batch", (t) => {
@@ -170,32 +260,59 @@ test("refuses a stale, non-production or unmerged service commit and skips an em
   f.note("tool", "@ownkeyhq/cli", "Tools only.");
   const empty = f.commit();
   f.health(empty);
-  assert.match(succeeded(f.run("publish", "service", empty)), /No new service notes/);
+  assert.match(
+    succeeded(f.run("publish", "service", empty, "0.1.0", unusedPreview)),
+    /No new service notes/,
+  );
   f.note("cloud", "ownkey", "Cloud change.");
   const target = f.commit();
-  refused(f.run("publish", "service", target), /Production is not serving/);
+  const preview = f.preview(target, "0.1.0");
+  const publish = () => f.run("publish", "service", target, "0.1.0", preview);
+  refused(publish(), /Production is not serving/);
   f.health(target, { env: "staging" });
-  refused(f.run("publish", "service", target), /Production is not serving/);
+  refused(publish(), /Production is not serving/);
+  f.health(target);
+  f.write(".changeset/ignored.txt", "Another commit with the same service notes.");
+  const later = f.commit();
+  f.health(later);
+  refused(f.run("publish", "service", later, "0.1.0", preview), /Preview ID/);
   f.health(target);
   f.git("update-ref", "refs/remotes/origin/main", empty);
-  refused(f.run("publish", "service", target), /origin\/main/);
+  refused(publish(), /origin\/main/);
   assert.deepEqual(f.releases(), []);
   assert.equal(f.git("tag"), "");
 });
 
-test("a draft and a bare service tag do not consume pending notes", (t) => {
+test("refuses to publish a target that omits the previous service release", (t) => {
+  const f = fixture(t);
+  f.note("previous", "ownkey", "A previous change.");
+  const beforeRelease = f.commit();
+  f.note("released", "ownkey", "A released change.");
+  const baseline = f.commit();
+  f.git("tag", "v0.1.0", baseline);
+  f.github({ releases: [published("v0.1.0")] });
+  refused(f.run("preview", "service", beforeRelease), /previous service release/);
+});
+
+test("refuses a release or tag collision and reuses a matching bare tag", (t) => {
   const f = fixture(t);
   f.note("tool", "@ownkeyhq/cli", "An earlier change.");
   const earlier = f.commit();
   f.note("cloud", "ownkey", "Pending service note.");
   const target = f.commit();
   f.health(target);
-  const prefix = `ownkey-${releaseDate}`;
-  f.git("tag", prefix, earlier);
-  f.github({ releases: [{ tag_name: `${prefix}-2`, draft: true }] });
-  succeeded(f.run("publish", "service", target));
-  assert.equal(f.releases()[1].tag_name, `${prefix}-3`);
-  assert.equal(f.releases()[1].body, "## Ownkey\n\n- Pending service note.\n");
+  const preview = f.preview(target, "0.1.0");
+  const publish = () => f.run("publish", "service", target, "0.1.0", preview);
+
+  f.github({ releases: [{ ...published("v0.1.0"), draft: true }] });
+  refused(publish(), /release already exists for v0\.1\.0/);
+  f.github();
+  f.git("tag", "v0.1.0", earlier);
+  refused(publish(), /v0\.1\.0 points to a different commit/);
+  f.git("tag", "--force", "v0.1.0", target);
+  succeeded(publish());
+  assert.ok(f.releases()[0].args.includes("--verify-tag"));
+  assert.equal(f.releases()[0].body, "## Ownkey\n\n- Pending service note.\n");
 });
 
 test("fails closed on a GitHub read error and recovers after a lost create response", (t) => {
@@ -203,16 +320,18 @@ test("fails closed on a GitHub read error and recovers after a lost create respo
   f.note("cloud", "ownkey", "Pending service note.");
   const target = f.commit();
   f.health(target);
+  const preview = f.preview(target, "0.1.0");
+  const publish = () => f.run("publish", "service", target, "0.1.0", preview);
   f.github({ lookupFails: true });
-  refused(f.run("publish", "service", target), /gh api/);
+  refused(publish(), /gh api/);
   assert.deepEqual(f.releases(), []);
   f.github({ loseResponse: true });
-  refused(f.run("publish", "service", target), /gh release create/);
+  refused(publish(), /gh release create/);
   f.github({ releases: f.releases(), hideReleases: true });
-  refused(f.run("publish", "service", target), /gh release create/);
-  assert.equal(f.git("tag"), `ownkey-${releaseDate}`);
+  refused(publish(), /gh release create/);
+  assert.equal(f.git("tag"), "v0.1.0");
   f.github({ releases: f.releases() });
-  assert.match(succeeded(f.run("publish", "service", target)), /No new service notes/);
+  assert.match(succeeded(publish()), /already exists/);
   assert.equal(f.releases().length, 1);
 });
 

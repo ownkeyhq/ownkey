@@ -5,9 +5,7 @@ import {
   requireAncestor,
   requireCommit,
   requireVersion,
-  section,
-  serviceNotes,
-  serviceTagPattern,
+  serviceRelease,
   toolsNotes,
 } from "./notes.mjs";
 
@@ -24,27 +22,40 @@ function createRelease(tag, title, body, ...flags) {
   );
 }
 
-function publishService(commit) {
+function publishService(commit, version, preview) {
   requireCommit(commit);
+  requireVersion(version);
   requireAncestor(commit, "refs/remotes/origin/main", "The target must belong to origin/main.");
   const releases = githubReleases();
-  const notes = serviceNotes(releases, commit);
-  if (!notes) {
+  const release = serviceRelease(releases, commit);
+  if (!release) {
     process.stdout.write("No new service notes.\n");
     return;
   }
+  if (release.existing) {
+    process.stdout.write(
+      `A service release already exists for this commit (${release.existing}).\n`,
+    );
+    return;
+  }
+  if (version !== release.version) {
+    throw new Error(
+      `The requested version is stale or incorrect (expected ${release.version}). Preview again.`,
+    );
+  }
+  if (preview !== release.preview) {
+    throw new Error("The Preview ID does not match the current release. Preview again.");
+  }
 
-  const date = new Date().toISOString().slice(0, 10);
-  const baseTag = `ownkey-${date}`;
-  const releaseTags = new Set(releases.map(({ tag_name }) => tag_name));
-  // GitHub can create a tag before a failed release request is retried.
-  const reservedTag = git("tag", "--list", "ownkey-*", "--points-at", commit)
-    .split("\n")
-    .find((tag) => serviceTagPattern.test(tag) && !releaseTags.has(tag));
-  const usedTags = new Set([...git("tag", "--list", `${baseTag}*`).split("\n"), ...releaseTags]);
-  let tag = reservedTag ?? baseTag;
-  for (let suffix = 2; !reservedTag && usedTags.has(tag); suffix++) {
-    tag = `${baseTag}-${suffix}`;
+  const tag = `v${version}`;
+  if (releases.some(({ tag_name }) => tag_name === tag)) {
+    throw new Error(
+      `A GitHub release already exists for ${tag}. Check that release before retrying.`,
+    );
+  }
+  const existingTag = git("tag", "--list", tag);
+  if (existingTag && git("rev-parse", "--verify", `refs/tags/${tag}^{commit}`) !== commit) {
+    throw new Error(`Tag ${tag} points to a different commit.`);
   }
 
   const health = JSON.parse(
@@ -70,9 +81,9 @@ function publishService(commit) {
 
   createRelease(
     tag,
-    `Ownkey ${tag.slice("ownkey-".length)}`,
-    section("ownkey", notes),
-    ...(reservedTag ? ["--verify-tag"] : ["--target", commit]),
+    `Ownkey ${version}`,
+    release.body,
+    ...(existingTag ? ["--verify-tag"] : ["--target", commit]),
     "--latest",
   );
 }
@@ -108,12 +119,14 @@ function publishTools(tag, version, commit) {
 const [lane, ...args] = process.argv.slice(2);
 
 try {
-  if (lane === "service" && args.length === 1) {
+  if (lane === "service" && args.length === 3) {
     publishService(...args);
   } else if (lane === "tools" && args.length === 3) {
     publishTools(...args);
   } else {
-    throw new Error("Usage: publish.mjs service <commit> | tools <tag> <version> <commit>");
+    throw new Error(
+      "Usage: publish.mjs service <commit> <version> <preview> | tools <tag> <version> <commit>",
+    );
   }
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
