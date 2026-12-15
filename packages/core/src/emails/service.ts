@@ -62,7 +62,9 @@ const maxQueueDelaySeconds = 86_400;
 const providerNames: Record<string, string> = {
   lemonsqueezy: "Lemon Squeezy",
   paddle_classic: "Paddle Classic",
+  paddle_billing: "Paddle Billing",
   polar: "Polar",
+  stripe: "Stripe",
   edd: "Easy Digital Downloads",
 };
 
