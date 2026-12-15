@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Ships with SDK 0.5.1, which fixes TypeScript input types for operations that only take a path parameter.
+
 ## 0.5.0
 
 - Connect a brand to Paddle Billing with `ownkey connections create --provider paddle_billing` and filter payments by that provider.
