@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Pass just the required path parameter to operations with an empty JSON body. For example, `client.call('licenses.enable', { license: 'lic_example' })` and `client.call('releases.yank', { release: 'rel_example' })` now type-check.
+
 ## 0.5.0
 
 - TypeScript now checks optional query filters. Pass readonly arrays directly to `client.call`, or copy them with `[...values]` when assigning them to a mutable `Input`.
