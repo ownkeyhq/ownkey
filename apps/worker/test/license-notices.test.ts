@@ -373,6 +373,37 @@ it("delivers both notices through the shared outbox with a price, masked key and
   expect((await rows(world)).map(({ status }) => status)).toEqual(["sent", "sent"]);
 });
 
+it.each([
+  ["stripe", "Stripe"],
+  ["paddle_billing", "Paddle Billing"],
+])("names the closing %s provider in the renewal reminder", async (provider, name) => {
+  const world = await seedPolarWorld();
+  publish();
+  const send = outbox();
+  const reminder = await seedLicense(world);
+  const connection = newId("con");
+  await env.DB.prepare(
+    `INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials, closes_at)
+     VALUES (?, ?, ?, ?, 'sandbox', 'fixture', ?)`,
+  )
+    .bind(connection, world.seller.sellerId, world.brand.id, provider, cutoff)
+    .run();
+  await subscribe(world, reminder.license, { connection });
+
+  await tick();
+  const queued = await rows(world);
+  expect(queued).toMatchObject([{ template: "renew_reminder_30" }]);
+  await deliver({ emailId: queued[0].id });
+
+  const closing = `${name} closes on Dec 31, 2030.`;
+  expect(send).toHaveBeenCalledTimes(1);
+  const [mail] = send.mock.calls[0];
+  if (!("text" in mail)) throw new Error("missing synthetic notice");
+  expect(mail.to).toBe(reminder.to);
+  expect(mail.text).toContain(closing);
+  expect(mail.html).toContain(closing);
+});
+
 it("recovers both windows after queue publication fails", async () => {
   const world = await seedPolarWorld();
   const queue = publish().mockRejectedValueOnce(new Error("synthetic queue failure"));
