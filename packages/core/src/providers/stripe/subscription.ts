@@ -86,6 +86,29 @@ export function retrieveSubscription(stripe: Stripe, id: string) {
   return stripe.request("GET", subscriptionPath(id), snapshot);
 }
 
+const migrationSnapshot = snapshot.extend({
+  livemode: z.boolean(),
+  metadata: z.object({ ownkey_checkout_id: z.string().optional() }).optional(),
+  items: z.object({
+    has_more: z.boolean(),
+    data: z.array(
+      item.extend({
+        price: item.shape.price.extend({
+          id: stripeId,
+          product: stripeReference,
+          recurring: z
+            .object({ interval: z.string(), interval_count: z.int().positive() })
+            .nullable(),
+        }),
+      }),
+    ),
+  }),
+});
+
+export function retrieveMigrationSubscription(stripe: Stripe, id: string) {
+  return stripe.request("GET", subscriptionPath(id), migrationSnapshot);
+}
+
 function stripeStatus(sub: Subscription) {
   if (sub.status === "canceled" || sub.status === "incomplete_expired") return "ended";
   if (sub.status === "incomplete" || sub.status === "past_due") {

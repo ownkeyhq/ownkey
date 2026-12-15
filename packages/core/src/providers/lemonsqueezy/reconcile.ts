@@ -24,8 +24,8 @@ import type { OpContext } from "../../ops/context";
 import { normalizeSiteUrl } from "../../sites/patterns";
 import { fetchStore } from "./catalog";
 import type { LemonSqueezy } from "./client";
-import { hasPolarSuccessor } from "./polar-successor";
 import { lsLicenseKey, lsSubscription, subscriptionState } from "./records";
+import { hasLemonSuccessor } from "./successor";
 
 const resources = ["license-keys", "subscriptions", "license-key-instances"] as const;
 type Resource = (typeof resources)[number];
@@ -144,7 +144,7 @@ async function comparePage(
         currentPeriodEnd: subscriptions.currentPeriodEnd,
         amount: subscriptions.amount,
         currency: subscriptions.currency,
-        migrated: hasPolarSuccessor(connection, {
+        migrated: hasLemonSuccessor(connection, {
           subscription: sql`${subscriptions.externalSubscriptionId}`,
         }).mapWith(Boolean),
       })
@@ -201,7 +201,7 @@ async function comparePage(
     const local = await ctx.db
       .select({
         externalId: licenses.externalLicenseId,
-        migrated: hasPolarSuccessor(connection, { license: sql`${licenses.id}` }).mapWith(Boolean),
+        migrated: hasLemonSuccessor(connection, { license: sql`${licenses.id}` }).mapWith(Boolean),
         disabledAt: licenses.disabledAt,
         disabledForRefund: sql<boolean>`CASE
           WHEN ${licenses.disabledAt} IS NOT NULL AND ${licenses.disabledReason} = 'refund'
@@ -305,7 +305,7 @@ async function comparePage(
     AND ${activations.kind} <> 'machine'`;
   const scope = and(
     licenseScope(connection),
-    sql`NOT ${hasPolarSuccessor(connection, { license: sql`${licenses.id}` })}`,
+    sql`NOT ${hasLemonSuccessor(connection, { license: sql`${licenses.id}` })}`,
   );
   const select = statement(
     ctx.d1,
@@ -370,12 +370,12 @@ function missingLocalRows(run: Run, connection: ConnectionRow) {
   if (run.resource === "subscriptions")
     return sql`SELECT s.external_subscription_id AS external_id FROM subscriptions s
       WHERE s.seller_id = ${run.sellerId} AND s.connection_id = ${run.connectionId}
-        AND NOT ${hasPolarSuccessor(connection, { subscription: sql`s.external_subscription_id` })}`;
+        AND NOT ${hasLemonSuccessor(connection, { subscription: sql`s.external_subscription_id` })}`;
   return sql`SELECT l.external_license_id AS external_id FROM licenses l
     JOIN products p ON p.id = l.product_id
     WHERE l.seller_id = ${run.sellerId} AND l.source = 'lemonsqueezy'
       AND l.external_license_id IS NOT NULL AND p.brand_id = ${connection.brandId}
-      AND NOT ${hasPolarSuccessor(connection, { license: sql`l.id` })}
+      AND NOT ${hasLemonSuccessor(connection, { license: sql`l.id` })}
       AND (
         (SELECT count(*) FROM connections c WHERE c.seller_id = l.seller_id
           AND c.brand_id = p.brand_id AND c.provider = 'lemonsqueezy') = 1
@@ -410,13 +410,13 @@ function recordDifferences(ctx: OpContext, run: ActiveRun, differences: Differen
   const externalId = sql`json_extract(diff.value, '$.externalId')`;
   const migrated =
     run.resource === "subscriptions"
-      ? hasPolarSuccessor(connection, { subscription: externalId })
+      ? hasLemonSuccessor(connection, { subscription: externalId })
       : sql`EXISTS (
           SELECT 1 FROM licenses l JOIN products p ON p.id = l.product_id
           JOIN connections c ON c.id = ${connection.id} AND c.brand_id = p.brand_id
           WHERE l.seller_id = ${connection.sellerId} AND l.source = 'lemonsqueezy'
             AND l.external_license_id = ${run.resource === "license-keys" ? externalId : sql`json_extract(diff.value, '$.externalLicenseId')`}
-            AND ${hasPolarSuccessor(connection, { license: sql`l.id` })}
+            AND ${hasLemonSuccessor(connection, { license: sql`l.id` })}
         )`;
   return statement(
     ctx.d1,

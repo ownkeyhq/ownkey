@@ -156,7 +156,14 @@ async function checkoutOf(ctx: OpContext, s: StripeScope, id: string) {
 
 function subscriptionOf(ctx: OpContext, s: StripeScope, id: string) {
   return ctx.db
-    .select({ licenseId: subscriptions.licenseId })
+    .select({
+      licenseId: subscriptions.licenseId,
+      lemonCutover: sql<string | null>`(
+        SELECT original.provider_updated_at FROM subscriptions original JOIN connections c ON c.id = original.connection_id
+        WHERE original.id = subscriptions.migrated_from_id AND original.seller_id = ${s.sellerId}
+          AND c.seller_id = ${s.sellerId} AND c.provider = 'lemonsqueezy'
+      )`,
+    })
     .from(subscriptions)
     .where(
       and(
@@ -218,6 +225,11 @@ async function applyPaid(
   const existing = paid.subscriptionId
     ? await subscriptionOf(ctx, s, paid.subscriptionId)
     : undefined;
+  const lemonCutover = existing?.lemonCutover;
+  if (lemonCutover && (paid.kind === "new" || paid.at < lemonCutover)) {
+    await marks.processed().run();
+    return;
+  }
   const possibleFirstCharge =
     paid.kind === "renewal" && !existing?.licenseId && paid.subscriptionId !== null;
   const sale =
@@ -326,7 +338,18 @@ async function applyPaid(
     : licenseOfSubscription(s.connectionId, paid.subscriptionId ?? "");
   const known = sql`coalesce(${checkout?.customerId ?? null}, (SELECT customer_id FROM licenses WHERE id = ${license}))`;
   const linked = paid.customerId ? linkedCustomerId(s, paid.customerId) : sql`NULL`;
-  const onlyIf = sql`(${unpaid}) AND (${known} IS NULL OR ${linked} IS NULL OR ${known} = ${linked})`;
+  const checkoutMatchesSubscription =
+    checkout && paid.subscriptionId
+      ? sql`NOT EXISTS (
+      SELECT 1 FROM subscriptions WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${paid.subscriptionId}
+        AND (migrated_from_id IS NOT NULL OR (license_id IS NOT NULL
+          AND license_id <> ${checkout.licenseId ?? `lic_${checkout.id.slice(4)}`}))
+    )`
+      : sql`1`;
+  const customerMatches = lemonCutover
+    ? sql`${known} = ${linked}`
+    : sql`(${known} IS NULL OR ${linked} IS NULL OR ${known} = ${linked})`;
+  const onlyIf = sql`(${unpaid}) AND (${customerMatches}) AND (${checkoutMatchesSubscription})`;
   const { customerId, out } = customerWrites(s, paid, known, onlyIf);
   if (sale && checkout?.kind === "new") {
     const { plan, keyPrefix } = sale;
@@ -482,14 +505,24 @@ async function adjustmentWrites(
       throw new Error("The Stripe Checkout payment of this adjustment is not recorded yet");
     }
     if (invoiceId) {
-      const { parent } = await stripe.request("GET", `invoices/${invoiceId}`, stripeInvoiceParent);
+      const { parent, billing_reason, status_transitions } = await stripe.request(
+        "GET",
+        `invoices/${invoiceId}`,
+        stripeInvoiceParent,
+      );
       const details = parent?.subscription_details;
-      if (
-        details &&
-        (details.metadata?.ownkey_checkout_id ||
-          (await subscriptionOf(ctx, s, details.subscription))?.licenseId)
-      ) {
-        throw new Error("The Stripe invoice payment of this adjustment is not recorded yet");
+      if (details) {
+        const sub = await subscriptionOf(ctx, s, details.subscription);
+        const paidAt = status_transitions?.paid_at;
+        if (
+          sub?.lemonCutover &&
+          (billing_reason === "subscription_create" ||
+            (paidAt != null && iso(paidAt) < sub.lemonCutover))
+        )
+          return [];
+        if (sub?.licenseId || details.metadata?.ownkey_checkout_id) {
+          throw new Error("The Stripe invoice payment of this adjustment is not recorded yet");
+        }
       }
     }
     return [];

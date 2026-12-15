@@ -23,6 +23,7 @@ import { paymentNotice, refundNotice, subscriptionNotices } from "../../notifica
 import { countryCode, fillCustomerCountry, linkedCustomerId } from "../customer-country";
 import { optionalReceiptUrl } from "../receipt-url";
 import { lemonSqueezyPaymentMoney } from "./money";
+import { stripeCutover } from "./successor";
 
 const int = z.number().int();
 const time = z.string().refine((v) => !Number.isNaN(Date.parse(v)), "a date");
@@ -303,6 +304,11 @@ export function invoiceRecords(
   const mail = email(invoice.user_email);
   const license = licenseOfSubscription(s.connectionId, subscriptionId);
   const money = lemonSqueezyPaymentMoney(invoice);
+  const paidAt = isoOf(invoice.created_at);
+  const cutover = stripeCutover(
+    { sellerId: s.sellerId, id: s.connectionId },
+    { subscription: sql`${subscriptionId}` },
+  );
   return [
     insertPayment(
       s.d1,
@@ -320,8 +326,9 @@ export function invoiceRecords(
         currency: money.currency ?? invoice.currency,
         money: s.paymentMoneyColumns ? money : null,
         receiptUrl: s.paymentReceiptColumn ? invoice.urls?.invoice_url : undefined,
-        paidAt: isoOf(invoice.created_at),
+        paidAt,
         importedAt: s.importedAt,
+        onlyIf: sql`coalesce(${paidAt} < ${cutover}, 1)`,
       },
       s.now,
     ),
@@ -371,12 +378,14 @@ export function subscriptionRecords(
   const updatedAt = isoOf(sub.updated_at);
   const orderId = sub.order_id === null ? null : String(sub.order_id);
   const orderLicense = orderId === null ? sql`NULL` : licenseOfOrder(s.sellerId, orderId);
-  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable})`;
+  const applicable = sql`${stripeCutover({ sellerId: s.sellerId, id: s.connectionId }, { subscription: sql`${sub.id}` })} IS NULL`;
+  const license = sql`(SELECT ${licenseOfSubscription(s.connectionId, sub.id)} WHERE ${entitlementApplicable} AND ${applicable})`;
   const grace = graceSnapshotWrite(
     s,
     sub.id,
     updatedAt,
     sub.status !== "past_due" && (cancelAtPeriodEnd || status !== "active"),
+    applicable,
   );
   return [
     ...grace.before,
@@ -389,10 +398,10 @@ export function subscriptionRecords(
           ${sub.id}, ${status}, ${cancelAtPeriodEnd ? 1 : 0}, ${amount?.amount ?? null},
           ${amount?.currency ?? null}, ${currentPeriodEnd}, ${updatedAt},
           ${sub.payment_processor}, ${orderId}, ${s.now}, ${s.now} ${grace.values}
-        WHERE ${orderId} IS NOT NULL OR EXISTS (
+        WHERE ${applicable} AND (${orderId} IS NOT NULL OR EXISTS (
           SELECT 1 FROM subscriptions
           WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-        )
+        ))
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
           cancel_at_period_end = excluded.cancel_at_period_end,
@@ -413,7 +422,7 @@ export function subscriptionRecords(
       s.d1,
       sql`UPDATE subscriptions SET license_id = ${orderLicense}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NULL AND ${orderLicense} IS NOT NULL`,
+          AND license_id IS NULL AND ${orderLicense} IS NOT NULL AND ${applicable}`,
     ),
     ...linkPayments(s, license),
     ...settle(s.d1, license, s.now),
@@ -423,14 +432,16 @@ export function subscriptionRecords(
 export function pastDueRecords(s: Scope, invoice: LsInvoice): Statement[] {
   const at = isoOf(invoice.updated_at);
   const subscriptionId = String(invoice.subscription_id);
+  const applicable = sql`${stripeCutover({ sellerId: s.sellerId, id: s.connectionId }, { subscription: sql`${subscriptionId}` })} IS NULL`;
   return [
-    ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at),
+    ...subscriptionNotices(s, subscriptionId, { canceled: false, failed: true }, at, applicable),
     statement(
       s.d1,
       sql`UPDATE subscriptions SET status = 'past_due', provider_updated_at = ${at}, updated_at = ${s.now}
         ${graceInvoiceFloor(s.graceColumns)}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${subscriptionId}
-          AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})`,
+          AND status IN ('active', 'past_due') AND (provider_updated_at IS NULL OR provider_updated_at < ${at})
+          AND ${applicable}`,
     ),
   ];
 }
@@ -472,12 +483,17 @@ export function licenseRecords(
   key: LsLicenseKey,
   plan: PlanRow,
   imported: ImportedPeriod | null,
-  applicable = sql`1`,
+  entitlementApplicable = sql`1`,
 ): Statement[] {
   const normalized = normalizeKey(key.key);
-  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized} AND ${applicable})`;
   const mail = email(key.user_email);
   const orderId = String(key.order_id);
+  const cutover = stripeCutover(
+    { sellerId: s.sellerId, id: s.connectionId },
+    { order: sql`${orderId}` },
+  );
+  const applicable = sql`(${entitlementApplicable}) AND ${cutover} IS NULL`;
+  const license = sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND key_normalized = ${normalized} AND ${applicable})`;
   const createdAt = isoOf(key.created_at);
   const limit = limitOf(key.activation_limit, plan.activationLimit);
   const support =

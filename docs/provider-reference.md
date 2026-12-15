@@ -311,3 +311,39 @@ pre-tax amounts, and unresolved disputes remain outside the archive.
 
 * `POST /v1/subscriptions/{id}` schedules cancellation with `cancel_at_period_end`. A full refund or chargeback queues `DELETE /v1/subscriptions/{id}` through the refund cancellation queue. For a single-item classic-billing subscription Ownkey shifts a later paid-through date with `trial_end` and `proration_behavior=none` and saves the returned date. Other Stripe billing modes keep the provider's charge date.
 * `POST /v1/billing_portal/sessions` opens the linked Stripe customer's portal. Ownkey fetches a hosted invoice or the payment intent's latest charge receipt from Stripe when the buyer asks for it. Stripe keeps the original invoices, payment details and addresses.
+
+### Subscriptions migrated from Lemon Squeezy
+
+1. Finish importing the Lemon Squeezy keys, activations, subscriptions and payments in Ownkey
+   before running the provider's [Migration Toolkit](https://docs.lemonsqueezy.com/migration/guide/subscriptions).
+   Keep the source Lemon Squeezy connection open or legacy. Add `subscription_migrated` to the webhook
+   events delivered to its existing Ownkey endpoint. Keep its endpoint and signing secret registered
+   while you need to process older Lemon Squeezy transactions.
+2. Connect the destination Stripe account to the same Ownkey brand in the same live or sandbox
+   environment and register its Stripe webhook as above. Use the toolkit's product mapping report to
+   map the migrated Stripe price or product on that connection to the same Ownkey plan as the
+   originating Lemon Squeezy variant. An exact Stripe price mapping takes precedence. Without an
+   exact match, the Stripe product ID must be mapped to just that plan. Include that ID as
+   `external_product_id` when you configure the connection's plan price. Each migrated subscription
+   must have one recurring item with the plan's interval and interval count.
+3. Run the migration in the provider's toolkit. Ownkey authenticates the
+   [Lemon Squeezy event](https://docs.lemonsqueezy.com/help/webhooks/example-payloads#subscription_migrated),
+   reads the destination Stripe account and subscription, and checks their IDs and customer
+   against the imported subscription before connecting them. Lemon Squeezy reports its side as
+   expired. The existing key, activations, locked renewal terms and paid-through date are
+   preserved. Stripe processes future renewals and refunds for its own payments. Historical
+   Lemon Squeezy refunds still apply to their original payments.
+
+If the migration event is missing, resend the original `subscription_migrated` from the Lemon
+Squeezy webhook delivery log. If Ownkey recorded it as failed, correct the connection, plan mapping
+or subscription conflict shown in its error, then replay it from Events or by calling
+`POST /v1/provider-events/{event}/replay` with an admin key. Check that the migration event is
+processed first. For Stripe events that arrived before the link, list events for the Stripe
+connection in the affected period with `GET /v1/provider-events?connection=<stripe-connection>`.
+Replay recorded `invoice.paid` events first, followed by subscription updates and refunds. Include
+events already marked processed. Ownkey deduplicates ledger entries by the provider payment and
+refund IDs. If Stripe delivery was missing, resend the original Stripe event from Stripe Workbench.
+
+Lemon Squeezy's simulated migration has null Stripe IDs and leaves the license unchanged. The
+provider only moves real subscriptions in live mode. Use signed synthetic events to exercise
+the full handoff in local development.

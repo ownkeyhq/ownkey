@@ -50,7 +50,10 @@ const invoice = z.object({
     .nullish(),
 });
 const subscription = z.object({ id: stripeId, metadata });
-export const stripeInvoiceParent = invoice.pick({ parent: true });
+export const stripeInvoiceParent = invoice.pick({ parent: true }).extend({
+  billing_reason: invoice.shape.billing_reason.optional(),
+  status_transitions: invoice.shape.status_transitions.optional(),
+});
 export const charge = z.object({
   id: stripeId,
   payment_intent: stripeReference.nullish(),
