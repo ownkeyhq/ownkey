@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Create a Stripe connection with `connections.create` and set `stripe_mode` to `billing` or `managed_payments`. Read the mode on connection responses.
+- Use `stripe` in the `provider` and `providers` filters for `payments.list`.
+- Set `include_shared: true` in `connections.list` to include shared accounts when filtering by brand.
+
 ## 0.5.1
 
 - Pass just the required path parameter to operations with an empty JSON body. For example, `client.call('licenses.enable', { license: 'lic_example' })` and `client.call('releases.yank', { release: 'rel_example' })` now type-check.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Connect a Stripe account with `ownkey connections create --provider stripe` and choose Stripe Billing or Managed Payments with `--stripe-mode billing` or `--stripe-mode managed_payments`.
+- Filter payments by Stripe with `ownkey payments list --provider stripe` or combine it with other providers using `--providers`.
+- Include shared accounts in a brand's connection list with `ownkey connections list --brand <brand> --include-shared`.
+
 ## 0.5.1
 
 - Ships with SDK 0.5.1, which fixes TypeScript input types for operations that only take a path parameter.
