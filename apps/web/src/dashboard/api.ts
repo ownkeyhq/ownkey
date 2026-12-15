@@ -78,7 +78,8 @@ export type NotificationSettings = {
 
 type ReportBasis = "sales" | "net" | "revenue";
 type PaymentFilters = NonNullable<operations["payments.list"]["parameters"]["query"]>;
-type ReportInput = {
+type OverviewQuery = NonNullable<operations["overview.summary"]["parameters"]["query"]>;
+type ReportInput = Omit<OverviewQuery, "provider"> & {
   basis?: ReportBasis;
   currency?: string;
   provider?: PaymentFilters["provider"];
@@ -182,11 +183,11 @@ interface DashboardOps {
     output: { connection_ids: string[] };
   };
   "overview.summaryForDashboard": {
-    input: Omit<Input<"overview.summary">, "provider"> & ReportInput;
+    input: ReportInput;
     output: OverviewSummary;
   };
   "overview.chart": {
-    input: Omit<Input<"overview.summary">, "provider"> & ReportInput;
+    input: ReportInput;
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {
