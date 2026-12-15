@@ -391,14 +391,16 @@ it.each([
   await subscribe(world, reminder.license, { connection });
 
   await tick();
-  const queued = await rows(world);
-  expect(queued).toMatchObject([{ template: "renew_reminder_30" }]);
-  await deliver({ emailId: queued[0].id });
+  const [notice, ...extra] = await rows(world);
+  if (!notice) throw new Error("missing renewal notice");
+  expect(notice.template).toBe("renew_reminder_30");
+  expect(extra).toEqual([]);
+  await deliver({ emailId: notice.id });
 
   const closing = `${name} closes on Dec 31, 2030.`;
   expect(send).toHaveBeenCalledTimes(1);
-  const [mail] = send.mock.calls[0];
-  if (!("text" in mail)) throw new Error("missing synthetic notice");
+  const mail = send.mock.calls[0]?.[0];
+  if (!mail || !("text" in mail)) throw new Error("missing synthetic notice");
   expect(mail.to).toBe(reminder.to);
   expect(mail.text).toContain(closing);
   expect(mail.html).toContain(closing);
