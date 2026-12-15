@@ -5469,7 +5469,7 @@
       },
       "post": {
         "operationId": "connections.create",
-        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store ID. Polar takes an organization access token, organization ID and webhook secret. Paddle Classic takes a vendor ID, auth code and RSA public key. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned.",
+        "summary": "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned.",
         "tags": [
           "connections"
         ],
@@ -5494,6 +5494,7 @@
                       "lemonsqueezy",
                       "polar",
                       "paddle_classic",
+                      "paddle_billing",
                       "stripe"
                     ]
                   },
@@ -17722,6 +17723,8 @@
                 "lemonsqueezy",
                 "polar",
                 "paddle_classic",
+                "paddle_billing",
+                "stripe",
                 "edd"
               ]
             }
@@ -17813,7 +17816,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "maxItems": 4,
+              "maxItems": 6,
               "type": "array",
               "items": {
                 "type": "string",
@@ -17821,6 +17824,8 @@
                   "lemonsqueezy",
                   "polar",
                   "paddle_classic",
+                  "paddle_billing",
+                  "stripe",
                   "edd"
                 ]
               }
@@ -19116,6 +19121,8 @@
                 "lemonsqueezy",
                 "polar",
                 "paddle_classic",
+                "paddle_billing",
+                "stripe",
                 "edd"
               ]
             }
@@ -19728,7 +19735,7 @@
     "/v1/plans/{plan}/checkouts": {
       "post": {
         "operationId": "checkouts.createForPlan",
-        "summary": "Create a hosted checkout for the plan on the brand's payment connection. Polar can offer alternative plans and preapply a discount. Omit email to let the buyer enter it at checkout.",
+        "summary": "Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. Stripe accepts one plan mapped to a Stripe price (price_…).",
         "tags": [
           "checkouts"
         ],
@@ -19754,7 +19761,7 @@
                 "type": "object",
                 "properties": {
                   "alternate_plan_ids": {
-                    "description": "Ordered alternative plans of the same product. Exclude the default plan.",
+                    "description": "Polar only. Ordered alternative plans of the same product. Exclude the default plan.",
                     "type": "array",
                     "items": {
                       "type": "string",

@@ -23,7 +23,7 @@ type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 type CredentialField = "api_key" | "webhook_secret" | "public_key";
 type CreateField = CredentialField | "store_id";
-type CreateProvider = "polar" | "paddle_classic" | "stripe";
+type CreateProvider = "polar" | "paddle_classic" | "paddle_billing" | "stripe";
 type StripeMode = NonNullable<Connection["stripe_mode"]>;
 
 type Credential = {
@@ -72,6 +72,9 @@ export function connectionFields(provider: string) {
   if (provider === "polar") {
     return { key: accessToken, verification: webhookSecret, store: "Organization ID" };
   }
+  if (provider === "paddle_billing") {
+    return { key: apiKey, verification: webhookSecret, store: "Account ID" };
+  }
   if (provider === "paddle_classic") {
     return { key: authCode, verification: publicKey, store: "Vendor ID" };
   }
@@ -89,6 +92,11 @@ const providerOptions = [
   {
     value: "polar",
     label: <ProviderLabel provider="polar" />,
+    hint: "New purchases and subscriptions",
+  },
+  {
+    value: "paddle_billing",
+    label: <ProviderLabel provider="paddle_billing" />,
     hint: "New purchases and subscriptions",
   },
   {
@@ -120,6 +128,7 @@ const invalidPublicKey = "This is not a Paddle Classic public key.";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digitsPattern = /^[0-9]+$/;
 const stripeAccountPattern = /^acct_[A-Za-z0-9]+$/;
+const paddleAccountPattern = /^slr_[a-z0-9]{26}$/;
 
 function inputRefusal(error: unknown, field: CreateField) {
   return (
@@ -232,13 +241,28 @@ export function AddConnection({
   const stripe = provider === "stripe";
   const classic = provider === "paddle_classic";
   const { key, verification, store } = connectionFields(provider);
-  const idHelp = polar ? "A UUID." : stripe ? "Starts with acct_." : "A number, such as 12345.";
-  const storeError = polar
-    ? "Enter the organization ID, a UUID."
-    : stripe
-      ? "Enter the Stripe account ID."
-      : "Enter the vendor ID, a number.";
-  const storePattern = polar ? uuidPattern : stripe ? stripeAccountPattern : digitsPattern;
+  const {
+    help,
+    error: storeError,
+    pattern,
+  } = {
+    polar: { help: "A UUID.", error: "Enter the organization ID, a UUID.", pattern: uuidPattern },
+    paddle_billing: {
+      help: "Starts with slr_.",
+      error: "Enter the Paddle Billing account ID.",
+      pattern: paddleAccountPattern,
+    },
+    stripe: {
+      help: "Starts with acct_.",
+      error: "Enter the Stripe account ID.",
+      pattern: stripeAccountPattern,
+    },
+    paddle_classic: {
+      help: "A number, such as 12345.",
+      error: "Enter the vendor ID, a number.",
+      pattern: digitsPattern,
+    },
+  }[provider];
 
   function change(field: CreateField) {
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
@@ -255,7 +279,7 @@ export function AddConnection({
     const secret = String(data.get(verification.field) ?? "").trim();
     const errors: Partial<Record<CreateField, string>> = {};
     if (api_key.length < key.minimum) errors.api_key = key.missing;
-    if (!storePattern.test(store_id)) errors.store_id = storeError;
+    if (!pattern.test(store_id)) errors.store_id = storeError;
     if ((classic || secret) && secret.length < verification.minimum) {
       errors[verification.field] = verification.missing;
     }
@@ -276,10 +300,16 @@ export function AddConnection({
       try {
         return await create.mutateAsync(input);
       } catch (failure) {
-        if (failure instanceof ApiError && failure.status === 409) {
+        if (failure instanceof ApiError && failure.code === "conflict") {
           setFieldErrors({ store_id: "This account is connected already." });
         } else if (classic && inputRefusal(failure, "public_key")) {
           setFieldErrors({ public_key: invalidPublicKey });
+        } else if (provider === "paddle_billing" && inputRefusal(failure, "api_key")) {
+          setFieldErrors({ api_key: "Enter a Paddle Billing API key for this mode." });
+        } else if (stripe && inputRefusal(failure, "api_key")) {
+          setFieldErrors({ api_key: "Enter a restricted Stripe key for this environment." });
+        } else if (stripe && inputRefusal(failure, "webhook_secret")) {
+          setFieldErrors({ webhook_secret: "Enter a Stripe signing secret starting with whsec_." });
         } else if (inputRefusal(failure, "store_id")) {
           setFieldErrors({ store_id: storeError });
         } else {
@@ -291,7 +321,7 @@ export function AddConnection({
   }
 
   const idField = (
-    <Field label={store} help={idHelp} error={fieldErrors.store_id}>
+    <Field label={store} help={help} error={fieldErrors.store_id}>
       {(attrs) => (
         <Input
           {...attrs}
@@ -372,6 +402,9 @@ export function AddConnection({
           <CredentialInput
             credential={key}
             label={polar ? "Organization access token" : key.label}
+            help={
+              stripe ? `Starts with ${mode === "sandbox" ? "rk_test_" : "rk_live_"}.` : undefined
+            }
             error={fieldErrors.api_key}
             busy={busy}
             onChange={() => change("api_key")}
@@ -383,7 +416,9 @@ export function AddConnection({
             help={
               classic
                 ? publicKeyHelp
-                : `From the webhook you add in ${polar ? "Polar" : "Stripe"}. ${verificationHelp}`
+                : stripe
+                  ? "Save the connection to get its webhook URL, then add the signing secret from Stripe Workbench."
+                  : `From the webhook you add in ${polar ? "Polar" : "Paddle Billing"}. ${verificationHelp}`
             }
             error={fieldErrors[verification.field]}
             busy={busy}

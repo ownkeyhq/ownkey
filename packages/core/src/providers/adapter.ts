@@ -11,6 +11,7 @@ import type { Statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { eddDashboardLinks } from "./edd/dashboard";
 import { lemonSqueezyAdapter } from "./lemonsqueezy/adapter";
+import { paddleBillingAdapter } from "./paddle-billing/adapter";
 import { paddleClassicAdapter } from "./paddle-classic/adapter";
 import { polarAdapter } from "./polar/adapter";
 import { stripeAdapter } from "./stripe/adapter";
@@ -100,6 +101,11 @@ export interface ProviderAdapter {
       connection: ConnectionRow,
       request: CheckoutRequest,
     ) => Promise<ProviderCheckout>;
+    renewalState?: (
+      ctx: OpContext,
+      connection: ConnectionRow,
+      externalCheckoutId: string,
+    ) => Promise<"payable" | "canceled" | "processing">;
     canReplace?: (
       ctx: OpContext,
       connection: ConnectionRow,
@@ -174,6 +180,7 @@ function table() {
     ["polar", polarAdapter],
     ["lemonsqueezy", lemonSqueezyAdapter],
     ["paddle_classic", paddleClassicAdapter],
+    ["paddle_billing", paddleBillingAdapter],
     ["stripe", stripeAdapter],
     ["edd", { ...importOnly, dashboardLinks: eddDashboardLinks }],
   ]);

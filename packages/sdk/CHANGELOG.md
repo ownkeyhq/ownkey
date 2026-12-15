@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.1
+
+- Pass just the required path parameter to operations with an empty JSON body. For example, `client.call('licenses.enable', { license: 'lic_example' })` and `client.call('releases.yank', { release: 'rel_example' })` now type-check.
+
+## 0.5.0
+
+- TypeScript now checks optional query filters. Pass readonly arrays directly to `client.call`, or copy them with `[...values]` when assigning them to a mutable `Input`.
+- Use `paddle_billing` in `connections.create` and in the `payments.list` provider filter.
+- Read the requirements for Paddle Billing and Polar in the exported OpenAPI description for `checkouts.createForPlan`.
+- Read the exact webhook endpoint in `webhook_url` on connection responses. The field is null when the connection cannot receive events on the current deployment.
+- Export seller data as JSON or CSV with `export.run`.
+- Scan and upload archived Lemon Squeezy receipts with `lemonReceipts.list` and `lemonReceipts.upload`.
+- Restore an earlier Polar product mapping to the same plan with `plans.rememberPolarProduct` and `dry_run: false`.
+- Read delivery outcomes from `emails.list` and payment grace deadlines from `payment_grace_until` on license responses.
+
 ## 0.4.0
 
 - Use the new buyer account view to omit hidden keys and activation instructions. The legacy account endpoint still returns its required key. Use `X-Ownkey-Key-Visibility: 1` to read product key visibility and its effective value on seller licenses.

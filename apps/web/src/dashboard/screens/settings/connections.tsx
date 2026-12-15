@@ -143,7 +143,7 @@ export function Connections() {
       ) : defaultBrand ? (
         <Empty
           title="No connections yet"
-          text="Ownkey issues keys when a payment provider reports a paid order. Add a Polar, Stripe or Paddle Classic account."
+          text="Ownkey issues keys when a payment provider reports a paid order. Add Polar, Paddle Billing or Stripe for new purchases, or Paddle Classic to keep existing subscriptions renewing."
           action={<WriteButton onClick={() => setAdding(true)}>Add connection</WriteButton>}
         />
       ) : (
@@ -476,7 +476,10 @@ function ConnectionDetails({
                 ? [
                     {
                       label: "Webhook URL",
-                      help: "Add it as the webhook endpoint in your provider.",
+                      help:
+                        connection.provider === "stripe"
+                          ? "Add it in Stripe Workbench as a snapshot event destination."
+                          : "Add it as the webhook endpoint in your provider.",
                       value: <Mono>{connection.webhook_url}</Mono>,
                       action: <CopyButton value={connection.webhook_url} />,
                     },

@@ -1,5 +1,12 @@
 # Operational alerts
 
+## Signals and delivery
+
+* Operator alerts: the ten-minute Cron checks failed provider events, provider and email dead-letter queues, and aggregate Worker runtime errors. It alerts on at least five runtime errors and an error rate of at least 5% in the 30-minute window ending five minutes before the Cron tick. DLQ consumers record arrivals so the Cron can detect a queue that has already drained.
+* A new Ownkey checkout with confirmed Polar payment evidence raises an operator alert if no license is available after 15 minutes. The check uses recorded payments and signed paid events awaiting fulfillment. A repeat opening follows the one-hour cooldown. A recovery notice goes out when no checkout is still waiting past the grace period.
+* All alert checks and DLQ observations stay off until the environment has both queue bindings, the Worker name, a valid sender and operator inbox, the owning Cloudflare account ID and a dedicated read-only Account Analytics token. Production CI supplies the inbox, account ID and token as Worker secrets. Staging uses its own Worker secrets. Invocation logs and Logpush stay off.
+* Operator email uses fixed text and aggregate counts, logged through `log()`. Private R2 checkpoints under `ops/alerts/` group repeats by signal with a one-hour cooldown. The Cron retries failed sends and looks back at most 24 hours for failed provider events and DLQ arrivals. These internal alerts use the Cron and R2 for delivery state. See the [email guide](../docs/email.md) for seller and customer email.
+
 ## Configure delivery
 
 For production, set the GitHub Actions secrets `ALERTS_EMAIL_TO` and

@@ -1,28 +1,14 @@
 # Direct release uploads
 
-Ownkey reserves the declared byte length before issuing a private R2 PUT grant. The URL is a
-temporary credential for one object. Keep it in the transfer client and out of shell arguments,
-logs, screenshots, and error reports. Each grant includes a signed `Content-Length`,
-`Content-Type` and `If-None-Match: *`. Send the returned headers with the exact file length.
-Browsers supply `Content-Length` when sending a File as the request body.
+See the [publishing guide](https://ownkey.dev/docs/mcp-server-6kxtq#publish-from-your-own-script)
+for the client transfer protocol. Treat the private R2 PUT URL as a temporary credential.
+Browsers supply the signed `Content-Length` when sending a File as the request body.
 
-Create a release on beta to upload several files before publication. Prepare each file with
-`releases.prepareUpload`, its SHA-256 and a caller-generated UUID. Retry the same preparation
-with the same UUID and metadata. Send bytes to R2 separately from the API or MCP request.
-When prepare returns no transfer, call `releases.confirmUpload` directly. A 412 on a PUT retry
-also means an object is present. Confirmation validates the stored object. Confirmation reads the private object and checks its exact size and full SHA-256 against
-the original intent. Keep the returned asset IDs and pass them to `releases.publish` when all
-expected files have been confirmed. Only include files selected for publication. Upload the
-shared file before any file that replaces it.
-
-The dashboard and `ownkey releases push` use direct transfer above 100 MB. The hosted plan
-sets the file and storage limits. The dashboard can cancel a transfer and retry it with the
-same file and settings. A grant accepts new PUTs for 30 minutes. The reservation lasts for
-24 hours so a PUT that has started can finish on a slow connection. Prepare again with the same
-UUID to refresh the grant while the reservation is active. The dashboard and CLI derive the
-same request ID when the seller retries the same file, release and settings. Use
-`releases.cancelUpload` with that UUID to abandon an upload. A size or checksum mismatch fences the rejected object before
-reclaiming its reservation.
+The dashboard and CLI use direct transfer above 100 MB. Their retries reuse the request ID for
+the same file, release and settings. A grant accepts new PUTs for 30 minutes and the reservation
+lasts 24 hours so a transfer can finish. A size or checksum mismatch fences the rejected object
+before reclaiming its reservation. The direct upload API caps files at 5 GB, including for
+operator-managed accounts. Confirm a shared file before uploading a plan-specific replacement.
 
 ## Verification CPU
 
@@ -81,5 +67,5 @@ verified or the reservation has been fenced. A pause blocks prepares and confirm
 An already issued grant can finish until expiry. Keep the pause in place while pending grants
 drain through seller cancellation or the scheduled reservation sweep. The sweep replaces abandoned bytes with an empty
 object before releasing quota. Preserve that object so that a late conditional PUT cannot
-recreate the upload. Use the existing [cutover runbook](release-file-cutover.md) for the active
+recreate the upload. Use the [write pause runbook](release-file-cutover.md) for the active
 writer check.

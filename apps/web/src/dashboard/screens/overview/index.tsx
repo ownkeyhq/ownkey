@@ -65,12 +65,21 @@ export function Overview() {
   const connected = new Set(connections.data?.connections.map(({ provider }) => provider));
   if (eddSources.data?.sources.length) connected.add("edd");
   const providers = paymentProviders.filter((value) => connected.has(value) || value === provider);
-  const setup = connections.data?.connections.length === 0 && products.data?.products.length === 0;
+  const setup = connections.data !== undefined && products.data?.products.length === 0;
+  const setupDone = new Set<"/settings/brands" | "/settings/connections">();
+  if (brands?.length) setupDone.add("/settings/brands");
+  if (
+    connections.data?.connections.some(
+      ({ state, capabilities, has_webhook_secret }) =>
+        state === "active" && capabilities.new_payments && has_webhook_secret,
+    )
+  )
+    setupDone.add("/settings/connections");
 
   return (
     <Page
       title={setup ? `Set up ${seller}` : (selected?.name ?? seller)}
-      rest={setup ? `${brands?.length ? 1 : 0} of 4 steps done.` : undefined}
+      rest={setup ? `${setupDone.size} of 4 steps done.` : undefined}
     >
       {setup ? null : (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -104,7 +113,12 @@ export function Overview() {
         </div>
       )}
       {setup ? (
-        <Setup hasBrand={Boolean(brands?.length)} />
+        <>
+          <Setup done={setupDone} />
+          {connections.data?.connections.length && items?.length ? (
+            <Attention items={items} />
+          ) : null}
+        </>
       ) : (
         <>
           {summary.isError && !summary.data ? (

@@ -1015,10 +1015,223 @@
       "steps": [],
       "proof": [
         "role=heading[name=/^Set up New Verification Seller.*0 of 4 steps done/]",
-        "ol >> a[href=\"/settings/brands\"]:text-is(\"Add brand\")",
-        "ol >> a[href=\"/settings/connections\"]:text-is(\"Add connection\")",
-        "ol >> a[href=\"/products\"]:text-is(\"Create product\")",
-        "ol >> li:nth-child(4):last-child >> a[href=\"/settings/imports\"]:text-is(\"Open imports\")"
+        "ol >> li:nth-child(1) >> a[href=\"/settings/brands\"]:text-is(\"Add brand\")",
+        "ol >> li:nth-child(2) >> a[href=\"/settings/connections\"]:text-is(\"Add connection\")",
+        "ol >> li:nth-child(3) >> a[href=\"/products\"]:text-is(\"Create product\")",
+        "ol >> li:nth-child(4):last-child >> a[href=\"/settings/imports\"]:text-is(\"Open imports\")",
+        "a[href=\"https://ownkey.dev/docs/quickstart-3xspn\"][target=\"_blank\"]:text-is(\"quickstart\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "seller": "empty"
+    },
+    {
+      "id": "overview-setup-connected",
+      "title": "Keep the setup checklist after a new seller connects a provider for new purchases",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [
+        {
+          "respond": "**/app/ops/brands.list",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "brands": [
+                  {
+                    "id": "brd_verifysetup",
+                    "slug": "setup-brand",
+                    "name": "Setup Brand",
+                    "domain": null,
+                    "account_url": null,
+                    "from_email": null,
+                    "from_name": null,
+                    "logo_url": null,
+                    "colors": null,
+                    "embed_origins": [],
+                    "checkout_connection_id": null,
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/connections.list",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "connections": [
+                  {
+                    "id": "con_verifysetupclassic",
+                    "brand_id": "brd_verifysetup",
+                    "provider": "paddle_classic",
+                    "mode": "sandbox",
+                    "state": "active",
+                    "closes_at": null,
+                    "external_store_id": "1001",
+                    "has_webhook_secret": false,
+                    "webhook_url": null,
+                    "capabilities": {
+                      "new_payments": false,
+                      "renewals": true,
+                      "price_mapping": "price"
+                    },
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  },
+                  {
+                    "id": "con_verifysetuppolar",
+                    "brand_id": "brd_verifysetup",
+                    "provider": "polar",
+                    "mode": "sandbox",
+                    "state": "active",
+                    "closes_at": null,
+                    "external_store_id": "00000000-0000-4000-8000-000000000009",
+                    "has_webhook_secret": true,
+                    "webhook_url": null,
+                    "capabilities": {
+                      "new_payments": true,
+                      "renewals": true,
+                      "price_mapping": "product"
+                    },
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/overview.attention",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "failed_events": 0,
+                "pending_events": 0,
+                "open_matches": 0,
+                "closing_connections": [],
+                "brands_without_checkout": [{ "id": "brd_verifysetup", "name": "Setup Brand" }],
+                "connections_without_secret": [],
+                "past_due_licenses": 0
+              }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "role=heading[name=/^Set up New Verification Seller.*2 of 4 steps done/]",
+        "ol >> li:nth-child(1) >> text=Done",
+        "ol >> li:nth-child(2) >> text=Done",
+        "ol >> li:nth-child(3) >> a[href=\"/products\"]:text-is(\"Create product\")",
+        "ol >> li:nth-child(4) >> a[href=\"/settings/imports\"]:text-is(\"Open imports\")",
+        "a[href=\"/settings/brands/brd_verifysetup\"]:text-is(\"Set checkout\")"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/overview/**",
+        "packages/core/src/ops/brands.ts",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/products.ts"
+      ],
+      "seller": "empty"
+    },
+    {
+      "id": "overview-setup-classic-only",
+      "title": "Leave the connection step open until a connection can take new purchases",
+      "path": "/overview",
+      "route": "/overview",
+      "url": "^/overview$",
+      "steps": [
+        {
+          "respond": "**/app/ops/brands.list",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "brands": [
+                  {
+                    "id": "brd_verifysetup",
+                    "slug": "setup-brand",
+                    "name": "Setup Brand",
+                    "domain": null,
+                    "account_url": null,
+                    "from_email": null,
+                    "from_name": null,
+                    "logo_url": null,
+                    "colors": null,
+                    "embed_origins": [],
+                    "checkout_connection_id": null,
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/connections.list",
+          "with": [
+            {
+              "status": 200,
+              "body": {
+                "connections": [
+                  {
+                    "id": "con_verifysetupclassic",
+                    "brand_id": "brd_verifysetup",
+                    "provider": "paddle_classic",
+                    "mode": "sandbox",
+                    "state": "active",
+                    "closes_at": null,
+                    "external_store_id": "1001",
+                    "has_webhook_secret": false,
+                    "webhook_url": null,
+                    "capabilities": {
+                      "new_payments": false,
+                      "renewals": true,
+                      "price_mapping": "price"
+                    },
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  },
+                  {
+                    "id": "con_verifysetupnosecret",
+                    "brand_id": "brd_verifysetup",
+                    "provider": "polar",
+                    "mode": "sandbox",
+                    "state": "active",
+                    "closes_at": null,
+                    "external_store_id": "00000000-0000-4000-8000-000000000010",
+                    "has_webhook_secret": false,
+                    "webhook_url": null,
+                    "capabilities": {
+                      "new_payments": true,
+                      "renewals": true,
+                      "price_mapping": "product"
+                    },
+                    "created_at": "2026-09-14T00:00:00.000Z",
+                    "updated_at": "2026-09-14T00:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "proof": [
+        "role=heading[name=/^Set up New Verification Seller.*1 of 4 steps done/]",
+        "ol >> li:nth-child(1) >> text=Done",
+        "ol >> li:nth-child(2) >> a[href=\"/settings/connections\"]:text-is(\"Add connection\")"
       ],
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
@@ -6226,6 +6439,35 @@
       "code": [
         "apps/web/src/dashboard/screens/settings/connection-form.tsx",
         "packages/core/src/providers/stripe/**"
+      ],
+      "role": "owner"
+    },
+    {
+      "id": "connection-paddle-billing",
+      "title": "Choose Paddle Billing and Test in Add connection",
+      "path": "/settings/connections",
+      "route": "/settings/connections",
+      "url": "^/settings/connections$",
+      "steps": [
+        { "click": "role=button[name=\"Add connection\"s] >> nth=0" },
+        { "click": "role=dialog >> text=\"Paddle Classic\"" },
+        {
+          "wait": "role=dialog >> text=\"Paste the whole key, including the BEGIN and END lines.\""
+        },
+        { "click": "role=dialog >> text=\"Paddle Billing\"" },
+        { "click": "role=dialog >> text=\"Test\"" }
+      ],
+      "proof": [
+        "role=dialog >> input[value=\"paddle_billing\"]:checked",
+        "role=dialog >> input[value=\"sandbox\"]:checked",
+        "role=dialog >> text=\"Starts with slr_.\"",
+        "role=dialog >> input[name=\"webhook_secret\"]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/settings/connection-form.tsx",
+        "apps/web/src/shared/provider-mark.tsx",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/providers/paddle-billing/**"
       ],
       "role": "owner"
     },

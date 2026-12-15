@@ -122,16 +122,29 @@ export async function hostedBillingCheckout(ctx: OpContext, checkPayment: boolea
   const polar = new PolarHostedBilling(ctx.hostedPolar, ctx.fetch);
   if (account.checkout_id) {
     const checkout = await polar.readCheckout(sellerId, account.checkout_id);
-    if (checkout.status === "succeeded" && checkout.subscription_id) {
-      const sub = await polar.readSubscription(sellerId, checkout.subscription_id);
-      if (sub.checkout_id === checkout.id) {
-        await applyHostedSubscription(ctx.d1, ctx.hostedPolar, sub, ctx.now());
-        if ((await billingAccount(ctx))?.checkout_id === null) return { url: returnUrl };
+    if (checkout.status === "succeeded") {
+      const lookup = await (checkout.subscription_id
+        ? polar.readSubscription(sellerId, checkout.subscription_id)
+        : polar.findCheckoutSubscription(sellerId, checkout.id)
+      ).catch((error: unknown) => {
+        if (error instanceof Refusal) return error;
+        throw error;
+      });
+      if (lookup && !(lookup instanceof Refusal) && lookup.checkout_id === checkout.id) {
+        await applyHostedSubscription(ctx.d1, ctx.hostedPolar, lookup, ctx.now());
       }
+      const current = await billingAccount(ctx);
+      const directLookupFailed = checkout.subscription_id !== null && lookup instanceof Refusal;
+      if (
+        current?.checkout_id === null &&
+        (!directLookupFailed ||
+          (current.subscription_id === checkout.subscription_id && current.plan !== null))
+      ) {
+        return { url: returnUrl };
+      }
+      throw lookup instanceof Refusal ? lookup : checkoutPending();
     }
-    if (checkout.status === "confirmed" || checkout.status === "succeeded") {
-      throw checkoutPending();
-    }
+    if (checkout.status === "confirmed") throw checkoutPending();
     if (checkout.status === "open") return { url: checkPayment ? returnUrl : checkout.url };
     if (checkPayment || !ctx.hostedCheckoutEnabled) {
       const now = ctx.now();

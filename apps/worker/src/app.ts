@@ -1,7 +1,9 @@
 import { buildOpenApi, log, registry, webhookAdapters } from "@ownkey/core";
+import { httpHandler } from "@ownkey/core/telemetry";
 import { captureException } from "@sentry/cloudflare";
 import { Hono } from "hono";
 import { html } from "hono/html";
+import { routePath } from "hono/route";
 import { type AppEnv, opContext, secretKeyAuth } from "./context";
 import { download, eddDownload, receiptDownload } from "./download";
 import { downloadExport } from "./export-download";
@@ -109,7 +111,7 @@ mountDashboardPages(app);
 app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
 
 app.onError((error, c) => {
-  captureException(error);
+  captureException(error, { tags: { handler: httpHandler(routePath(c)) } });
   log("error", "unhandled error", { method: c.req.method, url: c.req.url, error });
   return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
 });

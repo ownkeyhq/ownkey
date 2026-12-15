@@ -69,6 +69,11 @@ const subscriptionSchema = z.object({
 
 export type HostedPolarSubscription = z.infer<typeof subscriptionSchema>;
 
+const subscriptionPageSchema = z.object({
+  items: z.array(z.looseObject({ checkout_id: subscriptionSchema.shape.checkout_id })),
+  pagination: z.object({ max_page: z.int().nonnegative() }),
+});
+
 const polarUrl = z.url({ protocol: /^https$/, hostname: /^(?:[a-z0-9-]+\.)*polar\.sh$/ });
 const checkoutSchema = z.object({
   id: z.uuid(),
@@ -193,6 +198,37 @@ export class PolarHostedBilling {
     return sub;
   }
 
+  async findCheckoutSubscription(sellerId: string, checkoutId: string) {
+    let match: HostedPolarSubscription | undefined;
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({
+        organization_id: this.config.organization,
+        external_customer_id: sellerId,
+        page: String(page),
+        limit: "100",
+      });
+      const result = await this.request(
+        subscriptionPageSchema,
+        "GET",
+        `/v1/subscriptions/?${query}`,
+      );
+      for (const item of result.items) {
+        if (item.checkout_id !== checkoutId) continue;
+        if (match) return;
+        const parsed = subscriptionSchema.safeParse(item);
+        if (!parsed.success) throw providerError();
+        this.checkSubscription(parsed.data, sellerId);
+        match = parsed.data;
+      }
+      if (page >= result.pagination.max_page) break;
+    }
+    if (
+      match?.status === "active" &&
+      hostedProduct(this.config, match.product_id, match.recurring_interval)
+    )
+      return match;
+  }
+
   async upgrade(sellerId: string, current: HostedPolarSubscription, tier: HostedTierId) {
     const product = await this.verifiedProduct(tier, current.recurring_interval);
     const sub = await this.request(subscriptionSchema, "PATCH", `/v1/subscriptions/${current.id}`, {
@@ -222,10 +258,10 @@ export class PolarHostedBilling {
   private checkSubscription(
     sub: HostedPolarSubscription,
     sellerId: string,
-    subscriptionId: string,
+    subscriptionId?: string,
   ) {
     if (
-      sub.id !== subscriptionId ||
+      (subscriptionId !== undefined && sub.id !== subscriptionId) ||
       sub.customer.external_id !== sellerId ||
       sub.customer.organization_id !== this.config.organization
     )

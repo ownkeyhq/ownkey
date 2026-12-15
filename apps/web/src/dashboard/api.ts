@@ -142,7 +142,7 @@ interface DashboardOps {
       q?: string;
       product?: string;
       products?: string[];
-      providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+      providers?: NonNullable<operations["payments.list"]["parameters"]["query"]>["providers"];
       types?: ("new" | "renewal" | "upgrade" | "refunded")[];
       sort?: "newest" | "oldest" | "amount";
       currency?: string;

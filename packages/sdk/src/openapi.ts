@@ -295,7 +295,7 @@ export interface paths {
         /** List provider connections, optionally of one brand. Credentials are never returned. */
         get: operations["connections.list"];
         put?: never;
-        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store ID. Polar takes an organization access token, organization ID and webhook secret. Paddle Classic takes a vendor ID, auth code and RSA public key. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned. */
+        /** Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned. */
         post: operations["connections.create"];
         delete?: never;
         options?: never;
@@ -1606,7 +1606,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a hosted checkout for the plan on the brand's payment connection. Polar can offer alternative plans and preapply a discount. Omit email to let the buyer enter it at checkout. */
+        /** Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. Stripe accepts one plan mapped to a Stripe price (price_…). */
         post: operations["checkouts.createForPlan"];
         delete?: never;
         options?: never;
@@ -3468,7 +3468,7 @@ export interface operations {
                     /** @description brand id or slug */
                     brand: string;
                     /** @enum {string} */
-                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "stripe";
+                    provider: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe";
                     /** @enum {string} */
                     mode: "live" | "sandbox";
                     api_key: string;
@@ -7605,7 +7605,7 @@ export interface operations {
         parameters: {
             query?: {
                 brand?: string;
-                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd";
                 from?: string;
                 to?: string;
                 before?: string;
@@ -7613,7 +7613,7 @@ export interface operations {
                 q?: string;
                 product?: string;
                 products?: string[];
-                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "edd")[];
+                providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd")[];
                 types?: ("new" | "renewal" | "upgrade" | "refunded")[];
                 sort?: "newest" | "oldest" | "amount";
                 currency?: string;
@@ -7996,7 +7996,7 @@ export interface operations {
             query?: {
                 period?: "7d" | "30d" | "90d" | "12m";
                 brand?: string;
-                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "edd";
+                provider?: "lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "stripe" | "edd";
             };
             header?: never;
             path?: never;
@@ -8200,7 +8200,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Ordered alternative plans of the same product. Exclude the default plan. */
+                    /** @description Polar only. Ordered alternative plans of the same product. Exclude the default plan. */
                     alternate_plan_ids?: string[];
                     /**
                      * Format: uuid

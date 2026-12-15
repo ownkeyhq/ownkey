@@ -1,5 +1,8 @@
-import { env } from "cloudflare:test";
+import { applyD1Migrations, env } from "cloudflare:test";
 import { newId } from "@ownkey/core";
+import * as schema from "@ownkey/core/db/schema";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, createFixtureConnection, type Json, seedSeller } from "./helpers";
 import { consumeEvents } from "./polar";
@@ -349,6 +352,32 @@ it("connects Stripe Billing with a key that has no Tax settings access", async (
   ).toBeNull();
   await open(world);
   expect(world.stripe.calls.at(-1)?.fields).not.toHaveProperty("automatic_tax[enabled]");
+});
+
+it("filters seller payments by Stripe in both filter forms", async () => {
+  const world = await setup("billing");
+  const checkout = await open(world);
+  await deliver(world.connection, stripeEvent("invoice.paid", invoice("in_filter", checkout)));
+  for (const filter of ["provider=stripe", "providers=stripe"]) {
+    const result = await api(world.seller.read, "GET", `/v1/payments?${filter}`);
+    expect(result.status, result.text).toBe(200);
+    expect(result.body.payments).toMatchObject([
+      { provider: "stripe", external_payment_id: "in_filter" },
+    ]);
+  }
+});
+
+it("reports Stripe revenue when the seller filters the overview by provider", async () => {
+  const world = await setup("billing");
+  const checkout = await open(world);
+  const today = Math.floor(Date.now() / 1000) - 60;
+  await deliver(
+    world.connection,
+    stripeEvent("invoice.paid", invoice("in_report", checkout, { at: today })),
+  );
+  const result = await api(world.seller.read, "GET", "/v1/overview?provider=stripe");
+  expect(result.status, result.text).toBe(200);
+  expect(result.body.revenue).toMatchObject([{ currency: "USD", amount: 4900 }]);
 });
 
 it("refuses Stripe Checkout until the signing secret is set", async () => {
@@ -841,4 +870,58 @@ it("uses the PaymentIntent for delayed lifetime purchases and applies the same d
       .bind(world.connection)
       .first("n"),
   ).toBe(1);
+});
+
+it("adds the Stripe service without changing existing connections", async () => {
+  const db = env.TEST_MIGRATION_DB;
+  const index = env.TEST_MIGRATIONS.findIndex(({ name }) =>
+    name.endsWith("_stripe_connections.sql"),
+  );
+  expect(index).toBeGreaterThan(0);
+  await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(0, index));
+  const seller = newId("sel");
+  const brand = newId("brd");
+  await db.batch([
+    db.prepare("INSERT INTO sellers (id, name) VALUES (?, 'Fixture')").bind(seller),
+    db
+      .prepare("INSERT INTO brands (id, seller_id, slug, name) VALUES (?, ?, 'fixture', 'Fixture')")
+      .bind(brand, seller),
+  ]);
+  const insertExisting = (id: string, store: string) =>
+    db
+      .prepare(
+        "INSERT INTO connections (id, seller_id, brand_id, provider, mode, external_store_id, credentials) VALUES (?, ?, ?, 'polar', 'sandbox', ?, 'fixture')",
+      )
+      .bind(id, seller, brand, store)
+      .run();
+  const readExisting = () =>
+    drizzle(db)
+      .select(schema.connectionColumns)
+      .from(schema.connections)
+      .where(eq(schema.connections.sellerId, seller));
+  const before = newId("con");
+  await insertExisting(before, "pre-migration");
+  const rowsBefore = await readExisting();
+  expect(rowsBefore).toMatchObject([{ id: before, externalStoreId: "pre-migration" }]);
+  const column = () =>
+    db
+      .prepare("SELECT name FROM pragma_table_info('connections') WHERE name = 'stripe_mode'")
+      .first();
+  expect(await column()).toBeNull();
+
+  await applyD1Migrations(db, env.TEST_MIGRATIONS.slice(index, index + 1));
+  expect(await column()).toEqual({ name: "stripe_mode" });
+  expect(await readExisting()).toEqual(rowsBefore);
+  const after = newId("con");
+  await insertExisting(after, "post-migration");
+  const rowsAfter = await drizzle(db)
+    .select({ id: schema.connections.id, stripeMode: schema.connections.stripeMode })
+    .from(schema.connections)
+    .where(eq(schema.connections.sellerId, seller));
+  expect(rowsAfter).toEqual(
+    expect.arrayContaining([
+      { id: before, stripeMode: null },
+      { id: after, stripeMode: null },
+    ]),
+  );
 });

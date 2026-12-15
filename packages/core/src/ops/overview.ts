@@ -13,6 +13,7 @@ import {
   usageDaily,
 } from "../db/schema";
 import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
+import { paymentProviderName } from "../providers/payment-provider";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
@@ -24,7 +25,7 @@ const brandFilter = { brand: id("brand").optional() };
 const summaryInput = z.object({
   period: z.enum(["7d", "30d", "90d", "12m"]).default("30d"),
   ...brandFilter,
-  provider: z.enum(["lemonsqueezy", "polar", "paddle_classic", "edd"]).optional(),
+  provider: paymentProviderName.optional(),
 });
 const tier = z.enum([...hostedTierIds, "custom"]);
 

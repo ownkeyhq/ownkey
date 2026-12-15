@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { connections, externalRefs, payments } from "../db/schema";
 import {
   initialOrderRef,
@@ -6,6 +7,15 @@ import {
   renewalOrderRef,
   taxOrderRef,
 } from "./paddle-classic/refs";
+
+export const paymentProviderName = z.enum([
+  "lemonsqueezy",
+  "polar",
+  "paddle_classic",
+  "paddle_billing",
+  "stripe",
+  "edd",
+]);
 
 export const importedPaddleOrder = and(
   eq(connections.provider, "edd"),
