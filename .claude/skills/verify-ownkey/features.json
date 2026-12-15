@@ -4819,6 +4819,99 @@
       "seller": "full"
     },
     {
+      "id": "plan-map-paddle-billing",
+      "title": "Explain missing and already mapped Paddle Billing products",
+      "path": "/products/prd_verifyblocks?tab=plans",
+      "route": "/products",
+      "url": "^/products/prd_verifyblocks\\?tab=plans$",
+      "steps": [
+        { "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]" },
+        { "click": "#product-plans >> role=button[name=\"Map price\"s]" },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
+          "value": "con_verifybilling"
+        },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "role=dialog >> text=\"Enter the Paddle Billing product ID.\"" },
+        { "shot": "missing" },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "pro_verifybilling"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider price ID\"s]",
+          "value": "verify-catalog-billing"
+        },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "#product-plans >> tr tr:has-text(\"Paddle Billing · Test\")" },
+        { "click": "#product-plans >> role=button[name=/^Blocks Lifetime(?: |$)/]" },
+        { "click": "#product-plans >> role=button[name=\"Map to plan\"s]" },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
+          "value": "con_verifybilling"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Provider product ID\"s]",
+          "value": "pro_verifybilling"
+        },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" }
+      ],
+      "proof": "role=dialog >> text=\"Another plan, Blocks Monthly, already sells this Paddle Billing product.\"",
+      "code": [
+        "apps/web/src/dashboard/screens/products/provider-price-form.tsx",
+        "packages/core/src/ops/connections.ts"
+      ],
+      "seller": "full",
+      "role": "owner",
+      "writes": true
+    },
+    {
+      "id": "plan-map-shared-paddle-classic",
+      "title": "Map a Paddle Classic subscription plan from another brand's account",
+      "path": "/products/prd_verifythemes?tab=plans",
+      "route": "/products",
+      "url": "^/products/prd_verifythemes\\?tab=plans$",
+      "steps": [
+        { "click": "role=dialog >> role=button[name=\"Create plan\"s]" },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"s]",
+          "value": "Verify catalog Classic"
+        },
+        { "fill": "role=dialog >> role=textbox[name=\"Price\"s]", "value": "39.00" },
+        { "click": "role=dialog >> role=button[name=\"Create plan\"s]" },
+        { "click": "#product-plans >> role=button[name=/^Verify catalog Classic(?: |$)/]" },
+        { "click": "#product-plans >> role=button[name=\"Map to plan\"s]" },
+        {
+          "wait": "role=dialog >> select:has(option[value=con_verifylemon]:checked):not(:has(option[value=con_verifypolar], option[value=con_verifybilling]))"
+        },
+        { "shot": "choices" },
+        {
+          "select": "role=dialog >> role=combobox[name=\"Connection\"s]",
+          "value": {
+            "label": "Paddle Classic · Test · Verification Studio for Independent Publishers, Designers, Developers, and Other People Who Make Things for the Open Web"
+          }
+        },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "role=dialog >> text=\"Enter the Paddle Classic subscription plan ID.\"" },
+        { "shot": "validation" },
+        { "fill": "role=dialog >> role=textbox[name=\"Provider price ID\"s]", "value": "200012" },
+        { "click": "role=dialog >> role=button[name=\"Map price\"s]" },
+        { "wait": "#product-plans >> tr tr:has-text(\"Paddle Classic · Test\")" },
+        { "reload": true },
+        { "click": "#product-plans >> role=button[name=/^Verify catalog Classic(?: |$)/]" }
+      ],
+      "proof": "#product-plans >> tr tr:has-text(\"Paddle Classic · Test\") >> role=button[name=/^Actions for Paddle Classic/]",
+      "code": [
+        "apps/web/src/dashboard/screens/products/plans.tsx",
+        "apps/web/src/dashboard/screens/products/provider-price-form.tsx",
+        "packages/core/src/ops/connections.ts",
+        "packages/core/src/ops/plans.ts"
+      ],
+      "seller": "full",
+      "role": "owner",
+      "writes": true
+    },
+    {
       "id": "plan-remove-grant",
       "title": "Confirm before a bundle stops granting a product (after plan-create-bundle)",
       "path": "/products/prd_verifyblocks?tab=plans",

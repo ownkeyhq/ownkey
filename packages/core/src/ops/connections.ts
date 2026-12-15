@@ -413,11 +413,18 @@ export const connectionOps = [
     name: "connections.list",
     summary: "List provider connections, optionally of one brand. Credentials are never returned.",
     scope: "read",
-    input: z.object({ brand: ref("brand").optional() }),
+    input: z.object({
+      brand: ref("brand").optional(),
+      include_shared: z
+        .boolean()
+        .optional()
+        .describe("Include shared accounts when filtering by brand."),
+    }),
     output: z.object({ connections: z.array(connectionOut) }),
     http: { method: "GET", path: "/v1/connections" },
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
+      const includeShared = brandId !== null && input.include_shared;
       const hasStripeMode = (await connectionColumnNames(ctx)).includes("stripe_mode");
       const rows = await ctx.db
         .select({
@@ -428,12 +435,19 @@ export const connectionOps = [
         .where(
           and(
             eq(connections.sellerId, ctx.auth.sellerId),
-            brandId === null ? undefined : eq(connections.brandId, brandId),
+            brandId === null || includeShared ? undefined : eq(connections.brandId, brandId),
             ne(connections.provider, "edd"),
           ),
         )
         .orderBy(asc(connections.createdAt));
-      return { connections: rows.map((row) => toConnection(ctx, row)) };
+      return {
+        connections: rows
+          .filter(
+            (row) =>
+              !includeShared || row.brandId === brandId || adapterFor(row).sharedAcrossBrands,
+          )
+          .map((row) => toConnection(ctx, row)),
+      };
     },
   }),
   defineOp({
