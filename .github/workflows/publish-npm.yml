@@ -34,6 +34,7 @@ jobs:
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     outputs:
       version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       - name: Validate the tag name
         run: |
@@ -68,6 +69,7 @@ jobs:
             grep -Fx "## $version" "packages/$package/CHANGELOG.md"
           done
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       - name: Pack and install the release artifacts
         run: bash scripts/check-npm-packages.sh "$RUNNER_TEMP/npm-packages"
@@ -123,3 +125,27 @@ jobs:
                 ;;
             esac
           done
+
+  github-release:
+    needs: [pack, publish]
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Publish CLI and SDK release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.pack.outputs.commit }}
+        run: node .changeset/publish.mjs tools "$RELEASE_TAG" "$VERSION" "$RELEASE_COMMIT"

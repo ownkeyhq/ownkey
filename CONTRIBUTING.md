@@ -4,6 +4,9 @@ Open a pull request that describes the problem, your change, and how you checked
 test for a bug fix or a change to the rules in [SPEC.md](SPEC.md). Use synthetic data in tests
 and examples. Follow [AGENTS.md](AGENTS.md) for the repository's conventions.
 
+For a change sellers, buyers, or developers will notice, include a short English
+[release note](.changeset/README.md) in the same pull request.
+
 ## Sign the contributor license agreement
 
 Every outside contributor must read the [Ownkey CLA](CLA.md) and post this comment from their
