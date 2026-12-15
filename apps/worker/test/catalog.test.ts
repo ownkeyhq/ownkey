@@ -1,6 +1,14 @@
 import { env } from "cloudflare:test";
+import { newId } from "@ownkey/core";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { api, createFixtureConnection, type Seller, seedCatalog, seedSeller } from "./helpers";
+import {
+  api,
+  createFixtureConnection,
+  type Json,
+  type Seller,
+  seedCatalog,
+  seedSeller,
+} from "./helpers";
 
 let seller: Seller;
 beforeAll(async () => {
@@ -252,6 +260,49 @@ describe("products and plans", () => {
     });
     expect(twice.body.provider_prices).toHaveLength(1);
     expect(twice.body.provider_prices[0].amount).toBe(9900);
+  });
+
+  it("lists same-seller shared connections for plan mapping across brands", async () => {
+    const otherSeller = await seedSeller();
+    const { brand, plan } = await seedCatalog(seller, "-shared-price");
+    const otherBrand = (await seedCatalog(seller, "-shared-account")).brand;
+    const foreignBrand = (await seedCatalog(otherSeller, "-foreign-account")).brand;
+    const local = newId("con");
+    const shared = newId("con");
+    const unrelated = newId("con");
+    const foreign = newId("con");
+    const insert = env.DB.prepare(
+      "INSERT INTO connections (id, seller_id, brand_id, provider, mode, credentials, created_at, updated_at) VALUES (?, ?, ?, ?, 'sandbox', 'fixture', ?, ?)",
+    );
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      insert.bind(local, seller.sellerId, brand.id, "paddle_billing", now, now),
+      insert.bind(shared, seller.sellerId, otherBrand.id, "paddle_classic", now, now),
+      insert.bind(unrelated, seller.sellerId, otherBrand.id, "paddle_billing", now, now),
+      insert.bind(foreign, otherSeller.sellerId, foreignBrand.id, "paddle_classic", now, now),
+    ]);
+
+    const price = { kind: "new", currency: "USD", amount: 4900, external_price_id: "12345" };
+    const path = `/v1/plans/${plan.id}/provider-prices`;
+    const mapped = await api(seller.admin, "POST", path, { ...price, connection_id: shared });
+    expect(mapped).toMatchObject({
+      status: 200,
+      body: { provider_prices: [{ connection_id: shared, external_price_id: "12345" }] },
+    });
+    expect(
+      (await api(seller.admin, "POST", path, { ...price, connection_id: unrelated })).status,
+    ).toBe(409);
+    expect(
+      (await api(seller.admin, "POST", path, { ...price, connection_id: foreign })).status,
+    ).toBe(404);
+
+    const list = `/v1/connections?brand=${brand.id}`;
+    const scoped = await api(seller.read, "GET", list);
+    expect(scoped.body.connections.map((connection: Json) => connection.id)).toEqual([local]);
+    const withShared = await api(seller.read, "GET", `${list}&include_shared=true`);
+    expect(withShared.body.connections.map((connection: Json) => connection.id).sort()).toEqual(
+      [local, shared].sort(),
+    );
   });
 });
 

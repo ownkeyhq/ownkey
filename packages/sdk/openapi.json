@@ -5296,6 +5296,15 @@
               "maxLength": 80,
               "description": "brand id or slug"
             }
+          },
+          {
+            "name": "include_shared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Include shared accounts when filtering by brand.",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
