@@ -77,6 +77,12 @@ it("sends the source of a stackless React error through the SDK without the erro
         exception_stack_status,
       })),
     );
+    renderErrorOptions?.onUncaughtError?.({ message: privateText }, { componentStack });
+    expect(await flush(1000)).toBe(true);
+    expect(JSON.parse(envelopes.at(-1)!.split("\n")[2]!).tags).toMatchObject({
+      capture_source: "react_uncaught",
+      exception_stack_status: "missing",
+    });
     expect(envelopes.join("\n")).not.toMatch(
       /customer@example\.test|private-token|PrivatePanel|fixture-checkout-reference/,
     );

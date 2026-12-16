@@ -16,7 +16,7 @@ type ErrorReport = {
     values?: {
       type?: string;
       stacktrace?: { frames?: Frame[] };
-      mechanism?: { type?: string; handled?: boolean };
+      mechanism?: { type?: string; handled?: boolean; synthetic?: boolean };
     }[];
   };
   debug_meta?: {
@@ -111,6 +111,10 @@ function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
   };
 }
 
+function stackStatus(kept: number, received: number) {
+  return kept ? "first_party" : received ? "filtered" : "missing";
+}
+
 export function errorReport({ runtime, surface }: ReportSurface) {
   const asset = runtime === "browser" ? browserAsset : workerAsset;
   const safePath = (path?: string) => {
@@ -175,20 +179,18 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         : undefined;
     const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
     // Sentry prepends linked causes, including the React component stack.
+    const original = exceptions.at(-1);
     const exceptionStackStatus =
       browserTags.capture_source === "react_caught" ||
       browserTags.capture_source === "react_uncaught"
-        ? values.at(-1)?.stacktrace.frames.length
-          ? "first_party"
-          : exceptions.at(-1)?.stacktrace?.frames?.length
-            ? "filtered"
-            : "missing"
+        ? original?.mechanism?.synthetic
+          ? "missing"
+          : stackStatus(
+              values.at(-1)?.stacktrace.frames.length ?? 0,
+              original?.stacktrace?.frames?.length ?? 0,
+            )
         : undefined;
-    const stackStatus = ownPaths.size
-      ? "first_party"
-      : incomingFrames.length
-        ? "filtered"
-        : "missing";
+    const overallStackStatus = stackStatus(ownPaths.size, incomingFrames.length);
 
     return {
       type: undefined,
@@ -203,7 +205,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       tags: {
         runtime,
         surface,
-        stack_status: stackStatus,
+        stack_status: overallStackStatus,
         ...(exceptionStackStatus ? { exception_stack_status: exceptionStackStatus } : {}),
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
@@ -215,7 +217,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
             fingerprint: [
               "ownkey-no-stack",
               surface,
-              stackStatus,
+              overallStackStatus,
               operation ?? "unclassified",
               stage ?? "unknown",
               values.at(-1)?.type ?? "Error",
