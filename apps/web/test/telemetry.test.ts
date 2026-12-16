@@ -59,8 +59,32 @@ it("sends the source of a stackless React error through the SDK without the erro
         }),
       ),
     );
+    const componentStack = "\n    at PrivatePanel (https://app.ownkey.dev/assets/dashboard.js:7:3)";
+    for (const stack of [
+      undefined,
+      "TypeError: private-token\n    at render (https://app.ownkey.dev/assets/dashboard.js:12:8)",
+      "TypeError: private-token\n    at render (https://example.test/private-token.js:2:1)",
+    ]) {
+      renderErrorOptions?.onCaughtError?.(Object.assign(new TypeError(privateText), { stack }), {
+        componentStack,
+      });
+    }
+    expect(await flush(1000)).toBe(true);
+    const reports = envelopes.slice(4).map((envelope) => JSON.parse(envelope.split("\n")[2]!));
+    expect(reports.map((report) => report.tags)).toMatchObject(
+      ["missing", "first_party", "filtered"].map((exception_stack_status) => ({
+        stack_status: "first_party",
+        exception_stack_status,
+      })),
+    );
+    renderErrorOptions?.onUncaughtError?.({ message: privateText }, { componentStack });
+    expect(await flush(1000)).toBe(true);
+    expect(JSON.parse(envelopes.at(-1)!.split("\n")[2]!).tags).toMatchObject({
+      capture_source: "react_uncaught",
+      exception_stack_status: "missing",
+    });
     expect(envelopes.join("\n")).not.toMatch(
-      /customer@example\.test|private-token|fixture-checkout-reference/,
+      /customer@example\.test|private-token|PrivatePanel|fixture-checkout-reference/,
     );
   } finally {
     await close(1000);
