@@ -174,6 +174,16 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         ? event.tags.handler
         : undefined;
     const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
+    // Sentry prepends linked causes, including the React component stack.
+    const exceptionStackStatus =
+      browserTags.capture_source === "react_caught" ||
+      browserTags.capture_source === "react_uncaught"
+        ? values.at(-1)?.stacktrace.frames.length
+          ? "first_party"
+          : exceptions.at(-1)?.stacktrace?.frames?.length
+            ? "filtered"
+            : "missing"
+        : undefined;
     const stackStatus = ownPaths.size
       ? "first_party"
       : incomingFrames.length
@@ -194,6 +204,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         runtime,
         surface,
         stack_status: stackStatus,
+        ...(exceptionStackStatus ? { exception_stack_status: exceptionStackStatus } : {}),
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
         ...(handler ? { handler } : {}),
