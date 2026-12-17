@@ -1,4 +1,10 @@
-import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  createScheduledController,
+  env,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { clientIp, type Json, origin, seedSeller } from "./helpers";
@@ -7,7 +13,10 @@ import { order, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsquee
 const privateText = "customer@example.test private-token";
 const failure = () => new Error(privateText, { cause: new SyntaxError(privateText) });
 
-async function exchange(path: string, init: RequestInit, overrides: object) {
+async function capture<T>(
+  overrides: object,
+  run: (workerEnv: typeof env, context: ExecutionContext) => Promise<T>,
+) {
   const reports: Json[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
     const request = new Request(input, options);
@@ -18,17 +27,27 @@ async function exchange(path: string, init: RequestInit, overrides: object) {
     return new Response(null, { status: 200 });
   });
   const context = createExecutionContext();
-  const response = await worker.fetch(
-    new Request(`${origin}${path}`, {
-      ...init,
-      headers: { "CF-Connecting-IP": clientIp(), ...init.headers },
-    }),
+  const result = await run(
     { ...env, SENTRY_DSN: "https://public@ingest.example.test/42", ...overrides },
     context,
   );
-  const body = await response.text();
   await waitOnExecutionContext(context);
-  return { status: response.status, body, reports };
+  return { result, reports };
+}
+
+async function exchange(path: string, init: RequestInit, overrides: object) {
+  const { result, reports } = await capture(overrides, async (workerEnv, context) => {
+    const response = await worker.fetch(
+      new Request(`${origin}${path}`, {
+        ...init,
+        headers: { "CF-Connecting-IP": clientIp(), ...init.headers },
+      }),
+      workerEnv,
+      context,
+    );
+    return { status: response.status, body: await response.text() };
+  });
+  return { ...result, reports };
 }
 
 function post(key: string, body: unknown): RequestInit {
@@ -85,6 +104,45 @@ describe("Worker error reports", () => {
     expect(result.reports).toHaveLength(1);
     expect(types(result.reports[0]).slice(-2)).toEqual(["SyntaxError", "Error"]);
     expect(result.reports[0].tags).toMatchObject({ handler: "api" });
+  });
+
+  it("names the trigger of each report when one isolate serves several", async () => {
+    const { admin } = await seedSeller();
+    const brokenDb = {
+      DB: {
+        prepare: () => {
+          throw failure();
+        },
+      },
+    };
+    const request = () =>
+      exchange("/v1/brands", { headers: { Authorization: `Bearer ${admin}` } }, brokenDb);
+    const invocations = [
+      request,
+      () =>
+        capture(brokenDb, (workerEnv, context) =>
+          expect(
+            worker.queue(createMessageBatch("synthetic-queue", []), workerEnv, context),
+          ).rejects.toThrow(),
+        ),
+      () =>
+        capture(brokenDb, (workerEnv, context) =>
+          expect(
+            worker.scheduled(createScheduledController({ cron: "0 3 * * *" }), workerEnv, context),
+          ).rejects.toThrow(),
+        ),
+      request,
+    ];
+    const surfaces: string[][] = [];
+    for (const invoke of invocations) {
+      surfaces.push((await invoke()).reports.map(({ tags }) => tags.surface));
+    }
+    expect(surfaces).toEqual([
+      ["worker_http"],
+      ["worker_queue"],
+      ["worker_scheduled"],
+      ["worker_http"],
+    ]);
   });
 
   it("keeps which errors belong to a combined failure", async () => {
