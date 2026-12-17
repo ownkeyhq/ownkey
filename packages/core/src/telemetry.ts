@@ -74,10 +74,35 @@ export function httpHandler(routePattern: string) {
   return httpHandlers.get(routePattern.split("/")[1] ?? routePattern) ?? "other";
 }
 
-const downloadStages = new Set(["authorization", "rate-limit", "storage"]);
+const workerOperations = new Map([
+  ["download", new Set(["authorization", "rate-limit", "storage"])],
+  ["webhook", new Set(["enqueue"])],
+]);
+const internalRefusals = new Set([
+  "activate_instructions_unavailable",
+  "billing_unavailable",
+  "checkout_offers_unavailable",
+  "direct_upload_unavailable",
+  "edd_legacy_failed",
+  "install_instructions_unavailable",
+  "internal",
+  "key_visibility_unavailable",
+  "machine_activations_unavailable",
+  "migration_required",
+  "misconfigured",
+  "planning_failed",
+  "product_logo_unavailable",
+  "release_uploads_paused",
+  "storage_error",
+  "storage_unavailable",
+  "stripe_mode_unavailable",
+  "temporarily_unavailable",
+  "unavailable",
+]);
 const browserAsset =
   /^(?:https:\/\/(?:app|api)(?:-staging)?\.ownkey\.dev)?\/assets\/[a-zA-Z0-9_.-]+\.js$/;
-const workerAsset = /^(?:app:\/\/\/)?(?:worker|index)\.js$/;
+// workerd names the main module index.js or, from its newer module registry, file:///bundle/index.js.
+const workerAsset = /^(?:app:\/\/\/|(?:file:\/\/)?\/(?:bundle\/)?)?((?:worker|index)\.js)$/;
 const extensionSource = /^(?:chrome-extension|moz-extension|safari-web-extension):\/\//;
 const errorTypes = new Set([
   "Error",
@@ -111,20 +136,35 @@ function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
   };
 }
 
+function rejectionKind(reason: unknown) {
+  if (reason === undefined || reason === null || reason === "") return "empty";
+  if (typeof reason === "string") return "string";
+  if (typeof reason !== "object" && typeof reason !== "function") return "primitive";
+  if (
+    reason instanceof Error ||
+    /^\[object (?:Error|DOMException)\]$/.test(Object.prototype.toString.call(reason))
+  )
+    return undefined;
+  return reason instanceof Event ? "event" : "object";
+}
+
 function stackStatus(kept: number, received: number) {
   return kept ? "first_party" : received ? "filtered" : "missing";
 }
 
 export function errorReport({ runtime, surface }: ReportSurface) {
-  const asset = runtime === "browser" ? browserAsset : workerAsset;
   const safePath = (path?: string) => {
     const clean = path?.split(/[?#]/, 1)[0];
-    return clean && clean.length <= 200 && asset.test(clean) ? clean : undefined;
+    if (!clean || clean.length > 200) return undefined;
+    if (runtime === "browser") return browserAsset.test(clean) ? clean : undefined;
+    // The deployment uploads the source map as ~/index.js.
+    const name = workerAsset.exec(clean)?.[1];
+    return name && `app:///${name}`;
   };
   const pathKey = (path: string) =>
     runtime === "browser" ? path.slice(path.indexOf("/assets/")) : path;
 
-  return (event: ErrorReport, hint: { attachments?: unknown[] }) => {
+  return (event: ErrorReport, hint: { attachments?: unknown[]; originalException?: unknown }) => {
     hint.attachments = [];
     const exceptions = event.exception?.values;
     if (!exceptions?.length) return null;
@@ -166,10 +206,22 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       return null;
 
     const operation =
-      runtime === "worker" && event.tags?.operation === "download" ? "download" : undefined;
+      runtime === "worker" &&
+      typeof event.tags?.operation === "string" &&
+      workerOperations.has(event.tags.operation)
+        ? event.tags.operation
+        : undefined;
     const stage =
-      operation && typeof event.tags?.stage === "string" && downloadStages.has(event.tags.stage)
+      operation &&
+      typeof event.tags?.stage === "string" &&
+      workerOperations.get(operation)?.has(event.tags.stage)
         ? event.tags.stage
+        : undefined;
+    const refusal =
+      runtime === "worker" &&
+      typeof event.tags?.refusal === "string" &&
+      internalRefusals.has(event.tags.refusal)
+        ? event.tags.refusal
         : undefined;
     const handler =
       surface === "worker_http" &&
@@ -178,6 +230,10 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         ? event.tags.handler
         : undefined;
     const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
+    const rejection =
+      browserTags.capture_source === "unhandled_rejection"
+        ? rejectionKind(hint.originalException)
+        : undefined;
     // Sentry prepends linked causes, including the React component stack.
     const original = exceptions.at(-1);
     const exceptionStackStatus =
@@ -210,7 +266,9 @@ export function errorReport({ runtime, surface }: ReportSurface) {
         ...(operation ? { operation } : {}),
         ...(stage ? { stage } : {}),
         ...(handler ? { handler } : {}),
+        ...(refusal ? { refusal } : {}),
         ...browserTags,
+        ...(rejection ? { rejection_kind: rejection } : {}),
       },
       ...(!ownPaths.size
         ? {
@@ -222,6 +280,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
               stage ?? "unknown",
               values.at(-1)?.type ?? "Error",
               ...(handler ? [handler] : []),
+              ...(refusal ? [refusal] : []),
               ...Object.values(browserTags),
             ],
           }

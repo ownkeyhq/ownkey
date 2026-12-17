@@ -10,6 +10,8 @@ import {
   runOp,
   type Upload,
 } from "@ownkey/core";
+import { captureException } from "@sentry/cloudflare";
+import { reportRefusal } from "./context";
 
 const maxUploadBytes = 15_000_000;
 const maxRequestBytes = Math.ceil((maxUploadBytes * 4) / 3) + 1_000_000;
@@ -98,8 +100,15 @@ export function createMcpServer(registry: Registry, ctx: OpContext): Server {
         true,
       );
     }
-    const result = await runOp(mcpRegistry, ctx, op.name, args, upload);
-    return result.ok ? text(result.data) : text({ error: result.error }, true);
+    // The MCP SDK answers a thrown error itself, so it never reaches the app's error handler.
+    const result = await runOp(mcpRegistry, ctx, op.name, args, upload).catch((error: unknown) => {
+      captureException(error, { tags: { handler: "mcp" } });
+      throw error;
+    });
+    if (result.ok) return text(result.data);
+    reportRefusal(result.error, "mcp");
+    const { code, message } = result.error;
+    return text({ error: { code, message } }, true);
   });
   return server;
 }

@@ -73,7 +73,7 @@ export function mountBrowserSession(app: Hono<AppEnv>): void {
                   },
                   data,
                 );
-          if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+          if (!result.ok) return refusal(c, result.error);
           return c.json(result.data as object, 200);
         } catch (error) {
           if (error instanceof Refusal) return refusal(c, error);
