@@ -87,6 +87,32 @@ describe("Worker error reports", () => {
     expect(result.reports[0].tags).toMatchObject({ handler: "api" });
   });
 
+  it("keeps which errors belong to a combined failure", async () => {
+    const { admin } = await seedSeller();
+    const combined = new AggregateError([new RangeError(privateText), failure()], privateText);
+    const result = await exchange(
+      "/v1/brands",
+      { headers: { Authorization: `Bearer ${admin}` } },
+      {
+        DB: {
+          prepare: () => {
+            throw combined;
+          },
+        },
+      },
+    );
+    const links = result.reports[0].exception.values.map(({ type, mechanism }: Json) => {
+      const { exception_id, parent_id, is_exception_group } = mechanism;
+      return [type, exception_id, parent_id, is_exception_group];
+    });
+    expect(links).toEqual([
+      ["SyntaxError", 3, 2, undefined],
+      ["Error", 2, 0, undefined],
+      ["RangeError", 1, 0, undefined],
+      ["AggregateError", 0, undefined, true],
+    ]);
+  });
+
   it("reports a provider event that could not be queued", async () => {
     const world = await seedWorld();
     const raw = webhookBody("order_created", "orders", "100", order("100"));
@@ -112,16 +138,15 @@ describe("Worker error reports", () => {
     });
   });
 
-  it("reports a missing secret as a refusal", async () => {
+  it.each([
+    ["/v1/brands", "api"],
+    ["/wp/v1/prd_missing/activate", "wordpress"],
+  ])("reports a missing secret on %s as a refusal", async (path, handler) => {
     const { admin } = await seedSeller();
-    const result = await exchange(
-      "/v1/brands",
-      { headers: { Authorization: `Bearer ${admin}` } },
-      { CREDENTIALS_KEY: "" },
-    );
+    const result = await exchange(path, post(admin, {}), { CREDENTIALS_KEY: "" });
     expect(result.status).toBe(500);
     expect(result.reports.map(({ tags }) => tags)).toMatchObject([
-      { handler: "api", refusal: "misconfigured" },
+      { handler, refusal: "misconfigured" },
     ]);
   });
 
@@ -154,16 +179,17 @@ describe("Worker error reports", () => {
 
   it("reports unavailable release storage but not a deliberate pause", async () => {
     const world = await seedWorld();
-    const upload = async (overrides: object) => {
+    const upload = async (version: string, overrides: object) => {
       const { admin } = world.seller;
       const release = await exchange(
         "/v1/releases",
         post(admin, {
           product: world.product.id,
-          version: `1.0.${crypto.getRandomValues(new Uint16Array(1))}`,
+          version,
         }),
         {},
       );
+      expect(release.status).toBe(200);
       return exchange(
         `/v1/releases/${JSON.parse(release.body).id}/assets?filename=p.zip`,
         {
@@ -178,7 +204,7 @@ describe("Worker error reports", () => {
         overrides,
       );
     };
-    const broken = await upload(brokenStorage);
+    const broken = await upload("1.0.0", brokenStorage);
     expect(broken.status).toBe(503);
     expect(broken.reports.map(({ tags }) => tags)).toMatchObject([
       { handler: "api", refusal: "release_uploads_paused" },
@@ -187,12 +213,37 @@ describe("Worker error reports", () => {
     const pauseKey = "_ops/release-file-writes/paused";
     await env.FILES.put(pauseKey, "");
     try {
-      const paused = await upload({});
+      const paused = await upload("1.0.1", {});
       expect(paused.status).toBe(503);
       expect(paused.reports).toEqual([]);
     } finally {
       await env.FILES.delete(pauseKey);
     }
+  });
+
+  it("does not report direct uploads that this server has not set up", async () => {
+    const { seller, product } = await seedWorld();
+    const release = await exchange(
+      "/v1/releases",
+      post(seller.admin, { product: product.id, version: "1.0.0" }),
+      {},
+    );
+    const result = await exchange(
+      "/mcp",
+      post(
+        seller.admin,
+        tool("releases_prepareUpload", {
+          release: JSON.parse(release.body).id,
+          filename: "p.zip",
+          size: 1,
+          sha256: "a".repeat(64),
+          request_id: "123e4567-e89b-42d3-a456-426614174000",
+        }),
+      ),
+      { R2_DIRECT_UPLOAD_SIGNER: "" },
+    );
+    expect(result.body).toContain("direct_upload_unavailable");
+    expect(result.reports).toEqual([]);
   });
 
   it("does not report refusals the caller or a limit caused", async () => {

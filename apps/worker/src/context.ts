@@ -158,7 +158,11 @@ export async function rateLimit(
   return (await limiter.limit({ key: id })).success;
 }
 
-const expectedRefusals = new Set(["release_uploads_paused", "push_unavailable"]);
+const expectedRefusals = new Set([
+  "direct_upload_unavailable",
+  "push_unavailable",
+  "release_uploads_paused",
+]);
 
 export function reportRefusal(error: Refusal, handler: string) {
   if (error.status !== 500 && error.status !== 503) return;

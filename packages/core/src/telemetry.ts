@@ -6,6 +6,15 @@ type Frame = {
   in_app?: boolean;
 };
 
+type Mechanism = {
+  type?: string;
+  handled?: boolean;
+  synthetic?: boolean;
+  exception_id?: number;
+  parent_id?: number;
+  is_exception_group?: boolean;
+};
+
 type ErrorReport = {
   event_id?: string;
   timestamp?: number;
@@ -16,7 +25,7 @@ type ErrorReport = {
     values?: {
       type?: string;
       stacktrace?: { frames?: Frame[] };
-      mechanism?: { type?: string; handled?: boolean; synthetic?: boolean };
+      mechanism?: Mechanism;
     }[];
   };
   debug_meta?: {
@@ -81,9 +90,11 @@ const workerOperations = new Map([
 const internalRefusals = new Set([
   "activate_instructions_unavailable",
   "billing_unavailable",
+  "binding_lookup_failed",
+  "buyer_provisioning_failed",
   "checkout_offers_unavailable",
-  "direct_upload_unavailable",
   "edd_legacy_failed",
+  "historical_payment_write_failed",
   "install_instructions_unavailable",
   "internal",
   "key_visibility_unavailable",
@@ -98,6 +109,7 @@ const internalRefusals = new Set([
   "stripe_mode_unavailable",
   "temporarily_unavailable",
   "unavailable",
+  "write_failed",
 ]);
 const browserAsset =
   /^(?:https:\/\/(?:app|api)(?:-staging)?\.ownkey\.dev)?\/assets\/[a-zA-Z0-9_.-]+\.js$/;
@@ -148,6 +160,14 @@ function rejectionKind(reason: unknown) {
   return reason instanceof Event ? "event" : "object";
 }
 
+function errorLinks({ exception_id, parent_id, is_exception_group }: Mechanism) {
+  return {
+    ...(typeof exception_id === "number" ? { exception_id } : {}),
+    ...(typeof parent_id === "number" ? { parent_id } : {}),
+    ...(is_exception_group === true ? { is_exception_group } : {}),
+  };
+}
+
 function stackStatus(kept: number, received: number) {
   return kept ? "first_party" : received ? "filtered" : "missing";
 }
@@ -175,7 +195,13 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       value: "Unexpected application error",
       ...(mechanism?.handled === undefined
         ? {}
-        : { mechanism: { type: "generic", handled: mechanism.handled } }),
+        : {
+            mechanism: {
+              type: "generic",
+              handled: mechanism.handled,
+              ...(runtime === "worker" ? errorLinks(mechanism) : {}),
+            },
+          }),
       stacktrace: {
         frames:
           stacktrace?.frames?.flatMap((frame) => {
