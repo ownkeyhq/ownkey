@@ -422,6 +422,8 @@ it("recovers both windows after queue publication fails", async () => {
   expect(publishedIds(queue, pending)).toEqual([]);
 
   vi.setSystemTime(runAt + 11 * 60_000);
+  // This cron also polls Polar disputes for every connection the earlier tests created.
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 401 }));
   await tick(runAt + 11 * 60_000, "*/10 * * * *");
   const recovered = publishedIds(queue, pending);
   expect(recovered).toEqual(ids);
