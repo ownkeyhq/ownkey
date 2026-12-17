@@ -37,7 +37,7 @@ export interface OpContext {
   publicClientIp?: () => Promise<string | null>;
   proxySellerId?: () => Promise<string | null>;
   rateLimit: (bucket: "ip" | "key" | "proxy", key: string) => Promise<boolean>;
-  reportLinkFailure?: (error: unknown, stage: "prepare" | "enqueue") => void;
+  reportLinkFailure?: (error: unknown, stage: "prepare" | "enqueue" | "send") => void;
   mailer: SendEmail | null;
   mailQueue: Queue<MailMessage> | null;
   emailFrom: string | null;

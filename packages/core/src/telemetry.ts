@@ -85,7 +85,7 @@ export function httpHandler(routePattern: string) {
 }
 
 export type LinkOperation = "sign-in" | "sign-up";
-const linkStages = new Set(["prepare", "enqueue"]);
+const linkStages = new Set(["prepare", "enqueue", "send"]);
 const workerOperations = new Map([
   ["download", new Set(["authorization", "rate-limit", "storage"])],
   ["webhook", new Set(["enqueue"])],

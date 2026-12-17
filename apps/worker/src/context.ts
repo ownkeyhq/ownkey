@@ -107,10 +107,7 @@ export function directUploadSigner(env: WorkerBindings) {
 
 export function linkFailureReporter(c: Context<AppEnv>, operation: LinkOperation) {
   const handler = httpHandler(routePath(c));
-  let reported = false;
   const report: NonNullable<OpContext["reportLinkFailure"]> = (error, stage) => {
-    if (reported) return;
-    reported = true;
     captureException(error, { tags: { handler, operation, stage } });
   };
   return report;

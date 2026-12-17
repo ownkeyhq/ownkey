@@ -74,7 +74,7 @@ const brokenStorage = {
   FILES: new Proxy(env.FILES, { get: () => () => Promise.reject(failure()) }),
 };
 
-const brokenQuery = (broken: RegExp) => ({
+const brokenQuery = (broken: Pick<RegExp, "test">) => ({
   DB: new Proxy(env.DB, {
     get(db, name) {
       if (name === "prepare") {
@@ -311,7 +311,7 @@ describe("Worker error reports", () => {
     const brokenMailer = { EMAIL: { send: () => Promise.reject(failure()) } };
     const workingQueue = { EMAIL_QUEUE: { send: async () => undefined } };
 
-    async function ask(door: string, overrides: object) {
+    async function ask(door: string, overrides: object, memberships = 1) {
       const email = `${newId("eml")}.customer@example.test`;
       const seller = await seedSeller();
       const { brand } = await seedCatalog(seller, `-${seller.sellerId.slice(4)}`);
@@ -320,12 +320,15 @@ describe("Worker error reports", () => {
         .run();
       if (door === "/app/sign-in") {
         const user = newId("usr");
-        await env.DB.batch([
-          env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(user, email),
-          env.DB.prepare(
+        await env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(user, email).run();
+        for (let i = 0; i < memberships; i++) {
+          const { sellerId } = await seedSeller();
+          await env.DB.prepare(
             "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
-          ).bind(newId("sus"), seller.sellerId, user),
-        ]);
+          )
+            .bind(newId("sus"), sellerId, user)
+            .run();
+        }
       }
       const result = await exchange(
         door.startsWith("/app/") ? `${env.APP_ORIGIN}${door}` : door,
@@ -360,10 +363,22 @@ describe("Worker error reports", () => {
         ]);
         const unqueued = [[handler, operation, "enqueue"]];
         expect(await ask(door, brokenQueue)).toEqual(unqueued);
-        expect(await ask(door, { ...brokenQueue, ...brokenMailer })).toEqual(unqueued);
         expect(await ask(door, { ...brokenQueue, EMAIL: undefined })).toEqual(unqueued);
       },
     );
+
+    it("tells a lost link from one the direct send still delivered", async () => {
+      expect(await ask("/app/sign-in", { ...brokenQueue, ...brokenMailer })).toEqual([
+        ["dashboard", "sign-in", "enqueue"],
+        ["dashboard", "sign-in", "send"],
+      ]);
+      let sessions = 0;
+      const secondUnprepared = brokenQuery({
+        test: (query) => /INSERT INTO sessions/.test(query) && ++sessions === 2,
+      });
+      const reports = await ask("/app/sign-in", { ...secondUnprepared, ...brokenQueue }, 2);
+      expect(reports.map(([, , stage]) => stage).sort()).toEqual(["enqueue", "prepare"]);
+    });
 
     it("leaves a failed direct send to the queued copy", async () => {
       expect(await ask("/app/sign-in", { ...workingQueue, ...brokenMailer })).toEqual([]);
