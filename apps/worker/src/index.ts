@@ -1,5 +1,5 @@
 import { errorReport, type WorkerSurface } from "@ownkey/core/telemetry";
-import { linkedErrorsIntegration, withSentry } from "@sentry/cloudflare";
+import { linkedErrorsIntegration, setTag, withSentry } from "@sentry/cloudflare";
 import { getPath } from "hono/utils/url";
 import { app } from "./app";
 import type { AppEnv } from "./context";
@@ -12,6 +12,8 @@ type ReportedInvocation<Result> = Pick<Env, "SENTRY_DSN" | "ENVIRONMENT" | "COMM
   surface: WorkerSurface;
 };
 
+// The SDK builds its client from the first invocation in an isolate and reuses it for the rest,
+// so anything that differs between invocations goes on the scope.
 const reports = withSentry(
   (invocation: ReportedInvocation<Response> | ReportedInvocation<void>) => ({
     dsn: invocation.SENTRY_DSN,
@@ -24,13 +26,15 @@ const reports = withSentry(
     beforeSendMetric: () => null,
     beforeSendTransaction: () => null,
     tracePropagationTargets: [],
-    beforeSend: errorReport({ runtime: "worker", surface: invocation.surface }),
+    beforeSend: errorReport({ runtime: "worker" }),
   }),
   {
     fetch(_request: Request, invocation: ReportedInvocation<Response>, _ctx: ExecutionContext) {
+      setTag("surface", invocation.surface);
       return invocation.run();
     },
     queue(_batch: MessageBatch, invocation: ReportedInvocation<void>, _ctx: ExecutionContext) {
+      setTag("surface", invocation.surface);
       return invocation.run();
     },
     scheduled(
@@ -38,6 +42,7 @@ const reports = withSentry(
       invocation: ReportedInvocation<void>,
       _ctx: ExecutionContext,
     ) {
+      setTag("surface", invocation.surface);
       return invocation.run();
     },
   },

@@ -157,9 +157,14 @@ describe("Sentry error reports", () => {
   });
 
   it("keeps a Wrangler stack frame from a thrown Worker exception", () => {
-    const result = errorReport({ runtime: "worker", surface: "worker_http" })(
+    const result = errorReport({ runtime: "worker" })(
       {
-        tags: { operation: "download", stage: "storage", buyer: "synthetic-buyer" },
+        tags: {
+          surface: "worker_http",
+          operation: "download",
+          stage: "storage",
+          buyer: "synthetic-buyer",
+        },
         exception: {
           values: [
             {
@@ -187,15 +192,24 @@ describe("Sentry error reports", () => {
   });
 
   it("uses a known operation for frameless Worker reports without copying arbitrary tags", () => {
-    const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+    const filter = errorReport({ runtime: "worker" });
     const exception = { values: [{ type: "Error" }] };
-    const storage = filter({ tags: { operation: "download", stage: "storage" }, exception }, {});
+    const storage = filter(
+      { tags: { surface: "worker_http", operation: "download", stage: "storage" }, exception },
+      {},
+    );
     const authorization = filter(
-      { tags: { operation: "download", stage: "authorization" }, exception },
+      {
+        tags: { surface: "worker_http", operation: "download", stage: "authorization" },
+        exception,
+      },
       {},
     );
     const untrusted = filter(
-      { tags: { operation: "download", stage: "customer@example.test" }, exception },
+      {
+        tags: { surface: "worker_http", operation: "download", stage: "customer@example.test" },
+        exception,
+      },
       {},
     );
     expect(storage?.fingerprint).toEqual([
@@ -226,7 +240,7 @@ it.each([
   "/bundle/index.js",
   "file:///bundle/index.js",
 ])("names the Worker bundle frame %s after its uploaded source map", (filename) => {
-  const result = errorReport({ runtime: "worker", surface: "worker_http" })(
+  const result = errorReport({ runtime: "worker" })(
     {
       exception: {
         values: [
@@ -283,11 +297,11 @@ it.each([
 });
 
 it("distinguishes HTTP handlers after filtering the Worker stack without exposing a path", () => {
-  const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+  const filter = errorReport({ runtime: "worker" });
   const report = (handler: string) =>
     filter(
       {
-        tags: { handler },
+        tags: { surface: "worker_http", handler },
         exception: {
           values: [{ type: "Error", stacktrace: { frames: [{ filename: "private-path" }] } }],
         },
