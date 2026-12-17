@@ -33,7 +33,7 @@ export const exportRun = defineOp({
         (error: unknown) => {
           if (error instanceof Refusal) throw error;
           log("error", "seller export failed", { phase: "write" });
-          throw new Refusal("internal", "Internal error", 500);
+          throw new Refusal("internal", "Internal error", 500, { cause: error });
         },
       );
 

@@ -94,7 +94,7 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
           { ...rest, ...params },
           upload,
         );
-        if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+        if (!result.ok) return refusal(c, result.error);
         if (op.name === "reminders.stop" && c.req.header("Sec-Fetch-Mode") === "navigate") {
           return c.text((result.data as { message: string }).message);
         }

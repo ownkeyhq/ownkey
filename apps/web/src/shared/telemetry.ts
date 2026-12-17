@@ -27,7 +27,7 @@ export function startTelemetry(surface: BrowserSurface): RootOptions | undefined
       frameContextLines: 0,
     },
     tracePropagationTargets: [],
-    sendClientReports: false,
+    sendClientReports: true,
     beforeSendLog: () => null,
     beforeSendMetric: () => null,
     integrations: (defaults) =>

@@ -1,5 +1,5 @@
 import { errorReport, type WorkerSurface } from "@ownkey/core/telemetry";
-import { withSentry } from "@sentry/cloudflare";
+import { linkedErrorsIntegration, withSentry } from "@sentry/cloudflare";
 import { getPath } from "hono/utils/url";
 import { app } from "./app";
 import type { AppEnv } from "./context";
@@ -17,7 +17,8 @@ const reports = withSentry(
     dsn: invocation.SENTRY_DSN,
     environment: invocation.ENVIRONMENT,
     release: invocation.COMMIT_SHA,
-    defaultIntegrations: [],
+    defaultIntegrations: [linkedErrorsIntegration()],
+    // The Cloudflare SDK counts discarded events but never sends the counts.
     sendClientReports: false,
     beforeSendLog: () => null,
     beforeSendMetric: () => null,

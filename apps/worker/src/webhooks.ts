@@ -5,6 +5,7 @@ import {
   connections,
   providerEvents,
 } from "@ownkey/core/db/schema";
+import { captureException } from "@sentry/cloudflare";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -52,6 +53,9 @@ async function recordEvent(
   try {
     await c.env.EVENTS.send({ eventId: row.id });
   } catch (error) {
+    captureException(error, {
+      tags: { handler: "webhook", operation: "webhook", stage: "enqueue" },
+    });
     log("error", "event enqueue failed", { eventId: row.id, error });
     return c.json({ error: { code: "unavailable", message: "Try again" } }, 500);
   }

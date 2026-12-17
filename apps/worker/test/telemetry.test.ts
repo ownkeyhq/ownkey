@@ -1,0 +1,268 @@
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { clientIp, type Json, origin, seedSeller } from "./helpers";
+import { order, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
+
+const privateText = "customer@example.test private-token";
+const failure = () => new Error(privateText, { cause: new SyntaxError(privateText) });
+
+async function exchange(path: string, init: RequestInit, overrides: object) {
+  const reports: Json[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+    const request = new Request(input, options);
+    expect(new URL(request.url).hostname).toBe("ingest.example.test");
+    const envelope = await request.text();
+    expect(envelope).not.toMatch(/customer@example|private-token/);
+    reports.push(JSON.parse(envelope.split("\n")[2] ?? ""));
+    return new Response(null, { status: 200 });
+  });
+  const context = createExecutionContext();
+  const response = await worker.fetch(
+    new Request(`${origin}${path}`, {
+      ...init,
+      headers: { "CF-Connecting-IP": clientIp(), ...init.headers },
+    }),
+    { ...env, SENTRY_DSN: "https://public@ingest.example.test/42", ...overrides },
+    context,
+  );
+  const body = await response.text();
+  await waitOnExecutionContext(context);
+  return { status: response.status, body, reports };
+}
+
+function post(key: string, body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+const tool = (name: string, args: object = {}) => ({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/call",
+  params: { name, arguments: args },
+});
+
+const brokenStorage = {
+  FILES: new Proxy(env.FILES, { get: () => () => Promise.reject(failure()) }),
+};
+
+const brokenBrands = {
+  DB: new Proxy(env.DB, {
+    get(db, name) {
+      if (name === "prepare") {
+        return (query: string) => {
+          if (/from "brands"/.test(query)) throw failure();
+          return db.prepare(query);
+        };
+      }
+      const value = Reflect.get(db, name);
+      return typeof value === "function" ? value.bind(db) : value;
+    },
+  }),
+};
+
+const types = (report: Json) => report.exception.values.map(({ type }: Json) => type);
+
+describe("Worker error reports", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the cause of an unexpected error", async () => {
+    const { admin } = await seedSeller();
+    const result = await exchange(
+      "/v1/brands",
+      { headers: { Authorization: `Bearer ${admin}` } },
+      brokenBrands,
+    );
+    expect(result.status).toBe(500);
+    expect(result.reports).toHaveLength(1);
+    expect(types(result.reports[0]).slice(-2)).toEqual(["SyntaxError", "Error"]);
+    expect(result.reports[0].tags).toMatchObject({ handler: "api" });
+  });
+
+  it("keeps which errors belong to a combined failure", async () => {
+    const { admin } = await seedSeller();
+    const combined = new AggregateError([new RangeError(privateText), failure()], privateText);
+    const result = await exchange(
+      "/v1/brands",
+      { headers: { Authorization: `Bearer ${admin}` } },
+      {
+        DB: {
+          prepare: () => {
+            throw combined;
+          },
+        },
+      },
+    );
+    const links = result.reports[0].exception.values.map(({ type, mechanism }: Json) => {
+      const { exception_id, parent_id, is_exception_group } = mechanism;
+      return [type, exception_id, parent_id, is_exception_group];
+    });
+    expect(links).toEqual([
+      ["SyntaxError", 3, 2, undefined],
+      ["Error", 2, 0, undefined],
+      ["RangeError", 1, 0, undefined],
+      ["AggregateError", 0, undefined, true],
+    ]);
+  });
+
+  it("reports a provider event that could not be queued", async () => {
+    const world = await seedWorld();
+    const raw = webhookBody("order_created", "orders", "100", order("100"));
+    const result = await exchange(
+      `/webhooks/lemonsqueezy/${world.connection}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Signature": await sign(webhookSecret, raw),
+        },
+        body: raw,
+      },
+      { EVENTS: { send: () => Promise.reject(failure()) } },
+    );
+    expect(result.status).toBe(500);
+    expect(result.reports).toHaveLength(1);
+    expect(types(result.reports[0])).toEqual(["SyntaxError", "Error"]);
+    expect(result.reports[0].tags).toMatchObject({
+      handler: "webhook",
+      operation: "webhook",
+      stage: "enqueue",
+    });
+  });
+
+  it.each([
+    ["/v1/brands", "api"],
+    ["/wp/v1/prd_missing/activate", "wordpress"],
+  ])("reports a missing secret on %s as a refusal", async (path, handler) => {
+    const { admin } = await seedSeller();
+    const result = await exchange(path, post(admin, {}), { CREDENTIALS_KEY: "" });
+    expect(result.status).toBe(500);
+    expect(result.reports.map(({ tags }) => tags)).toMatchObject([
+      { handler, refusal: "misconfigured" },
+    ]);
+  });
+
+  it.each([
+    ["REST", "/v1/exports", (run_id: string) => ({ run_id }), 500, "api"],
+    ["MCP", "/mcp", (run_id: string) => tool("export_run", { run_id }), 200, "mcp"],
+  ])(
+    "reports an internal refusal and its cause over %s",
+    async (_, path, body, status, handler) => {
+      const { admin } = await seedSeller();
+      const result = await exchange(
+        path,
+        post(admin, body("123e4567-e89b-42d3-a456-426614174000")),
+        brokenStorage,
+      );
+      expect(result.status).toBe(status);
+      expect(result.body).toContain("Internal error");
+      expect(result.reports).toHaveLength(1);
+      expect(types(result.reports[0])).toEqual(["SyntaxError", "Error", "Error"]);
+      expect(result.reports[0].tags).toMatchObject({ handler, refusal: "internal" });
+    },
+  );
+
+  it("reports an unexpected error inside an MCP tool", async () => {
+    const { admin } = await seedSeller();
+    const result = await exchange("/mcp", post(admin, tool("brands_list")), brokenBrands);
+    expect(result.reports).toHaveLength(1);
+    expect(result.reports[0].tags).toMatchObject({ handler: "mcp" });
+  });
+
+  it("reports unavailable release storage but not a deliberate pause", async () => {
+    const world = await seedWorld();
+    const upload = async (version: string, overrides: object) => {
+      const { admin } = world.seller;
+      const release = await exchange(
+        "/v1/releases",
+        post(admin, {
+          product: world.product.id,
+          version,
+        }),
+        {},
+      );
+      expect(release.status).toBe(200);
+      return exchange(
+        `/v1/releases/${JSON.parse(release.body).id}/assets?filename=p.zip`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${admin}`,
+            "Content-Type": "application/octet-stream",
+            "Content-Length": "1",
+          },
+          body: new Uint8Array([1]),
+        },
+        overrides,
+      );
+    };
+    const broken = await upload("1.0.0", brokenStorage);
+    expect(broken.status).toBe(503);
+    expect(broken.reports.map(({ tags }) => tags)).toMatchObject([
+      { handler: "api", refusal: "release_uploads_paused" },
+    ]);
+
+    const pauseKey = "_ops/release-file-writes/paused";
+    await env.FILES.put(pauseKey, "");
+    try {
+      const paused = await upload("1.0.1", {});
+      expect(paused.status).toBe(503);
+      expect(paused.reports).toEqual([]);
+    } finally {
+      await env.FILES.delete(pauseKey);
+    }
+  });
+
+  it("does not report direct uploads that this server has not set up", async () => {
+    const { seller, product } = await seedWorld();
+    const release = await exchange(
+      "/v1/releases",
+      post(seller.admin, { product: product.id, version: "1.0.0" }),
+      {},
+    );
+    const result = await exchange(
+      "/mcp",
+      post(
+        seller.admin,
+        tool("releases_prepareUpload", {
+          release: JSON.parse(release.body).id,
+          filename: "p.zip",
+          size: 1,
+          sha256: "a".repeat(64),
+          request_id: "123e4567-e89b-42d3-a456-426614174000",
+        }),
+      ),
+      { R2_DIRECT_UPLOAD_SIGNER: "" },
+    );
+    expect(result.body).toContain("direct_upload_unavailable");
+    expect(result.reports).toEqual([]);
+  });
+
+  it("does not report refusals the caller or a limit caused", async () => {
+    const { read } = await seedSeller();
+    const requests: [string, RequestInit, object, number][] = [
+      ["/v1/brands", { headers: { Authorization: "Bearer nonsense" } }, {}, 401],
+      ["/v1/brands", post(read, { slug: "b", name: "B" }), {}, 403],
+      ["/v1/products/prd_missing", { headers: { Authorization: `Bearer ${read}` } }, {}, 404],
+      [
+        "/v1/products/prd_missing/licenses/validate",
+        post("", { key: "LZB-NOPE" }),
+        { PUBLIC_IP_LIMIT: { limit: async () => ({ success: false }) } },
+        429,
+      ],
+    ];
+    for (const [path, init, overrides, status] of requests) {
+      const result = await exchange(path, init, overrides);
+      expect(result.status, path).toBe(status);
+      expect(result.reports, path).toEqual([]);
+    }
+  });
+});

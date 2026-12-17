@@ -65,7 +65,9 @@ export const eddLegacyOp = defineOp({
       return await respond(ctx, input, key);
     } catch (error) {
       if (error instanceof Refusal) throw error;
-      throw new Refusal("edd_legacy_failed", "Legacy updater operation failed", 500);
+      throw new Refusal("edd_legacy_failed", "Legacy updater operation failed", 500, {
+        cause: error,
+      });
     }
   },
 });

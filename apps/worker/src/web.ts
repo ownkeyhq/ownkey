@@ -324,7 +324,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
           op.name,
           await body(c),
         );
-        if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+        if (!result.ok) return refusal(c, result.error);
         if (op.name === "signup.createSession") {
           setSessionCookie(c, result.data as { token: string; expiresAt: string });
           return c.json({ signed_in: true });
@@ -477,7 +477,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         name,
         keyInput ?? (await body(c)),
       );
-      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      if (!result.ok) return refusal(c, result.error);
       return c.json(result.data as object);
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);
@@ -522,7 +522,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         queryInput(inputSchema(op), new URL(c.req.url)),
         upload,
       );
-      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      if (!result.ok) return refusal(c, result.error);
       return c.json(result.data as object);
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);

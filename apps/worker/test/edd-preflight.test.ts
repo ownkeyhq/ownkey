@@ -176,8 +176,7 @@ describe("EDD source registration", () => {
     const results = await Promise.all(requests);
     expect(results.filter(({ ok }) => !ok)).toEqual([
       expect.objectContaining({
-        status: 409,
-        error: expect.objectContaining({ code: "conflict" }),
+        error: expect.objectContaining({ code: "conflict", status: 409 }),
       }),
     ]);
     const successes = results.flatMap((result) =>
@@ -189,7 +188,7 @@ describe("EDD source registration", () => {
     const losingBrand = raceBrands.find((brand) => `brd_${brand}` !== source.brand_id);
     expect(
       await sourceOp(seller.sellerId, "registerSource", { brand: losingBrand, slug }),
-    ).toMatchObject({ ok: false, status: 409 });
+    ).toMatchObject({ ok: false, error: { status: 409 } });
     const other = await register(foreign.sellerId, foreign.brandId, slug);
     expect(other).toEqual({ id: expect.any(String), brand_id: foreign.brandId, slug });
     expect(other.id).not.toBe(source.id);
@@ -200,7 +199,10 @@ describe("EDD source registration", () => {
       ["registerSource", { brand: foreign.brandId, slug }],
       ["listSources", { brand: foreign.brandId }],
     ] as const) {
-      expect(await sourceOp(seller.sellerId, op, input)).toMatchObject({ ok: false, status: 404 });
+      expect(await sourceOp(seller.sellerId, op, input)).toMatchObject({
+        ok: false,
+        error: { status: 404 },
+      });
     }
   });
 
@@ -210,19 +212,19 @@ describe("EDD source registration", () => {
     for (const scope of ["read", "public", "customer"] as const) {
       expect(await sourceOp(seller.sellerId, "registerSource", input, scope)).toMatchObject({
         ok: false,
-        status: 403,
+        error: { status: 403 },
       });
     }
     for (const scope of ["public", "customer"] as const) {
       expect(await sourceOp(seller.sellerId, "listSources", {}, scope)).toMatchObject({
         ok: false,
-        status: 403,
+        error: { status: 403 },
       });
     }
     for (const slug of [undefined, "", "a".repeat(65), "https://store.example.test", "Ü-store"]) {
       expect(await sourceOp(seller.sellerId, "registerSource", { ...input, slug })).toMatchObject({
         ok: false,
-        status: 400,
+        error: { status: 400 },
       });
     }
     await db.insert(brands).values({
