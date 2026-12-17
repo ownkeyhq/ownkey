@@ -27,6 +27,7 @@ import {
   type AppEnv,
   connectionIp,
   directUploadSigner,
+  linkFailureReporter,
   mailOf,
   opContext,
   rateLimit,
@@ -319,6 +320,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
             waitUntil: (promise) => c.executionCtx.waitUntil(promise),
             clientIp: c.req.header("cf-connecting-ip") ?? null,
             rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+            reportLinkFailure: linkFailureReporter(c, "sign-up"),
             linkKey: c.env.CREDENTIALS_KEY ?? "",
           },
           op.name,
@@ -366,9 +368,10 @@ export function mountWeb(app: Hono<AppEnv>): void {
         throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
       }
       ctx.waitUntil(
-        sendUserSignIn(ctx, email).catch((error: unknown) =>
-          log("error", "dashboard sign-in link failed", { error }),
-        ),
+        sendUserSignIn(ctx, email).catch((error: unknown) => {
+          ctx.reportLinkFailure?.(error, "prepare");
+          log("error", "dashboard sign-in link failed", { error });
+        }),
       );
       return c.json({ sent: true });
     } catch (error) {

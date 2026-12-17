@@ -154,6 +154,7 @@ export async function sendLoginLink(
       "email enqueue timed out",
     );
   } catch (error) {
+    ctx.reportLinkFailure?.(error, "enqueue");
     if (ctx.mailer === null) {
       await ctx.db
         .update(emails)

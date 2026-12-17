@@ -12,7 +12,7 @@ import {
   Refusal,
   type SignupContext,
 } from "@ownkey/core";
-import { httpHandler } from "@ownkey/core/telemetry";
+import { httpHandler, type LinkOperation } from "@ownkey/core/telemetry";
 import { captureException } from "@sentry/cloudflare";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, MiddlewareHandler } from "hono";
@@ -105,6 +105,17 @@ export function directUploadSigner(env: WorkerBindings) {
   }
 }
 
+export function linkFailureReporter(c: Context<AppEnv>, operation: LinkOperation) {
+  const handler = httpHandler(routePath(c));
+  let reported = false;
+  const report: NonNullable<OpContext["reportLinkFailure"]> = (error, stage) => {
+    if (reported) return;
+    reported = true;
+    captureException(error, { tags: { handler, operation, stage } });
+  };
+  return report;
+}
+
 export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
   const directUpload = directUploadSigner(c.env);
   return {
@@ -127,6 +138,7 @@ export function opContext(c: Context<AppEnv>, auth: Auth): OpContext {
     events: c.env.EVENTS,
     clientIp: c.req.header("cf-connecting-ip") ?? null,
     rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+    reportLinkFailure: linkFailureReporter(c, "sign-in"),
     ...mailOf(c.env),
     vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
     hostedPolar: hostedPolarOf(c.env),
