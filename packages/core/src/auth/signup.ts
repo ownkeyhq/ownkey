@@ -14,7 +14,7 @@ const staleDeliveryMs = 5 * 60 * 1000;
 
 export type SignupContext = Pick<
   OpContext,
-  "auth" | "d1" | "now" | "waitUntil" | "clientIp" | "appOrigin" | "mailQueue"
+  "auth" | "d1" | "now" | "waitUntil" | "clientIp" | "appOrigin" | "mailQueue" | "reportLinkFailure"
 > & {
   linkKey: string;
   rateLimit: (bucket: "ip" | "signup-ip" | "signup-email", key: string) => Promise<boolean>;
@@ -30,6 +30,7 @@ export async function sendSignupLink(
   const code = newToken("okr_");
   const now = ctx.now();
   const at = now.toISOString();
+  const sealedLink = await seal(ctx.linkKey, code, id);
   const inserted = await ctx.d1
     .prepare(
       `INSERT INTO seller_signup_links (id, email, seller_name, hash, expires_at, created_at, updated_at)
@@ -48,8 +49,9 @@ export async function sendSignupLink(
     .run();
   if (inserted.meta.changes === 0) return;
   try {
-    await ctx.mailQueue.send({ signupId: id, sealedLink: await seal(ctx.linkKey, code, id) });
+    await ctx.mailQueue.send({ signupId: id, sealedLink });
   } catch (error) {
+    ctx.reportLinkFailure?.(error, "enqueue");
     await ctx.d1.prepare("DELETE FROM seller_signup_links WHERE id = ?").bind(id).run();
     throw error;
   }

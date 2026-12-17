@@ -154,6 +154,7 @@ export async function sendLoginLink(
       "email enqueue timed out",
     );
   } catch (error) {
+    ctx.reportLinkFailure?.(error, "enqueue");
     if (ctx.mailer === null) {
       await ctx.db
         .update(emails)
@@ -162,7 +163,12 @@ export async function sendLoginLink(
       throw error;
     }
     log("warn", "login link has no queued fallback", { emailId: id, error });
-    await deliverEmail(ctx, message, directSendLimitMs);
+    try {
+      await deliverEmail(ctx, message, directSendLimitMs);
+    } catch (sendError) {
+      ctx.reportLinkFailure?.(sendError, "send");
+      throw sendError;
+    }
     return true;
   }
   if (ctx.mailer !== null) {

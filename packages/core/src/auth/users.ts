@@ -40,9 +40,9 @@ export async function sendUserSignIn(ctx: OpContext, email: string): Promise<voi
       true,
     );
   });
-  for (const link of await Promise.allSettled(links)) {
-    if (link.status === "rejected") throw link.reason;
-  }
+  const failed = (await Promise.allSettled(links)).filter((link) => link.status === "rejected");
+  for (const { reason } of failed) ctx.reportLinkFailure?.(reason, "prepare");
+  if (failed[0]) throw failed[0].reason;
 }
 
 export async function exchangeUserCode(ctx: OpContext, code: string) {

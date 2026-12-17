@@ -84,9 +84,13 @@ export function httpHandler(routePattern: string) {
   return httpHandlers.get(routePattern.split("/")[1] ?? routePattern) ?? "other";
 }
 
+export type LinkOperation = "sign-in" | "sign-up";
+const linkStages = new Set(["prepare", "enqueue", "send"]);
 const workerOperations = new Map([
   ["download", new Set(["authorization", "rate-limit", "storage"])],
   ["webhook", new Set(["enqueue"])],
+  ["sign-in", linkStages],
+  ["sign-up", linkStages],
 ]);
 const internalRefusals = new Set([
   "activate_instructions_unavailable",

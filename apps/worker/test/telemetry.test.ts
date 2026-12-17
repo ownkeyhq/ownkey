@@ -5,9 +5,10 @@ import {
   env,
   waitOnExecutionContext,
 } from "cloudflare:test";
+import { newId } from "@ownkey/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { clientIp, type Json, origin, seedSeller } from "./helpers";
+import { clientIp, type Json, origin, seedCatalog, seedSeller } from "./helpers";
 import { order, seedWorld, sign, webhookBody, webhookSecret } from "./lemonsqueezy";
 
 const privateText = "customer@example.test private-token";
@@ -38,7 +39,7 @@ async function capture<T>(
 async function exchange(path: string, init: RequestInit, overrides: object) {
   const { result, reports } = await capture(overrides, async (workerEnv, context) => {
     const response = await worker.fetch(
-      new Request(`${origin}${path}`, {
+      new Request(new URL(path, origin), {
         ...init,
         headers: { "CF-Connecting-IP": clientIp(), ...init.headers },
       }),
@@ -73,12 +74,12 @@ const brokenStorage = {
   FILES: new Proxy(env.FILES, { get: () => () => Promise.reject(failure()) }),
 };
 
-const brokenBrands = {
+const brokenQuery = (broken: Pick<RegExp, "test">) => ({
   DB: new Proxy(env.DB, {
     get(db, name) {
       if (name === "prepare") {
         return (query: string) => {
-          if (/from "brands"/.test(query)) throw failure();
+          if (broken.test(query)) throw failure();
           return db.prepare(query);
         };
       }
@@ -86,7 +87,8 @@ const brokenBrands = {
       return typeof value === "function" ? value.bind(db) : value;
     },
   }),
-};
+});
+const brokenBrands = brokenQuery(/from "brands"/);
 
 const types = (report: Json) => report.exception.values.map(({ type }: Json) => type);
 
@@ -302,6 +304,85 @@ describe("Worker error reports", () => {
     );
     expect(result.body).toContain("direct_upload_unavailable");
     expect(result.reports).toEqual([]);
+  });
+
+  describe("emailed links", () => {
+    const brokenQueue = { EMAIL_QUEUE: { send: () => Promise.reject(failure()) } };
+    const brokenMailer = { EMAIL: { send: () => Promise.reject(failure()) } };
+    const workingQueue = { EMAIL_QUEUE: { send: async () => undefined } };
+
+    async function ask(door: string, overrides: object, memberships = 1) {
+      const email = `${newId("eml")}.customer@example.test`;
+      const seller = await seedSeller();
+      const { brand } = await seedCatalog(seller, `-${seller.sellerId.slice(4)}`);
+      await env.DB.prepare("INSERT INTO customers (id, seller_id, email) VALUES (?, ?, ?)")
+        .bind(newId("cus"), seller.sellerId, email)
+        .run();
+      if (door === "/app/sign-in") {
+        const user = newId("usr");
+        await env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(user, email).run();
+        for (let i = 0; i < memberships; i++) {
+          const { sellerId } = await seedSeller();
+          await env.DB.prepare(
+            "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
+          )
+            .bind(newId("sus"), sellerId, user)
+            .run();
+        }
+      }
+      const result = await exchange(
+        door.startsWith("/app/") ? `${env.APP_ORIGIN}${door}` : door,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(door.startsWith("/app/") ? { Origin: env.APP_ORIGIN } : {}),
+          },
+          body: JSON.stringify({ email, brand: brand.id, seller_name: "Synthetic" }),
+        },
+        { SELLER_SIGNUP_ENABLED: "true", EMAIL_FROM: "noreply@example.test", ...overrides },
+      );
+      expect(result).toMatchObject({ status: 200, body: JSON.stringify({ sent: true }) });
+      return result.reports.map(({ tags: { handler, operation, stage } }) => [
+        handler,
+        operation,
+        stage,
+      ]);
+    }
+
+    it.each([
+      ["/app/sign-in", "dashboard", "sign-in"],
+      ["/v1/account/sign-in-links", "api", "sign-in"],
+      ["/app/sign-up", "dashboard", "sign-up"],
+    ])(
+      "reports once when %s cannot prepare or queue its link",
+      async (door, handler, operation) => {
+        const unprepared = brokenQuery(/INSERT INTO (?:sessions|seller_signup_links)/);
+        expect(await ask(door, { ...unprepared, ...workingQueue })).toEqual([
+          [handler, operation, "prepare"],
+        ]);
+        const unqueued = [[handler, operation, "enqueue"]];
+        expect(await ask(door, brokenQueue)).toEqual(unqueued);
+        expect(await ask(door, { ...brokenQueue, EMAIL: undefined })).toEqual(unqueued);
+      },
+    );
+
+    it("tells a lost link from one the direct send still delivered", async () => {
+      expect(await ask("/app/sign-in", { ...brokenQueue, ...brokenMailer })).toEqual([
+        ["dashboard", "sign-in", "enqueue"],
+        ["dashboard", "sign-in", "send"],
+      ]);
+      let sessions = 0;
+      const secondUnprepared = brokenQuery({
+        test: (query) => /INSERT INTO sessions/.test(query) && ++sessions === 2,
+      });
+      const reports = await ask("/app/sign-in", { ...secondUnprepared, ...brokenQueue }, 2);
+      expect(reports.map(([, , stage]) => stage).sort()).toEqual(["enqueue", "prepare"]);
+    });
+
+    it("leaves a failed direct send to the queued copy", async () => {
+      expect(await ask("/app/sign-in", { ...workingQueue, ...brokenMailer })).toEqual([]);
+    });
   });
 
   it("does not report refusals the caller or a limit caused", async () => {

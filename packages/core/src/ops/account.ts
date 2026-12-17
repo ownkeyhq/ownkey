@@ -554,7 +554,10 @@ export const accountOps = [
           },
           true,
         );
-      })().catch((error: unknown) => log("error", "sign-in link failed", { error }));
+      })().catch((error: unknown) => {
+        ctx.reportLinkFailure?.(error, "prepare");
+        log("error", "sign-in link failed", { error });
+      });
       ctx.waitUntil(work);
       return { sent: true as const };
     },
