@@ -34,7 +34,8 @@ type ErrorReport = {
 };
 
 export type BrowserSurface = "dashboard" | "buyer_account";
-export type WorkerSurface = "worker_http" | "worker_queue" | "worker_scheduled";
+const workerSurfaces = ["worker_http", "worker_queue", "worker_scheduled"] as const;
+export type WorkerSurface = (typeof workerSurfaces)[number];
 const buyerAccountEntries = [
   "startup",
   "purchase_return",
@@ -128,9 +129,7 @@ const errorTypes = new Set([
   "SentryCanaryError",
 ]);
 
-type ReportSurface =
-  | { runtime: "browser"; surface: BrowserSurface }
-  | { runtime: "worker"; surface: WorkerSurface };
+type ReportSurface = { runtime: "browser"; surface: BrowserSurface } | { runtime: "worker" };
 
 function browserErrorTags(event: ErrorReport, surface: BrowserSurface) {
   const exceptions = event.exception?.values;
@@ -172,7 +171,8 @@ function stackStatus(kept: number, received: number) {
   return kept ? "first_party" : received ? "filtered" : "missing";
 }
 
-export function errorReport({ runtime, surface }: ReportSurface) {
+export function errorReport(source: ReportSurface) {
+  const { runtime } = source;
   const safePath = (path?: string) => {
     const clean = path?.split(/[?#]/, 1)[0];
     if (!clean || clean.length > 200) return undefined;
@@ -188,6 +188,10 @@ export function errorReport({ runtime, surface }: ReportSurface) {
     hint.attachments = [];
     const exceptions = event.exception?.values;
     if (!exceptions?.length) return null;
+    const surface =
+      source.runtime === "browser"
+        ? source.surface
+        : (workerSurfaces.find((name) => name === event.tags?.surface) ?? "unknown");
     const incomingFrames = exceptions.flatMap(({ stacktrace }) => stacktrace?.frames ?? []);
     const ownPaths = new Set<string>();
     const values = exceptions.map(({ type, stacktrace, mechanism }) => ({
@@ -255,7 +259,7 @@ export function errorReport({ runtime, surface }: ReportSurface) {
       handlerNames.has(event.tags.handler)
         ? event.tags.handler
         : undefined;
-    const browserTags = runtime === "browser" ? browserErrorTags(event, surface) : {};
+    const browserTags = source.runtime === "browser" ? browserErrorTags(event, source.surface) : {};
     const rejection =
       browserTags.capture_source === "unhandled_rejection"
         ? rejectionKind(hint.originalException)
