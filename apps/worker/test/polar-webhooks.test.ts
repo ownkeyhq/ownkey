@@ -450,7 +450,7 @@ describe("Polar plan selection", () => {
       allow_trial: false,
     });
     const headers = new Headers(providers.spy.mock.calls.at(-1)?.[1]?.headers);
-    expect(headers.get("Polar-Version")).toBe("2026-04");
+    expect(headers.get("Polar-Version")).toBe("2026-10");
     const [snapshot] = await rows("SELECT offers FROM checkout_offers WHERE id = ?", res.body.id);
     expect(JSON.parse(snapshot.offers)).toEqual([
       { productId: "prod-personal-1", planId: world.plan.id, amount: 4900, currency: "USD" },

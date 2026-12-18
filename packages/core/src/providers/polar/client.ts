@@ -20,6 +20,9 @@ type CustomerProfile = z.infer<typeof customerProfile>;
 
 export type PolarMode = keyof typeof bases;
 
+// Without the header Polar applies its Current version, which changes at each quarterly release.
+const apiVersion = "2026-10";
+
 export class Polar {
   constructor(
     private readonly token: string,
@@ -93,9 +96,8 @@ export class Polar {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
-    version?: "2026-04",
   ): Promise<T> {
-    const res = await this.requestResponse(method, path, body, signal, version);
+    const res = await this.requestResponse(method, path, body, signal);
     if (res.ok) return (await res.json()) as T;
     if (res.status === 401 || res.status === 403) {
       throw new Refusal("provider_unauthorized", "Polar refused the organization token", 502);
@@ -113,11 +115,10 @@ export class Polar {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
-    version?: "2026-04" | "2026-10",
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
-      const res = await this.requestOnce(method, path, body, signal, version);
+      const res = await this.requestOnce(method, path, body, signal);
       if ((res.status !== 429 && res.status < 500) || attempt === 2) return res;
       await res.body?.cancel();
       await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
@@ -129,7 +130,6 @@ export class Polar {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
-    version?: "2026-04" | "2026-10",
   ): Promise<Response> {
     return this.fetcher(`${bases[this.mode]}${path}`, {
       method,
@@ -137,7 +137,7 @@ export class Polar {
       headers: {
         Authorization: `Bearer ${this.token}`,
         Accept: "application/json",
-        ...(version === undefined ? {} : { "Polar-Version": version }),
+        "Polar-Version": apiVersion,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
