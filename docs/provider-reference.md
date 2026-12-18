@@ -115,6 +115,9 @@ before closing a connection.
   the license's current plan. A change to another plan requires a new-price mapping. Checkout uses the
   plan's new-price mapping.
 * Signature: Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+* API version: Ownkey sends `Polar-Version: 2026-10` on every request. The seller creates the webhook
+  endpoint in Polar and sets its version there; use 2026-10 so payloads match the requests. Polar
+  removes 2026-10 when it releases the version after 2027-01, in early April 2027.
 * Events: `order.paid` → customer, payment keyed by the order id, license (new, or a period on an existing one by `ownkey_checkout_id` or `subscription_id`), key email. `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked` → subscription row, applied only if newer than `provider_updated_at`. `subscription.migrated` → link to the old subscription ([migration rules](#lemon-squeezy-to-polar)). `order.refunded` → refund of that payment.
 * New purchases: the brand's Buy button opens Polar's hosted checkout, where the buyer enters email and
   payment details. The seller's authenticated `checkouts.createForPlan` operation can create the session
@@ -126,7 +129,7 @@ before closing a connection.
 * The path plan is selected by default. Optional `alternate_plan_ids` lists other plans of the same
   product in display order. Every offered plan needs one new-price mapping on the brand's active Polar
   connection and a distinct Polar product. Ownkey sends a fixed price for each product with the Polar
-  2026-04 checkout API. Optional `discount_id` applies a Polar discount to a new checkout. The listed
+  2026-10 checkout API. Optional `discount_id` applies a Polar discount to a new checkout. The listed
   and locked recurring prices stay at the configured base. Optional `return_url` enables Polar's Back
   button and must use HTTPS on the brand domain or an origin configured for that brand, with no URL
   credentials.
@@ -153,7 +156,7 @@ Polar disputes are polled per connection. The first run sets the cutoff for exis
 observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first
 seen as won is recorded as a provider event and leaves the license unchanged.
 
-* Polar: [webhook events](https://polar.sh/docs/integrate/webhooks/events), [create checkout session](https://polar.sh/docs/api-reference/2026-04/checkouts/create-checkout-session), [order.paid](https://polar.sh/docs/api-reference/2026-04/order_paid), [update subscription](https://polar.sh/docs/api-reference/subscriptions/update), [customer sessions](https://polar.sh/docs/api-reference/customer-sessions/create-customer-session), [Custom benefit](https://polar.sh/docs/features/benefits/custom)
+* Polar: [webhook events](https://polar.sh/docs/integrate/webhooks/events), [create checkout session](https://polar.sh/docs/api-reference/2026-10/checkouts/create-checkout-session), [order.paid](https://polar.sh/docs/api-reference/2026-10/order_paid), [update subscription](https://polar.sh/docs/api-reference/subscriptions/update), [customer sessions](https://polar.sh/docs/api-reference/customer-sessions/create-customer-session), [Custom benefit](https://polar.sh/docs/features/benefits/custom)
 
 ## Paddle Classic
 

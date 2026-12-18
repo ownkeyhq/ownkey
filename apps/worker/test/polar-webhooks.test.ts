@@ -1,6 +1,6 @@
 import { createScheduledController, env } from "cloudflare:test";
 import { addInterval, verifyStandardWebhook } from "@ownkey/core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
 import { api, type Json, seedSeller } from "./helpers";
 import {
@@ -450,7 +450,7 @@ describe("Polar plan selection", () => {
       allow_trial: false,
     });
     const headers = new Headers(providers.spy.mock.calls.at(-1)?.[1]?.headers);
-    expect(headers.get("Polar-Version")).toBe("2026-04");
+    expect(headers.get("Polar-Version")).toBe("2026-10");
     const [snapshot] = await rows("SELECT offers FROM checkout_offers WHERE id = ?", res.body.id);
     expect(JSON.parse(snapshot.offers)).toEqual([
       { productId: "prod-personal-1", planId: world.plan.id, amount: 4900, currency: "USD" },
@@ -3995,6 +3995,12 @@ describe("provider plan changes", () => {
   });
 
   it("records an identified Polar upgrade payment without adding a period", async () => {
+    // The next charge moves only while paid_until is still ahead of the clock.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { order: orderId, sub, license: before } = await purchase();
     const previous = await lsSubscription(before.id, "active", false);
     const reported = {

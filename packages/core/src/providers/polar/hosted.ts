@@ -134,7 +134,7 @@ export class PolarHostedBilling {
   ): Promise<T> {
     // Polar does not deduplicate checkout creation or subscription product changes on retry.
     const response = await this.client
-      .requestOnce(method, path, body, AbortSignal.timeout(10_000), "2026-10")
+      .requestOnce(method, path, body, AbortSignal.timeout(10_000))
       .catch(() => {
         throw providerError();
       });
