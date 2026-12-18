@@ -7,7 +7,7 @@ Run commands from the checkout root with `node .claude/skills/verify-ownkey/veri
 
 | Command | Behavior |
 | --- | --- |
-| `serve --port P` | Runs the local Worker in the foreground for `.claude/worktree.json`. Use Ctrl+C to stop it. |
+| `serve --port P` | Runs the local Worker in the foreground on port P. Use Ctrl+C to stop it. |
 | `start` | Starts the Worker in the background or reports that it reused one from this checkout. |
 | `doctor` | Checks the install, Worker, browser prerequisites, and saved full-owner session. Run `seed` to establish the session on a fresh checkout. |
 | `seed` | Inserts or refreshes the synthetic fixtures and checks the current dashboard's read operations through the Worker. |

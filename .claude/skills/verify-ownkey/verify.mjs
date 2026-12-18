@@ -19,7 +19,6 @@ import { eddEnvelope } from "./edd.mjs";
 import {
   build,
   command,
-  gate,
   installPresent,
   local,
   root,
@@ -171,7 +170,6 @@ function browserOptions() {
 }
 
 async function prepareBrowser(config) {
-  await gate();
   const status = await start(config);
   if (status === "reused") await build();
 }
@@ -420,7 +418,6 @@ async function main() {
       return doctor(config);
     case "seed":
       if ((await serverStatus(config)) !== "ready") throw new Error("Run verify.mjs start first");
-      await gate();
       mkdirSync(config.state, { recursive: true, mode: 0o700 });
       await seed(config);
       print("ok seeded full and empty sellers");

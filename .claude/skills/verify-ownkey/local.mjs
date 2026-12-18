@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
-import { constants, homedir, tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,6 @@ import { promisify } from "node:util";
 export const root = fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
 export const worker = join(root, "apps/worker");
 const wranglerBin = join(worker, "node_modules/wrangler/bin/wrangler.js");
-const gateBin = join(homedir(), "work/oner/bin/devservers.mjs");
 const cli = fileURLToPath(new URL("./verify.mjs", import.meta.url));
 const run = promisify(execFile);
 
@@ -64,24 +63,6 @@ export function installPresent() {
   return existsSync(wranglerBin) && existsSync(join(root, "apps/web/node_modules/.bin/vite"));
 }
 
-export async function gate() {
-  // The memory gate exists only on a runner several threads share; an orb has the machine alone.
-  if (!existsSync(gateBin)) return;
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await run(process.execPath, [gateBin, "gate", "--wait", "0"]);
-      return;
-    } catch (error) {
-      if (error.code !== 75 || attempt === 20) {
-        throw new Error(
-          error.stderr?.trim() || error.stdout?.trim() || `Dev server gate exited ${error.code}`,
-        );
-      }
-    }
-    await delay(30_000);
-  }
-}
-
 function wranglerEnv(config) {
   return {
     ...process.env,
@@ -120,7 +101,6 @@ function createDevVars() {
 }
 
 export async function serve(config) {
-  await gate();
   mkdirSync(config.state, { recursive: true, mode: 0o700 });
   createDevVars();
   await build();
@@ -308,7 +288,6 @@ export async function start(config) {
     await waitForServer(config);
     return "reused";
   }
-  await gate();
   mkdirSync(config.state, { recursive: true, mode: 0o700 });
   const log = openSync(config.log, "w", 0o600);
   let child;
