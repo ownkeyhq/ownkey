@@ -65,6 +65,8 @@ export function installPresent() {
 }
 
 export async function gate() {
+  // The memory gate exists only on a runner several threads share; an orb has the machine alone.
+  if (!existsSync(gateBin)) return;
   for (let attempt = 0; ; attempt += 1) {
     try {
       await run(process.execPath, [gateBin, "gate", "--wait", "0"]);
