@@ -1,6 +1,6 @@
 import { createScheduledController, env } from "cloudflare:test";
 import { addInterval, verifyStandardWebhook } from "@ownkey/core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
 import { api, type Json, seedSeller } from "./helpers";
 import {
@@ -3995,6 +3995,12 @@ describe("provider plan changes", () => {
   });
 
   it("records an identified Polar upgrade payment without adding a period", async () => {
+    // The next charge moves only while paid_until is still ahead of the clock.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { order: orderId, sub, license: before } = await purchase();
     const previous = await lsSubscription(before.id, "active", false);
     const reported = {
