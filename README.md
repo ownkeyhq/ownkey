@@ -73,7 +73,9 @@ account and configure separate HTTPS origins for the API and dashboard. See the
    [`pnpm ownkey-admin bootstrap`](scripts/ownkey-admin.ts) against your own D1 database.
    The script uses the default database names. Pass
    `--env production --email <owner-email> --seller <seller-name>` for your deployment.
-   Keep the one-time API key it prints in your secret store.
+   Keep the one-time API key it prints in your secret store. To let another person sign in to
+   that seller's dashboard, run `pnpm ownkey-admin member --env production --owner <owner-email>
+   --email <email> --role admin|support`.
    Use [the provider setup guide](https://ownkey.dev/docs/payment-providers-kzxty) to connect payments.
 
 See the [operator runbooks](docs/runbooks/README.md) for backup, recovery, diagnostics, and
