@@ -1,0 +1,18 @@
+{
+  "product": "Ownkey",
+  "audience": "Developers who sell WordPress plugins, themes and apps and use Ownkey for license keys, payments through their provider, and updates; a separate section serves the buyers of their products.",
+  "language": "en",
+  "platform": "poise",
+  "helpCenter": {
+    "workspace": "devoice",
+    "id": "hcFxNyNmTPdxx6",
+    "url": "https://ownkey.dev/docs"
+  },
+  "inventory": "pnpm exec tsx scripts/docs-inventory.ts",
+  "serve": {
+    "command": "node .claude/skills/verify-ownkey/verify.mjs serve --port 3701",
+    "url": "http://app.localhost:3701"
+  },
+  "start": ["Open the [Ownkey dashboard](https://app.ownkey.dev) and sign in."],
+  "shots": { "viewport": { "width": 1440, "height": 900 } }
+}
