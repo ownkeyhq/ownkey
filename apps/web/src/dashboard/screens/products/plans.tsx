@@ -171,6 +171,7 @@ function PlanDetails({
               ? count(plan.support_interval_count ?? 1, plan.support_interval)
               : "No support period",
           ],
+          ["Plan ID", <Mono key="plan-id">{plan.id}</Mono>],
         ]}
       />
       {plan.kind === "bundle" ? <Grants ids={plan.grants} /> : null}
