@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { appGet, readJson } from "./local.mjs";
 import { readOps, seedUser, signInLink } from "./seed.mjs";
 
-const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome =
+  process.env.OWNKEY_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const cache = join(homedir(), ".cache/ownkey-verify");
 const install = "npm i --prefix ~/.cache/ownkey-verify playwright-core";
 const driver = process.env.OWNKEY_PLAYWRIGHT
