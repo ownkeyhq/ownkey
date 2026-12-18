@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb; Amp snapshots the result. Must stay idempotent.
+set -euo pipefail
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@"
+	echo "<== $name ($((SECONDS - start))s)"
+}
+
+export CI=true
+
+# The orb's pnpm downloads the version pinned in package.json on first use, a
+# 47 MB binary. Closed stdin keeps it from waiting on a prompt.
+step "pnpm $(jq -r .packageManager package.json)" pnpm --version </dev/null
+
+step "pnpm install" pnpm install --frozen-lockfile </dev/null
+
+# Browser driver for .claude/skills/verify-ownkey (see browser.mjs).
+if [ ! -f "$HOME/.cache/ownkey-verify/node_modules/playwright-core/index.mjs" ]; then
+	step "playwright-core for verify-ownkey" \
+		npm i --prefix "$HOME/.cache/ownkey-verify" --no-audit --no-fund playwright-core </dev/null
+fi
