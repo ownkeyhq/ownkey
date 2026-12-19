@@ -85,8 +85,9 @@ routes and are not part of the SDK. The seller MCP transport omits customer oper
   versioned one-hour grant sealed for that brand and license with a distinct purpose. The URL carries no
   license key, customer session, or API key.
 * The embed script strips the fragment field before creating the iframe and when a new purchase link
-  opens in the same document. The iframe asks for the scope only when the registered parent origin and
-  configured return URL match. Both sides check the exact message origin and source window. A scanner
+  opens in the same document, and retains the scope in that page's history entry, so a reload opens
+  the same purchase without putting it back in the address. The iframe asks for the scope only
+  when the registered parent origin and configured return URL match. Both sides check the exact message origin and source window. A scanner
   visit performs no download or sign-in exchange. Downloads start only after an explicit action and use
   the existing download route and its revocation, expiry, plan and seller checks.
 * The purchase view links to All purchases. The checkout return can offer the same link while opening
