@@ -8,6 +8,7 @@ import {
   prepareCheckoutReturn,
   readFrameMessage,
   readParentMessage,
+  savedPurchase,
   takeAccountFragment,
   withLicense,
 } from "../src/messages.ts";
@@ -209,6 +210,15 @@ describe("rule-15: purchase delivery uses the same exact frame and parent bounda
       purchase: "",
       href: `${site}/purchase/`,
     });
+  });
+
+  it("restores only a well-formed purchase scope saved in history", () => {
+    expect(savedPurchase("scope~zip")).toBe("scope~zip");
+    expect(savedPurchase("a".repeat(600))).toBe("a".repeat(600));
+    expect(savedPurchase("a".repeat(601))).toBeNull();
+    expect(savedPurchase("")).toBeNull();
+    expect(savedPurchase(undefined)).toBeNull();
+    expect(savedPurchase({ scope: "scope" })).toBeNull();
   });
 
   it("accepts readiness and scope only from their exact trusted source", () => {

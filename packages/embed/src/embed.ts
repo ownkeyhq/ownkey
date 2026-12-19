@@ -8,6 +8,7 @@ import {
   licenseId,
   prepareCheckoutReturn,
   readFrameMessage,
+  savedPurchase,
   takeAccountFragment,
   withLicense,
   withoutHash,
@@ -51,14 +52,21 @@ iframe[data-ready] { opacity: 1; }
 
 function takeCurrentFragment() {
   const taken = takeAccountFragment(location.href);
-  if (taken !== null) history.replaceState(history.state, "", taken.href);
+  if (taken !== null) {
+    const saved: unknown = history.state;
+    // A storefront router may keep a non-object state that spreading would corrupt.
+    const state =
+      taken.purchase === null || (saved !== null && typeof saved !== "object")
+        ? saved
+        : { ...saved, ownkeyPurchase: taken.purchase };
+    history.replaceState(state, "", taken.href);
+  }
   return taken;
 }
 
-let arrivedWithLinkOrReference = arrivedWithLink(
-  location.href,
-  history.state?.ownkeyCheckoutReference,
-);
+let arrivedWithLinkOrReference =
+  arrivedWithLink(location.href, history.state?.ownkeyCheckoutReference) ||
+  savedPurchase(history.state?.ownkeyPurchase) !== null;
 const taken = takeCurrentFragment();
 const checkoutReturn =
   script instanceof HTMLScriptElement && script.dataset.purchaseEvents === "1"
@@ -72,7 +80,7 @@ if (checkoutReturn !== null) {
   );
 }
 let pendingCode = taken?.code ?? null;
-let pendingPurchase = taken?.purchase ?? null;
+let pendingPurchase = taken?.purchase ?? savedPurchase(history.state?.ownkeyPurchase);
 
 function failedBrowserRequest(code: string, observedStatus?: number) {
   return {
