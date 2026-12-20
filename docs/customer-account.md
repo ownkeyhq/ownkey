@@ -169,6 +169,8 @@ each operation's input. It supplies the brand from the route. Allowed operations
 Copied Lemon Squeezy receipts open from private storage through a temporary Ownkey URL, including
 after the connection closes. Until a receipt is copied, an open connection can still return its
 stored Lemon Squeezy link. Before closing a connection, complete the [receipt archive check](runbooks/receipt-backfill.md).
+Copies are kept for 10 years after the year of payment and deleted earlier on the buyer's request;
+a deleted copy is not copied again.
 
 The iframe requests the email directly with
 `POST /app/account/{brand}/browser-session/sign-in-links`. Its JSON is `{email, return_url}`,

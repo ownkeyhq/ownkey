@@ -849,6 +849,32 @@ describe("the customer account", () => {
         expect.objectContaining({ id: "pay_page8", provider: "lemonsqueezy", receipt: null }),
       );
       expect(fetcher.mock.calls).toHaveLength(archived);
+
+      const erase = (customer: string, key = world.seller.admin) =>
+        api(key, "DELETE", `/v1/customers/${customer}/lemon-receipts`);
+      expect((await erase(license.customer_id, world.seller.read)).status).toBe(403);
+      expect((await erase("cus_absent")).status).toBe(404);
+      expect(await erase(other.customer_id)).toMatchObject({ status: 200, body: { deleted: 0 } });
+      expect(await erase(license.customer_id)).toMatchObject({ status: 200, body: { deleted: 2 } });
+      expect(await env.FILES.head(`receipts/${orderId}.pdf`)).toBeNull();
+      expect(await env.FILES.head(`receipts/${renewalId}.pdf`)).toBeNull();
+      const erasedAccount = await api(token, "GET", `/v1/account?brand=${world.brand.id}`);
+      for (const payment of [orderId, renewalId]) {
+        expect(
+          erasedAccount.body.licenses[0].payments.find((row: Json) => row.id === payment),
+        ).toMatchObject({ receipt: null });
+        expect((await receipt(token, payment)).status).toBe(404);
+      }
+      expect(await list()).toMatchObject({
+        status: 200,
+        body: { checked: 0, already_copied: 0, missing: [], next_after: null },
+      });
+      expect(await uploadReceipt(orderId, orderPdf)).toMatchObject({
+        status: 409,
+        body: { error: { code: "receipt_deleted" } },
+      });
+      expect(await env.FILES.head(`receipts/${orderId}.pdf`)).toBeNull();
+      expect(await erase(license.customer_id)).toMatchObject({ status: 200, body: { deleted: 0 } });
     } finally {
       if (previous) fetcher.mockImplementation(previous);
       await env.FILES.delete([`receipts/${orderId}.pdf`, `receipts/${renewalId}.pdf`]);
