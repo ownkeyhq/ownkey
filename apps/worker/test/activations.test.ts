@@ -1,9 +1,9 @@
-import { env, SELF } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { activate as activateSite } from "@ownkey/core";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vitest";
 import { licenseForProduct } from "../../../packages/core/src/licenses/access";
-import { api, type Json, origin } from "./helpers";
+import { api, type Json } from "./helpers";
 import { activations, seedLicense, seedWorld, type World } from "./lemonsqueezy";
 
 let world: World;
@@ -21,15 +21,8 @@ const deactivate = (key: string, target: Json) =>
   api(null, "POST", `/v1/products/${world.product.id}/licenses/deactivate`, { key, ...target });
 const validate = (key: string, target: Json = {}) =>
   api(null, "POST", `/v1/products/${world.product.id}/licenses/validate`, { key, ...target });
-
-async function wp(action: string, body: Json) {
-  const res = await SELF.fetch(`${origin}/wp/v1/${world.product.id}/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: (await res.json()) as Json };
-}
+const update = (key: string) =>
+  api(null, "POST", `/v1/products/${world.product.id}/update`, { key });
 
 describe("Lemon instance IDs", () => {
   const firstId = "lemon-legacy-primary";
@@ -57,9 +50,7 @@ describe("Lemon instance IDs", () => {
 
   it("keeps the original site ID usable during a partial backfill", async () => {
     const { key } = await legacySite([secondId]);
-    expect((await wp("deactivate", { license: key, instance_id: secondId })).body).toEqual({
-      success: true,
-    });
+    expect((await deactivate(key, { instance_id: secondId })).body).toEqual({ deactivated: true });
     expect((await validate(key, { instance_id: secondId })).body.activation).toBeNull();
     expect((await validate(key, { instance_id: firstId })).body.activation).toMatchObject({
       instance_id: firstId,
@@ -69,9 +60,7 @@ describe("Lemon instance IDs", () => {
   it("does not revive a retired Lemon ID when its site is reactivated", async () => {
     const { id, key } = await legacySite([firstId, secondId]);
     for (const instance_id of [firstId, secondId]) {
-      expect((await wp("deactivate", { license: key, instance_id })).body).toEqual({
-        success: true,
-      });
+      expect((await deactivate(key, { instance_id })).body).toEqual({ deactivated: true });
     }
     expect((await validate(key, { site_url: site })).body.activation).toBeNull();
 
@@ -81,8 +70,8 @@ describe("Lemon instance IDs", () => {
     const instance_id = reactivated.body.instance_id;
     expect([firstId, secondId]).not.toContain(instance_id);
     for (const retired of [firstId, secondId]) {
-      expect((await wp("deactivate", { license: key, instance_id: retired })).body).toEqual({
-        success: true,
+      expect((await deactivate(key, { instance_id: retired })).body).toEqual({
+        deactivated: false,
       });
       expect((await validate(key, { instance_id: retired })).body.activation).toBeNull();
     }
@@ -333,7 +322,7 @@ describe("rule-11: update and license checks do not write on every request", () 
     const before = await changes();
     await activate(license.key, "https://seen.example.com");
     await validate(license.key, { instance_id: first.body.instance_id });
-    await wp("update", { license: license.key, url: "https://seen.example.com" });
+    await update(license.key);
     expect((await activations(license.id))[0].last_seen_at).toBe(seen);
     expect(await changes()).toBe(before);
 
@@ -341,7 +330,7 @@ describe("rule-11: update and license checks do not write on every request", () 
     await env.DB.prepare("UPDATE activations SET last_seen_at = ? WHERE license_id = ?")
       .bind(dayAgo, license.id)
       .run();
-    await wp("update", { license: license.key, url: "https://seen.example.com" });
+    await update(license.key);
     expect((await activations(license.id))[0].last_seen_at).toBe(dayAgo);
     await validate(license.key, { instance_id: first.body.instance_id });
     const moved = (await activations(license.id))[0].last_seen_at;
@@ -453,10 +442,5 @@ describe("rate limits on the public license endpoints", () => {
     expect(fromOneAddress.find((r) => r.status === 429)?.body.error.code).toBe("rate_limited");
     const oneKey = await Promise.all(Array.from({ length: 65 }, () => validate(license.key)));
     expect(oneKey.filter((r) => r.status === 429).length).toBeGreaterThan(0);
-    const wpLimited = await wp("update", { license: license.key });
-    expect(wpLimited).toEqual({
-      status: 429,
-      body: { success: false, error: "Too many requests; try again in a minute" },
-    });
   });
 });

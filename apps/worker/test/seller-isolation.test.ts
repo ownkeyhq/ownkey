@@ -416,32 +416,26 @@ describe("seller isolation", () => {
   });
 });
 
-describe("public WordPress and customer account", () => {
+describe("public licensing and customer account", () => {
   const activation = (tenant: Tenant, key: string, site: string) =>
-    api(null, "POST", `/wp/v1/${tenant.product.id}/activate`, { license: key, url: site });
+    api(null, "POST", `/v1/products/${tenant.product.id}/licenses/activate`, {
+      key,
+      site_url: site,
+    });
 
   it("rule-13: activates each seller's own key and refuses a key from the other catalog", async () => {
     const site = "https://shop.example.com";
     for (const tenant of [a, b]) {
       const response = await activation(tenant, tenant.key, site);
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ success: true, instance_id: expect.any(String) });
+      expect(response.body).toMatchObject({ instance_id: expect.any(String), created: true });
     }
     const refused = await activation(a, b.key, site);
-    expect(refused.status).toBe(400);
-    expect(refused.body).toEqual({ success: false, error: "license_key not found." });
-    const update = await api(null, "POST", `/wp/v1/${a.product.id}/update`, {
-      version: "0.9.0",
-      slug: a.product.slug,
-      url: site,
-    });
+    expect(refused.status).toBe(404);
+    expect(refused.body).toMatchObject({ error: { code: "license_not_found" } });
+    const update = await api(null, "POST", `/v1/products/${a.product.id}/update`, {});
     expect(update.status).toBe(200);
-    expect(update.body).toEqual({
-      success: true,
-      name: a.product.name,
-      version: a.version,
-      download_link: "",
-    });
+    expect(update.body).toMatchObject({ version: a.version, download_link: null });
     const { results } = await env.DB.prepare(
       "SELECT seller_id, license_id, product_id FROM activations WHERE site_url = ? ORDER BY seller_id",
     )

@@ -87,15 +87,16 @@ describe("rule-12: subscription grace period", () => {
     ["no subscription", null, 3 * day, false],
     ["awaiting the next active payment", "active", 15 * 60_000, true],
   ])(
-    "%s agrees across WordPress, validation, account and streaming",
+    "%s agrees across updates, validation, account and streaming",
     async (_case, status, offset, allowed) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(paidEnd + offset);
       const { customerId, licenseId, key } = await purchase(status);
       const path = `/v1/products/${world.product.id}`;
-      const update = await api(null, "POST", `/wp/v1/${world.product.id}/update`, { license: key });
-      expect(update.status).toBe(allowed ? 200 : 400);
+      const update = await api(null, "POST", `${path}/update`, { key });
+      expect(update.status).toBe(200);
       if (allowed) expect(update.body.download_link).toMatch(/\/download\//);
+      else expect(update.body.download_link).toBeNull();
 
       const validate = await api(null, "POST", `${path}/licenses/validate`, { key });
       expect(validate.body).toMatchObject({

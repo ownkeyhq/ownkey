@@ -198,17 +198,17 @@ describe("Worker error reports", () => {
     });
   });
 
-  it.each([
-    ["/v1/brands", "api"],
-    ["/wp/v1/prd_missing/activate", "wordpress"],
-  ])("reports a missing secret on %s as a refusal", async (path, handler) => {
-    const { admin } = await seedSeller();
-    const result = await exchange(path, post(admin, {}), { CREDENTIALS_KEY: "" });
-    expect(result.status).toBe(500);
-    expect(result.reports.map(({ tags }) => tags)).toMatchObject([
-      { handler, refusal: "misconfigured" },
-    ]);
-  });
+  it.each([["/v1/brands", "api"]])(
+    "reports a missing secret on %s as a refusal",
+    async (path, handler) => {
+      const { admin } = await seedSeller();
+      const result = await exchange(path, post(admin, {}), { CREDENTIALS_KEY: "" });
+      expect(result.status).toBe(500);
+      expect(result.reports.map(({ tags }) => tags)).toMatchObject([
+        { handler, refusal: "misconfigured" },
+      ]);
+    },
+  );
 
   it.each([
     ["REST", "/v1/exports", (run_id: string) => ({ run_id }), 500, "api"],

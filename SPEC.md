@@ -105,7 +105,7 @@ The public update operation returns `download_link` only for a release that is n
 ### rule-13
 
 The WordPress compatibility layer preserves the requests, responses and error text of existing clients. Keep the synthetic
-contract fixtures with the compatibility implementation. [rule-13 test](apps/worker/test/wp-contract.test.ts#L101)
+contract fixtures with the compatibility implementation. [rule-13 test](apps/worker/test/proxy.test.ts#L360)
 
 ### rule-14
 

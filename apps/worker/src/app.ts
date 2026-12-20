@@ -13,7 +13,6 @@ import { mountRest } from "./rest";
 import { mountSignInDiagnostics } from "./sign-in-diagnostics";
 import { mountDashboardPages, mountWeb } from "./web";
 import { providerWebhook } from "./webhooks";
-import { wordpress } from "./wp";
 
 export const app = new Hono<AppEnv>();
 
@@ -80,7 +79,6 @@ app.get("/download/:token", download);
 app.get("/download/edd/:token", eddDownload);
 app.get("/download/receipt/:token", receiptDownload);
 
-app.post("/wp/v1/:product_id/:action", wordpress);
 app.post("/webhooks/hosted-polar", hostedPolarWebhook);
 for (const { provider, webhook } of webhookAdapters()) {
   app.post(`/webhooks/${webhook.path}/:connection_id`, providerWebhook(provider, webhook));

@@ -593,11 +593,10 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     const key = license.attributes.key;
     const firstId = first.attributes.identifier;
     const base = `/v1/products/${world.product.id}/licenses`;
-    const wp = `/wp/v1/${world.product.id}`;
     const validate = (instance_id: string, licenseKey = key) =>
       api(null, "POST", `${base}/validate`, { key: licenseKey, instance_id });
     const release = (instance_id: string) =>
-      api(null, "POST", `${wp}/deactivate`, { license: key, instance_id });
+      api(null, "POST", `${base}/deactivate`, { key, instance_id });
     const saved = await env.DB.prepare(`SELECT a.id, a.instance_id, a.deactivated_at
       FROM activations a JOIN licenses l ON l.id = a.license_id
       WHERE l.seller_id = ? AND l.key = ? AND a.instance_id IN (?, ?)`)
@@ -611,10 +610,9 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
     }
     const other = await seedLicense(world);
     expect((await validate(secondId, other.key)).body.activation).toBeNull();
-    expect((await api(null, "POST", `${wp}/validate`, { license: key })).status).toBe(404);
 
-    expect((await release(firstId)).body).toEqual({ success: true });
-    expect((await release(firstId)).body).toEqual({ success: true });
+    expect((await release(firstId)).body).toEqual({ deactivated: true });
+    expect((await release(firstId)).body).toEqual({ deactivated: false });
     expect((await validate(firstId)).body.activation).toBeNull();
     expect((await validate(secondId)).body.activation).toMatchObject({ instance_id: secondId });
     expect(
@@ -625,7 +623,7 @@ describe("Lemon Squeezy import, parts customers, payments, subscriptions and lic
         })
       ).body.activation,
     ).toMatchObject({ instance_id: secondId });
-    expect((await release(secondId)).body).toEqual({ success: true });
+    expect((await release(secondId)).body).toEqual({ deactivated: true });
     expect((await validate(secondId)).body.activation).toBeNull();
     expect(
       await env.DB.prepare("SELECT deactivated_at FROM activations WHERE id = ?")

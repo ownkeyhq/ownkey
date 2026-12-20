@@ -94,8 +94,8 @@ after a stall and lets the seller continue.
 * Existing `/v1` validation accepts each active external instance ID. Deactivating by a recorded Lemon
   Squeezy ID releases that ID. The last release ends the site activation when the original site ID is
   also a recorded Lemon Squeezy ID. A site with an Ownkey ID or an original ID whose source is still
-  unknown keeps that original ID active. `/wp/v1` deactivation accepts these IDs for Lemon Squeezy
-  clients.
+  unknown keeps that original ID active. A registered WordPress proxy can also release IDs longer than
+  100 characters through `/v1` deactivation.
 * The reconciliation treats key status and paid-through date differences as explained when a fully
   refunded first payment disabled the Ownkey license. A recorded explanation applies to one connection,
   resource, record, field, and exact pair of values. A change to either value is a new difference.
