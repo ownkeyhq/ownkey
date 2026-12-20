@@ -23,7 +23,8 @@ type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 type CredentialField = "api_key" | "webhook_secret" | "public_key";
 type CreateField = CredentialField | "store_id";
-type CreateProvider = "polar" | "paddle_classic" | "paddle_billing";
+type CreateProvider = "polar" | "paddle_classic" | "paddle_billing" | "stripe";
+type StripeMode = NonNullable<Connection["stripe_mode"]>;
 
 type Credential = {
   field: CredentialField;
@@ -77,6 +78,13 @@ export function connectionFields(provider: string) {
   if (provider === "paddle_classic") {
     return { key: authCode, verification: publicKey, store: "Vendor ID" };
   }
+  if (provider === "stripe") {
+    return {
+      key: { ...apiKey, label: "Restricted API key" },
+      verification: webhookSecret,
+      store: "Account ID",
+    };
+  }
   return { key: apiKey, verification: webhookSecret, store: "Store ID" };
 }
 
@@ -92,9 +100,22 @@ const providerOptions = [
     hint: "New purchases and subscriptions",
   },
   {
+    value: "stripe",
+    label: <ProviderLabel provider="stripe" />,
+    hint: "Stripe Billing or Managed Payments",
+  },
+  {
     value: "paddle_classic",
     label: <ProviderLabel provider="paddle_classic" />,
     hint: "Existing subscriptions only",
+  },
+] as const;
+const stripeOptions = [
+  { value: "billing", label: "Stripe Billing", hint: "You handle tax as the merchant of record" },
+  {
+    value: "managed_payments",
+    label: "Managed Payments",
+    hint: "Stripe handles eligible taxes as the merchant of record",
   },
 ] as const;
 const modeOptions = [
@@ -106,6 +127,7 @@ const publicKeyHelp = "Paste the whole key, including the BEGIN and END lines.";
 const invalidPublicKey = "This is not a Paddle Classic public key.";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digitsPattern = /^[0-9]+$/;
+const stripeAccountPattern = /^acct_[A-Za-z0-9]+$/;
 const paddleAccountPattern = /^slr_[a-z0-9]{26}$/;
 
 function inputRefusal(error: unknown, field: CreateField) {
@@ -211,10 +233,12 @@ export function AddConnection({
   const [brand, setBrand] = useState(defaultBrand);
   const [provider, setProvider] = useState<CreateProvider>("polar");
   const [mode, setMode] = useState<Connection["mode"]>("live");
+  const [stripeMode, setStripeMode] = useState<StripeMode>("billing");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CreateField, string>>>({});
   const { busy, error, run, setError } = useBusyAction();
   const create = useOpMutation("connections.create", { invalidates: ["connections"] });
   const polar = provider === "polar";
+  const stripe = provider === "stripe";
   const classic = provider === "paddle_classic";
   const { key, verification, store } = connectionFields(provider);
   const {
@@ -227,6 +251,11 @@ export function AddConnection({
       help: "Starts with slr_.",
       error: "Enter the Paddle Billing account ID.",
       pattern: paddleAccountPattern,
+    },
+    stripe: {
+      help: "Starts with acct_.",
+      error: "Enter the Stripe account ID.",
+      pattern: stripeAccountPattern,
     },
     paddle_classic: {
       help: "A number, such as 12345.",
@@ -265,17 +294,31 @@ export function AddConnection({
       api_key,
       store_id,
       ...(classic ? { public_key: secret } : secret ? { webhook_secret: secret } : {}),
+      ...(stripe ? { stripe_mode: stripeMode } : {}),
     };
     const result = await run(async () => {
       try {
         return await create.mutateAsync(input);
       } catch (failure) {
-        if (failure instanceof ApiError && failure.status === 409) {
+        if (failure instanceof ApiError && failure.code === "conflict") {
           setFieldErrors({ store_id: "This account is connected already." });
         } else if (classic && inputRefusal(failure, "public_key")) {
           setFieldErrors({ public_key: invalidPublicKey });
         } else if (provider === "paddle_billing" && inputRefusal(failure, "api_key")) {
           setFieldErrors({ api_key: "Enter a Paddle Billing API key for this mode." });
+        } else if (stripe && inputRefusal(failure, "api_key")) {
+          setFieldErrors({ api_key: "Enter a restricted Stripe key for this environment." });
+        } else if (stripe && inputRefusal(failure, "webhook_secret")) {
+          setFieldErrors({ webhook_secret: "Enter a Stripe signing secret starting with whsec_." });
+        } else if (
+          stripe &&
+          failure instanceof ApiError &&
+          failure.code === "invalid_input" &&
+          failure.message === "store_id: This restricted key belongs to a different Stripe account"
+        ) {
+          setFieldErrors({
+            store_id: "Use a restricted key from this Stripe account and environment.",
+          });
         } else if (inputRefusal(failure, "store_id")) {
           setFieldErrors({ store_id: storeError });
         } else {
@@ -354,12 +397,23 @@ export function AddConnection({
               change("store_id");
             }}
           />
+          {stripe && (
+            <Choice
+              legend="Stripe service"
+              value={stripeMode}
+              options={stripeOptions}
+              onChange={setStripeMode}
+            />
+          )}
         </fieldset>
         <div key={provider} className="grid gap-5">
           {polar ? null : idField}
           <CredentialInput
             credential={key}
             label={polar ? "Organization access token" : key.label}
+            help={
+              stripe ? `Starts with ${mode === "sandbox" ? "rk_test_" : "rk_live_"}.` : undefined
+            }
             error={fieldErrors.api_key}
             busy={busy}
             onChange={() => change("api_key")}
@@ -371,7 +425,9 @@ export function AddConnection({
             help={
               classic
                 ? publicKeyHelp
-                : `From the webhook you add in ${polar ? "Polar" : "Paddle Billing"}. ${verificationHelp}`
+                : stripe
+                  ? "Save the connection to get its webhook URL, then add the signing secret from Stripe Workbench."
+                  : `From the webhook you add in ${polar ? "Polar" : "Paddle Billing"}. ${verificationHelp}`
             }
             error={fieldErrors[verification.field]}
             busy={busy}

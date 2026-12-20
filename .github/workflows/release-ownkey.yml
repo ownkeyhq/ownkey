@@ -1,0 +1,48 @@
+name: Publish Ownkey release notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA currently served by api.ownkey.dev/health
+        required: true
+        type: string
+      version:
+        description: Ownkey version from the commit preview, such as 0.1.1
+        required: true
+        type: string
+      preview:
+        description: Preview ID printed for the selected commit and version
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-ownkey
+  queue: max
+
+jobs:
+  github-release:
+    if: github.repository == 'ownkeyhq/ownkey' && github.ref == 'refs/heads/main'
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Publish notes for the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_PREVIEW: ${{ inputs.preview }}
+        run: node .changeset/publish.mjs service "$RELEASE_COMMIT" "$RELEASE_VERSION" "$RELEASE_PREVIEW"

@@ -157,9 +157,14 @@ describe("Sentry error reports", () => {
   });
 
   it("keeps a Wrangler stack frame from a thrown Worker exception", () => {
-    const result = errorReport({ runtime: "worker", surface: "worker_http" })(
+    const result = errorReport({ runtime: "worker" })(
       {
-        tags: { operation: "download", stage: "storage", buyer: "synthetic-buyer" },
+        tags: {
+          surface: "worker_http",
+          operation: "download",
+          stage: "storage",
+          buyer: "synthetic-buyer",
+        },
         exception: {
           values: [
             {
@@ -175,7 +180,7 @@ describe("Sentry error reports", () => {
 
     expect(result?.exception.values[0]).toMatchObject({
       mechanism: { handled: false },
-      stacktrace: { frames: [{ filename: "index.js", lineno: 4 }] },
+      stacktrace: { frames: [{ filename: "app:///index.js", lineno: 4 }] },
     });
     expect(result?.tags).toEqual({
       runtime: "worker",
@@ -187,15 +192,24 @@ describe("Sentry error reports", () => {
   });
 
   it("uses a known operation for frameless Worker reports without copying arbitrary tags", () => {
-    const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+    const filter = errorReport({ runtime: "worker" });
     const exception = { values: [{ type: "Error" }] };
-    const storage = filter({ tags: { operation: "download", stage: "storage" }, exception }, {});
+    const storage = filter(
+      { tags: { surface: "worker_http", operation: "download", stage: "storage" }, exception },
+      {},
+    );
     const authorization = filter(
-      { tags: { operation: "download", stage: "authorization" }, exception },
+      {
+        tags: { surface: "worker_http", operation: "download", stage: "authorization" },
+        exception,
+      },
       {},
     );
     const untrusted = filter(
-      { tags: { operation: "download", stage: "customer@example.test" }, exception },
+      {
+        tags: { surface: "worker_http", operation: "download", stage: "customer@example.test" },
+        exception,
+      },
       {},
     );
     expect(storage?.fingerprint).toEqual([
@@ -219,12 +233,75 @@ describe("Sentry error reports", () => {
   });
 });
 
+it.each([
+  "index.js",
+  "/index.js",
+  "app:///index.js",
+  "/bundle/index.js",
+  "file:///bundle/index.js",
+])("names the Worker bundle frame %s after its uploaded source map", (filename) => {
+  const result = errorReport({ runtime: "worker" })(
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            stacktrace: {
+              frames: [
+                { filename, abs_path: filename, lineno: 4 },
+                { filename: "cloudflare-internal:d1-api", lineno: 1 },
+                { filename: "/bundle/private-token/index.js", lineno: 2 },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {},
+  );
+  expect(result?.exception.values[0]?.stacktrace.frames).toEqual([
+    { filename: "app:///index.js", abs_path: "app:///index.js", lineno: 4 },
+  ]);
+});
+
+it.each([
+  ["customer@example.test", "string"],
+  ["", "empty"],
+  [undefined, "empty"],
+  [null, "empty"],
+  [42, "primitive"],
+  [{ message: "customer@example.test" }, "object"],
+  [new Event("private-token"), "event"],
+  [new TypeError("customer@example.test"), undefined],
+  [new DOMException("customer@example.test"), undefined],
+])("names the kind of the rejected value %o without its content", (originalException, kind) => {
+  const filter = errorReport({ runtime: "browser", surface: "dashboard" });
+  const report = (type: string) =>
+    filter(
+      { exception: { values: [{ type: "UnhandledRejection", mechanism: { type } }] } },
+      { originalException },
+    );
+  const rejection = report("auto.browser.global_handlers.onunhandledrejection");
+  expect(rejection?.tags.rejection_kind).toBe(kind);
+  expect(rejection?.fingerprint).toEqual([
+    "ownkey-no-stack",
+    "dashboard",
+    "missing",
+    "unclassified",
+    "unknown",
+    "UnhandledRejection",
+    "unhandled_rejection",
+  ]);
+  expect(JSON.stringify(rejection)).not.toMatch(/customer@example|private-token/);
+  expect(report("auto.browser.global_handlers.onerror")?.tags).not.toHaveProperty("rejection_kind");
+});
+
 it("distinguishes HTTP handlers after filtering the Worker stack without exposing a path", () => {
-  const filter = errorReport({ runtime: "worker", surface: "worker_http" });
+  const filter = errorReport({ runtime: "worker" });
   const report = (handler: string) =>
     filter(
       {
-        tags: { handler },
+        tags: { surface: "worker_http", handler },
         exception: {
           values: [{ type: "Error", stacktrace: { frames: [{ filename: "private-path" }] } }],
         },

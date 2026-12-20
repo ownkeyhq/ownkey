@@ -51,13 +51,13 @@ guess a template.
 
 ## Capability reference
 
-| Capability | Polar | Paddle Billing | Lemon Squeezy | Paddle Classic |
-|---|---|---|---|---|
-| Checkout metadata | `metadata` | `custom_data` | `custom_data` on supported events | `passthrough` |
-| Inline recurring price | `prices` on a product | yes | `custom_price` | pay link |
-| Move next charge | `current_billing_period_end` | `next_billed_at` | unavailable | `payments_reschedule` |
-| Cancel at period end | yes | yes | yes | immediate only |
-| Link known customer | `external_customer_id` | `customer_id` | email | email |
+| Capability | Polar | Paddle Billing | Stripe | Lemon Squeezy | Paddle Classic |
+|---|---|---|---|---|---|
+| Checkout metadata | `metadata` | `custom_data` | `metadata` | `custom_data` on supported events | `passthrough` |
+| Inline recurring price | `prices` on a product | yes | Billing uses inline prices. Managed Payments uses catalog prices | `custom_price` | pay link |
+| Move next charge | `current_billing_period_end` | `next_billed_at` | `trial_end` for classic billing | unavailable | `payments_reschedule` |
+| Cancel at period end | yes | yes | yes | yes | immediate only |
+| Link known customer | `external_customer_id` | `customer_id` | `customer` | email | email |
 
 ## 1. Connection inputs and their verification
 
@@ -152,6 +152,36 @@ Provider URLs, keys, auth codes and signed links never reach `log()` arguments (
 The invoice endpoint returns an expiring PDF URL. The exact host `s3.us-east-1.amazonaws.com`
 and path prefix `/paddle-sandbox-invoice-service-pdfs/invoices/` are allowed only for sandbox
 connections. [Transaction invoices](https://developer.paddle.com/api-reference/transactions/get-transaction-invoice/).
+
+### Stripe
+
+1. In a Stripe sandbox create a restricted key for the account. Grant account, customer, charge, payment intent and invoice reads, Checkout Session and customer portal writes, and subscription reads and writes. Grant price reads and, for Managed Payments, price writes so Ownkey can create a locked price. Stripe Tax settings read access lets Ownkey detect active Stripe Tax on a Billing connection. Verify the permissions through the sandbox before reusing them in live mode.
+2. In Ownkey open Settings → Connections, add Stripe, choose Test and enter the Stripe account ID and restricted key. Choose Stripe Billing if you handle taxes, or Managed Payments if you activated it for this account and want Stripe to handle eligible taxes. Billing enables Stripe Tax when the connection can verify that the account has activated it. Save the connection and use Test connection to verify the account. [Stripe setup](https://docs.stripe.com/payments/managed-payments/set-up), [tax coverage](https://docs.stripe.com/payments/managed-payments/tax-compliance).
+3. In Stripe Workbench add the connection's Webhook URL as a snapshot event destination for the account. Set the API version to `2026-11-18.endive` and select the [supported Stripe events](provider-reference.md#stripe-billing-and-managed-payments). Add the signing secret in the connection's Credentials section. Configure Stripe's Customer Portal for subscription management and payment methods. Use Stripe's default hosted domains for Checkout, the portal and receipts. Leave portal plan changes off when Ownkey is responsible for controlling entitlements. [Stripe webhooks](https://docs.stripe.com/webhooks), [portal configuration](https://docs.stripe.com/customer-management/configure-portal).
+4. In the product's Plans section, add a provider price for each plan using its Stripe price ID (`price_…`). For Managed Payments, use a price on a product with an eligible tax code. In Settings → Brands choose this Stripe connection for checkout.
+5. In each sandbox run the checkout, renewal and refund path in section 6. For Managed Payments, verify the hosted checkout identifies Stripe as the merchant of record, confirm the invoice carries the subscription's Ownkey metadata, and use an early renewal to check that the next charge reaches `paid_until` without a proration or duplicate charge. Use a mapped price that differs from the license's locked amount to exercise the cached catalog price. Confirm the next invoice uses that locked price. [Checkout Session API](https://docs.stripe.com/api/checkout/sessions/create), [invoice payments](https://docs.stripe.com/api/invoice-payment/list), [subscription update API](https://docs.stripe.com/api/subscriptions/update).
+
+Stripe Billing uses inline prices on the product behind the mapped price. Managed Payments
+uses the catalog path so the seller's existing product and tax code stay attached to the sale.
+Its adaptive pricing can show a buyer a local currency at
+Checkout. Ownkey locks the plan currency and amount when issuing the key. It records payment
+and tax in the currency Stripe reports on the payment or invoice. An existing subscription
+keeps its Stripe service when the seller adopts Managed Payments for new checkouts.
+[Managed Payments Checkout changes](https://docs.stripe.com/payments/managed-payments/update-checkout).
+
+Use one Stripe charge per subscription invoice. Ownkey accounts for any credit that was also
+applied to the invoice when refunding that charge. Ownkey flags invoices funded by multiple
+Stripe charges in Activity for review and leaves the license's paid period intact.
+[Partial invoice payments](https://docs.stripe.com/invoicing/partial-payments).
+
+If the first paid invoice after a trial never reached Ownkey, resend its event from Stripe
+Workbench before replaying a later invoice in Ownkey's Activity. Stripe limits the window for
+resending stored events. [Stripe webhook retries](https://docs.stripe.com/webhooks#manual-retries).
+
+Stripe can reset a classic-billing subscription's anchor via a future `trial_end`. Existing
+flexible subscriptions keep their Stripe charge schedule. Both still keep the full paid term in
+Ownkey's ledger. Complete the sandbox early-renewal check before enabling either mode for
+live payments. [Subscription billing cycle](https://docs.stripe.com/billing/subscriptions/billing-cycle).
 
 ### Paddle Classic
 

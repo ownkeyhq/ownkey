@@ -27,6 +27,7 @@ import {
   type AppEnv,
   connectionIp,
   directUploadSigner,
+  linkFailureReporter,
   mailOf,
   opContext,
   rateLimit,
@@ -319,12 +320,13 @@ export function mountWeb(app: Hono<AppEnv>): void {
             waitUntil: (promise) => c.executionCtx.waitUntil(promise),
             clientIp: c.req.header("cf-connecting-ip") ?? null,
             rateLimit: (bucket, key) => rateLimit(c.env, bucket, key),
+            reportLinkFailure: linkFailureReporter(c, "sign-up"),
             linkKey: c.env.CREDENTIALS_KEY ?? "",
           },
           op.name,
           await body(c),
         );
-        if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+        if (!result.ok) return refusal(c, result.error);
         if (op.name === "signup.createSession") {
           setSessionCookie(c, result.data as { token: string; expiresAt: string });
           return c.json({ signed_in: true });
@@ -366,9 +368,10 @@ export function mountWeb(app: Hono<AppEnv>): void {
         throw new Refusal("rate_limited", "Too many requests; try again in a minute", 429);
       }
       ctx.waitUntil(
-        sendUserSignIn(ctx, email).catch((error: unknown) =>
-          log("error", "dashboard sign-in link failed", { error }),
-        ),
+        sendUserSignIn(ctx, email).catch((error: unknown) => {
+          ctx.reportLinkFailure?.(error, "prepare");
+          log("error", "dashboard sign-in link failed", { error });
+        }),
       );
       return c.json({ sent: true });
     } catch (error) {
@@ -477,7 +480,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         name,
         keyInput ?? (await body(c)),
       );
-      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      if (!result.ok) return refusal(c, result.error);
       return c.json(result.data as object);
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);
@@ -522,7 +525,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
         queryInput(inputSchema(op), new URL(c.req.url)),
         upload,
       );
-      if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+      if (!result.ok) return refusal(c, result.error);
       return c.json(result.data as object);
     } catch (error) {
       if (error instanceof Refusal) return refusal(c, error);

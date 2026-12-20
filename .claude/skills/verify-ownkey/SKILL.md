@@ -7,7 +7,7 @@ Run commands from the checkout root with `node .claude/skills/verify-ownkey/veri
 
 | Command | Behavior |
 | --- | --- |
-| `serve --port P` | Runs the local Worker in the foreground for `.claude/worktree.json`. Use Ctrl+C to stop it. |
+| `serve --port P` | Runs the local Worker in the foreground on port P. Use Ctrl+C to stop it. |
 | `start` | Starts the Worker in the background or reports that it reused one from this checkout. |
 | `doctor` | Checks the install, Worker, browser prerequisites, and saved full-owner session. Run `seed` to establish the session on a fresh checkout. |
 | `seed` | Inserts or refreshes the synthetic fixtures and checks the current dashboard's read operations through the Worker. |
@@ -28,7 +28,8 @@ The default is 1280px, light, and owner. Run `shot --path '/customers/cus_verify
 The email sign-in hop that carries `return_url` to the hosted account cannot be walked locally. `signInTarget` in `packages/core/src/account/brand.ts` accepts only an https return URL, and the local API is http, so the `license` and `checkout` parameters are dropped. A QA plan for that hop runs on staging.
 
 The CLI uses the installed Google Chrome binary at
-`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode. Install the driver
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in headless mode, or the binary
+`OWNKEY_CHROME` names, such as `/usr/bin/chromium` in an orb. Install the driver
 with `npm i --prefix ~/.cache/ownkey-verify playwright-core` or set `OWNKEY_PLAYWRIGHT` to the
 absolute path of an existing `playwright-core` package directory. The CLI stores separate browser
 sessions by seller and role in an OS temp directory keyed by checkout and port. It exchanges a

@@ -26,6 +26,26 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/apply-migrations.ts"] },
+    test: {
+      setupFiles: ["./test/apply-migrations.ts"],
+      deps: {
+        optimizer: {
+          ssr: {
+            enabled: true,
+            rolldownOptions: { external: /^(node|cloudflare):/ },
+            include: [
+              "@sentry/cloudflare",
+              "drizzle-orm",
+              "drizzle-orm/d1",
+              "drizzle-orm/sqlite-core",
+              "zod",
+              "@modelcontextprotocol/sdk/server/index.js",
+              "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js",
+              "@modelcontextprotocol/sdk/types.js",
+            ],
+          },
+        },
+      },
+    },
   };
 });

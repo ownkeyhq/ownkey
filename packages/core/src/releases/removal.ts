@@ -195,8 +195,10 @@ export async function removeReleaseAsset(
     } else {
       await ctx.files.delete(file.r2_key);
     }
-  } catch {
-    throw new Refusal("unavailable", "Storage could not remove this file. Retry removal.", 503);
+  } catch (cause) {
+    throw new Refusal("unavailable", "Storage could not remove this file. Retry removal.", 503, {
+      cause,
+    });
   }
 
   const completedAt = ctx.now().toISOString();

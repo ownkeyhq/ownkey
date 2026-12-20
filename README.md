@@ -35,20 +35,47 @@ Try the CLI from the checkout with `pnpm ownkey help`.
 
 Ownkey runs on Cloudflare Workers with D1, private R2, Queues, and Email Sending. Use the
 [Worker configuration](apps/worker/wrangler.jsonc) as the starting point for your own
-account and configure separate HTTPS origins for the API and dashboard.
+account and configure separate HTTPS origins for the API and dashboard. See the
+[self-hosting guide](https://ownkey.dev/docs/self-hosting-e3rag) for the full setup.
 
-1. Provision D1, R2 and queues in your Cloudflare account. [`scripts/provision.sh resources production`](scripts/provision.sh)
-   creates the main resources when you keep the default names. Point the D1 database IDs,
-   bucket and queue bindings, routes, `API_ORIGIN`, `APP_ORIGIN` and email sender at your resources.
-2. Configure `CREDENTIALS_KEY` and `DOWNLOAD_HMAC_KEY` as Worker secrets. Set up an authorized
-   Email Sending domain and its [sender and delivery settings](packages/core/src/emails/README.md).
-3. Build the dashboard with `pnpm --filter @ownkey/web build`. Apply
-   [the D1 migrations](apps/worker/migrations) and deploy with Wrangler using your configuration.
-   Verify `GET /health` on both origins.
-4. Create the first seller and owner with [`pnpm ownkey-admin bootstrap`](scripts/ownkey-admin.ts)
-   against your own D1 database. The script uses the default database names. Pass
+1. From the repository root, run `scripts/provision.sh resources production` to create D1, the
+   release bucket and the queues with the default names. In `apps/worker`, create the private
+   backup bucket, which the Worker needs even when backups are off:
+
+   ```bash
+   pnpm exec wrangler r2 bucket create ownkey-backups-production
+   ```
+
+   If Wrangler offers to add the bucket to the configuration, decline. The binding is already
+   there. Point the D1 database IDs, routes, `API_ORIGIN`, `APP_ORIGIN` and email sender in the
+   `production` configuration at your resources. Set up an authorized Email Sending domain and
+   its [sender and delivery settings](packages/core/src/emails/README.md).
+2. Before the first deploy, create a private secrets file outside the repository. Generate
+   these keys once and keep a copy in your secret store.
+
+   ```bash
+   (umask 077; printf 'CREDENTIALS_KEY=%s\nDOWNLOAD_HMAC_KEY=%s\n' "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" > ~/ownkey-secrets.env)
+   ```
+
+3. In `apps/worker`, build the dashboard, apply [the D1 migrations](apps/worker/migrations)
+   and pass the secrets to Wrangler with the first deploy:
+
+   ```bash
+   pnpm --filter @ownkey/web build
+   pnpm exec wrangler d1 migrations apply ownkey-production --remote --env production
+   pnpm exec wrangler deploy --env production --var COMMIT_SHA:$(git rev-parse HEAD) --secrets-file ~/ownkey-secrets.env
+   ```
+
+   Verify `GET /health` on both origins. Once the keys are in your secret store, delete the
+   local secrets file. Cloudflare keeps the keys for later deploys, so omit `--secrets-file`
+   on those deploys.
+4. From the repository root, create the first seller and owner with
+   [`pnpm ownkey-admin bootstrap`](scripts/ownkey-admin.ts) against your own D1 database.
+   The script uses the default database names. Pass
    `--env production --email <owner-email> --seller <seller-name>` for your deployment.
-   Keep the one-time API key it prints in your secret store.
+   Keep the one-time API key it prints in your secret store. To let another person sign in to
+   that seller's dashboard, run `pnpm ownkey-admin member --env production --owner <owner-email>
+   --email <email> --role admin|support`.
    Use [the provider setup guide](https://ownkey.dev/docs/payment-providers-kzxty) to connect payments.
 
 See the [operator runbooks](docs/runbooks/README.md) for backup, recovery, diagnostics, and

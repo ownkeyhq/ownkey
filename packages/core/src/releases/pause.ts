@@ -9,8 +9,13 @@ export function directWriterKey(key: string): string | null {
   return key.split("/")[1] === "direct-assets" ? `${writerPrefix}${key}` : null;
 }
 
-function paused(): Refusal {
-  return new Refusal("release_uploads_paused", "Release file writes are paused. Retry later.", 503);
+function paused(options?: ErrorOptions): Refusal {
+  return new Refusal(
+    "release_uploads_paused",
+    "Release file writes are paused. Retry later.",
+    503,
+    options,
+  );
 }
 
 async function checkAdmission(files: R2Bucket, enforcement: "legacy" | "quota"): Promise<void> {
@@ -18,8 +23,8 @@ async function checkAdmission(files: R2Bucket, enforcement: "legacy" | "quota"):
     // Resume installs quota-required before deleting paused. Read in the opposite order.
     if (await files.head(pauseKey)) throw paused();
     if (enforcement === "legacy" && (await files.head(legacyBlockKey))) throw paused();
-  } catch {
-    throw paused();
+  } catch (cause) {
+    throw cause instanceof Refusal ? cause : paused({ cause });
   }
 }
 
@@ -32,8 +37,8 @@ export async function withReleaseFileWrite<T>(
   const writerKey = `${writerPrefix}${crypto.randomUUID()}`;
   try {
     await files.put(writerKey, "");
-  } catch {
-    throw paused();
+  } catch (cause) {
+    throw paused({ cause });
   }
 
   try {

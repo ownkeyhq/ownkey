@@ -15,8 +15,11 @@ type Query<P, AcceptReadonly extends boolean> = P extends { query: infer Q }
     ? Part<{ [K in keyof Q]: (AcceptReadonly extends true ? FilterValue<Q[K]> : Q[K]) | undefined }>
     : object;
 
+// OpenAPI's empty JSON record would forbid the path keys in the combined input.
 type JsonBody<O> = O extends { requestBody: { content: { "application/json": infer B } } }
-  ? B
+  ? [B] extends [Record<string, never>]
+    ? object
+    : B
   : object;
 
 type OperationInput<N extends OpName, AcceptReadonly extends boolean> = N extends OpName

@@ -77,7 +77,13 @@ export type NotificationSettings = {
 };
 
 type ReportBasis = "sales" | "net" | "revenue";
-type ReportInput = { basis?: ReportBasis; currency?: string };
+type PaymentFilters = NonNullable<operations["payments.list"]["parameters"]["query"]>;
+type OverviewQuery = NonNullable<operations["overview.summary"]["parameters"]["query"]>;
+type ReportInput = Omit<OverviewQuery, "provider"> & {
+  basis?: ReportBasis;
+  currency?: string;
+  provider?: PaymentFilters["provider"];
+};
 
 interface DashboardOps {
   "hostedBilling.get": {
@@ -142,7 +148,7 @@ interface DashboardOps {
       q?: string;
       product?: string;
       products?: string[];
-      providers?: ("lemonsqueezy" | "polar" | "paddle_classic" | "paddle_billing" | "edd")[];
+      providers?: PaymentFilters["providers"];
       types?: ("new" | "renewal" | "upgrade" | "refunded")[];
       sort?: "newest" | "oldest" | "amount";
       currency?: string;
@@ -177,11 +183,11 @@ interface DashboardOps {
     output: { connection_ids: string[] };
   };
   "overview.summaryForDashboard": {
-    input: Input<"overview.summary"> & ReportInput;
+    input: ReportInput;
     output: OverviewSummary;
   };
   "overview.chart": {
-    input: Input<"overview.summary"> & ReportInput;
+    input: ReportInput;
     output: OverviewChart;
   };
   "overview.validLicenseHistory": {

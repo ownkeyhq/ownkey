@@ -29,9 +29,10 @@ export const signupRegistry = createRegistry<SignupContext>([
         throw new Refusal("misconfigured", "Sign-up email is unavailable", 500);
       }
       ctx.waitUntil(
-        sendSignupLink(ctx, input.email, input.seller_name).catch(() =>
-          log("error", "signup link enqueue failed"),
-        ),
+        sendSignupLink(ctx, input.email, input.seller_name).catch((error: unknown) => {
+          ctx.reportLinkFailure?.(error, "prepare");
+          log("error", "signup link enqueue failed");
+        }),
       );
       return { sent: true } as const;
     },

@@ -49,15 +49,14 @@ export class Refusal extends Error {
     readonly code: string,
     message: string,
     readonly status: 400 | 401 | 403 | 404 | 409 | 411 | 413 | 422 | 429 | 500 | 502 | 503 = 400,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "Refusal";
   }
 }
 
-export type OpResult =
-  | { ok: true; data: unknown }
-  | { ok: false; status: number; error: { code: string; message: string } };
+export type OpResult = { ok: true; data: unknown } | { ok: false; error: Refusal };
 
 const opName = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z]*)+$/;
 
@@ -100,7 +99,7 @@ function issues(error: z.ZodError): string {
 }
 
 export function refused(error: Refusal): OpResult {
-  return { ok: false, status: error.status, error: { code: error.code, message: error.message } };
+  return { ok: false, error };
 }
 
 export function parseInput<I extends z.ZodType>(schema: I, input: unknown): z.output<I> {

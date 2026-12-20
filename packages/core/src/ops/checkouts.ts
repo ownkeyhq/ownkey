@@ -59,7 +59,7 @@ export const checkoutOps = [
   defineOp({
     name: "checkouts.createForPlan",
     summary:
-      "Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies.",
+      "Create a checkout for a plan using the brand's active checkout connection. With Polar, the path plan is selected by default and buyers can choose an alternate plan. Omit email to let the buyer enter it at checkout. Paddle Billing accepts one plan mapped to a Paddle product (pro_…) at a positive price, without a discount code. Set a webhook signing secret and a default HTTPS payment link to a page that opens the transaction with Paddle.js. Turn off buyer discount codes and automatic conversion to other currencies. Stripe accepts one plan mapped to a Stripe price (price_…).",
     scope: "admin",
     input: z
       .object({
@@ -82,9 +82,7 @@ export const checkoutOps = [
           .url({ protocol: /^https$/ })
           .max(500)
           .optional()
-          .describe(
-            "URL on the brand domain or a configured HTTPS origin for Polar's Back button.",
-          ),
+          .describe("URL on the brand domain or a configured HTTPS origin for leaving checkout."),
         email: z
           .email()
           .max(254)

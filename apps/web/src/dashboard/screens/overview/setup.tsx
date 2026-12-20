@@ -11,7 +11,7 @@ const steps = [
   },
   {
     title: "Connect a payment provider",
-    text: "New purchases go through Polar or Paddle Billing. Paddle Classic only renews subscriptions you already have.",
+    text: "New purchases go through Polar, Paddle Billing or Stripe. Paddle Classic only renews subscriptions you already have.",
     action: "Add connection",
     to: "/settings/connections",
   },

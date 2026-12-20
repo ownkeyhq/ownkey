@@ -19,6 +19,7 @@ import {
 import { classicPaymentReceipt } from "../providers/paddle-classic/adapter";
 import { importPaddleClassicPublicKey } from "../providers/paddle-classic/webhook";
 import { Polar } from "../providers/polar/client";
+import { restrictedKeyFor, Stripe, StripeError, stripeModes } from "../providers/stripe/client";
 import type { OpContext } from "./context";
 import { defineOp, Refusal } from "./registry";
 import {
@@ -34,14 +35,17 @@ import {
   unique,
 } from "./shared";
 
-const provider = z.enum(["lemonsqueezy", "polar", "paddle_classic", "paddle_billing"]);
+const provider = z.enum(["lemonsqueezy", "polar", "paddle_classic", "paddle_billing", "stripe"]);
 const storeShape = {
   paddle_billing: paddleAccountPattern,
   paddle_classic: /^[1-9][0-9]{0,19}$/,
   lemonsqueezy: /^\d{1,12}$/,
   polar: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  stripe: /^acct_[A-Za-z0-9]{1,90}$/,
 };
 const state = z.enum(["active", "legacy", "closed"]);
+const stripeMode = z.enum(stripeModes);
+type StripeMode = z.output<typeof stripeMode>;
 
 const connectionOut = z.object({
   id: z.string(),
@@ -58,6 +62,7 @@ const connectionOut = z.object({
     .describe(
       "The URL to register as this connection's webhook endpoint with the provider. Null when the provider sends no webhooks or this deployment refuses its events: the connection is closed, or it is live on a sandbox-only deployment.",
     ),
+  stripe_mode: stripeMode.nullable().optional(),
   capabilities: z.object({
     new_payments: z.boolean(),
     renewals: z.boolean(),
@@ -73,7 +78,10 @@ function webhookUrl(ctx: OpContext, row: ConnectionRow): string | null {
   return new URL(`/webhooks/${webhook.path}/${row.id}`, ctx.apiOrigin).href;
 }
 
-function toConnection(ctx: OpContext, row: ConnectionRow): z.input<typeof connectionOut> {
+function toConnection(
+  ctx: OpContext,
+  row: ConnectionRow & { stripeMode?: StripeMode | null | undefined },
+): z.input<typeof connectionOut> {
   return {
     id: row.id,
     brand_id: row.brandId,
@@ -84,6 +92,7 @@ function toConnection(ctx: OpContext, row: ConnectionRow): z.input<typeof connec
     external_store_id: row.externalStoreId,
     has_webhook_secret: row.webhookSecret !== null,
     webhook_url: webhookUrl(ctx, row),
+    ...(row.provider === "stripe" ? { stripe_mode: row.stripeMode ?? null } : {}),
     capabilities: capabilitiesOf(row),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -149,6 +158,18 @@ function paddleBillingClient(ctx: OpContext, key: string, mode: ConnectionRow["m
   return new PaddleBilling(key, mode, ctx.fetch);
 }
 
+export async function stripeFor(ctx: OpContext, row: ConnectionRow): Promise<Stripe> {
+  const { api_key } = await connectionCredentials(ctx, row);
+  if (!restrictedKeyFor(api_key, row.mode)) {
+    throw new Refusal(
+      "provider_unauthorized",
+      "Stripe requires a restricted key for this mode",
+      409,
+    );
+  }
+  return new Stripe(api_key, ctx.fetch);
+}
+
 export async function paddleClassicReceiptFor(
   ctx: OpContext,
   row: ConnectionRow,
@@ -176,6 +197,46 @@ async function validatePaddlePublicKey(publicKey: string | undefined) {
 const storeOut = z.object({ id: z.string(), name: z.string(), url: z.string().nullable() });
 const storeDetails = storeOut.omit({ id: true }).partial({ url: true });
 const taxBehavior = z.enum(connectionTaxBehaviors);
+const stripeAccount = z.object({
+  id: z.string().regex(storeShape.stripe),
+  business_profile: z.object({ name: z.string().nullish(), url: z.string().nullish() }).nullish(),
+});
+const stripeTaxSettings = z.object({
+  status: z.string(),
+  defaults: z.object({
+    tax_behavior: z.enum(["inclusive", "exclusive", "inferred_by_currency"]).nullish(),
+  }),
+});
+
+async function stripeTaxBehavior(stripe: Stripe, mode: StripeMode) {
+  if (mode === "managed_payments") return "location";
+  const settings = await stripe
+    .request("GET", "tax/settings", stripeTaxSettings, {}, undefined, 2000)
+    .catch((error: unknown) => {
+      if (error instanceof StripeError && error.providerStatus === 403) return undefined;
+      throw error;
+    });
+  if (settings === undefined) return undefined;
+  if (settings.status !== "active") return null;
+  const behavior = settings.defaults.tax_behavior;
+  return behavior === "inclusive" || behavior === "exclusive" ? behavior : "location";
+}
+
+async function verifiedStripeTaxBehavior(
+  stripe: Stripe,
+  accountId: string | null,
+  mode: StripeMode,
+) {
+  const account = await stripe.request("GET", "account", stripeAccount, {}, undefined, 2000);
+  if (account.id !== accountId) {
+    throw new Refusal(
+      "invalid_input",
+      "store_id: This restricted key belongs to a different Stripe account",
+      400,
+    );
+  }
+  return stripeTaxBehavior(stripe, mode);
+}
 const polarOrganization = z.object({
   id: z.string(),
   name: z.string(),
@@ -248,6 +309,44 @@ async function connectionColumnNames(ctx: OpContext): Promise<string[]> {
   return results.map(({ name }) => name);
 }
 
+export async function stripeModeOf(ctx: OpContext, row: ConnectionRow): Promise<StripeMode> {
+  const { stripeMode } = connections;
+  const [stored] = (await connectionColumnNames(ctx)).includes("stripe_mode")
+    ? await ctx.db.select({ stripeMode }).from(connections).where(eq(connections.id, row.id))
+    : [];
+  if (!stored?.stripeMode) {
+    throw new Refusal("stripe_mode_unavailable", "The Stripe connection mode is unavailable", 503);
+  }
+  return stored.stripeMode;
+}
+
+async function connectionWithMode(ctx: OpContext, id: string) {
+  const row = await findPaymentConnection(ctx, id);
+  return row.provider === "stripe"
+    ? toConnection(ctx, { ...row, stripeMode: await stripeModeOf(ctx, row) })
+    : toConnection(ctx, row);
+}
+
+function validateStripeKey(
+  key: string | undefined,
+  mode: "sandbox" | "live",
+  secret: string | undefined,
+) {
+  if (key !== undefined && !restrictedKeyFor(key, mode)) {
+    throw new Refusal(
+      "invalid_input",
+      "api_key: Supply a restricted Stripe key for the selected mode",
+      400,
+    );
+  }
+  if (secret !== undefined && !/^whsec_[A-Za-z0-9]+$/.test(secret)) {
+    throw new Refusal(
+      "invalid_input",
+      "webhook_secret: Supply a Stripe endpoint signing secret",
+      400,
+    );
+  }
+}
 export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
   return (await connectionColumnNames(ctx)).includes("tax_behavior");
 }
@@ -314,29 +413,47 @@ export const connectionOps = [
     name: "connections.list",
     summary: "List provider connections, optionally of one brand. Credentials are never returned.",
     scope: "read",
-    input: z.object({ brand: ref("brand").optional() }),
+    input: z.object({
+      brand: ref("brand").optional(),
+      include_shared: z
+        .boolean()
+        .optional()
+        .describe("Include shared accounts when filtering by brand."),
+    }),
     output: z.object({ connections: z.array(connectionOut) }),
     http: { method: "GET", path: "/v1/connections" },
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
+      const includeShared = brandId !== null && input.include_shared;
+      const hasStripeMode = (await connectionColumnNames(ctx)).includes("stripe_mode");
       const rows = await ctx.db
-        .select(connectionColumns)
+        .select({
+          ...connectionColumns,
+          stripeMode: hasStripeMode ? connections.stripeMode : sql<null>`null`,
+        })
         .from(connections)
         .where(
           and(
             eq(connections.sellerId, ctx.auth.sellerId),
-            brandId === null ? undefined : eq(connections.brandId, brandId),
+            brandId === null || includeShared ? undefined : eq(connections.brandId, brandId),
             ne(connections.provider, "edd"),
           ),
         )
         .orderBy(asc(connections.createdAt));
-      return { connections: rows.map((row) => toConnection(ctx, row)) };
+      return {
+        connections: rows
+          .filter(
+            (row) =>
+              !includeShared || row.brandId === brandId || adapterFor(row).sharedAcrossBrands,
+          )
+          .map((row) => toConnection(ctx, row)),
+      };
     },
   }),
   defineOp({
     name: "connections.create",
     summary:
-      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Credentials are stored encrypted and never returned.",
+      "Connect a brand to a provider account. Lemon Squeezy takes an API key and a store id; Polar takes an organization access token, the organization id as store_id and the webhook endpoint's secret. Paddle Classic takes the vendor ID as store_id, vendor auth code as api_key and the RSA public key as public_key. Paddle Billing takes the account ID, API key and webhook secret. Stripe takes a restricted key, account ID, endpoint signing secret and stripe_mode. Credentials are stored encrypted and never returned.",
     scope: "admin",
     input: z
       .object({
@@ -347,16 +464,23 @@ export const connectionOps = [
         store_id: z.string().max(100),
         webhook_secret: z.string().min(6).max(200).optional(),
         public_key: paddlePublicKey.optional(),
+        stripe_mode: stripeMode.optional(),
       })
       .refine((i) => storeShape[i.provider].test(i.store_id), {
-        message:
-          "store_id: the Lemon Squeezy store number, Polar organization ID Paddle Classic vendor ID or Paddle Billing account ID",
+        message: "store_id: enter the account, organization, store or vendor ID for this provider",
         path: ["store_id"],
+      })
+      .refine((i) => (i.provider === "stripe") === (i.stripe_mode !== undefined), {
+        message: "stripe_mode: Select Stripe Billing or Managed Payments for a Stripe connection",
+        path: ["stripe_mode"],
       }),
     output: connectionOut,
     http: { method: "POST", path: "/v1/connections" },
     handler: async (ctx, input) => {
       const classic = input.provider === "paddle_classic";
+      if (input.provider === "stripe") {
+        validateStripeKey(input.api_key, input.mode, input.webhook_secret);
+      }
       if (classic) await validatePaddlePublicKey(input.public_key);
       if ((classic && input.webhook_secret) || (!classic && input.public_key)) {
         throw new Refusal("invalid_input", "The verification key must match the provider", 400);
@@ -382,6 +506,13 @@ export const connectionOps = [
       const columns = await connectionColumnNames(ctx);
       const hasTaxBehavior = columns.includes("tax_behavior");
       const hasStoreSlug = columns.includes("external_store_slug");
+      if (input.stripe_mode && (!hasTaxBehavior || !columns.includes("stripe_mode"))) {
+        throw new Refusal(
+          "stripe_mode_unavailable",
+          "Stripe connections are temporarily unavailable",
+          503,
+        );
+      }
       const checked =
         (hasTaxBehavior || hasStoreSlug) && input.provider === "polar"
           ? await readProviderStore(
@@ -390,6 +521,13 @@ export const connectionOps = [
               AbortSignal.timeout(2000),
             ).catch(() => null)
           : null;
+      const stripeTax = input.stripe_mode
+        ? await verifiedStripeTaxBehavior(
+            new Stripe(input.api_key, ctx.fetch),
+            input.store_id,
+            input.stripe_mode,
+          )
+        : null;
       let paddleTax = null;
       if (input.provider === "paddle_billing") {
         const paddle = paddleBillingClient(ctx, input.api_key, input.mode);
@@ -412,20 +550,22 @@ export const connectionOps = [
             );
       const policyColumn = hasTaxBehavior ? sql`, tax_behavior` : sql``;
       const policyValue = hasTaxBehavior
-        ? sql`, ${checked?.taxBehavior ?? paddleTax ?? null}`
+        ? sql`, ${checked?.taxBehavior ?? paddleTax ?? stripeTax ?? null}`
         : sql``;
       const slugColumn = hasStoreSlug ? sql`, external_store_slug` : sql``;
       const slugValue = hasStoreSlug ? sql`, ${checked?.slug ?? null}` : sql``;
+      const stripeColumn = input.stripe_mode ? sql`, stripe_mode` : sql``;
+      const stripeValue = input.stripe_mode ? sql`, ${input.stripe_mode}` : sql``;
       await unique(
         ctx.db.run(sql`
           INSERT INTO connections
-            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn}${slugColumn})
+            (id, seller_id, brand_id, provider, mode, credentials, webhook_secret, external_store_id${policyColumn}${slugColumn}${stripeColumn})
           VALUES (${row.id}, ${row.sellerId}, ${brand.id}, ${input.provider}, ${input.mode},
-                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue}${slugValue})
+                  ${encryptedCredentials}, ${webhookSecret}, ${input.store_id}${policyValue}${slugValue}${stripeValue})
         `),
         duplicate,
       );
-      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
+      return connectionWithMode(ctx, row.id);
     },
   }),
   defineOp({
@@ -475,6 +615,8 @@ export const connectionOps = [
     handler: async (ctx, input) => {
       const row = await findPaymentConnection(ctx, input.connection);
       const classic = row.provider === "paddle_classic";
+      if (row.provider === "stripe")
+        validateStripeKey(input.api_key, row.mode, input.webhook_secret);
       if ((classic && input.webhook_secret) || (!classic && input.public_key)) {
         throw new Refusal("invalid_input", "The verification key must match the provider", 400);
       }
@@ -482,6 +624,14 @@ export const connectionOps = [
       const verificationKey = input.public_key ?? input.webhook_secret;
       const credentials: LemonSqueezyCredentials | null =
         input.api_key === undefined ? null : { api_key: input.api_key };
+      const stripeTax =
+        row.provider === "stripe" && credentials
+          ? await verifiedStripeTaxBehavior(
+              new Stripe(credentials.api_key, ctx.fetch),
+              row.externalStoreId,
+              await stripeModeOf(ctx, row),
+            )
+          : undefined;
       let paddleTax: Awaited<ReturnType<PaddleBilling["defaultTaxBehavior"]>> | undefined;
       if (row.provider === "paddle_billing" && credentials) {
         const paddle = paddleBillingClient(ctx, credentials.api_key, row.mode);
@@ -509,18 +659,19 @@ export const connectionOps = [
                   sealContext(row, "webhook_secret"),
                 ),
               }),
-          ...(paddleTax === undefined || !(await hasConnectionTaxBehavior(ctx))
-            ? {}
-            : { taxBehavior: paddleTax }),
+          ...((stripeTax !== undefined || paddleTax !== undefined) &&
+          (await hasConnectionTaxBehavior(ctx))
+            ? { taxBehavior: stripeTax ?? paddleTax ?? null }
+            : {}),
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
+      return connectionWithMode(ctx, row.id);
     },
   }),
   defineOp({
     name: "connections.test",
-    summary: "Check a connection's credentials with one read from the provider.",
+    summary: "Check a connection's credentials by reading its provider account.",
     scope: "admin",
     input: z.object({ connection: id("connection") }),
     output: z.object({
@@ -559,6 +710,40 @@ export const connectionOps = [
           };
         } catch {
           return { ok: false, store: null, error: "Could not verify the Paddle Billing account" };
+        }
+      }
+      if (row.provider === "stripe") {
+        const failure = { ok: false, store: null, error: "Could not verify the Stripe account" };
+        try {
+          const stripe = await stripeFor(ctx, row);
+          const account = await stripe.request(
+            "GET",
+            "account",
+            stripeAccount,
+            {},
+            undefined,
+            2000,
+          );
+          if (account.id !== row.externalStoreId) return failure;
+          const mode = await stripeModeOf(ctx, row);
+          const behavior = await stripeTaxBehavior(stripe, mode);
+          if (behavior !== undefined) {
+            await ctx.db
+              .update(connections)
+              .set({ taxBehavior: behavior, updatedAt: nowIso(ctx) })
+              .where(and(eq(connections.id, row.id), eq(connections.credentials, row.credentials)));
+          }
+          return {
+            ok: true,
+            store: {
+              id: account.id,
+              name: account.business_profile?.name ?? "Stripe",
+              url: account.business_profile?.url ?? null,
+            },
+            error: null,
+          };
+        } catch {
+          return failure;
         }
       }
       if (row.provider === "paddle_classic") {
@@ -656,7 +841,7 @@ export const connectionOps = [
           updatedAt: nowIso(ctx),
         })
         .where(eq(connections.id, row.id));
-      return toConnection(ctx, await findPaymentConnection(ctx, row.id));
+      return connectionWithMode(ctx, row.id);
     },
   }),
   defineOp({

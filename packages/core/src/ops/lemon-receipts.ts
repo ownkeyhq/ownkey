@@ -164,10 +164,10 @@ export const lemonReceiptsUploadOp = defineOp({
     if (!payment) throw new Refusal("not_found", "No payment on this connection", 404);
 
     const key = receiptArchiveKey(payment.id);
-    const storageError = () =>
-      new Refusal("storage_error", "Could not store the receipt archive", 503);
-    const current = await ctx.files.head(key).catch(() => undefined);
-    if (current === undefined) throw storageError();
+    const storageError = (cause: unknown): never => {
+      throw new Refusal("storage_error", "Could not store the receipt archive", 503, { cause });
+    };
+    const current = await ctx.files.head(key).catch(storageError);
 
     let copied = false;
     if (!current) {
@@ -177,13 +177,12 @@ export const lemonReceiptsUploadOp = defineOp({
           onlyIf: { etagDoesNotMatch: "*" },
           httpMetadata: { contentType: "application/pdf" },
         })
-        .catch(() => undefined);
-      if (stored === undefined) throw storageError();
+        .catch(storageError);
       copied = stored !== null;
     }
 
     if (!payment.archived) {
-      const registered = await ctx.db
+      await ctx.db
         .insert(externalRefs)
         .values({
           id: newId("xrf"),
@@ -197,8 +196,7 @@ export const lemonReceiptsUploadOp = defineOp({
           target: [externalRefs.connectionId, externalRefs.kind, externalRefs.externalId],
         })
         .run()
-        .catch(() => null);
-      if (!registered) throw storageError();
+        .catch(storageError);
     }
     return { copied };
   },

@@ -4,14 +4,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { withBrowser } from "./browser.mjs";
-import { gate, root } from "./local.mjs";
+import { root } from "./local.mjs";
 
 const origin = "http://dashboard.example.test";
 const ingest = "https://ingest.example.test/api/42/envelope/**";
 const startupError = "Synthetic dashboard dependency error";
 
 export async function checkTelemetryStartup(config) {
-  await gate();
   const web = join(root, "apps/web");
   const require = createRequire(join(web, "package.json"));
   const { build } = await import(pathToFileURL(require.resolve("vite")).href);

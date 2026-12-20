@@ -60,8 +60,6 @@ async function createPolarCheckout(polar: Polar, input: CheckoutRequest) {
     "POST",
     "/v1/checkouts/",
     body,
-    undefined,
-    input.kind === "new" ? "2026-04" : undefined,
   );
   return { id: out.id, url: out.url, expiresAt: out.expires_at };
 }
@@ -132,13 +130,7 @@ async function readReceiptLink(response: Response) {
 async function orderReceipt(polar: Polar, orderId: string) {
   const order = `/v1/orders/${encodeURIComponent(orderId)}`;
   const signal = AbortSignal.timeout(8000);
-  const receipt = await polar.requestResponse(
-    "GET",
-    `${order}/receipt`,
-    undefined,
-    signal,
-    "2026-10",
-  );
+  const receipt = await polar.requestResponse("GET", `${order}/receipt`, undefined, signal);
   if (receipt.status === 202) return null;
   if (receipt.status !== 404) return readReceiptLink(receipt);
 

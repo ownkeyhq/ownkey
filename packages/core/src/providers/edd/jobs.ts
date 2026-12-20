@@ -356,7 +356,9 @@ export async function planEddJob(ctx: JobContext, id: string) {
       throw new Refusal("invalid_input", "Invalid EDD snapshot envelope", 400);
     }
     if (error instanceof Refusal) throw error;
-    throw new Refusal("planning_failed", "The EDD import preflight could not finish", 503);
+    throw new Refusal("planning_failed", "The EDD import preflight could not finish", 503, {
+      cause: error,
+    });
   }
 }
 

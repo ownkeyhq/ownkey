@@ -494,7 +494,7 @@ describe("payments.listDashboard search, filters, types and amount sort", () => 
       { currency: "USD" },
       { q: "or" },
       { types: ["chargeback"] },
-      { providers: ["stripe"] },
+      { providers: ["dodo"] },
       { products: Array.from({ length: 51 }, (_, i) => `prd_${i}`) },
     ]) {
       const response = await dashboard(path, { cookie: toolbarCookie, body });

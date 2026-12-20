@@ -115,6 +115,9 @@ before closing a connection.
   the license's current plan. A change to another plan requires a new-price mapping. Checkout uses the
   plan's new-price mapping.
 * Signature: Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+* API version: Ownkey sends `Polar-Version: 2026-10` on every request. The seller creates the webhook
+  endpoint in Polar and sets its version there; use 2026-10 so payloads match the requests. Polar
+  removes 2026-10 when it releases the version after 2027-01, in early April 2027.
 * Events: `order.paid` → customer, payment keyed by the order id, license (new, or a period on an existing one by `ownkey_checkout_id` or `subscription_id`), key email. `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked` → subscription row, applied only if newer than `provider_updated_at`. `subscription.migrated` → link to the old subscription ([migration rules](#lemon-squeezy-to-polar)). `order.refunded` → refund of that payment.
 * New purchases: the brand's Buy button opens Polar's hosted checkout, where the buyer enters email and
   payment details. The seller's authenticated `checkouts.createForPlan` operation can create the session
@@ -126,7 +129,7 @@ before closing a connection.
 * The path plan is selected by default. Optional `alternate_plan_ids` lists other plans of the same
   product in display order. Every offered plan needs one new-price mapping on the brand's active Polar
   connection and a distinct Polar product. Ownkey sends a fixed price for each product with the Polar
-  2026-04 checkout API. Optional `discount_id` applies a Polar discount to a new checkout. The listed
+  2026-10 checkout API. Optional `discount_id` applies a Polar discount to a new checkout. The listed
   and locked recurring prices stay at the configured base. Optional `return_url` enables Polar's Back
   button and must use HTTPS on the brand domain or an origin configured for that brand, with no URL
   credentials.
@@ -153,7 +156,7 @@ Polar disputes are polled per connection. The first run sets the cutoff for exis
 observed warning that becomes a dispute is processed when the dispute is first seen. A dispute first
 seen as won is recorded as a provider event and leaves the license unchanged.
 
-* Polar: [webhook events](https://polar.sh/docs/integrate/webhooks/events), [create checkout session](https://polar.sh/docs/api-reference/2026-04/checkouts/create-checkout-session), [order.paid](https://polar.sh/docs/api-reference/2026-04/order_paid), [update subscription](https://polar.sh/docs/api-reference/subscriptions/update), [customer sessions](https://polar.sh/docs/api-reference/customer-sessions/create-customer-session), [Custom benefit](https://polar.sh/docs/features/benefits/custom)
+* Polar: [webhook events](https://polar.sh/docs/integrate/webhooks/events), [create checkout session](https://polar.sh/docs/api-reference/2026-10/checkouts/create-checkout-session), [order.paid](https://polar.sh/docs/api-reference/2026-10/order_paid), [update subscription](https://polar.sh/docs/api-reference/subscriptions/update), [customer sessions](https://polar.sh/docs/api-reference/customer-sessions/create-customer-session), [Custom benefit](https://polar.sh/docs/features/benefits/custom)
 
 ## Paddle Classic
 
@@ -293,3 +296,57 @@ pre-tax amounts, and unresolved disputes remain outside the archive.
   requested. Portal and PDF links are checked against the provider hosts and fetched anew.
 
 * Paddle Billing: [custom prices](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products), [custom data](https://developer.paddle.com/build/transactions/custom-data), [change billing dates](https://developer.paddle.com/build/subscriptions/change-billing-dates)
+
+## Stripe Billing and Managed Payments
+
+* One Stripe connection per account and environment uses an account ID (`acct_…`), a restricted key, an endpoint signing secret and `stripe_mode`. Ownkey verifies the key with `GET /v1/account`. Stripe Billing can collect tax through Stripe Tax when `GET /v1/tax/settings` confirms it is active. The seller retains tax responsibility. Managed Payments records `location` tax behavior and Stripe handles tax for eligible transactions. Ownkey leaves existing Stripe subscriptions in their original Stripe mode.
+* `POST /v1/checkout/sessions` creates a hosted session for one plan, with `managed_payments[enabled]`, `metadata[ownkey_checkout_id]`, the return URLs and `customer` or `customer_email` when known. Subscription mode also passes the checkout ID in `subscription_data[metadata]`. Stripe Billing uses `line_items[0][price_data]` referencing the product from `GET /v1/prices/{price}`. Managed Payments takes an eligible catalog price from the mapping or creates and caches the exact price through `GET /v1/prices` and `POST /v1/prices` with a stable lookup key. Renewals use the license's locked amount and leave promotion codes off. Checkout omits an existing Stripe customer with a customer-level discount so Stripe cannot carry it into the new subscription.
+* The webhook URL is `/webhooks/stripe/{connection_id}`. Configure Stripe snapshot events at `2026-11-18.endive`. Ownkey verifies `Stripe-Signature` over the timestamp and raw body with a five-minute tolerance, checks test versus live mode, and uses the event ID for delivery deduplication. It retains only the event fields it uses.
+
+| Stripe event | Action |
+|---|---|
+| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | Fulfill a paid one-time Checkout Session using its payment intent ID. A pending payment waits for success. |
+| `invoice.paid` | Use the invoice ID for the first charge and every paid renewal. The first charge uses the Ownkey checkout reference, including the first charge after a confirmed free trial. Later invoices use the linked subscription. A zero-value trial invoice adds no period. A paid subscription update records an adjustment without adding time. |
+| `customer.subscription.created`, `updated`, `deleted`, `paused`, `resumed`, `invoice.payment_failed` | Refresh the known subscription from Stripe, using the item-level billing period. Older events cannot overwrite a newer snapshot. |
+| `customer.updated` | Fill a missing country for a linked customer. |
+| `charge.refunded` | Apply the cumulative refunded amount to its Ownkey payment. Use Stripe Invoice Payments to match the charge to the subscription invoice. Prorate against the full invoice when customer credit covered part of it. Flag an invoice funded by multiple Stripe charges for review before changing access. |
+| `charge.dispute.created`, `charge.dispute.funds_withdrawn` | Apply a Stripe dispute by dispute ID, including a warning that later becomes a debit. |
+
+* `POST /v1/subscriptions/{id}` schedules cancellation with `cancel_at_period_end`. A full refund or chargeback queues `DELETE /v1/subscriptions/{id}` through the refund cancellation queue. For a single-item classic-billing subscription Ownkey shifts a later paid-through date with `trial_end` and `proration_behavior=none` and saves the returned date. Other Stripe billing modes keep the provider's charge date.
+* `POST /v1/billing_portal/sessions` opens the linked Stripe customer's portal. Ownkey fetches a hosted invoice or the payment intent's latest charge receipt from Stripe when the buyer asks for it. Stripe keeps the original invoices, payment details and addresses.
+
+### Subscriptions migrated from Lemon Squeezy
+
+1. Finish importing the Lemon Squeezy keys, activations, subscriptions and payments in Ownkey
+   before running the provider's [Migration Toolkit](https://docs.lemonsqueezy.com/migration/guide/subscriptions).
+   Keep the source Lemon Squeezy connection open or legacy. Add `subscription_migrated` to the webhook
+   events delivered to its existing Ownkey endpoint. Keep its endpoint and signing secret registered
+   while you need to process older Lemon Squeezy transactions.
+2. Connect the destination Stripe account to the same Ownkey brand in the same live or sandbox
+   environment and register its Stripe webhook as above. Use the toolkit's product mapping report to
+   map the migrated Stripe price or product on that connection to the same Ownkey plan as the
+   originating Lemon Squeezy variant. An exact Stripe price mapping takes precedence. Without an
+   exact match, the Stripe product ID must be mapped to just that plan. Include that ID as
+   `external_product_id` when you configure the connection's plan price. Each migrated subscription
+   must have one recurring item with the plan's interval and interval count.
+3. Run the migration in the provider's toolkit. Ownkey authenticates the
+   [Lemon Squeezy event](https://docs.lemonsqueezy.com/help/webhooks/example-payloads#subscription_migrated),
+   reads the destination Stripe account and subscription, and checks their IDs and customer
+   against the imported subscription before connecting them. Lemon Squeezy reports its side as
+   expired. The existing key, activations, locked renewal terms and paid-through date are
+   preserved. Stripe processes future renewals and refunds for its own payments. Historical
+   Lemon Squeezy refunds still apply to their original payments.
+
+If the migration event is missing, resend the original `subscription_migrated` from the Lemon
+Squeezy webhook delivery log. If Ownkey recorded it as failed, correct the connection, plan mapping
+or subscription conflict shown in its error, then replay it from Events or by calling
+`POST /v1/provider-events/{event}/replay` with an admin key. Check that the migration event is
+processed first. For Stripe events that arrived before the link, list events for the Stripe
+connection in the affected period with `GET /v1/provider-events?connection=<stripe-connection>`.
+Replay recorded `invoice.paid` events first, followed by subscription updates and refunds. Include
+events already marked processed. Ownkey deduplicates ledger entries by the provider payment and
+refund IDs. If Stripe delivery was missing, resend the original Stripe event from Stripe Workbench.
+
+Lemon Squeezy's simulated migration has null Stripe IDs and leaves the license unchanged. The
+provider only moves real subscriptions in live mode. Use signed synthetic events to exercise
+the full handoff in local development.

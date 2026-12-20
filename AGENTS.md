@@ -13,9 +13,11 @@ stable and use them in the matching test names.
 | Seller dashboard, account, or embed | [Design](DESIGN.md), [Customer account](docs/customer-account.md) | [Web](apps/web/src), [Embed](packages/embed/src), [local verification](.claude/skills/verify-ownkey/SKILL.md) |
 | Email, notifications, or scheduled work | [Email](docs/email.md), [operator runbooks](docs/runbooks/README.md) | [Email](packages/core/src/emails), [Queue and cron handlers](apps/worker/src/queues.ts) |
 | Persistence or portable data | [Data model](docs/architecture.md#data), [Export format](docs/data-export.md) | [Schema](packages/core/src/db/schema.ts), [migrations](apps/worker/migrations) |
+| User-facing changes and GitHub Releases | [Release notes](.changeset/README.md) | [Changesets](.changeset/) |
 
 ## Checks and commands
 
+- From the root, run one file with `pnpm --filter @ownkey/core test test/tiers.test.ts` or `pnpm --filter @ownkey/worker test test/health.test.ts`. Substitute a package-relative path and append `-t 'test name'` to narrow it further. The Worker command builds the web assets first.
 - Follow [local development](README.md#local-development) to install and run `pnpm check`.
 - Run `pnpm ci:local` from a committed, clean tree before opening or updating a pull request.
 - Regenerate migrations with `pnpm --filter @ownkey/core db:generate` after a schema change,

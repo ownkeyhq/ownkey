@@ -13,6 +13,7 @@ import {
   usageDaily,
 } from "../db/schema";
 import { productionSiteCounts, validLicenseCounts } from "../licenses/history";
+import { paymentProviderName } from "../providers/payment-provider";
 import type { OpContext } from "./context";
 import { licenseStateAt } from "./licenses";
 import { defineOp } from "./registry";
@@ -104,6 +105,7 @@ const attentionOutput = z.object({
 });
 
 const dashboardReportInput = summaryInput.extend({
+  provider: paymentProviderName.optional(),
   basis: reportBasis.default("net"),
   currency: currencyCode.optional(),
 });
@@ -188,7 +190,11 @@ export function moneyOrder(a: CurrencyTotals, b: CurrencyTotals) {
 
 async function summarize(
   ctx: OpContext,
-  { period, brand, provider }: z.output<typeof summaryInput>,
+  {
+    period,
+    brand,
+    provider,
+  }: Pick<z.output<typeof dashboardReportInput>, "period" | "brand" | "provider">,
   basis: ReportBasis | "legacy" = "legacy",
   wanted?: string,
 ): Promise<z.output<typeof dashboardSummaryOutput>> {

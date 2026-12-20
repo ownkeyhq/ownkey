@@ -96,6 +96,12 @@ export function takeAccountFragment(href: string) {
   return takeFragment(href, true);
 }
 
+export function savedPurchase(value: unknown): string | null {
+  return typeof value === "string" && value !== "" && value.length <= maxPurchaseScope
+    ? value
+    : null;
+}
+
 export function withoutHash(href: string): string {
   const url = new URL(href);
   url.hash = "";
