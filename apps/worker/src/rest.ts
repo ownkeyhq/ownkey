@@ -15,6 +15,9 @@ import { diagnoseSignInExchange } from "./sign-in-diagnostics";
 import { queryInput, uploadOf } from "./upload";
 
 const maxJsonBytes = 1_000_000;
+// The old WordPress body has a 16,384-unit limit. Renaming license and url to
+// key and site_url adds one UTF-16 code unit to an activation request.
+const maxLegacyPluginLength = 16_384;
 
 async function jsonInput(c: Context<AppEnv>): Promise<Record<string, unknown>> {
   const declared = Number(c.req.header("content-length") ?? "0");
@@ -83,16 +86,24 @@ export function mountRest(app: Hono<AppEnv>, registry: Registry, which: Mount): 
           ? queryInput(nonPathInput(op), new URL(c.req.url))
           : await jsonInput(c);
         const upload = op.upload ? uploadOf(c) : null;
+        const marked = c.req.header("X-Ownkey-Legacy-Plugin") === "1";
+        const extendedInput =
+          marked &&
+          op.legacyPluginInput !== undefined &&
+          (await c.req.text()).length <=
+            maxLegacyPluginLength + (op.name === "licenses.activate" ? 1 : 0);
         const legacyPlugin =
-          (op.name === "licenses.activate" || op.name === "releases.checkUpdate") &&
-          c.req.header("X-Ownkey-Legacy-Plugin") === "1";
-        if (legacyPlugin) c.header("Cache-Control", "no-store");
+          marked && (op.name === "licenses.activate" || op.name === "releases.checkUpdate");
+        if (legacyPlugin || extendedInput) c.header("Cache-Control", "no-store");
+        const ctx =
+          which === "public" ? publicOpContext(c, legacyPlugin) : opContext(c, c.get("auth"));
         const result = await runOp(
           registry,
-          which === "public" ? publicOpContext(c, legacyPlugin) : opContext(c, c.get("auth")),
+          ctx,
           op.name,
           { ...rest, ...params },
           upload,
+          extendedInput ? () => (legacyPlugin ? ctx : publicOpContext(c, true)) : undefined,
         );
         if (!result.ok) return refusal(c, result.error);
         if (op.name === "reminders.stop" && c.req.header("Sec-Fetch-Mode") === "navigate") {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mayDownload, type ProductRef } from "../licenses/access";
+import { type LicenseForProduct, mayDownload, type ProductRef } from "../licenses/access";
 import {
   type ActivateResult,
   activate,
@@ -20,13 +20,43 @@ import {
   updateInfo,
 } from "../licenses/service";
 import type { OpContext } from "./context";
-import { defineOp, Refusal } from "./registry";
+import { defineOp, parseInput, Refusal } from "./registry";
 
 const key = z.string().min(1).max(200).describe("the license key");
 const siteUrl = z.string().min(1).max(500).describe("the site's home URL");
 const productId = z.string().min(1).max(80).describe("product id");
 const assetTarget = z.string().min(1).max(80).optional();
 const kind = z.enum(["production", "staging", "local"]);
+const siteInstanceId = z.string().min(1).max(100).optional();
+
+const activateInput = z.object({
+  product_id: productId,
+  key,
+  site_url: siteUrl,
+  environment: z
+    .string()
+    .max(40)
+    .optional()
+    .describe("what the client reports (wp_get_environment_type); stored, never trusted"),
+});
+const deactivateInput = z
+  .object({ product_id: productId, key, instance_id: siteInstanceId, site_url: siteUrl.optional() })
+  .refine((i) => i.instance_id !== undefined || i.site_url !== undefined, {
+    message: "give instance_id or site_url",
+  });
+const legacyKey = key.refine((value) => isLemonKey(value.trim()));
+
+async function ownsLegacyLicense(
+  ctx: OpContext,
+  product: ProductRef | null,
+  license: LicenseForProduct | null,
+) {
+  return (
+    product !== null &&
+    (license === null || license.source === "lemonsqueezy") &&
+    (await ctx.proxySellerId?.()) === product.sellerId
+  );
+}
 
 const notFound = () => new Refusal("license_not_found", "No license for this key and product", 404);
 
@@ -201,23 +231,24 @@ export const publicLicenseOps = [
     summary:
       "Activate a license key on a site, without a seller key. A repeat returns the site's current instance_id. Local and staging sites take no slot, up to the free-site cap.",
     scope: "public",
-    input: z.object({
-      product_id: productId,
-      key,
-      site_url: siteUrl,
-      environment: z
-        .string()
-        .max(40)
-        .optional()
-        .describe("what the client reports (wp_get_environment_type); stored, never trusted"),
-    }),
+    input: activateInput,
+    legacyPluginInput: activateInput
+      .extend({ key: legacyKey, site_url: z.string(), instance_id: z.string().optional() })
+      .transform((input) => ({ ...input, legacy: true as const })),
     output: activationOut.extend({ created: z.boolean() }),
     http: { method: "POST", path: "/v1/products/{product_id}/licenses/activate" },
     handler: async (ctx, input) => {
       await admit(ctx, input.key);
       const { product, license } = await resolve(ctx, input.product_id, input.key);
+      const legacy = "legacy" in input && (await ownsLegacyLicense(ctx, product, license));
+      if ("legacy" in input && !legacy) parseInput(activateInput, input);
       if (product === null) throw notFound();
       if (license === null) throw await legacyLicenseNotFound(ctx, product, input.key);
+      if (legacy) {
+        if (input.site_url.trim() === "") throw activationRefusal("invalid_url");
+        if (license.state === "disabled") throw activationRefusal("disabled");
+        if (!mayDownload(license)) throw activationRefusal("expired");
+      }
       const result = await activate(
         ctx.d1,
         license,
@@ -227,8 +258,15 @@ export const publicLicenseOps = [
         ctx.now(),
       );
       if (result.ok) {
+        const instanceId = legacy && "instance_id" in input ? input.instance_id?.trim() : undefined;
+        const supplied = instanceId
+          ? await findActivation(ctx.d1, license, product.id, { instanceId })
+          : null;
         return {
-          instance_id: result.activation.instanceId,
+          instance_id:
+            supplied?.site_url === result.activation.siteUrl
+              ? supplied.instance_id
+              : result.activation.instanceId,
           site_url: result.activation.siteUrl,
           kind: result.activation.kind,
           created: result.created,
@@ -242,21 +280,18 @@ export const publicLicenseOps = [
     summary:
       "Deactivate a site by its instance_id, or by its site_url when the client has no instance_id, without a seller key.",
     scope: "public",
-    input: z
-      .object({
-        product_id: productId,
-        key,
-        instance_id: z.string().min(1).max(100).optional(),
-        site_url: siteUrl.optional(),
-      })
-      .refine((i) => i.instance_id !== undefined || i.site_url !== undefined, {
-        message: "give instance_id or site_url",
-      }),
+    input: deactivateInput,
+    legacyPluginInput: deactivateInput
+      .safeExtend({ key: legacyKey, instance_id: z.string().min(101) })
+      .transform((input) => ({ ...input, legacy: true as const })),
     output: z.object({ deactivated: z.boolean() }),
     http: { method: "POST", path: "/v1/products/{product_id}/licenses/deactivate" },
     handler: async (ctx, input) => {
       await admit(ctx, input.key);
       const { product, license } = await resolve(ctx, input.product_id, input.key);
+      if ("legacy" in input && !(await ownsLegacyLicense(ctx, product, license))) {
+        parseInput(deactivateInput, input);
+      }
       if (product === null || license === null) throw notFound();
       const target =
         input.instance_id !== undefined
