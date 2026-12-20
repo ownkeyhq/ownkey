@@ -10,7 +10,11 @@ import { exportRun } from "./exports";
 import { hostedBillingOps } from "./hosted-billing";
 import { importOps } from "./imports";
 import { eddImportOps } from "./imports-edd";
-import { lemonReceiptsListOp, lemonReceiptsUploadOp } from "./lemon-receipts";
+import {
+  lemonReceiptsDeleteOp,
+  lemonReceiptsListOp,
+  lemonReceiptsUploadOp,
+} from "./lemon-receipts";
 import { lemonReconciliationOp } from "./lemon-reconciliation";
 import { dashboardLicenseOps, licenseOps } from "./licenses";
 import { notificationOps } from "./notifications";
@@ -31,6 +35,7 @@ export const registry = createRegistry([
   ...productOps,
   ...planOps,
   ...connectionOps,
+  lemonReceiptsDeleteOp,
   lemonReceiptsListOp,
   lemonReceiptsUploadOp,
   lemonReconciliationOp,

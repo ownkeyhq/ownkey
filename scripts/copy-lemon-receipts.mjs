@@ -166,6 +166,12 @@ async function main() {
   }
 
   const totals = { checked: 0, already_copied: 0, missing: 0, copied: 0, failed: 0 };
+  // Lemon Squeezy allows 300 API calls a minute per key and the Worker shares the key, so the
+  // copy paces itself and stops when Lemon Squeezy starts refusing instead of retrying against it.
+  const receiptInterval = 3000;
+  const stopCodes = ["provider_rate_limited", "provider_unreachable", "provider_unauthorized"];
+  let failuresInARow = 0;
+  let stopped = false;
   let after;
   do {
     const page = await request(
@@ -178,8 +184,14 @@ async function main() {
     totals.already_copied += page.already_copied;
     totals.missing += page.missing.length;
     totals.failed += page.failed.length;
-    if (values.apply) {
+    const storageFailures = page.failed.filter(({ code }) => code === "storage_error").length;
+    failuresInARow += storageFailures;
+    if (failuresInARow >= 3 || page.failed.some(({ code }) => stopCodes.includes(code))) {
+      stopped = true;
+    }
+    if (values.apply && !stopped) {
       for (const { payment, source } of page.missing) {
+        const started = Date.now();
         try {
           const pdf = source ? await loadReceipt(values.chrome, source) : Buffer.alloc(0);
           const result = await request(
@@ -191,16 +203,22 @@ async function main() {
           if (result.copied) totals.copied++;
           else totals.already_copied++;
           totals.missing--;
+          failuresInARow = 0;
         } catch {
           totals.failed++;
+          if (++failuresInARow >= 3) {
+            stopped = true;
+            break;
+          }
         }
+        await sleep(receiptInterval - (Date.now() - started));
       }
     }
     after = page.next_after;
-  } while (after);
+  } while (after && !stopped);
 
-  process.stdout.write(`${JSON.stringify({ dry_run: !values.apply, ...totals })}\n`);
-  if (totals.failed > 0) process.exitCode = 1;
+  process.stdout.write(`${JSON.stringify({ dry_run: !values.apply, stopped, ...totals })}\n`);
+  if (totals.failed > 0 || stopped) process.exitCode = 1;
 }
 
 main().catch(() => {
