@@ -17,6 +17,7 @@ stable and use them in the matching test names.
 
 ## Checks and commands
 
+- From the root, run one file with `pnpm --filter @ownkey/core test test/tiers.test.ts` or `pnpm --filter @ownkey/worker test test/health.test.ts`. Substitute a package-relative path and append `-t 'test name'` to narrow it further. The Worker command builds the web assets first.
 - Follow [local development](README.md#local-development) to install and run `pnpm check`.
 - Run `pnpm ci:local` from a committed, clean tree before opening or updating a pull request.
 - Regenerate migrations with `pnpm --filter @ownkey/core db:generate` after a schema change,
