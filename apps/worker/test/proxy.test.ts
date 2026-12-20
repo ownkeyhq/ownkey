@@ -12,7 +12,6 @@ const client = "203.0.113.25";
 const license = "SYNTHETIC-PROXY-KEY";
 const routes = {
   rest: { path: "/v1/products/prd_unknown/update", body: { key: license } },
-  wp: { path: "/wp/v1/prd_unknown/update", body: { license } },
 };
 
 async function issueProxy(admin: string) {
@@ -131,10 +130,10 @@ describe("registered proxy seller operations", () => {
       expect(await release.json()).toMatchObject({ release: { version: "1.2.3" } });
     }
 
-    const publicUpdate = await sellerRequest(routes.wp.path, secondary, primary, {
+    const publicUpdate = await sellerRequest(routes.rest.path, secondary, primary, {
       ...options,
       method: "POST",
-      body: JSON.stringify(routes.wp.body),
+      body: JSON.stringify(routes.rest.body),
       limits: limiters("proxy"),
     });
     expect(publicUpdate.status).toBe(429);
@@ -358,139 +357,6 @@ async function update(
   return response;
 }
 
-describe("registered WordPress Lemon compatibility", () => {
-  it("reports another product only to the registered proxy for the same seller", async () => {
-    const world = await seedWorld();
-    const { id, key } = await seedLicense(world, { key: "3F2504E0-4F89-41D3-9A0C-0305E82C3301" });
-    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?").bind(id).run();
-    const { product: other } = await seedCatalog(world.seller, "-wrong-product");
-    const outsider = await seedSeller();
-    const { product: outside } = await seedCatalog(outsider, "-outside-product");
-    const proxy = (await issueProxy(world.seller.admin)).key;
-    const outsideProxy = (await issueProxy(outsider.admin)).key;
-    const unknown = "C56A4180-65AA-42EC-A945-5FD21DEC0538";
-    const url = "https://legacy.example.com/";
-    const wp = async (
-      product: string,
-      action: string,
-      license: string,
-      bearer: string | null,
-      registered = proxy,
-      options: { forwarded?: string; originHeader?: string } = {},
-    ) => {
-      const res = await sellerRequest(`/wp/v1/${product}/${action}`, bearer, registered, {
-        ...options,
-        method: "POST",
-        body: JSON.stringify({ license, url, instance_id: "legacy-instance-test" }),
-      });
-      return { status: res.status, body: await res.json() };
-    };
-    expect((await wp(world.product.id, "activate", key, proxy)).status).toBe(200);
-    await env.DB.prepare(
-      "UPDATE activations SET instance_id = 'legacy-instance-test' WHERE license_id = ?",
-    )
-      .bind(id)
-      .run();
-    expect(await wp(world.product.id, "activate", key, proxy)).toEqual({
-      status: 200,
-      body: { success: true, instance_id: "legacy-instance-test" },
-    });
-
-    for (const action of ["activate", "update"]) {
-      const mismatch = {
-        status: 400,
-        body: { success: false, error: "This license key is for a different product." },
-      };
-      const unknownReply = {
-        status: 400,
-        body: {
-          success: false,
-          error: action === "activate" ? "license_key not found." : "Invalid license_key",
-        },
-      };
-      expect(await wp(other.id, action, key.toLowerCase(), proxy)).toEqual(mismatch);
-      expect(await wp(other.id, action, key, proxy, proxy, { forwarded: client })).toEqual(
-        mismatch,
-      );
-      expect(await wp(other.id, action, unknown, proxy)).toEqual(unknownReply);
-      expect(await wp(other.id, action, key, null)).toEqual(unknownReply);
-      expect(await wp(other.id, action, key, outsideProxy)).toEqual(unknownReply);
-      expect(
-        await wp(other.id, action, key, proxy, proxy, { originHeader: "https://example.com" }),
-      ).toEqual(unknownReply);
-      expect(await wp(other.id, action, key, outsideProxy, outsideProxy)).toEqual(unknownReply);
-      expect(await wp(outside.id, action, key, outsideProxy, outsideProxy)).toEqual(unknownReply);
-      expect(await wp(outside.id, action, key, proxy)).toEqual(unknownReply);
-    }
-
-    const validate = `/v1/products/${other.id}/licenses/validate`;
-    const known = await api(null, "POST", validate, { key });
-    const missing = await api(null, "POST", validate, { key: unknown });
-    expect({ status: known.status, body: known.body }).toEqual({
-      status: missing.status,
-      body: missing.body,
-    });
-    expect(known.status).toBe(200);
-    expect(known.body.status).toBe("not_found");
-    const rows = await activations(id);
-    expect(await wp(other.id, "deactivate", key, proxy)).toEqual({
-      status: 400,
-      body: { success: false, error: "license_key not found." },
-    });
-    expect(await activations(id)).toEqual(rows);
-  });
-
-  it("reuses a supplied Lemon alias for its site and reports an actual release to the proxy", async () => {
-    const world = await seedWorld();
-    const { id, key } = await seedLicense(world, {
-      key: "A56A4180-65AA-42EC-A945-5FD21DEC0538",
-      limit: null,
-    });
-    await env.DB.prepare("UPDATE licenses SET source = 'lemonsqueezy' WHERE id = ?").bind(id).run();
-    const proxy = (await issueProxy(world.seller.admin)).key;
-    const site = "https://compat.example.com/legacy/";
-    const otherSite = "https://other.example.com/";
-    const action = async (
-      action: string,
-      instance_id: string,
-      url: string,
-      bearer: string | null = proxy,
-    ) => {
-      const res = await sellerRequest(`/wp/v1/${world.product.id}/${action}`, bearer, proxy, {
-        method: "POST",
-        body: JSON.stringify({ license: key, instance_id, url }),
-      });
-      expect(res.status).toBe(200);
-      return res.json();
-    };
-    const alias = "other-lemon-instance";
-    const original = await action("activate", "", site);
-    await env.DB.prepare(
-      `INSERT INTO lemon_instance_ids (id, seller_id, license_id, instance_id, activation_id)
-       SELECT 'lai_fixture_alias', seller_id, license_id, ?, id FROM activations WHERE license_id = ?`,
-    )
-      .bind(alias, id)
-      .run();
-
-    expect(await action("activate", alias, "http://www.compat.example.com/legacy")).toEqual({
-      success: true,
-      instance_id: alias,
-    });
-    expect(await action("activate", alias, site, null)).toEqual(original);
-    const other = await action("activate", alias, otherSite);
-    expect(other).toEqual({ success: true, instance_id: expect.any(String) });
-    expect(other).not.toEqual({ success: true, instance_id: alias });
-    expect(await action("deactivate", alias, "")).toEqual({ success: true, deactivated: true });
-    expect(await action("deactivate", alias, "")).toEqual({ success: true, deactivated: false });
-    expect(await action("deactivate", "unknown-instance", "")).toEqual({
-      success: true,
-      deactivated: false,
-    });
-    expect(await action("deactivate", alias, "", null)).toEqual({ success: true });
-    expect(await action("activate", alias, site)).toEqual(original);
-  });
-});
-
 describe("registered legacy plugin requests on v1", () => {
   const site = "https://legacy.example.com/";
 
@@ -504,29 +370,21 @@ describe("registered legacy plugin requests on v1", () => {
       data: Record<string, string>,
       options: Parameters<typeof sellerRequest>[3] = {},
       bearer: string | null = proxy,
-      legacy = false,
     ) => {
-      const path = legacy
-        ? `/wp/v1/${world.product.id}/${action}`
-        : `/v1/products/${world.product.id}/licenses/${action}`;
+      const path = `/v1/products/${world.product.id}/licenses/${action}`;
       const response = await sellerRequest(path, bearer, proxy, {
         method: "POST",
-        legacyPlugin: !legacy,
-        body: JSON.stringify({ [legacy ? "license" : "key"]: key, ...data }),
+        legacyPlugin: true,
+        body: JSON.stringify({ key, ...data }),
         ...options,
       });
       return { status: response.status, body: await response.json() };
     };
-    return {
-      id,
-      request,
-      wp: (action: "activate" | "deactivate", data: Record<string, string>) =>
-        request(action, data, {}, proxy, true),
-    };
+    return { id, request };
   }
 
   it("activates a long raw URL and selects its active same-site Lemon alias", async () => {
-    const { id, request, wp } = await legacyLicense({ limit: null });
+    const { id, request } = await legacyLicense({ limit: null });
     const url = "https://example.test/?q=";
     const budget = 16_384;
     const bodyOverhead = JSON.stringify({ license: crypto.randomUUID(), url: "" }).length;
@@ -546,9 +404,10 @@ describe("registered legacy plugin requests on v1", () => {
     expect(
       await request("activate", { site_url: longUrl, key: "SYNTHETIC-NOT-LEMON" }),
     ).toMatchObject(invalid);
-    const original = await wp("activate", { url: "https://example.test" });
-    expect(original).toMatchObject({ status: 200, body: { success: true } });
-    expect(await wp("activate", { url: longUrl })).toEqual(original);
+    expect(await request("activate", { site_url: "https://example.test" })).toMatchObject({
+      status: 200,
+      body: { created: true },
+    });
     const [canonical] = await activations(id);
     const instance_id = "lemon-alias-".repeat(10);
     await env.DB.prepare(
@@ -567,10 +426,6 @@ describe("registered legacy plugin requests on v1", () => {
       },
     });
     const aliasUrl = url.padEnd(600, "x");
-    expect(await wp("activate", { url: aliasUrl, instance_id })).toEqual({
-      status: 200,
-      body: { success: true, instance_id },
-    });
     expect(await request("activate", { site_url: aliasUrl, instance_id })).toEqual({
       status: 200,
       body: { instance_id, site_url: "https://example.test", kind: "local", created: false },
@@ -591,16 +446,12 @@ describe("registered legacy plugin requests on v1", () => {
   });
 
   it.each([
-    ["disabled", { disabled: true }, "This license key is disabled."],
-    ["expired", { paidUntil: "2020-01-01T00:00:00.000Z" }, "This license key is expired."],
+    ["disabled", { disabled: true }],
+    ["expired", { paidUntil: "2020-01-01T00:00:00.000Z" }],
   ] as const)(
     "returns the Lemon %s refusal before normalizing a slash-only URL",
-    async (state, options, error) => {
-      const { id, request, wp } = await legacyLicense(options);
-      expect(await wp("activate", { url: "///" })).toEqual({
-        status: 400,
-        body: { success: false, error },
-      });
+    async (state, options) => {
+      const { id, request } = await legacyLicense(options);
       const publicReply = {
         status: 400,
         body: { error: { code: "invalid_input", message: "site_url: not a site address" } },
@@ -613,10 +464,6 @@ describe("registered legacy plugin requests on v1", () => {
         status: 403,
         body: { error: { code: `license_${state}` } },
       });
-      expect(await wp("activate", { url: "" })).toEqual({
-        status: 400,
-        body: { success: false, error: "The instance name field is required." },
-      });
       expect(await request("activate", { site_url: "" })).toEqual(publicReply);
       expect(await request("activate", { key: crypto.randomUUID(), site_url: "" })).toMatchObject({
         status: 404,
@@ -627,10 +474,10 @@ describe("registered legacy plugin requests on v1", () => {
   );
 
   it("releases the complete long Lemon instance ID through its same-seller proxy", async () => {
-    const { id, request, wp } = await legacyLicense();
-    expect(await wp("activate", { url: site })).toMatchObject({
+    const { id, request } = await legacyLicense();
+    expect(await request("activate", { site_url: site })).toMatchObject({
       status: 200,
-      body: { success: true },
+      body: { created: true },
     });
     const aliasPrefix = "a".repeat(100);
     const directId = `${aliasPrefix}canonical`;
@@ -646,10 +493,6 @@ describe("registered legacy plugin requests on v1", () => {
       ).bind(newId("lai"), instance_id, id),
     ]);
 
-    expect(await wp("deactivate", { instance_id: `${instance_id}-unknown`, url: site })).toEqual({
-      status: 200,
-      body: { success: true, deactivated: false },
-    });
     const invalid = {
       status: 400,
       body: { error: { code: "invalid_input" } },
@@ -681,9 +524,9 @@ describe("registered legacy plugin requests on v1", () => {
       status: 200,
       body: { deactivated: true },
     });
-    expect(await wp("deactivate", { instance_id })).toEqual({
+    expect(await request("deactivate", { instance_id })).toEqual({
       status: 200,
-      body: { success: true, deactivated: false },
+      body: { deactivated: false },
     });
     expect(await activations(id)).toMatchObject([{ instance_id: directId, deactivated_at: null }]);
     expect(await request("deactivate", { instance_id: directId })).toEqual({
@@ -868,7 +711,8 @@ describe("registered legacy plugin requests on v1", () => {
 });
 
 describe("public forwarding", () => {
-  it.each(["rest", "wp"] as const)("trusts only a current proxy key in %s", async (route) => {
+  it("trusts only a current proxy key", async () => {
+    const route = "rest";
     const seller = await seedSeller();
     const otherSeller = await seedSeller();
     const proxy = await issueProxy(seller.admin);
@@ -941,7 +785,7 @@ describe("public forwarding", () => {
     expect(forwarded.PUBLIC_PROXY_LIMIT.limit).toHaveBeenCalledOnce();
   });
 
-  it("uses one bucket across mounts, equivalent addresses and direct requests", async () => {
+  it("uses one bucket across equivalent addresses and direct requests", async () => {
     const seller = await seedSeller();
     const proxy = await issueProxy(seller.admin);
     const other = await issueProxy(seller.admin);
@@ -951,7 +795,7 @@ describe("public forwarding", () => {
       trustedKey: proxy.key,
       forwarded: "2001:0DB8:0:0:0:0:0:42",
     });
-    await update("wp", limits, {
+    await update("rest", limits, {
       key: proxy.key,
       trustedKey: proxy.key,
       forwarded: "2001:db8::42",
@@ -962,7 +806,7 @@ describe("public forwarding", () => {
       trustedKey: proxy.key,
       forwarded: "::ffff:203.0.113.25",
     });
-    await update("wp", limits, { key: other.key, trustedKey: other.key, forwarded: client });
+    await update("rest", limits, { key: other.key, trustedKey: other.key, forwarded: client });
     const ips = limits.PUBLIC_IP_LIMIT.limit.mock.calls;
     expect(ips.slice(0, 3)).toEqual(Array(3).fill(ips[0]));
     expect(ips[3]).toEqual(ips[4]);
@@ -998,18 +842,15 @@ describe("public forwarding", () => {
 
   it.each(["ip", "key"] as const)("returns 429 when the %s bucket denies", async (bucket) => {
     const { key } = await issueProxy((await seedSeller()).admin);
-    for (const route of ["rest", "wp"] as const) {
-      const limits = limiters(bucket);
-      const response = await update(route, limits, { key, trustedKey: key, forwarded: client });
-      expect(response.status).toBe(429);
-      expect(await response.json()).toMatchObject(
-        route === "rest" ? { error: { code: "rate_limited" } } : { success: false },
-      );
-      for (const binding of Object.values(limits)) expect(binding.limit).toHaveBeenCalledOnce();
-    }
+    const limits = limiters(bucket);
+    const response = await update("rest", limits, { key, trustedKey: key, forwarded: client });
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ error: { code: "rate_limited" } });
+    for (const binding of Object.values(limits)) expect(binding.limit).toHaveBeenCalledOnce();
   });
 
-  it.each(["rest", "wp"] as const)("checks both admission paths before D1 in %s", async (route) => {
+  it("checks both admission paths before D1", async () => {
+    const route = "rest";
     const { key } = await issueProxy((await seedSeller()).admin);
     const prepare = vi.fn(() => {
       throw new Error("A refused request must not reach the database");

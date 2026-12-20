@@ -32,7 +32,7 @@ Unique indexes: `(seller_id, key_normalized)`; `(license_id, product_id, site_ur
   canonical email. `SELLER_SIGNUP_ENABLED` controls signup for each deployment.
 * **API, CLI, MCP:** a secret key `ok_live_…` or `ok_test_…`, stored as a hash. `ownkey login` saves the key in the user's config.
 * **Customer account:** a sign-in link by email whose single-use code sits in the URL fragment (never sent to a server, never in a Referer). The page exchanges the code for a session with a `POST`. Or an embed token the seller's server gets from `POST /v1/customers/{id}/sessions` and passes to the iframe by `postMessage`.
-* **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. The same limits apply to the transitional `/wp/v1` routes. Ownkey uses the connection IP unless a registered compatibility proxy sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its primary proxy key as `TRUSTED_PROXY_KEY_SHA256` and can register a second key as `TRUSTED_SECONDARY_PROXY_KEY_SHA256`. Keys outside these registrations cannot authorize a forwarded address. The foreground proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits.
+* **Public license and update operations** in `/v1` work without a seller key. They are rate-limited per license key and per IP. Ownkey uses the connection IP unless a registered compatibility proxy sends `X-Ownkey-Client-IP` with a valid `proxy` key registered by the Worker operator. Each environment registers the SHA-256 hash of its primary proxy key as `TRUSTED_PROXY_KEY_SHA256` and can register a second key as `TRUSTED_SECONDARY_PROXY_KEY_SHA256`. Keys outside these registrations cannot authorize a forwarded address. The foreground proxy limit runs before the key lookup. Proxied requests also keep the client IP and license key limits.
 
 * **Legacy release access:** either registered plugin proxy key can call `releases.latest` and `releases.downloadLink` over REST within its own seller. It can request a download link with an omitted or null `license_id`. These calls share the proxy admission limit and the IP limit with public forwarding. A missing or invalid forwarded IP uses the connection IP.
 
@@ -63,7 +63,7 @@ license owned by the proxy seller, WordPress activation returns the supplied act
 belongs to the same normalized site. Deactivation reports whether the instance was released so the
 compatibility layer can omit license status on an already released or unknown instance.
 
-A registered compatibility proxy can send `X-Ownkey-Legacy-Plugin: 1` on common site activation and update requests with a Lemon Squeezy key. Either registered shared proxy can use the header for its own seller from a server request. Activation and update report `license_wrong_product` under the same conditions as the transitional route. In this mode, update checks download eligibility even when no archive exists and picks the newest stable release with an archive available to the license's plan. Download links are bound to the license under [rule-12](../SPEC.md#rule-12).
+A registered compatibility proxy can send `X-Ownkey-Legacy-Plugin: 1` on common site activation and update requests with a Lemon Squeezy key. Either registered shared proxy can use the header for its own seller from a server request. Activation and update report `license_wrong_product` when the key belongs to another product of the same seller. Activation also accepts a raw site URL longer than 500 characters or one made only of slashes, and deactivation accepts an instance ID longer than 100 characters. In this mode, update checks download eligibility even when no archive exists and picks the newest stable release with an archive available to the license's plan. Download links are bound to the license under [rule-12](../SPEC.md#rule-12).
 
 For builds that still send EDD form requests directly to the old store, a separate Worker adapter can forward root POSTs for configured item IDs and the actions `activate_license`, `deactivate_license`, `check_license`, and `get_version`. The adapter ships disabled and without routes. Existing package GETs and requests outside the bridge continue to the legacy origin. During cutover, the old WordPress origin must reject remote EDD license operations to keep Ownkey authoritative. Activation returns HTTP 200 with an EDD boolean success and a familiar refusal code when applicable. Deactivation returns HTTP 200 for a site it deactivated and a non-200 status on failure. License checks return the EDD status and expiration for a recognized key. A valid key returns `site_inactive` when the supplied site has no active row. Update replies contain `new_version`, `sections: {}`, and identical `package` and `download_link` fields. Those fields are empty unless an eligible license has a real active site row for the normalized URL and the chosen asset is available to its plan. A populated link uses the sealed grant in [rule-12](../SPEC.md#rule-12).
 
@@ -71,9 +71,8 @@ A deployment that routes legacy clients through a proxy can keep a routing fallb
 a provider or licensing system switch. A registered proxy can request a [seller-scoped
 download link](releases.md) for a key validated by the legacy backend.
 
-Keep synthetic contract fixtures with the compatibility implementation. The Worker
-tests exercise the [transitional routes](../apps/worker/test/wp-contract.test.ts) and
-[proxy requests to the common API](../apps/worker/test/proxy.test.ts). Before retiring a
+Keep synthetic contract fixtures with the compatibility implementation. The Worker tests
+exercise [proxy requests to the common API](../apps/worker/test/proxy.test.ts). Before retiring a
 fallback, verify installed clients against the new path and check traffic on the old path
 for a representative period with complete measurements.
 

@@ -12,8 +12,8 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     [`/download/${token}/extra?x=1`, "/download/[redacted]?x=[redacted]"],
     [`https://api.ownkey.dev/DOWNLOAD/${token}`, "https://api.ownkey.dev/DOWNLOAD/[redacted]"],
     [
-      "https://a.test/wp/v1/prd_1/update?license=abc&url=b",
-      "https://a.test/wp/v1/prd_1/update?license=[redacted]&url=[redacted]",
+      "https://a.test/v1/products/prd_1/update?license=abc&url=b",
+      "https://a.test/v1/products/prd_1/update?license=[redacted]&url=[redacted]",
     ],
     ["https://user:pass@a.test/x#code=123", "https://[redacted]@a.test/x#[redacted]"],
     ["https://user:p@ss@word@a.test/x", "https://[redacted]@a.test/x"],

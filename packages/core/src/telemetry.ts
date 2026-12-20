@@ -63,7 +63,6 @@ const browserCaptureSources = new Map([
 ]);
 const httpHandlers = new Map([
   ["v1", "api"],
-  ["wp", "wordpress"],
   ["webhooks", "webhook"],
   ["download", "download"],
   ["account", "buyer_account"],

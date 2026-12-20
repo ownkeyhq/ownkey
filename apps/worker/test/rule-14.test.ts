@@ -267,7 +267,7 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     expect(logs).not.toContain(seller.admin);
   });
 
-  it("keeps license keys and download tokens of /wp/v1 and the public license API out of logs", async () => {
+  it("keeps license keys and download tokens of the public license API out of logs", async () => {
     const world = await seedWorld();
     const license = await seedLicense(world);
     const release = await api(world.seller.admin, "POST", "/v1/releases", {
@@ -279,13 +279,8 @@ describe("rule-14: keys, tokens and secrets never reach logs, including request 
     ).toBe(200);
     for (const [path, body] of [
       [
-        `/wp/v1/${world.product.id}/activate`,
-        { license: license.key, url: "https://a.example.com" },
-      ],
-      [`/wp/v1/${world.product.id}/update`, { license: license.key, url: "https://a.example.com" }],
-      [
-        `/wp/v1/${world.product.id}/activate?license=${license.key}`,
-        { license: "LZB-NOPE", url: "x" },
+        `/v1/products/${world.product.id}/licenses/activate?license=${license.key}`,
+        { key: "LZB-NOPE", site_url: "x" },
       ],
       [`/v1/products/${world.product.id}/licenses/validate`, { key: license.key }],
       [`/v1/products/${world.product.id}/licenses/activate`, { key: license.key, site_url: 5 }],

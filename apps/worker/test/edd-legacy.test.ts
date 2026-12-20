@@ -172,22 +172,19 @@ it("requires a registered, current proxy bearer even when the forwarded IP is pr
   }
 });
 
-it("shares the public WordPress key limiter for whitespace and case variants", async () => {
+it("shares the public key limiter for whitespace and case variants", async () => {
   const limit = vi.fn(async (_: { key: string }) => ({ success: false }));
   const bindings = { ...workerEnv, PUBLIC_KEY_LIMIT: { limit } };
   expect((await rest(dedicated, { key: " synthetic-edd- key " }, path, bindings)).status).toBe(429);
-  const wp = await app.fetch(
-    new Request(
-      `${origin}${path.replace("/v1/products/", "/wp/v1/").replace("/edd-legacy", "/update")}`,
-      {
-        method: "POST",
-        body: JSON.stringify({ license: key, url: site }),
-      },
-    ),
+  const publicUpdate = await app.fetch(
+    new Request(`${origin}${path.replace("/edd-legacy", "/update")}`, {
+      method: "POST",
+      body: JSON.stringify({ key }),
+    }),
     bindings,
     createExecutionContext(),
   );
-  expect(wp.status).toBe(429);
+  expect(publicUpdate.status).toBe(429);
   expect(limit.mock.calls).toHaveLength(2);
   expect(limit.mock.calls[0]).toEqual(limit.mock.calls[1]);
 });

@@ -26,7 +26,7 @@ it("records both production hosts before dispatch without request data", async (
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${minute}:56.000Z`));
   try {
-    const invalid = await request(
+    const removed = await request(
       "api.ownkey.dev",
       "/wp/v1/prd_unknown/activate?fixture=secret",
       undefined,
@@ -36,8 +36,7 @@ it("records both production hosts before dispatch without request data", async (
         body: JSON.stringify({ license: "ca74107e-552c-4aae-a8e3-ba32ded104e0" }),
       },
     );
-    expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toEqual({ success: false, error: "license_key not found." });
+    expect(removed.status).toBe(404);
 
     await Promise.all([
       request("api.ownkey.dev", "/wp/v1", undefined, { method: "DELETE" }),
@@ -93,7 +92,7 @@ it("keeps a readable marker in the second bucket when the primary write fails", 
   }
 });
 
-it("leaves the legacy response available and reports an unconfirmed storage write", async () => {
+it("answers the removed route and reports an unconfirmed storage write", async () => {
   const ctx = createExecutionContext();
   const background = vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
     void promise.catch(() => {});
@@ -111,11 +110,7 @@ it("leaves the legacy response available and reports an unconfirmed storage writ
       { ...env, ENVIRONMENT: "production" },
       ctx,
     );
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      success: false,
-      error: "The body must be a JSON object",
-    });
+    expect(response.status).toBe(404);
     const marker = background.mock.calls[0]?.[0];
     await expect(marker).rejects.toThrow("Legacy WordPress usage marker unavailable");
   } finally {
