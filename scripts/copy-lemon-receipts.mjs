@@ -130,7 +130,8 @@ async function printReceipt(chromePath, target, source) {
       chrome.kill("SIGKILL");
       await exited.catch(() => {});
     }
-    await rm(profile, { recursive: true, force: true });
+    // Chromium helper processes can still write to the profile for a moment after it exits.
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
