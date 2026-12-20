@@ -10,6 +10,7 @@ import {
 import { connectionColumns, connections, externalRefs, payments } from "../db/schema";
 import { newId } from "../ids";
 import { adapterFor } from "../providers/adapter";
+import { LemonSqueezyRateLimited, LemonSqueezyUnreachable } from "../providers/lemonsqueezy/client";
 import type { OpContext } from "./context";
 import { findCustomer } from "./customers";
 import { defineOp, Refusal, type Upload } from "./registry";
@@ -81,12 +82,16 @@ export const lemonReceiptsListOp = defineOp({
     const missing: { payment: string; source: z.infer<typeof pageSchema> | null }[] = [];
     const failed: { payment: string; code: string }[] = [];
     let alreadyCopied = 0;
+    // After a rate limit or outage, the rest of the page is not sent to Lemon Squeezy.
+    let providerFailure: string | null = null;
     for (const payment of page) {
       const current = await ctx.files.head(receiptArchiveKey(payment.id)).catch(() => undefined);
       if (current === undefined) {
         failed.push({ payment: payment.id, code: "storage_error" });
       } else if (current && payment.archived) {
         alreadyCopied++;
+      } else if (input.include_sources && !current && providerFailure) {
+        failed.push({ payment: payment.id, code: providerFailure });
       } else {
         try {
           const source =
@@ -95,9 +100,15 @@ export const lemonReceiptsListOp = defineOp({
               : null;
           missing.push({ payment: payment.id, source });
         } catch (error) {
+          if (error instanceof LemonSqueezyRateLimited) providerFailure = "provider_rate_limited";
+          else if (error instanceof LemonSqueezyUnreachable)
+            providerFailure = "provider_unreachable";
+          else if (error instanceof Refusal && error.code === "provider_unauthorized") {
+            providerFailure = error.code;
+          }
           failed.push({
             payment: payment.id,
-            code: error instanceof Refusal ? error.code : "provider_error",
+            code: providerFailure ?? (error instanceof Refusal ? error.code : "provider_error"),
           });
         }
       }
@@ -166,9 +177,9 @@ export const lemonReceiptsUploadOp = defineOp({
         ),
       );
     if (!payment) throw new Refusal("not_found", "No payment on this connection", 404);
-    if (payment.deleted) {
-      throw new Refusal("receipt_deleted", "This receipt copy was deleted on request", 409);
-    }
+    const deleted = () =>
+      new Refusal("receipt_deleted", "This receipt copy was deleted on request", 409);
+    if (payment.deleted) throw deleted();
 
     const key = receiptArchiveKey(payment.id);
     const storageError = (cause: unknown): never => {
@@ -205,6 +216,24 @@ export const lemonReceiptsUploadOp = defineOp({
         .run()
         .catch(storageError);
     }
+    // A deletion can run between the first check and the write; undo this copy when one did.
+    const [recheck] = await ctx.db
+      .select({ deleted: hasDeletedReceipt() })
+      .from(payments)
+      .where(eq(payments.id, payment.id));
+    if (recheck?.deleted) {
+      await ctx.files.delete(key).catch(storageError);
+      await ctx.db
+        .delete(externalRefs)
+        .where(
+          and(
+            eq(externalRefs.connectionId, connection.id),
+            eq(externalRefs.kind, receiptArchiveRefKind),
+            eq(externalRefs.externalId, key),
+          ),
+        );
+      throw deleted();
+    }
     return { copied };
   },
 });
@@ -220,7 +249,7 @@ export const lemonReceiptsDeleteOp = defineOp({
   handler: async (ctx, input) => {
     const customer = await findCustomer(ctx, input.customer);
     const rows = await ctx.db
-      .select({ id: payments.id, archived: hasArchivedReceipt(), connection: connectionColumns })
+      .select({ id: payments.id, connection: connectionColumns })
       .from(payments)
       .innerJoin(
         connections,
@@ -256,9 +285,13 @@ export const lemonReceiptsDeleteOp = defineOp({
         })
         .run();
     }
-    const ids = targets.map((row) => row.id);
-    await ctx.files.delete(ids.map(receiptArchiveKey)).catch(storageError);
-    for (const part of chunks(ids, 1)) {
+    const keys = targets.map((row) => receiptArchiveKey(row.id));
+    const stored = await Promise.all(keys.map((key) => ctx.files.head(key).catch(storageError)));
+    await ctx.files.delete(keys).catch(storageError);
+    for (const part of chunks(
+      targets.map((row) => row.id),
+      1,
+    )) {
       await ctx.db
         .delete(externalRefs)
         .where(
@@ -269,6 +302,6 @@ export const lemonReceiptsDeleteOp = defineOp({
           ),
         );
     }
-    return { deleted: targets.filter((row) => row.archived).length };
+    return { deleted: stored.filter(Boolean).length };
   },
 });

@@ -666,6 +666,9 @@ describe("the customer account", () => {
       expect(new Headers(init?.headers).get("authorization")).toBe(
         "Bearer lsq_synthetic_receipt_archive",
       );
+      if (request.startsWith("https://api.lemonsqueezy.com/v1/orders/50")) {
+        return new Response("{}", { status: 429, headers: { "retry-after": "0" } });
+      }
       if (request === "https://api.lemonsqueezy.com/v1/orders/301") {
         return Response.json({
           data: {
@@ -875,6 +878,63 @@ describe("the customer account", () => {
       });
       expect(await env.FILES.head(`receipts/${orderId}.pdf`)).toBeNull();
       expect(await erase(license.customer_id)).toMatchObject({ status: 200, body: { deleted: 0 } });
+
+      const insertOther = (payment: string, external: string) =>
+        insert
+          .bind(
+            payment,
+            world.seller.sellerId,
+            connectionId,
+            other.customer_id,
+            other.id,
+            external,
+            "new",
+            null,
+          )
+          .run();
+      await insertOther("pay_limited1", "501");
+      await insertOther("pay_limited2", "502");
+      const beforeLimit = fetcher.mock.calls.length;
+      expect(await list(true)).toMatchObject({
+        status: 200,
+        body: {
+          missing: [],
+          failed: [
+            { payment: "pay_limited1", code: "provider_rate_limited" },
+            { payment: "pay_limited2", code: "provider_rate_limited" },
+          ],
+        },
+      });
+      expect(fetcher.mock.calls.slice(beforeLimit).map(([url]) => String(url))).toEqual(
+        Array(3).fill("https://api.lemonsqueezy.com/v1/orders/501"),
+      );
+
+      const put = env.FILES.put.bind(env.FILES);
+      const racing = vi.spyOn(env.FILES, "put").mockImplementationOnce(async (...args) => {
+        expect(await erase(other.customer_id)).toMatchObject({ status: 200, body: { deleted: 0 } });
+        return put(...args);
+      });
+      try {
+        expect(await uploadReceipt("pay_limited1", orderPdf)).toMatchObject({
+          status: 409,
+          body: { error: { code: "receipt_deleted" } },
+        });
+      } finally {
+        racing.mockRestore();
+      }
+      expect(await env.FILES.head("receipts/pay_limited1.pdf")).toBeNull();
+      expect(
+        await env.DB.prepare(
+          "SELECT count(*) AS n FROM external_refs WHERE kind = 'payment-receipt' AND target_id = ?",
+        )
+          .bind("pay_limited1")
+          .first<number>("n"),
+      ).toBe(0);
+
+      await insertOther("pay_orphan", "503");
+      await env.FILES.put("receipts/pay_orphan.pdf", orderPdf);
+      expect(await erase(other.customer_id)).toMatchObject({ status: 200, body: { deleted: 1 } });
+      expect(await env.FILES.head("receipts/pay_orphan.pdf")).toBeNull();
     } finally {
       if (previous) fetcher.mockImplementation(previous);
       await env.FILES.delete([`receipts/${orderId}.pdf`, `receipts/${renewalId}.pdf`]);

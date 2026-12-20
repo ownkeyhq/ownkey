@@ -169,6 +169,7 @@ async function main() {
   // Lemon Squeezy allows 300 API calls a minute per key and the Worker shares the key, so the
   // copy paces itself and stops when Lemon Squeezy starts refusing instead of retrying against it.
   const receiptInterval = 3000;
+  const stopCodes = ["provider_rate_limited", "provider_unreachable", "provider_unauthorized"];
   let failuresInARow = 0;
   let stopped = false;
   let after;
@@ -183,7 +184,11 @@ async function main() {
     totals.already_copied += page.already_copied;
     totals.missing += page.missing.length;
     totals.failed += page.failed.length;
-    if (page.failed.some(({ code }) => code.startsWith("provider_"))) stopped = true;
+    const storageFailures = page.failed.filter(({ code }) => code === "storage_error").length;
+    failuresInARow += storageFailures;
+    if (failuresInARow >= 3 || page.failed.some(({ code }) => stopCodes.includes(code))) {
+      stopped = true;
+    }
     if (values.apply && !stopped) {
       for (const { payment, source } of page.missing) {
         const started = Date.now();
