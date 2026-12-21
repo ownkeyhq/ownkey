@@ -10,8 +10,7 @@ export type SegmentBox = {
 };
 
 type SegmentShape =
-  | { kind: "dot"; cx: number; cy: number; r: number }
-  | { kind: "path"; d: string };
+  { kind: "dot"; cx: number; cy: number; r: number } | { kind: "path"; d: string };
 
 const amountOf = (payload: Record<string, unknown>, key: string) => {
   const value = payload[key];

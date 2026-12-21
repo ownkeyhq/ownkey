@@ -408,12 +408,12 @@
     margin-top: var(--gap-section);
   }
 
-  .ok-drawer-body > .ok-section:first-child {
-    margin-top: 0;
-  }
-
   .ok-drawer-body > * + .ok-section {
     margin-top: 28px;
+  }
+
+  .ok-drawer-body > .ok-section:first-child {
+    margin-top: 0;
   }
 
   .ok-detail-heading {

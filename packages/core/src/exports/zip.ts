@@ -8,7 +8,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
   return index;
 });
 
-export function zip32Offset(offset: number, length: number) {
+function zip32Offset(offset: number, length: number) {
   const end = offset + length;
   if (end >= zip32Sentinel) throw new RangeError("Export exceeds the ZIP32 size limit");
   return end;

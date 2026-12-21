@@ -151,7 +151,7 @@ function owned<Table extends SQLiteTable & { sellerId: SQLiteColumn }>(
 }
 
 // An allowlist makes database schema growth independent of what leaves Ownkey.
-export const sellerExportTables = [
+const sellerExportTables = [
   projection(sellers, sellers.id, ["name", "plan", "trialEndsAt"]),
   owned(sellerUsers, [
     "userId",

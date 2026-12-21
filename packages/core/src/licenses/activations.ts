@@ -26,8 +26,7 @@ export interface Activation {
 
 type ActivationDenial = "disabled" | "expired";
 export type ActivateResult<T = Activation, Reason = ActivationDenial | "limit" | "invalid_url"> =
-  | { ok: true; activation: T; created: boolean }
-  | { ok: false; reason: Reason };
+  { ok: true; activation: T; created: boolean } | { ok: false; reason: Reason };
 
 interface ActiveRow {
   id: string;

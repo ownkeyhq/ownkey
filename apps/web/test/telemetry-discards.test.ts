@@ -20,11 +20,7 @@ it("counts discarded errors without describing them", async () => {
       error.stack = `TypeError: ${privateText}\n    at run (chrome-extension://private-token/content.js:${index + 1}:1)`;
       options?.onCaughtError?.(error, {});
     }
-    expect(await flush(1000)).toBe(true);
-    expect(requests).toEqual([]);
-
-    document.visibilityState = "hidden";
-    document.dispatchEvent(new Event("visibilitychange"));
+    // Sentry sends the client report when the page hides or, as here, on a flush.
     expect(await flush(1000)).toBe(true);
     expect(requests).toHaveLength(1);
     const lines = requests[0]!.body.split("\n").map((line) => JSON.parse(line));

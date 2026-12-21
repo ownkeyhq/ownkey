@@ -315,10 +315,7 @@ export async function op<N extends DashboardOpName>(
 }
 
 type UploadOpName =
-  | "brands.uploadLogo"
-  | "products.uploadLogo"
-  | "releases.addAsset"
-  | "imports.edd.upload";
+  "brands.uploadLogo" | "products.uploadLogo" | "releases.addAsset" | "imports.edd.upload";
 
 export async function upload<N extends UploadOpName>(
   name: N,

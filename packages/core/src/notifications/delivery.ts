@@ -14,7 +14,7 @@ import type { Db, OpContext } from "../ops/context";
 import { lemonSqueezyAdapter } from "../providers/lemonsqueezy/adapter";
 import { type PushResult, type PushTarget, sendPush, type VapidKeys, vapidKeys } from "./web-push";
 
-export type NotificationKind = (typeof notifications.$inferSelect)["kind"];
+type NotificationKind = (typeof notifications.$inferSelect)["kind"];
 
 export type PushMessage = { notificationId: string; deviceId?: string };
 
@@ -33,7 +33,7 @@ export function isPushMessage(body: unknown): body is PushMessage {
   );
 }
 
-export const eventSetting = {
+const eventSetting = {
   sale: "notifySales",
   renewal: "notifyRenewals",
   refund: "notifyRefunds",

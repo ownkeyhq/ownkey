@@ -240,8 +240,11 @@ async function applySteps(page, steps, file) {
     } else if (step.back) await page.goBack();
     else if (step.shot) await screenshot(page, file.replace(/\.png$/, `-${step.shot}.png`));
     else if (step.key) await page.keyboard.press(step.key);
-    else if (step.reload) await page.reload();
-    else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
+    else if (step.reload) {
+      // A reload cancels font downloads still in flight, which the asset check reports as failures.
+      await page.evaluate(() => document.fonts.ready);
+      await page.reload();
+    } else if (step.wait) await page.locator(step.wait).waitFor({ state: "visible" });
     else if (step.hidden) await page.locator(step.hidden).waitFor({ state: "hidden" });
     else if (step.fill) await page.locator(step.fill).fill(step.value);
     else if (step.paste) {

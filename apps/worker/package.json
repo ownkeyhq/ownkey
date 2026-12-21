@@ -3,22 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "bun check",
     "test": "pnpm --filter @ownkey/web build && vitest run",
     "types": "wrangler types --env staging --strict-vars false"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@ownkey/core": "workspace:*",
-    "@sentry/cloudflare": "11.20.0",
-    "drizzle-orm": "0.45.4",
-    "hono": "4.13.19",
-    "zod": "4.6.7"
+    "@sentry/cloudflare": "11.28.0",
+    "drizzle-orm": "catalog:",
+    "hono": "5.0.3",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.8.4",
-    "@sentry/cli": "3.8.2",
-    "vitest": "5.1.0",
-    "wrangler": "4.164.0"
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "@sentry/cli": "4.9.0",
+    "vitest": "catalog:",
+    "wrangler": "4.176.0"
   }
 }

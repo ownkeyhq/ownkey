@@ -64,7 +64,7 @@ function fixedEnd(licenseId: SQL, recordedAt: SQL): SQL {
 }
 
 // A payment the import took over is no longer chained: its period, derived from its id, goes.
-export function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
+function dropUnchainedPeriods(d1: D1Database, license: SQL): Statement {
   return statement(
     d1,
     sql`DELETE FROM license_periods

@@ -186,6 +186,13 @@ it("sends the link when the queue refuses the fallback copy or never answers", a
   expect(links()).toHaveLength(2);
 });
 
+it("a link that neither the queue nor the mail service took is marked failed", async () => {
+  vi.mocked(env.EMAIL_QUEUE.send).mockRejectedValue(new Error("synthetic queue outage"));
+  vi.mocked(env.EMAIL.send).mockRejectedValue(new Error("synthetic mail outage"));
+  await waitOnExecutionContext(await askAsBuyer());
+  expect(await rows()).toEqual([{ status: "failed", attempts: 1, error: "synthetic mail outage" }]);
+});
+
 it("gives up on a hung send in the email queue and delivers the messages behind it", async () => {
   vi.mocked(env.EMAIL.send).mockRejectedValue(new Error("synthetic outage"));
   await waitOnExecutionContext(await askAsBuyer());

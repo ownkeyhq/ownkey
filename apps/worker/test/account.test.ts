@@ -1480,25 +1480,6 @@ describe("review round 1", () => {
     });
   });
 
-  it("a link that neither the queue nor the mail service took is marked failed", async () => {
-    const send = vi.spyOn(env.EMAIL_QUEUE, "send").mockRejectedValueOnce(new Error("queue down"));
-    vi.mocked(env.EMAIL.send).mockRejectedValueOnce(new Error("mail down"));
-    await forgetLinks(buyer);
-    await post("/v1/account/sign-in-links", { brand: world.brand.slug, email: buyer });
-    await vi.waitFor(async () => {
-      const { results } = await env.DB.prepare(
-        "SELECT status, attempts FROM emails WHERE template = 'login_link' AND \"to\" = ?",
-      )
-        .bind(buyer)
-        .all<Json>();
-      expect(results).toEqual([{ status: "failed", attempts: 1 }]);
-    });
-    send.mockRestore();
-    vi.spyOn(env.EMAIL_QUEUE, "send").mockImplementation((async (body: unknown) => {
-      queued.push(body);
-    }) as never);
-  });
-
   it("a person in four sellers can sign in again within the window", async () => {
     const email = "multi@example.com";
     await new Promise((r) => setTimeout(r, 50));

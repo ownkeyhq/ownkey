@@ -16,14 +16,7 @@ import { hostedTierCase, sellerTier } from "../releases/quota";
 import type { EddDownloadGrant } from "./edd-grant";
 
 type Denial =
-  | "asset"
-  | "yanked"
-  | "license"
-  | "not_granted"
-  | "disabled"
-  | "expired"
-  | "plan"
-  | "activation";
+  "asset" | "yanked" | "license" | "not_granted" | "disabled" | "expired" | "plan" | "activation";
 
 export interface Downloadable {
   sellerId: string;

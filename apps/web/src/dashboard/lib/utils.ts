@@ -1,6 +1,7 @@
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { createCn } from "cn/config";
 
-export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
-}
+// Tailwind CSS v4 keeps an earlier `leading-*` after a font size without a `/line-height`
+// modifier; cn's default still drops it, the Tailwind CSS v3 rule.
+export const cn = createCn({
+  override: { conflictingClassGroups: { "font-size": [] } },
+});

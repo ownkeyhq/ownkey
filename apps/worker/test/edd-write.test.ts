@@ -2533,6 +2533,8 @@ describe("EDD import job persistence", () => {
     ];
     for (const other of protectedKeys) await env.FILES.put(other, "untouched");
 
+    // The scheduled handler also polls Polar connections seeded by earlier tests.
+    fakeProviders();
     const tick = async (time: number) => {
       vi.setSystemTime(time);
       await worker.scheduled({ cron: "*/10 * * * *", scheduledTime: time, noRetry() {} }, env);

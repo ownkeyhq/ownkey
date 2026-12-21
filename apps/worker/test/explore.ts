@@ -7,8 +7,7 @@ export type World = {
 };
 
 export type Verdict =
-  | { ok: true; states: number; paths: number }
-  | { ok: false; path: string[]; broke: string };
+  { ok: true; states: number; paths: number } | { ok: false; path: string[]; broke: string };
 
 export async function explore(make: () => World | Promise<World>, depth: number): Promise<Verdict> {
   const probe = await make();

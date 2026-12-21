@@ -20,6 +20,22 @@ stable and use them in the matching test names.
 - From the root, run one file with `pnpm --filter @ownkey/core test test/tiers.test.ts` or `pnpm --filter @ownkey/worker test test/health.test.ts`. Substitute a package-relative path and append `-t 'test name'` to narrow it further. The Worker command builds the web assets first.
 - Follow [local development](README.md#local-development) to install and run `pnpm check`.
 - Run `pnpm ci:local` from a committed, clean tree before opening or updating a pull request.
+- Times in an Amp orb (18 cores):
+
+  | Command | Time |
+  | --- | --- |
+  | `pnpm install --frozen-lockfile` | 5 s |
+  | `pnpm lint` | 1 s |
+  | `pnpm typecheck` (`bun check` per package) | 1 s |
+  | `pnpm --filter @ownkey/web build` | 2 s |
+  | `pnpm test` | 3 min, almost all of it the Worker tests |
+  | `pnpm check` | 3 min |
+  | `pnpm ci:local` | 2.5 min |
+- In an orb, `amp orb services ensure` starts the local Worker from
+  [.amp/services.yaml](.amp/services.yaml). The Dashboard portal serves the app and the API portal
+  serves the API, each on its own host as in production. Seed and sign in with the
+  [verifier](.claude/skills/verify-ownkey/SKILL.md), passing `OWNKEY_PORT=3790` and the two portal
+  origins as `OWNKEY_APP_ORIGIN` and `OWNKEY_API_ORIGIN`.
 - Regenerate migrations with `pnpm --filter @ownkey/core db:generate` after a schema change,
   API definitions with `pnpm openapi` after a registry change, and bindings with
   `pnpm --filter @ownkey/worker types` after changing Worker configuration.

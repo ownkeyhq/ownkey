@@ -1,7 +1,12 @@
 packages:
   - apps/*
   - packages/*
+catalog:
+  drizzle-orm: 0.45.4
+  typescript: 7.1.2
+  vitest: 5.1.2
+  zod: 4.6.7
 allowBuilds:
-  "@sentry/cli": true
+  bun: true
   esbuild: true
   workerd: true

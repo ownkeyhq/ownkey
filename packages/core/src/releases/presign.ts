@@ -7,7 +7,7 @@ export interface DirectUploadSigner {
   secretAccessKey: string;
 }
 
-export function uploadOrigin(account: string) {
+function uploadOrigin(account: string) {
   return `https://${account}.r2.cloudflarestorage.com`;
 }
 

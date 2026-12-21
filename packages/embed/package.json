@@ -6,10 +6,10 @@
     ".": "./src/messages.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "bun check",
     "test": "vitest run"
   },
   "devDependencies": {
-    "vitest": "5.1.0"
+    "vitest": "catalog:"
   }
 }

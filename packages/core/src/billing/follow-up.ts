@@ -102,7 +102,7 @@ async function replacedLater(ctx: OpContext, licenseId: string, subscriptionId: 
   return row !== null;
 }
 
-export async function cancelOtherSubscriptions(
+async function cancelOtherSubscriptions(
   ctx: OpContext,
   licenseId: string,
   keep: string,

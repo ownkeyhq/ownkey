@@ -1,0 +1,25 @@
+services:
+  # The Worker answers the API on its own host and the dashboard on the web service's host.
+  worker:
+    command: OWNKEY_API_ORIGIN="$PUBLIC_URL" node .claude/skills/verify-ownkey/verify.mjs serve --port "$PORT"
+    port: 3790
+    env:
+      OWNKEY_APP_ORIGIN: ${services.web.publicURL}
+    health: /health
+    review: false
+    portal:
+      url: /health
+      title: API
+  # Passes the dashboard host through to the Worker unchanged, so the Worker serves the app there.
+  # Amp starts it before the Worker, so it has no health path of its own; the Worker's is the check.
+  web:
+    command: >-
+      node -e 'const net = require("node:net");
+      net.createServer((client) => {
+        const worker = net.connect(3790, "127.0.0.1");
+        for (const socket of [client, worker]) socket.on("error", () => { client.destroy(); worker.destroy(); });
+        client.pipe(worker).pipe(client);
+      }).listen(process.env.PORT, "127.0.0.1")'
+    portal:
+      url: /
+      title: Dashboard

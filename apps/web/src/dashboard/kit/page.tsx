@@ -38,7 +38,7 @@ export function Page({ children, ...head }: PageHeadProps & { children?: ReactNo
   );
 }
 
-export function PageHead({ title, rest, actions, className }: PageHeadProps) {
+function PageHead({ title, rest, actions, className }: PageHeadProps) {
   return (
     <header
       className={cn(

@@ -6,7 +6,7 @@ export const localTlds = ["test", "local", "localhost", "example", "invalid", "l
 
 export const localHostSuffixes = ["ddev.site", "lndo.site"] as const;
 
-export const stagingLabels = /^(dev|local|test|testing|stage|staging|staging\d+|stg|sandbox)$/;
+const stagingLabels = /^(dev|local|test|testing|stage|staging|staging\d+|stg|sandbox)$/;
 
 export const stagingHostSuffixes = [
   "wpengine.com",

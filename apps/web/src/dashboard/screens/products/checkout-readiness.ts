@@ -5,9 +5,8 @@ type Brand = Output<"brands.list">["brands"][number];
 type Connection = Output<"connections.list">["connections"][number];
 
 export type ReadinessFix =
-  | { label: string; tab: "plans" | "releases" }
-  | { label: string; brand: string };
-export type ReadinessIssue = { short: string; text: string; fix: ReadinessFix };
+  { label: string; tab: "plans" | "releases" } | { label: string; brand: string };
+type ReadinessIssue = { short: string; text: string; fix: ReadinessFix };
 
 function blocked(issue: ReadinessIssue): CheckoutReadiness {
   return { state: "blocked", issue };
@@ -40,9 +39,7 @@ function planBlock(plan: Plan, connection: Connection): string | null {
 }
 
 export type CheckoutReadiness =
-  | { state: "unknown" }
-  | { state: "ready" }
-  | { state: "blocked"; issue: ReadinessIssue };
+  { state: "unknown" } | { state: "ready" } | { state: "blocked"; issue: ReadinessIssue };
 
 export function checkoutReadiness(
   product: { id: string; brand_id: string },

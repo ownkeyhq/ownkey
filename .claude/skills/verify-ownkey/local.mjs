@@ -38,8 +38,8 @@ export function local(portOption) {
   return {
     port,
     state,
-    app: `http://app.localhost:${port}`,
-    api: `http://api.localhost:${port}`,
+    app: new URL(process.env.OWNKEY_APP_ORIGIN ?? `http://app.localhost:${port}`).origin,
+    api: new URL(process.env.OWNKEY_API_ORIGIN ?? `http://api.localhost:${port}`).origin,
     log: join(state, "worker.log"),
     owner: join(state, "server.json"),
   };
@@ -128,6 +128,8 @@ export async function serve(config) {
       "--port",
       String(config.port),
       "--infer-origin-from-routes=false",
+      // Wrangler rewrites the Origin header to its own protocol, so https origins need https here.
+      ...(config.app.startsWith("https:") ? ["--upstream-protocol", "https"] : []),
       "--var",
       `APP_ORIGIN:${config.app}`,
       "--var",

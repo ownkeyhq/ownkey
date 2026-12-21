@@ -335,7 +335,7 @@ export function OverviewChart({
                     allowDecimals={false}
                   />
                   <ChartTooltip
-                    cursor={{ fill: "var(--hover)" }}
+                    cursor={{ fill: "var(--hover)", stroke: "none" }}
                     isAnimationActive={false}
                     content={(props) => {
                       const row = props.payload?.[0]?.payload as Row | undefined;
@@ -379,14 +379,13 @@ export function OverviewChart({
                       );
                     }}
                   />
-                  {stack.map((key) => {
-                    const entry = series.find((item) => item.key === key);
+                  {series.map(({ key, color }) => {
                     return (
                       <Bar
                         key={key}
                         dataKey={key}
                         stackId="stack"
-                        fill={entry?.color}
+                        fill={color}
                         maxBarSize={barWidth}
                         isAnimationActive={false}
                         shape={(props: unknown) => (

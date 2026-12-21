@@ -24,9 +24,7 @@ import { queryClient, useOpMutation } from "../../query.ts";
 type Plan = Output<"plans.list">["plans"][number];
 type Price = Plan["provider_prices"][number];
 export type MappingAction =
-  | { kind: "replace"; newPlan: Plan }
-  | { kind: "correct" }
-  | { kind: "remove" };
+  { kind: "replace"; newPlan: Plan } | { kind: "correct" } | { kind: "remove" };
 
 export function PriceMappingMenu({
   plan,

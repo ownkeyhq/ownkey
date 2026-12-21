@@ -13,19 +13,19 @@
     "./edd/legacy-contract": "./src/providers/edd/legacy-contract.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "bun check",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.4",
+    "drizzle-orm": "catalog:",
     "marked": "17.0.6",
-    "tldts": "7.4.19",
-    "zod": "4.6.7"
+    "tldts": "7.6.10",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261116.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "drizzle-kit": "0.31.11",
-    "vitest": "5.1.0"
+    "vitest": "catalog:"
   }
 }

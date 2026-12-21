@@ -34,7 +34,7 @@ interface PendingUpload {
   active: number;
 }
 
-export async function directUploadsReady(ctx: OpContext) {
+async function directUploadsReady(ctx: OpContext) {
   const { results } = await ctx.d1
     .prepare("PRAGMA table_info('storage_reservations')")
     .all<{ name: string }>();

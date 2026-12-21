@@ -5,7 +5,7 @@ import type { OpContext } from "../ops/context";
 import { chunks } from "../ops/shared";
 import { adapterFor, type DashboardTarget } from "./adapter";
 
-export type DashboardRecord = "order" | "subscription" | "customer";
+type DashboardRecord = "order" | "subscription" | "customer";
 export type DashboardUrl = (
   record: DashboardRecord,
   connectionId: string,

@@ -9,8 +9,7 @@ export type BundleDownload = NonNullable<License["bundle_downloads"]>[number];
 export type Release = Output<"account.releases">["releases"][number];
 export type CheckoutState = "processing" | "paid" | "unavailable";
 export type AccountAccess =
-  | { kind: "browser"; parentOrigin: string; sessionId: string }
-  | { kind: "bearer"; token: string };
+  { kind: "browser"; parentOrigin: string; sessionId: string } | { kind: "bearer"; token: string };
 
 type PurchaseProduct = Omit<License["product"], "id">;
 export type PurchaseLink = {
