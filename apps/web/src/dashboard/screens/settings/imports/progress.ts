@@ -48,7 +48,7 @@ const parts = [
   },
 ] as const;
 
-export function importStatusKey(connection: string) {
+function importStatusKey(connection: string) {
   return ["imports.status", { connection }] as const;
 }
 

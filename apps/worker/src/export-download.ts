@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { type AppEnv, refusal } from "./context";
 
-export const exportDownloadCacheControl = "private, no-store";
+const exportDownloadCacheControl = "private, no-store";
 const exportFormat = z.enum(["json", "csv"]);
 const attachments = {
   json: { filename: "ownkey-export.json", contentType: "application/json" },

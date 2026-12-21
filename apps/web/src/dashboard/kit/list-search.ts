@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const minQuery = 3;
-export const maxQuery = 320;
+const minQuery = 3;
+const maxQuery = 320;
 
 function searchable(q: string) {
   return q.length >= minQuery && q.length <= maxQuery ? q : undefined;

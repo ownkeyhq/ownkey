@@ -64,7 +64,7 @@ function text(value: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value) }], isError };
 }
 
-export function createMcpServer(registry: Registry, ctx: OpContext): Server {
+function createMcpServer(registry: Registry, ctx: OpContext): Server {
   const byTool = new Map(
     [...registry.values()]
       .filter((op) => op.mcp !== false)

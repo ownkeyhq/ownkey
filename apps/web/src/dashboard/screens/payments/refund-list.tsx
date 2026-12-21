@@ -44,7 +44,7 @@ export function PaymentAmount({
   );
 }
 
-export function RefundStatus({ kind }: { kind: Refund["kind"] }) {
+function RefundStatus({ kind }: { kind: Refund["kind"] }) {
   return kind === "chargeback" ? (
     <Status tone="danger">Chargeback</Status>
   ) : (

@@ -4,7 +4,7 @@ import { fromBase64 } from "../../encoding";
 // "v1,<base64>" entries separated by spaces. A "whsec_" secret is the base64 of the key (what
 // Polar's endpoints return, uses_standard_webhook_signature true); any other secret string is
 // the key's bytes, as Polar's SDK signs with its older secrets.
-export const toleranceSeconds = 300;
+const toleranceSeconds = 300;
 
 function keyBytes(secret: string): Uint8Array {
   if (secret.startsWith("whsec_")) {

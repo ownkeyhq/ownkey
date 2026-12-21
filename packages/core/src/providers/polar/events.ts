@@ -100,7 +100,7 @@ export const polarOrder = z.object({
   customer: polarCustomer,
   subscription: polarSubscription.nullable().optional(),
 });
-export type PolarOrder = z.output<typeof polarOrder>;
+type PolarOrder = z.output<typeof polarOrder>;
 
 export interface PolarWebhook {
   type: string;
@@ -176,7 +176,7 @@ async function planRef(ctx: OpContext, where: SQL): Promise<PlanRef | null> {
   return row ?? null;
 }
 
-export async function planOfPolarProduct(
+async function planOfPolarProduct(
   ctx: OpContext,
   connectionId: string,
   productId: string,
@@ -543,7 +543,7 @@ function customerRecords(
   return out;
 }
 
-export function licenseOfPolarOrder(sellerId: string, orderId: string): SQL {
+function licenseOfPolarOrder(sellerId: string, orderId: string): SQL {
   return sql`(SELECT id FROM licenses WHERE seller_id = ${sellerId} AND source = 'polar' AND external_order_id = ${orderId} ORDER BY created_at, id LIMIT 1)`;
 }
 

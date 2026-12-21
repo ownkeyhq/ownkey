@@ -12,7 +12,7 @@ import {
 } from "../providers/polar/hosted";
 import { hostedTierIds, licenseTier } from "./tiers";
 
-export const hostedBillingPath = "/settings/usage";
+const hostedBillingPath = "/settings/usage";
 const checkoutClaimMs = 60_000;
 
 export async function hostedBillingReady(db: D1Database) {

@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { OpContext } from "./context";
 
 export type Scope = "admin" | "read" | "public" | "customer";
-export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Upload {
   stream: ReadableStream<Uint8Array>;
@@ -10,7 +10,7 @@ export interface Upload {
   contentEncoding?: string;
 }
 
-export interface OpHttp {
+interface OpHttp {
   method: HttpMethod;
   path: `/v1/${string}` | `/app/${string}`;
   body?: false;

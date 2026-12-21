@@ -42,7 +42,7 @@ export const paddleSubscription = z.object({
 });
 export type PaddleSubscription = z.output<typeof paddleSubscription>;
 
-export const paddleTransaction = z.object({
+const paddleTransaction = z.object({
   id: paddleTransactionId,
   status: z.literal("completed"),
   origin: z.string(),

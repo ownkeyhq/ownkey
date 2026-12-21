@@ -30,13 +30,13 @@ export interface CheckoutRequest {
   returnUrl?: string | undefined;
 }
 
-export interface ProviderCheckout {
+interface ProviderCheckout {
   id: string | null;
   url: string;
   expiresAt: string;
 }
 
-export type WebhookOutcome =
+type WebhookOutcome =
   | { kind: "record"; eventId: string; type: string; body: string }
   | { kind: "acknowledge" }
   | { kind: "refuse"; status: 400 | 401; code: string; message: string };
@@ -56,7 +56,7 @@ export interface EventMarks {
   status: () => Promise<string | undefined>;
 }
 
-export type ManagedSubscription = Pick<
+type ManagedSubscription = Pick<
   typeof subscriptions.$inferSelect,
   "status" | "externalSubscriptionId" | "connectionId"
 >;

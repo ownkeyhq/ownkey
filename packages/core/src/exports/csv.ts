@@ -1,4 +1,4 @@
-export function escapeSpreadsheetCsvCell(value: string): string {
+function escapeSpreadsheetCsvCell(value: string): string {
   const prefix = /^[\t\r\n]/.test(value) || /^[=+\-@＝＋－＠]/u.test(value.trimStart()) ? "'" : "";
   return `"${prefix}${value.replaceAll('"', '""')}"`;
 }
