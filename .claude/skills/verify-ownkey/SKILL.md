@@ -42,7 +42,8 @@ in that order. `serve` builds `@ownkey/web`, applies local staging D1 migrations
 `PROVIDER_CONNECTION_MODE=all` so synthetic live-mode connections can participate in renewal
 routing. Use only synthetic connections in this verifier. Hosted staging uses sandbox providers only.
 The local app and API use
-`http://app.localhost:<port>` and `http://api.localhost:<port>`. Signing up is disabled. Wrangler
+`http://app.localhost:<port>` and `http://api.localhost:<port>`, or the origins in
+`OWNKEY_APP_ORIGIN` and `OWNKEY_API_ORIGIN`, such as the two portals of an Amp orb. Signing up is disabled. Wrangler
 stores local D1, R2, and queue data in the checkout's ignored `apps/worker/.wrangler/`. When
 `apps/worker/.dev.vars` is absent, the CLI creates it with random local credentials. Each checkout
 has its own ports and data. The background Worker log is in the verification temp directory.
