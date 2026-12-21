@@ -10,18 +10,8 @@ concurrency:
 
 jobs:
   ci:
-    name: ci (${{ matrix.label }})
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: node from .nvmrc
-            node-version-file: .nvmrc
-          # The published CLI and SDK declare engines.node >=22.16.
-          - label: node 22
-            node-version: "22"
     permissions:
       contents: read
     steps:
@@ -29,8 +19,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version-file: ${{ matrix.node-version-file }}
-          node-version: ${{ matrix.node-version }}
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm ci:local

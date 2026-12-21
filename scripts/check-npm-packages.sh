@@ -351,7 +351,8 @@ await client.call('releases.addAsset', { ...releaseAsset, plan_ids: readonlyPlan
 await client.call('releases.addAsset', { release: releaseAsset.release, plan_ids: readonlyPlanIds }, assetUpload);
 TS
 check_types() {
-  "$root/packages/sdk/node_modules/.bin/tsc" --noEmit --target ES2023 --module NodeNext --lib ES2023,DOM,DOM.Iterable "$@" types.mts
+  "$root/node_modules/.bin/bun" check --target=ES2023 --module=NodeNext --moduleResolution=NodeNext \
+    --lib=ES2023,DOM,DOM.Iterable "$@" types.mts
 }
 echo 'Checking installed CLI and SDK declarations with default TypeScript settings.'
 check_types
@@ -359,4 +360,4 @@ echo 'Checking installed CLI and SDK declarations with strict TypeScript setting
 check_types --strict
 echo 'Checking installed CLI and SDK declarations with exact optional property types.'
 check_types --strict --exactOptionalPropertyTypes
-echo 'TypeScript resolved installed CLI and SDK declarations in all three modes.'
+echo 'Bun resolved installed CLI and SDK declarations in all three modes.'

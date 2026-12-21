@@ -10,6 +10,12 @@ step() {
 	echo "<== $name ($((SECONDS - start))s)"
 }
 
+node_major=$(<.nvmrc)
+if [[ $(node --version) != "v$node_major."* ]]; then
+	echo "Ownkey orb setup requires Node $node_major (see .nvmrc)." >&2
+	exit 1
+fi
+
 export CI=true
 
 # The orb's pnpm downloads the version pinned in package.json on first use, a

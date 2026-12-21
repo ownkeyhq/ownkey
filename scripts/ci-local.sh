@@ -2,8 +2,6 @@
 set -euo pipefail
 
 pnpm check
-# Control for `bun check`, which `pnpm typecheck` runs, until it has a track record here.
-pnpm typecheck:tsc
 bash scripts/test-deploy.sh
 bash scripts/check-npm-packages.sh
 

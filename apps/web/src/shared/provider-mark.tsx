@@ -1,6 +1,6 @@
 import { Store01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { clsx } from "clsx";
+import { clsx } from "cn/lite";
 
 interface Mark {
   name: string;

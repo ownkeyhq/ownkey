@@ -27,7 +27,6 @@ stable and use them in the matching test names.
   | `pnpm install --frozen-lockfile` | 5 s |
   | `pnpm lint` | 1 s |
   | `pnpm typecheck` (`bun check` per package) | 1 s |
-  | `pnpm typecheck:tsc` (the `tsc` control CI also runs) | 2–4 s |
   | `pnpm --filter @ownkey/web build` | 2 s |
   | `pnpm test` | 3 min, almost all of it the Worker tests |
   | `pnpm check` | 3 min |

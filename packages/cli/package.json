@@ -41,5 +41,8 @@
   },
   "dependencies": {
     "@ownkeyhq/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
   }
 }
