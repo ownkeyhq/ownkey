@@ -572,9 +572,7 @@ function SignInForm({
 }
 
 type Load =
-  | { kind: "loading" }
-  | { kind: "ok"; account: Account }
-  | { kind: "error"; message: string };
+  { kind: "loading" } | { kind: "ok"; account: Account } | { kind: "error"; message: string };
 
 function SignedIn({
   page,

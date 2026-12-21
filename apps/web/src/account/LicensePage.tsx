@@ -33,9 +33,7 @@ type Feedback =
   | { action: Action; kind: "unavailable" };
 type Panel = "install" | "versions";
 type ReleaseLoad =
-  | { kind: "loading" }
-  | { kind: "error"; message: string }
-  | { kind: "ready"; releases: Release[] };
+  { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; releases: Release[] };
 
 const paymentKinds = { new: "Purchase", renewal: "Renewal", upgrade: "Upgrade" };
 

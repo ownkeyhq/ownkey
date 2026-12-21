@@ -135,7 +135,11 @@ case "${0##*/} $*" in
     ;;
   'pnpm exec sentry-cli sourcemaps upload '*)
     echo sourcemaps >> "$TRACE"
-    [ "$5 $6 $7 $8 $9 ${10}" = "--org devoice --project ownkey-worker --release $GITHUB_SHA" ]
+    if [ "$5" != devoice/ownkey-worker ] || [ ! -d "$6" ] ||
+      [ "${*:7}" != "--release $GITHUB_SHA --no-rewrite --no-wait" ]; then
+      echo bad-sentry-args >> "$TRACE"
+      exit 1
+    fi
     if [ "${SENTRY_UPLOAD_FAIL:-}" = true ]; then
       echo 'synthetic private diagnostic' >&2
       exit 1
@@ -244,6 +248,9 @@ check 'API deploys the complete hosted billing configuration with the Worker' 0 
 check 'API rejects a partial hosted billing configuration' 1 '' env \
   EXPECTED_FLAG=false HOSTED_POLAR_TOKEN=synthetic-polar-token scripts/deploy.sh production
 
+check 'API uploads Worker source maps to Sentry after the deploy' 0 'build migrate deploy sourcemaps health' \
+  env EXPECTED_FLAG=false EXPECT_SENTRY_MAPS=true SENTRY_AUTH_TOKEN=synthetic-sentry-token \
+  scripts/deploy.sh production
 check 'API verifies health when Worker source maps fail to upload' 0 'build migrate deploy sourcemaps health' \
   env EXPECTED_FLAG=false EXPECT_SENTRY_MAPS=true SENTRY_AUTH_TOKEN=synthetic-sentry-token \
   SENTRY_UPLOAD_FAIL=true scripts/deploy.sh production

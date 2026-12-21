@@ -33,11 +33,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepack": "pnpm build",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "bun check",
     "types": "openapi-typescript openapi.json -o src/openapi.ts"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",
-    "typescript": "5.9.3"
+    "typescript": "catalog:"
   }
 }

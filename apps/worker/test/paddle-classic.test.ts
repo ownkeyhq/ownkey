@@ -2460,6 +2460,8 @@ it("renews an EDD license once through a Classic pay link at the agreed price, w
       renew_blocked_by: null,
       renewal_price: { amount: 1700, currency: "USD" },
     });
+    // `deliver` consumes each alert itself; the real queue would apply it a second time.
+    vi.spyOn(env.EVENTS, "send").mockResolvedValue(undefined as never);
     const calls = fakeVendor("2027-11-20");
     const logged = ["log", "warn", "error"].map((level) =>
       vi.spyOn(console, level as "log" | "warn" | "error"),

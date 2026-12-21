@@ -1,7 +1,6 @@
 type Source = number | " " | "Enter";
 export type HoldState =
-  | { kind: "idle" | "pending" | "confirmed" }
-  | { kind: "holding"; source: Source };
+  { kind: "idle" | "pending" | "confirmed" } | { kind: "holding"; source: Source };
 
 export type HoldEvent =
   | { type: "press"; source: Source; repeat?: boolean }

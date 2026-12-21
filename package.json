@@ -3,7 +3,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "packageManager": "pnpm@11.22.0",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=22.16"
   },
@@ -11,6 +11,7 @@
     "lint": "biome check . --error-on-warnings",
     "lint:fix": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
+    "typecheck:tsc": "pnpm -r exec tsc -p tsconfig.json",
     "test": "pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "ci:local": "bash scripts/ci-local.sh",
@@ -20,9 +21,10 @@
     "ownkey-admin": "node scripts/ownkey-admin.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.11",
     "@ownkey/core": "workspace:*",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "bun": "1.5.0",
+    "tsx": "4.23.16",
+    "typescript": "catalog:"
   }
 }
