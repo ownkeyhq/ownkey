@@ -61,7 +61,11 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
             const title = token.title
               ? ` title="${escapeHtmlPreservingEntities(token.title)}"`
               : "";
-            return `<a href="${escapeHtml(url.href)}"${title} rel="noopener noreferrer" target="_blank"${style("a")}>${inline(token.tokens ?? [])}</a>`;
+            const prefix = token.autolink && token.raw.startsWith("mailto:") ? "mailto:" : "";
+            const label = prefix
+              ? escapeHtmlPreservingEntities(token.text.slice(prefix.length))
+              : inline(token.tokens ?? []);
+            return `${prefix}<a href="${escapeHtml(url.href)}"${title} rel="noopener noreferrer" target="_blank"${style("a")}>${label}</a>`;
           }
           default:
             return textWithBreaks(token.raw);
@@ -99,5 +103,12 @@ export function renderInstructions(markdown: string | null, format: "web" | "ema
       .join("");
   }
 
-  return blocks(marked.lexer(markdown.trim(), { gfm: true, breaks: true }), 0);
+  const tokens = marked.lexer(markdown.trim(), { gfm: true, breaks: true });
+  if (markdown.includes("&#")) {
+    // Keep encoded newlines as text instead of turning them into Markdown line breaks.
+    marked.walkTokens(tokens, (token) => {
+      if (token.type === "text" && token.raw.includes("&#")) token.text = token.raw;
+    });
+  }
+  return blocks(tokens, 0);
 }

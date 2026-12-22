@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "drizzle-orm": "catalog:",
-    "marked": "17.0.6",
+    "marked": "18.4.4",
     "tldts": "7.6.10",
     "zod": "catalog:"
   },
