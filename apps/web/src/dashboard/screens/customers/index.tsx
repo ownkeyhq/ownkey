@@ -310,7 +310,11 @@ export function Customers() {
         )
       ) : (
         <ListPages list={{ ...list, isPlaceholderData: updating }}>
-          <CustomerTable rows={rows} brand={brand} showActivity={!searching} />
+          <CustomerTable
+            rows={rows}
+            brand={brand}
+            showActivity={rows.every((row) => row.matched === null)}
+          />
         </ListPages>
       )}
       {id ? (

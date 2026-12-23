@@ -63,7 +63,7 @@ export function LicenseDrawer({
       : (details?.product?.name ?? row?.product_name ?? "License"),
     badge: state ? <LicenseStatus state={state} showValid /> : null,
     rest:
-      onClose && owner && ownerId ? (
+      owner && ownerId ? (
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           {planName ? (
             <span>

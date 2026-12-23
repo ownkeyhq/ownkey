@@ -10,6 +10,7 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { Sparkline } from "../../kit/sparkline.tsx";
 import { trailingAverage } from "../../kit/sparkline-math.ts";
 import type { TableRow } from "../../kit/table.tsx";
+import { Updating } from "../../kit/updating.tsx";
 import { cn } from "../../lib/utils.ts";
 import { preloadProduct } from "../../preload.ts";
 import { useOp } from "../../query.ts";
@@ -50,7 +51,7 @@ export function Products() {
         previousQuery?.queryKey[1].brand === brand ? previous : undefined,
     },
   );
-  const productStats = stats.isPlaceholderData ? undefined : stats.data;
+  const productStats = stats.data;
   const statsById = new Map(productStats?.products.map((row) => [row.id, row]));
   const color = useChartColor(selected?.colors?.primary);
 
@@ -230,46 +231,48 @@ export function Products() {
               <LoadFailure error={stats.error} retry={() => void stats.refetch()} />
             </div>
           ) : null}
-          <Table
-            chevron
-            head={[
-              {
-                key: "name",
-                label: "Name",
-                wide: true,
-                className:
-                  "max-[760px]:max-w-[176px] min-[760px]:max-[1045px]:max-w-[min(320px,calc(100vw_-_588px))]",
-              },
-              {
-                key: "trend",
-                label: <span className="sr-only">Revenue trend, 30 days</span>,
-                className:
-                  "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
-              },
-              {
-                key: "revenue",
-                label: <span className="whitespace-normal">{`Revenue, 30\u00a0days`}</span>,
-                className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
-              },
-              {
-                key: "new",
-                label: "New",
-                className: "w-16 text-right tabular-nums max-[1045px]:hidden",
-              },
-              {
-                key: "valid",
-                label: "Valid licenses",
-                className:
-                  "w-[120px] text-right tabular-nums max-[1100px]:w-auto max-[480px]:hidden",
-              },
-              {
-                key: "plans",
-                label: "Plans",
-                className: "w-14 text-right tabular-nums max-[1045px]:hidden",
-              },
-            ]}
-            {...tableRows}
-          />
+          <Updating active={stats.isPlaceholderData}>
+            <Table
+              chevron
+              head={[
+                {
+                  key: "name",
+                  label: "Name",
+                  wide: true,
+                  className:
+                    "max-[760px]:max-w-[176px] min-[760px]:max-[1045px]:max-w-[min(320px,calc(100vw_-_588px))]",
+                },
+                {
+                  key: "trend",
+                  label: <span className="sr-only">Revenue trend, 30 days</span>,
+                  className:
+                    "w-[168px] pl-6 max-[1150px]:w-[88px] max-[1150px]:px-3 max-[480px]:w-12 max-[480px]:px-1",
+                },
+                {
+                  key: "revenue",
+                  label: <span className="whitespace-normal">{`Revenue, 30\u00a0days`}</span>,
+                  className: "w-[120px] whitespace-normal text-right tabular-nums max-[480px]:pr-0",
+                },
+                {
+                  key: "new",
+                  label: "New",
+                  className: "w-16 text-right tabular-nums max-[1045px]:hidden",
+                },
+                {
+                  key: "valid",
+                  label: "Valid licenses",
+                  className:
+                    "w-[120px] text-right tabular-nums max-[1100px]:w-auto max-[480px]:hidden",
+                },
+                {
+                  key: "plans",
+                  label: "Plans",
+                  className: "w-14 text-right tabular-nums max-[1045px]:hidden",
+                },
+              ]}
+              {...tableRows}
+            />
+          </Updating>
         </div>
       )}
       {creating && allBrands && defaultBrand ? (

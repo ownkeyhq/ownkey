@@ -16,7 +16,7 @@ import { useOp } from "../../query.ts";
 import { ExternalId } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { failedOf } from "../licenses/license-records.ts";
-import { loadedLicense } from "../licenses/loaded.ts";
+import { loadedCustomerLicense, loadedLicense } from "../licenses/loaded.ts";
 import { loadedPayment } from "./loaded.ts";
 import { displayPayment } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
@@ -157,7 +157,7 @@ function PaymentDetails({ payment, showCustomer }: { payment: Payment; showCusto
       ) : null}
       {payment.license_id ? (
         <DrawerSection>
-          <PaymentLicense id={payment.license_id} />
+          <PaymentLicense id={payment.license_id} customer={payment.customer_id} />
         </DrawerSection>
       ) : null}
       {showCustomer && payment.customer_id ? (
@@ -265,9 +265,11 @@ function RelatedRecord({
   );
 }
 
-function PaymentLicense({ id }: { id: string }) {
+function PaymentLicense({ id, customer }: { id: string; customer: string | null }) {
   const record = useOp("licenses.get", { license: id });
-  const [row] = useState(() => loadedLicense(id));
+  const [row] = useState(
+    () => loadedLicense(id) ?? (customer ? loadedCustomerLicense(id, customer) : undefined),
+  );
   const license = record.data ?? row;
   const products = useOp("products.list", {});
   const plans = useOp("plans.list", {});
