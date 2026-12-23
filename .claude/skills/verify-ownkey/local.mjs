@@ -22,6 +22,14 @@ const wranglerBin = join(worker, "node_modules/wrangler/bin/wrangler.js");
 const cli = fileURLToPath(new URL("./verify.mjs", import.meta.url));
 const run = promisify(execFile);
 
+// Synthetic. The signed URL points at real R2, so a finished upload needs something to answer there.
+const uploadSigner = {
+  account: "0".repeat(32),
+  bucket: "ownkey-staging",
+  accessKeyId: "0".repeat(32),
+  secretAccessKey: "0".repeat(64),
+};
+
 export function readJson(file) {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
 }
@@ -140,6 +148,9 @@ export async function serve(config) {
       "ENVIRONMENT:staging",
       "--var",
       "PROVIDER_CONNECTION_MODE:all",
+      ...(process.env.OWNKEY_DIRECT_UPLOAD === "1"
+        ? ["--var", `R2_DIRECT_UPLOAD_SIGNER:${JSON.stringify(uploadSigner)}`]
+        : []),
     ],
     { cwd: worker, env: wranglerEnv(config), stdio: "inherit", detached: !ownGroup },
   );

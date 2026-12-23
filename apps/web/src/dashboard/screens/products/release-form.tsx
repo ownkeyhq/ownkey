@@ -1,6 +1,14 @@
 import { releaseTransferUrl, releaseUploadRequestId } from "@ownkeyhq/sdk";
 import { useBlocker } from "@tanstack/react-router";
-import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
 import { readConfig } from "../../../shared/config.ts";
 import { ApiError, errorText } from "../../../shared/errors.ts";
@@ -44,7 +52,6 @@ type Plan = Pick<Output<"plans.list">["plans"][number], "id" | "name">;
 
 const maxVersionLength = 64;
 const invalidVersion = "Enter a version such as 2.1.0.";
-const fileLead = "Files are stored once and never overwritten.";
 const unconfirmedRelease = "The release may not be saved. Check your connection and try again.";
 
 function nextPatch(version: string | undefined) {
@@ -54,13 +61,13 @@ function nextPatch(version: string | undefined) {
   return `${major}.${minor}.${Number(patch) + 1}`;
 }
 
-function refreshReleases() {
+export function refreshReleases() {
   return queryClient.invalidateQueries({
     predicate: ({ queryKey: [key] }) => typeof key === "string" && key.startsWith("releases."),
   });
 }
 
-async function transferFile(
+export async function transferFile(
   transfer: NonNullable<Output<"releases.prepareUpload">["transfer"]>,
   file: File,
   signal: AbortSignal,
@@ -87,6 +94,22 @@ async function transferFile(
   } finally {
     signal.removeEventListener("abort", abort);
   }
+}
+
+export function useUploadGuard(active: RefObject<AbortController | null>, uploading: boolean) {
+  useBlocker({
+    shouldBlockFn: useCallback(
+      ({ current, next }) => {
+        if (next.pathname === current.pathname) return false;
+        if (!window.confirm("Files are still uploading. Leave and stop the upload?")) return true;
+        active.current?.abort();
+        return false;
+      },
+      [active],
+    ),
+    enableBeforeUnload: uploading,
+    disabled: !uploading,
+  });
 }
 
 export async function sendFile(
@@ -216,16 +239,7 @@ export function ReleaseForm({
   const isUploading = phase === "uploading";
   const busy = phase === "creating" || isUploading || phase === "moving";
   const canCancelUpload = isUploading && files.some(({ status }) => status.state === "uploading");
-  useBlocker({
-    shouldBlockFn: useCallback(({ current, next }) => {
-      if (next.pathname === current.pathname) return false;
-      if (!window.confirm("Files are still uploading. Leave and stop the upload?")) return true;
-      active.current?.abort();
-      return false;
-    }, []),
-    enableBeforeUnload: canCancelUpload,
-    disabled: !canCancelUpload,
-  });
+  useUploadGuard(active, canCancelUpload);
   const targets = replacementTargets(files, assets);
   const directUploadEnabled = readConfig().direct_upload_enabled === true;
   const fileErrors = validateUploadFiles(
@@ -483,11 +497,12 @@ export function ReleaseForm({
       lead={
         <span className="wrap-anywhere">
           {existing
-            ? fileLead +
-              (existing.channel === "stable"
-                ? " Sites are offered each file as soon as it is uploaded."
-                : " The release stays on beta until you move it to stable.")
-            : `${stableVersion ? `Stable is on ${stableVersion}.` : "No stable release yet."} ${fileLead}`}
+            ? existing.channel === "stable"
+              ? "Sites are offered each file as soon as it is uploaded."
+              : "The release stays on beta until you move it to stable."
+            : stableVersion
+              ? `Stable is on ${stableVersion}.`
+              : "No stable release yet."}
         </span>
       }
       busy={busy}
@@ -808,27 +823,8 @@ function FileRow({
 function FileStatus({ file, loaded }: { file: QueuedFile; loaded: number }) {
   const { status } = file;
   switch (status.state) {
-    case "uploading": {
-      const total = file.file.size;
-      const percent = Math.min(100, Math.round((loaded / total) * 100));
-      return (
-        <div className="grid gap-1.5">
-          <div
-            role="progressbar"
-            aria-label={`Upload progress of ${file.name}`}
-            aria-valuenow={percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="h-1 rounded-full bg-border"
-          >
-            <div className="h-1 rounded-full bg-fg" style={{ width: `${percent}%` }} />
-          </div>
-          <p className="text-[13px] text-muted tabular-nums">
-            {formatBytes(loaded)} of {formatBytes(total)}
-          </p>
-        </div>
-      );
-    }
+    case "uploading":
+      return <UploadProgress name={file.name} loaded={loaded} total={file.file.size} />;
     case "failed":
       return (
         <p className="ok-error wrap-anywhere" role="alert">
@@ -840,4 +836,33 @@ function FileStatus({ file, loaded }: { file: QueuedFile; loaded: number }) {
       return <p className="text-[13px] text-muted">{labels[status.state]}</p>;
     }
   }
+}
+
+export function UploadProgress({
+  name,
+  loaded,
+  total,
+}: {
+  name: string;
+  loaded: number;
+  total: number;
+}) {
+  const percent = Math.min(100, Math.round((loaded / total) * 100));
+  return (
+    <div className="grid gap-1.5">
+      <div
+        role="progressbar"
+        aria-label={`Upload progress of ${name}`}
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1 rounded-full bg-border"
+      >
+        <div className="h-1 rounded-full bg-fg" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="text-[13px] text-muted tabular-nums">
+        {formatBytes(loaded)} of {formatBytes(total)}
+      </p>
+    </div>
+  );
 }

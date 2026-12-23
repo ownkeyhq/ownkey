@@ -34,6 +34,13 @@ the release. Publish a new version when buyers may already have installed it: **
 version is not offered an update**, because the version number stays the same. Its owner gets the new
 file only by downloading and installing it again.
 
+In the dashboard, open the product, expand the release and choose **Replace** beside the file. The
+form uploads the new file and switches to it. Buyers get the old file until the upload finishes. If
+the upload fails or is canceled, they keep getting it, and submitting the form again retries. The
+button appears for owners and admins when direct uploads are enabled.
+
+Through the API or MCP:
+
 1. Call `releases.prepareUpload` with the release, `replace_asset` (the ID of the stored file), its
    `filename`, a new `request_id`, and the new `size` and `sha256`. Leave out `plan_ids` and
    `replaces`. The file keeps its own.

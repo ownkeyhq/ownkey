@@ -101,7 +101,7 @@ lift a `--block` route (`{ "unblock": true }`), or save an intermediate screensh
 feature's (`{ "shot": "<suffix>" }`), or go back in history (`{ "back": true }`). A browser dialog
 (`confirm`, `beforeunload`) fails the feature. The release upload walk writes too: after `seed`, run
 `check release-publish-files-fail --block '**/app/uploads/*agency*'`, then
-`check release-add-files-retry`; version 9.9.2 can be published once per local database. If `list --affected` prints `unmapped`, run `check --all`.
+`check release-add-files-retry`; version 9.9.2 can be published once per local database. Those walks use the upload path through the Worker. Start the Worker with `OWNKEY_DIRECT_UPLOAD=1` to use direct uploads instead, as production does, and to show Replace beside a release file. The signed URL points at a synthetic R2 account, so an upload fails unless the browser maps `*.r2.cloudflarestorage.com` to a local server. With the flag on, run `check release-replace-file-fails` to check the form and its failure. If `list --affected` prints `unmapped`, run `check --all`.
 Extend the CLI when verification needs a new command.
 
 A `respond` step whose route no request matches before the proof fails the feature, so a glob that misses the op cannot let the real write through.
