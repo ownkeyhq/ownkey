@@ -4,6 +4,7 @@ import {
   MutationCache,
   QueryCache,
   QueryClient,
+  type QueryKey,
   type UseQueryOptions,
   useInfiniteQuery,
   useMutation,
@@ -27,7 +28,14 @@ export function handleError(error: unknown) {
 }
 
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: handleError }),
+  queryCache: new QueryCache({
+    onError: handleError,
+    onSuccess: (_, query) => {
+      // Success clears the stale mark, also when a write overtook the read or only a list's next
+      // page was read.
+      if ((writesBefore.get(query) ?? writes) !== writes) query.invalidate();
+    },
+  }),
   mutationCache: new MutationCache({ onError: handleError }),
   defaultOptions: {
     queries: {
@@ -43,25 +51,34 @@ export const queryClient = new QueryClient({
 
 // A write can change what any other screen shows, so nothing read before it ends counts as fresh.
 let writes = 0;
+/** How many writes had ended when a query read the oldest part of its data. */
+const writesBefore = new WeakMap<object, number>();
+
+function startsReading(queryKey: QueryKey) {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query) writesBefore.set(query, writes);
+}
+
 onWrite(() => {
   writes++;
   void queryClient.invalidateQueries({ refetchType: "none" });
 });
 
-async function readFresh<N extends DashboardOpName>(name: N, input: DashboardInput<N>) {
+type OpKey<N extends DashboardOpName> = readonly [N, DashboardInput<N>];
+
+async function readFresh<N extends DashboardOpName>(queryKey: OpKey<N>) {
   for (let attempt = 1; ; attempt++) {
     const before = writes;
-    const data = await read(name, input);
+    startsReading(queryKey);
+    const data = await read(...queryKey);
     // An import writes for minutes, so a read cannot wait for a quiet moment.
     if (before === writes || attempt === 3) return data;
   }
 }
 
-type OpKey<N extends DashboardOpName> = readonly [N, DashboardInput<N>];
-
 export function opQuery<N extends DashboardOpName>(name: N, input: DashboardInput<N>) {
   const queryKey: OpKey<N> = [name, input];
-  return { queryKey, queryFn: () => readFresh(name, input) };
+  return { queryKey, queryFn: () => readFresh(queryKey) };
 }
 
 export function prefetchOp<N extends DashboardOpName>(name: N, input: DashboardInput<N>) {
@@ -94,8 +111,10 @@ export function listQuery<N extends DashboardOpName, P>({
     options: infiniteQueryOptions({
       queryKey: [...key, { brand }, filters] as const,
       initialPageParam: undefined as P | undefined,
-      queryFn: ({ pageParam }): Promise<DashboardOutput<N>> =>
-        queryClient.fetchQuery(page(pageParam as P | undefined)),
+      queryFn: ({ queryKey, pageParam }): Promise<DashboardOutput<N>> => {
+        if (pageParam === undefined) startsReading(queryKey);
+        return queryClient.fetchQuery(page(pageParam as P | undefined));
+      },
       retry: false,
       getNextPageParam: (last: DashboardOutput<N>) => next(last),
       placeholderData: (previous, previousQuery) =>

@@ -1,6 +1,8 @@
+import { InfiniteQueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { op } from "../src/dashboard/api.ts";
-import { opQuery, prefetchOp, queryClient } from "../src/dashboard/query.ts";
+import { opQuery, prefetchList, prefetchOp, queryClient } from "../src/dashboard/query.ts";
+import { notificationList } from "../src/dashboard/screens/notifications/list-query.ts";
 import { withRead } from "../src/dashboard/screens/notifications/read-state.ts";
 
 afterEach(() => {
@@ -59,6 +61,28 @@ it("shows what it has when writes never stop", async () => {
   }
   await loading;
   expect(queryClient.getQueryData(key)).toEqual({ brands: [3] });
+  expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+});
+
+it("keeps a list stale when only its next page was read after a write", async () => {
+  const next = stubOps();
+  const { queryKey } = notificationList.options;
+  const ids = Array.from({ length: 31 }, (_, index) => ({ id: `ntf_${index}` }));
+  const loading = prefetchList(notificationList);
+  (await next("notifications.list"))({ notifications: ids, unread: 1 });
+  await loading;
+  expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+  const writing = op("notifications.markRead", {});
+  (await next("notifications.markRead"))({ unread: 0 });
+  await writing;
+  const observer = new InfiniteQueryObserver(queryClient, {
+    ...notificationList.options,
+    enabled: false,
+  });
+  const more = observer.fetchNextPage();
+  (await next("notifications.list"))({ notifications: [], unread: 0 });
+  expect((await more).data?.pages).toHaveLength(2);
+  expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
 });
 
 it("treats loaded data as stale after a write that failed", async () => {

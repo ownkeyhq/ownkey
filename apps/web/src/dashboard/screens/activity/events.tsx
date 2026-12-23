@@ -135,7 +135,7 @@ export function Events() {
           key={id}
           id={id}
           initialData={rows?.find((event) => event.id === id)}
-          initialDataUpdatedAt={events.dataUpdatedAt}
+          initialDataUpdatedAt={events.isStale ? 0 : events.dataUpdatedAt}
           connections={connections.data}
           onClose={() => void navigate({ to: "/events", search: true })}
         />
