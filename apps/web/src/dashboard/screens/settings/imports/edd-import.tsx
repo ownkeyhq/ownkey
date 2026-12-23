@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../../../../shared/errors.ts";
-import { type Output, op, upload } from "../../../api.ts";
+import { type Output, read, upload } from "../../../api.ts";
 import { Button as ButtonPrimitive } from "../../../components/ui/button.tsx";
 import {
   Button,
@@ -147,7 +147,7 @@ export function EddImport({
         if (attempt.job) {
           const key = statusKey(attempt.job);
           await queryClient
-            .fetchQuery({ queryKey: key, queryFn: () => op(...key), retry: false })
+            .fetchQuery({ queryKey: key, queryFn: () => read(...key), retry: false })
             .catch(() => undefined);
         }
         throw new Error(refusalMessage(error));

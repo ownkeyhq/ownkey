@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { errorText } from "../../../../shared/errors.ts";
 import { formatDateTime } from "../../../../shared/format.ts";
-import { type Output, op } from "../../../api.ts";
+import { type Output, read } from "../../../api.ts";
 import { Button, Empty, Section, Status, Table } from "../../../kit/index.ts";
 import { RelativeDate } from "../../../kit/relative-date.tsx";
 import { Skeleton } from "../../../kit/skeleton.tsx";
@@ -38,7 +38,7 @@ export function EddHistory({
     queryKey: eddHistoryKey(source),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      op("imports.edd.listJobs", { source, before: pageParam, limit: pageSize + 1 }),
+      read("imports.edd.listJobs", { source, before: pageParam, limit: pageSize + 1 }),
     getNextPageParam: ({ jobs }) => (jobs.length > pageSize ? jobs[pageSize - 1]?.id : undefined),
   });
   const jobs = history.data?.pages.flatMap((page) => page.jobs.slice(0, pageSize));

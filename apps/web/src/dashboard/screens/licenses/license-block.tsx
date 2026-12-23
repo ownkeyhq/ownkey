@@ -1,16 +1,24 @@
+import type { ReactNode } from "react";
 import { formatDate, formatMoney, paymentGraceNotice } from "../../../shared/format.ts";
 import type { Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { CopyButton, Facts, Mono } from "../../kit/index.ts";
+import { Skeleton } from "../../kit/skeleton.tsx";
 import { type Connections, ExternalId, type Payment } from "../customers/customer-tabs.tsx";
 import { PeriodsTable, SitesList, SubscriptionsList } from "./license-tables.tsx";
 
 type License = Output<"licenses.get">;
-
-type Records = {
-  connections: Connections;
-  payments: ReadonlyMap<string, Payment>;
-};
+type LicenseSummary = Pick<
+  License,
+  | "key"
+  | "key_visible"
+  | "paid_until"
+  | "support_until"
+  | "activation_limit"
+  | "locked_renewal_amount"
+  | "locked_renewal_currency"
+  | "payment_grace_until"
+>;
 
 export function activeSiteCount(license: License) {
   return license.activations.filter(
@@ -22,11 +30,11 @@ export function activeSiteCount(license: License) {
 export function LicenseBlock({
   license,
   activeSites,
-  connections,
-  payments,
-}: Records & {
-  license: License;
+  children,
+}: {
+  license: LicenseSummary;
   activeSites: number;
+  children: ReactNode;
 }) {
   return (
     <article className="grid min-w-0 gap-4">
@@ -64,33 +72,52 @@ export function LicenseBlock({
         ]}
       />
 
-      <div className="grid gap-2">
-        <DetailSection title="Sites">
-          <SitesList sites={license.activations} siteExemption={license.site_exemption} />
-        </DetailSection>
-        <DetailSection
-          title="Periods"
-          aside={license.periods.length.toLocaleString("en")}
-          collapsible
-        >
-          <PeriodsTable periods={license.periods} payments={payments} />
-        </DetailSection>
-        <DetailSection
-          title="Subscriptions"
-          aside={license.subscriptions.length.toLocaleString("en")}
-          collapsible
-        >
+      {children}
+    </article>
+  );
+}
+
+export function LicenseSections({
+  license,
+  connections,
+  payments,
+}: {
+  license: License;
+  connections: Connections | undefined;
+  payments: ReadonlyMap<string, Payment> | undefined;
+}) {
+  const loading = <Skeleton label="Loading payments…" />;
+  return (
+    <div className="grid gap-2">
+      <DetailSection title="Sites">
+        <SitesList sites={license.activations} siteExemption={license.site_exemption} />
+      </DetailSection>
+      <DetailSection
+        title="Periods"
+        aside={license.periods.length.toLocaleString("en")}
+        collapsible
+      >
+        {payments ? <PeriodsTable periods={license.periods} payments={payments} /> : loading}
+      </DetailSection>
+      <DetailSection
+        title="Subscriptions"
+        aside={license.subscriptions.length.toLocaleString("en")}
+        collapsible
+      >
+        {connections && payments ? (
           <SubscriptionsList
             subscriptions={license.subscriptions}
             connections={connections}
             payments={payments}
           />
-        </DetailSection>
-        <DetailSection title="Details" collapsible>
-          <LicenseDetails license={license} connections={connections} />
-        </DetailSection>
-      </div>
-    </article>
+        ) : (
+          loading
+        )}
+      </DetailSection>
+      <DetailSection title="Details" collapsible>
+        {connections ? <LicenseDetails license={license} connections={connections} /> : loading}
+      </DetailSection>
+    </div>
   );
 }
 

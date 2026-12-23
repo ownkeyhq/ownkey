@@ -32,7 +32,7 @@ export function useListSearch(q: string | undefined) {
     if (query === input.settled) return;
     const timer = window.setTimeout(
       () => setInput((previous) => ({ ...previous, settled: previous.value.trim() })),
-      250,
+      120,
     );
     return () => window.clearTimeout(timer);
   }, [query, input.settled]);

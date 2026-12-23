@@ -167,6 +167,10 @@ uses the kit and adds no parallel component.
 - A drawer shows the current state and actions first. Align the content of each row with its
   section heading. Extend the rounded row hover 12px to either side. Use light dividers and a
   thin, stable scrollbar with a transparent track. Pending content shows a static skeleton.
+  A drawer opened from a list shows what its row already holds at once, with skeletons only for
+  the rest. When a filter, sort, period or search changes, the previous rows stay in place and
+  fade to half opacity after 250ms if the answer has not come (`kit/updating.tsx`). Rows of
+  another brand never stay.
   Use full-width dividers between
   customer sections and detail groups. Customer sections show compact license and payment
   rows. A row opens the selected record in the same drawer. Keep license keys masked in the

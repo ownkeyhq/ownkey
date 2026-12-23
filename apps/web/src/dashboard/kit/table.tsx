@@ -9,11 +9,17 @@ import {
 } from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
+import { rowIntent } from "./intent.ts";
 
 export type TableColumn = { key: Key; label: ReactNode; className?: string; wide?: boolean };
 export type TableRow = { key: Key; cells: readonly ReactNode[] } & (
-  | { onOpen?: never; disclosure?: never }
-  | { onOpen: () => void; disclosure?: { expanded: boolean; content: ReactNode } }
+  | { onOpen?: never; onIntent?: never; disclosure?: never }
+  | {
+      onOpen: () => void;
+      /** Starts loading what the row opens, once the pointer or focus settles on it. */
+      onIntent?: () => void;
+      disclosure?: { expanded: boolean; content: ReactNode };
+    }
 );
 
 function clearRowPress(event: PointerEvent<HTMLElement>) {
@@ -57,7 +63,7 @@ export function Table({
     (row) => row.onOpen !== undefined,
   );
 
-  function renderRow({ key, cells, onOpen, disclosure }: TableRow) {
+  function renderRow({ key, cells, onOpen, onIntent, disclosure }: TableRow) {
     const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
     function openFromTooltip(event: MouseEvent<HTMLTableRowElement>) {
       if (
@@ -74,6 +80,7 @@ export function Table({
         <tr
           className={cn("relative", onOpen && "ok-action-row")}
           onClickCapture={onOpen ? openFromTooltip : undefined}
+          {...rowIntent(onIntent)}
         >
           {head.map(({ key, className, wide }, index) => (
             <td

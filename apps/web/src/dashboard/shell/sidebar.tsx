@@ -12,7 +12,7 @@ import {
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type RefObject, useState } from "react";
 import type { Me } from "../api.ts";
 import { signOut } from "../auth/session-state.ts";
@@ -23,6 +23,8 @@ import { count, Truncate } from "../kit/index.ts";
 import { OwnkeyLogo } from "../kit/ownkey-logo.tsx";
 import { Tooltip } from "../kit/tooltip.tsx";
 import { queryClient, useOp } from "../query.ts";
+import { usePendingMarks } from "../screens/notifications/mark-read.ts";
+import { withRead } from "../screens/notifications/read-state.ts";
 import { flipTheme, useScheme } from "../theme.ts";
 import { useBrandSelection, useChangeBrand } from "./brand.ts";
 import { SellerSearch } from "./palette.tsx";
@@ -83,6 +85,7 @@ export function Wordmark({ onClick }: { onClick?: (() => void) | undefined }) {
 
 function BrandSwitcher({ portal }: { portal?: HTMLElement | null }) {
   const { brands = [], selected } = useBrandSelection();
+  const router = useRouter();
   const changeBrand = useChangeBrand(selected?.id);
   const [announcement, setAnnouncement] = useState("");
   const options = brands
@@ -101,6 +104,12 @@ function BrandSwitcher({ portal }: { portal?: HTMLElement | null }) {
         portal={portal}
         options={[{ value: "", label: "All brands" }, ...options]}
         value={selected?.id ?? ""}
+        onIntent={(value) =>
+          void router.preloadRoute({
+            to: ".",
+            search: (previous) => ({ ...previous, brand: value || undefined }),
+          })
+        }
         onChange={(value) => {
           void changeBrand(value || undefined).then((changed) => {
             if (!changed) return;
@@ -152,8 +161,9 @@ function ActivityCount() {
 }
 
 function NotificationCount() {
-  const unread =
-    useOp("notifications.list", { limit: 1 }, { refetchInterval: 60_000 }).data?.unread ?? 0;
+  const marks = usePendingMarks();
+  const { data } = useOp("notifications.list", { limit: 1 }, { refetchInterval: 60_000 });
+  const unread = data ? withRead(data, marks).unread : 0;
   if (unread === 0) return null;
   const title = count(unread, "unread notification");
   return (

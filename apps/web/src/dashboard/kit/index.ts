@@ -6,6 +6,7 @@ export { count, Empty, Facts, Mono, Rows, Section, Truncate } from "./content.ts
 export { CopyButton } from "./copy-button.tsx";
 export { Drawer, DrawerForm, useDrawerView } from "./drawer.tsx";
 export { Choice, Field, Input, SearchField } from "./field.tsx";
+export { ListPages } from "./list-pages.tsx";
 export { Menu, type MenuItem, writeItem } from "./menu.tsx";
 export { Heading, Page, Stats } from "./page.tsx";
 export { ProviderIcon, ProviderLabel, providerFilterOption } from "./provider-label.tsx";

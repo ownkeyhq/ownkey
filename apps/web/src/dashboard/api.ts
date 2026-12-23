@@ -307,11 +307,30 @@ interface PaymentMoney {
   net_amount: number | null;
 }
 
-export async function op<N extends DashboardOpName>(
+let afterWrite = () => {};
+
+/** Sets what runs when a request that may have changed data ends, also when it failed. */
+export function onWrite(callback: () => void) {
+  afterWrite = callback;
+}
+
+export async function read<N extends DashboardOpName>(
   name: N,
   input: DashboardInput<N>,
 ): Promise<DashboardOutput<N>> {
   return (await send("POST", `/app/ops/${name}`, input)) as DashboardOutput<N>;
+}
+
+/** Runs an operation as a write, so everything loaded before it counts as stale. */
+export async function op<N extends DashboardOpName>(
+  name: N,
+  input: DashboardInput<N>,
+): Promise<DashboardOutput<N>> {
+  try {
+    return await read(name, input);
+  } finally {
+    afterWrite();
+  }
 }
 
 type UploadOpName =
@@ -352,6 +371,7 @@ export async function upload<N extends UploadOpName>(
     )) as Output<N>;
   } finally {
     signal?.removeEventListener("abort", abort);
+    afterWrite();
   }
 }
 

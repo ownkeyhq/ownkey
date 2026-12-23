@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { formatDate, formatMoney } from "../../../shared/format.ts";
@@ -15,6 +15,9 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { ExternalId } from "../customers/customer-tabs.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
+import { failedOf } from "../licenses/license-records.ts";
+import { loadedLicense } from "../licenses/loaded.ts";
+import { loadedPayment } from "./loaded.ts";
 import { displayPayment } from "./net.ts";
 import { paymentKind } from "./payment-summary.tsx";
 import { paymentStatus, RefundList } from "./refund-list.tsx";
@@ -36,7 +39,11 @@ export function PaymentDrawer({
   | { onClose: () => void; customerId?: never }
   | { onClose?: never; customerId: string }
 )) {
-  const query = useOp("payments.get", { payment: id }, { retry: false });
+  const query = useOp(
+    "payments.get",
+    { payment: id },
+    { retry: false, placeholderData: () => loadedPayment(id) },
+  );
   const payment = query.data;
   const missing =
     (query.error instanceof ApiError && query.error.status === 404) ||
@@ -259,27 +266,27 @@ function RelatedRecord({
 }
 
 function PaymentLicense({ id }: { id: string }) {
-  const license = useOp("licenses.get", { license: id });
-  const productId = license.data?.product_id;
-  const product = useOp("products.get", { product: productId ?? "" }, { enabled: !!productId });
-  const plans = useOp("plans.list", productId ? { product: productId } : {}, {
-    enabled: !!productId,
-  });
-  const plan = plans.data?.plans.find(({ id }) => id === license.data?.plan_id);
-  const failed = [license, product, plans].find((query) => query.error && !query.data);
+  const record = useOp("licenses.get", { license: id });
+  const [row] = useState(() => loadedLicense(id));
+  const license = record.data ?? row;
+  const products = useOp("products.list", {});
+  const plans = useOp("plans.list", {});
+  const product = products.data?.products.find(({ id }) => id === license?.product_id);
+  const plan = plans.data?.plans.find(({ id }) => id === license?.plan_id);
+  const failed = failedOf(record, products, plans);
   return (
     <DetailSection title="License">
       {failed?.error ? (
         <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
-      ) : license.data && product.data && plans.data ? (
+      ) : license && products.data && plans.data ? (
         <RelatedRecord kind="license" id={id}>
           <span className="block wrap-anywhere">
-            {product.data.name}
+            {product?.name ?? "Unknown product"}
             {plan ? ` · ${plan.name}` : null}
           </span>
           <span className="mt-0.5 block text-[13px] text-muted wrap-anywhere">
-            <Mono>{license.data.key}</Mono> ·{" "}
-            {license.data.paid_until ? formatDate(license.data.paid_until) : "Lifetime"}
+            <Mono>{license.key}</Mono> ·{" "}
+            {license.paid_until ? formatDate(license.paid_until) : "Lifetime"}
           </span>
         </RelatedRecord>
       ) : (

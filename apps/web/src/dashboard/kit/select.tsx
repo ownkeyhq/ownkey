@@ -16,6 +16,7 @@ type SelectProps = Pick<
   options: readonly FilterOption[];
   value: string;
   onChange: (value: string) => void;
+  onIntent?: ((value: string) => void) | undefined;
   label?: string;
   name?: string;
   placeholder?: string;
@@ -26,6 +27,7 @@ export function Select({
   options,
   value,
   onChange,
+  onIntent,
   label,
   name,
   placeholder,
@@ -45,6 +47,7 @@ export function Select({
         onChange={(next) => {
           if (next !== value) onChange(next);
         }}
+        onIntent={onIntent}
         id={fieldId}
         disabled={disabled}
         {...props}

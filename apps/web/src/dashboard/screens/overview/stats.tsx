@@ -5,7 +5,6 @@ import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
 import { Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
-import { useOp } from "../../query.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 
 type Summary = OverviewSummary;
@@ -72,24 +71,59 @@ function tierHint(tier: Tier, hasBrand: boolean) {
     : `${name} tier ≤${licenses.toLocaleString("en")}`;
 }
 
+export function OverviewLoading() {
+  const stat = (label: string) => ({
+    label,
+    value: (
+      <span className="flex h-[33px] items-center max-[760px]:h-[26px]">
+        <span className="h-3.5 w-2/3 rounded-full bg-well" />
+      </span>
+    ),
+    hint: <span className="block h-[39px]" />,
+    trend: <span className="block h-8" />,
+  });
+  return (
+    <>
+      <span role="status" className="ok-skeleton sr-only">
+        Loading overview…
+      </span>
+      <div aria-hidden="true">
+        <Stats
+          items={[
+            stat("Revenue"),
+            stat("New licenses"),
+            stat("Valid licenses"),
+            stat("Production sites"),
+          ]}
+        />
+        <div className="h-[377px] rounded-frame border border-border" />
+      </div>
+    </>
+  );
+}
+
+type History = { date: string; count: number }[] | undefined;
+
 export function OverviewStats({
   summary,
+  validHistory: validDays,
+  siteHistory: siteDays,
   brand,
   hasProvider,
   color,
 }: {
   summary: Summary;
+  validHistory: History;
+  siteHistory: History;
   brand: string | undefined;
   hasProvider: boolean;
   color: string;
 }) {
-  const range = {
-    from: summary.from.slice(0, 10),
-    to: summary.to.slice(0, 10),
-    ...(brand && { brand }),
-  };
-  const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
-  const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
+  // The histories load beside the summary, so one of them can still cover the previous period.
+  const ofPeriod = (days: History) =>
+    days?.[0]?.date === summary.from.slice(0, 10) ? days : undefined;
+  const validHistory = ofPeriod(validDays);
+  const siteHistory = ofPeriod(siteDays);
   const [main, ...others] = summary.revenue;
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =

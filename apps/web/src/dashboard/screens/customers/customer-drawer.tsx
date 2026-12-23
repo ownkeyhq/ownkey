@@ -17,10 +17,11 @@ import {
 } from "../../kit/index.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { customerSummaryInput } from "../../preload.ts";
 import { useOp, useOpMutation } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LicenseDrawer } from "../licenses/license-drawer.tsx";
-import { useLicenseRecords } from "../licenses/license-records.ts";
+import { failedOf, useLicenseRecords } from "../licenses/license-records.ts";
 import { PaymentDrawer } from "../payments/payment-drawer.tsx";
 import { ActionForm, nativeSelectClass } from "./action-form.tsx";
 import {
@@ -31,6 +32,7 @@ import {
   Payments,
 } from "./customer-tabs.tsx";
 import { LoadFailure } from "./load-failure.tsx";
+import { loadedCustomer } from "./loaded.ts";
 import { CustomerRevenue, CustomerStatus } from "./summary.tsx";
 
 type Customer = Output<"customers.get">;
@@ -59,18 +61,27 @@ export function CustomerDrawer({
   const navigate = useNavigate({ from: "/customers" });
   const { filter: brand, filterReady } = useBrandSelection();
   const customer = useOp("customers.get", { customer: id });
-  const summary = useOp(
-    "customers.listSummaries",
-    { customer: id, basis: "revenue", ...(brand && { brand }), limit: 1 },
-    { enabled: filterReady },
-  );
-  const licenses = useOp("licenses.listByCustomer", { customer: id });
-  const data = customer.data;
-  const totals = summary.data?.customers[0];
-  const records = useLicenseRecords(id, {
-    enabled: !!data,
-    showLicenses: Boolean(licenses.data?.licenses.length),
+  const summary = useOp("customers.listSummaries", customerSummaryInput(id, brand), {
+    enabled: filterReady,
+    placeholderData: () => {
+      const row = loadedCustomer(id, brand);
+      return (
+        row && {
+          customers: [row],
+          currencies: [],
+          next_cursor: null,
+          exact_license_id: null,
+          query_has_key_match: false,
+        }
+      );
+    },
   });
+  const licenses = useOp("licenses.listByCustomer", { customer: id });
+  const totals = summary.data?.customers[0];
+  const data = customer.data ?? (customer.error ? undefined : totals);
+  const records = useLicenseRecords(id);
+  const connections = records.connectionsReady ? records.connectionNames : undefined;
+  const licensesFailed = failedOf(licenses) ?? records.catalogFailed;
   const detail = licenseId
     ? {
         id: licenseId,
@@ -87,9 +98,10 @@ export function CustomerDrawer({
   const detailOpen = detail !== undefined;
   const section = useRef<HTMLDivElement>(null);
   const positioned = useRef<Tab | undefined>(undefined);
-  const ready = Boolean(
-    licenses.data && !summary.isPending && (!records.pending || records.failed),
-  );
+  const ready =
+    !summary.isPending &&
+    Boolean(licensesFailed || (licenses.data && records.catalogReady)) &&
+    !records.payments.isPending;
 
   useLayoutEffect(() => {
     if (positioned.current === tab || detailOpen || !ready) return;
@@ -108,19 +120,21 @@ export function CustomerDrawer({
         ) : null
       }
       metadata={
-        data ? <CustomerMetadata customer={data} connections={records.connectionNames} /> : null
+        data ? (
+          <CustomerMetadata
+            customer={data}
+            accounts={customer.data?.accounts}
+            connections={records.connectionNames}
+          />
+        ) : null
       }
       headerStatus={totals ? <CustomerStatus status={totals.status} /> : null}
       actions={data ? <CustomerActions customer={data} /> : null}
       detail={detail}
       onClose={onClose}
     >
-      {!data ? (
-        customer.error ? (
-          <LoadFailure error={customer.error} retry={() => void customer.refetch()} />
-        ) : (
-          <Skeleton label="Loading customer…" />
-        )
+      {customer.error && !customer.data ? (
+        <LoadFailure error={customer.error} retry={() => void customer.refetch()} />
       ) : (
         <div ref={section}>
           {totals ? (
@@ -138,16 +152,14 @@ export function CustomerDrawer({
             <Skeleton label="Loading customer summary…" />
           ) : null}
           <DrawerSection id="customer-licenses" title="Licenses">
-            {licenses.error && !licenses.data ? (
-              <LoadFailure error={licenses.error} retry={() => void licenses.refetch()} />
-            ) : licenses.data?.licenses.length === 0 ? (
+            {licenses.data?.licenses.length === 0 ? (
               <p className="text-muted">No licenses</p>
-            ) : records.failed?.error ? (
+            ) : licensesFailed?.error ? (
               <LoadFailure
-                error={records.failed.error}
-                retry={() => void records.failed?.refetch()}
+                error={licensesFailed.error}
+                retry={() => void licensesFailed.refetch()}
               />
-            ) : licenses.data && !records.pending ? (
+            ) : licenses.data && records.catalogReady ? (
               <CustomerLicenses
                 licenses={licenses.data.licenses}
                 catalog={records.catalog}
@@ -160,12 +172,12 @@ export function CustomerDrawer({
             )}
           </DrawerSection>
           <DrawerSection id="customer-payments" title="Payments">
-            {records.failed?.error ? (
+            {records.payments.error && !records.transactions ? (
               <LoadFailure
-                error={records.failed.error}
-                retry={() => void records.failed?.refetch()}
+                error={records.payments.error}
+                retry={() => void records.payments.refetch()}
               />
-            ) : !records.pending ? (
+            ) : records.transactions ? (
               <Payments
                 payments={records.transactions}
                 onPick={
@@ -180,11 +192,20 @@ export function CustomerDrawer({
             <Emails customer={id} />
           </DrawerSection>
           <DrawerSection>
-            <CustomerDetails
-              customer={data}
-              payments={records.transactions}
-              connections={records.connectionNames}
-            />
+            {records.connectionsFailed?.error ? (
+              <LoadFailure
+                error={records.connectionsFailed.error}
+                retry={() => void records.connectionsFailed?.refetch()}
+              />
+            ) : customer.data && connections && records.transactions ? (
+              <CustomerDetails
+                customer={customer.data}
+                payments={records.transactions}
+                connections={connections}
+              />
+            ) : (
+              <Skeleton label="Loading details…" />
+            )}
           </DrawerSection>
         </div>
       )}
@@ -194,13 +215,15 @@ export function CustomerDrawer({
 
 function CustomerMetadata({
   customer,
+  accounts = [],
   connections,
 }: {
-  customer: Customer;
+  customer: Pick<Customer, "name" | "email" | "country">;
+  accounts: Customer["accounts"] | undefined;
   connections: Connections;
 }) {
   const providers = new Set(
-    customer.accounts
+    accounts
       .map(({ connection_id }) => connections.get(connection_id)?.provider)
       .filter((provider) => provider !== undefined),
   );
@@ -217,7 +240,9 @@ function CustomerMetadata({
   );
 }
 
-function CustomerActions({ customer }: { customer: Customer }) {
+type Recipient = Pick<Customer, "id" | "email">;
+
+function CustomerActions({ customer }: { customer: Recipient }) {
   const { canWrite } = useContext(RoleContext);
   const { replace } = useDrawerView();
   const [notice, setNotice] = useState<string>();
@@ -274,7 +299,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
   );
 }
 
-function SignInForm({ customer, onSent }: { customer: Customer; onSent: () => void }) {
+function SignInForm({ customer, onSent }: { customer: Recipient; onSent: () => void }) {
   const brands = useOp("brands.list", {}, { retryOnMount: false });
   const mutation = useOpMutation("emails.sendSignInLink", { invalidates: ["emails"] });
   const options = brands.data?.brands;

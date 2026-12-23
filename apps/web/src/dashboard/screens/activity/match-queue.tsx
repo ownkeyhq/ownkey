@@ -17,12 +17,15 @@ import {
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
+import { Updating } from "../../kit/updating.tsx";
 import { useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
+import { matchQueueInput } from "./list-query.ts";
 import { FindLicense, type LinkTarget, MatchLicenseById } from "./match-licenses.tsx";
 
 const matchStates = [
@@ -45,16 +48,20 @@ export function MatchQueue() {
   const { id } = useParams({ strict: false });
   const { resolved = false, connection, sort } = useSearch({ from: "/match-queue" });
   const navigate = useNavigate({ from: "/match-queue" });
+  const choice = useSearchChoice();
   const { filter: brand, filterReady } = useBrandSelection();
   const list = useOp(
     "matchQueue.listForDashboard",
+    matchQueueInput(brand, { resolved, connection, sort }),
     {
-      resolved,
-      ...(brand && { brand }),
-      ...(connection && { connection }),
-      ...(sort && { sort }),
+      enabled: filterReady,
+      // Open and resolved matches share no rows, and a row opens only under its own status.
+      placeholderData: (previous, previousQuery) => {
+        const before: { brand?: string; resolved?: boolean } | undefined =
+          previousQuery?.queryKey[1];
+        return before?.brand === brand && before?.resolved === resolved ? previous : undefined;
+      },
     },
-    { enabled: filterReady },
   );
   const connections = useActivityConnections();
   const available = Array.from(connections.data?.values() ?? []).filter(
@@ -71,14 +78,7 @@ export function MatchQueue() {
             label="Sort"
             options={dateSortOptions}
             value={sort ?? "newest"}
-            onChange={(value) => {
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  sort: value === "oldest" ? value : undefined,
-                }),
-              });
-            }}
+            {...choice((value: string) => ({ sort: value === "oldest" ? value : undefined }))}
           />
         }
       >
@@ -86,14 +86,7 @@ export function MatchQueue() {
           label="Status"
           options={matchStates}
           value={resolved ? "resolved" : "open"}
-          onChange={(value) =>
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                resolved: value === "resolved",
-              }),
-            })
-          }
+          {...choice((value: string) => ({ resolved: value === "resolved" }))}
         />
         <Select
           label="Connection"
@@ -107,20 +100,13 @@ export function MatchQueue() {
               ? [{ value: connection, label: "Unknown connection" }]
               : []),
           ]}
-          onChange={(value) => {
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                connection: value === "all" ? undefined : value,
-              }),
-            });
-          }}
+          {...choice((value: string) => ({ connection: value === "all" ? undefined : value }))}
         />
       </ListFilters>
       {connections.error ? (
         <LoadFailure error={connections.error} retry={connections.retry} />
       ) : null}
-      {!list.data ? (
+      {!list.data || (list.isPlaceholderData && list.data.items.length === 0) ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
@@ -144,50 +130,56 @@ export function MatchQueue() {
           />
         )
       ) : (
-        <ShowMore items={list.data.items} limit={50}>
-          {(items) => (
-            <Table
-              chevron
-              openColumn="subscription"
-              head={[
-                {
-                  key: "connection",
-                  label: <span className="sr-only">Connection</span>,
-                  className: "w-px pr-2",
-                },
-                { key: "subscription", label: "Subscription", wide: true },
-                { key: "reason", label: "Reason", wide: true, className: "max-[760px]:hidden" },
-                {
-                  key: "received",
-                  label: "Received",
-                  className: "tabular-nums text-muted max-[760px]:hidden",
-                },
-              ]}
-              rows={items.map((item) => ({
-                key: item.id,
-                onOpen: () =>
-                  void navigate({ to: "/match-queue/$id", params: { id: item.id }, search: true }),
-                cells: [
-                  <ConnectionName
-                    key="connection"
-                    connection={connections.data?.get(item.connection_id)}
-                    compact
-                  />,
-                  <span key="subscription" className="block w-0 min-w-full">
-                    <Mono>
-                      <Truncate>{item.external_subscription_id}</Truncate>
-                    </Mono>
-                    <span className="mt-0.5 block text-[13px] font-normal text-muted min-[761px]:hidden">
-                      <Truncate>{reasonLabel(item.reason)}</Truncate>
-                    </span>
-                  </span>,
-                  <Truncate key="reason">{reasonLabel(item.reason)}</Truncate>,
-                  <RelativeDate key="date" value={item.created_at} />,
-                ],
-              }))}
-            />
-          )}
-        </ShowMore>
+        <Updating active={list.isPlaceholderData}>
+          <ShowMore items={list.data.items} limit={50}>
+            {(items) => (
+              <Table
+                chevron
+                openColumn="subscription"
+                head={[
+                  {
+                    key: "connection",
+                    label: <span className="sr-only">Connection</span>,
+                    className: "w-px pr-2",
+                  },
+                  { key: "subscription", label: "Subscription", wide: true },
+                  { key: "reason", label: "Reason", wide: true, className: "max-[760px]:hidden" },
+                  {
+                    key: "received",
+                    label: "Received",
+                    className: "tabular-nums text-muted max-[760px]:hidden",
+                  },
+                ]}
+                rows={items.map((item) => ({
+                  key: item.id,
+                  onOpen: () =>
+                    void navigate({
+                      to: "/match-queue/$id",
+                      params: { id: item.id },
+                      search: true,
+                    }),
+                  cells: [
+                    <ConnectionName
+                      key="connection"
+                      connection={connections.data?.get(item.connection_id)}
+                      compact
+                    />,
+                    <span key="subscription" className="block w-0 min-w-full">
+                      <Mono>
+                        <Truncate>{item.external_subscription_id}</Truncate>
+                      </Mono>
+                      <span className="mt-0.5 block text-[13px] font-normal text-muted min-[761px]:hidden">
+                        <Truncate>{reasonLabel(item.reason)}</Truncate>
+                      </span>
+                    </span>,
+                    <Truncate key="reason">{reasonLabel(item.reason)}</Truncate>,
+                    <RelativeDate key="date" value={item.created_at} />,
+                  ],
+                }))}
+              />
+            )}
+          </ShowMore>
+        </Updating>
       )}
       {id ? (
         <MatchDrawer

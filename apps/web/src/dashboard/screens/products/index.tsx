@@ -5,15 +5,17 @@ import type { DashboardOutput, Output } from "../../api.ts";
 import { BrandLabel, BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Empty, Page, Select, Table, Truncate, WriteButton } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { Sparkline } from "../../kit/sparkline.tsx";
 import { trailingAverage } from "../../kit/sparkline-math.ts";
 import type { TableRow } from "../../kit/table.tsx";
 import { cn } from "../../lib/utils.ts";
+import { preloadProduct } from "../../preload.ts";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { useChartColor } from "../overview/chart.tsx";
+import { useChartColor } from "../overview/chart-color.ts";
 import { ProductDrawer } from "./product-drawer.tsx";
 import { ProductForm } from "./product-form.tsx";
 import { ReadinessBadge, useCheckoutReadiness } from "./readiness.tsx";
@@ -28,6 +30,7 @@ export function Products() {
   const { tab, sort, currency } = useSearch({ from: "/products" });
   const { filter: brand, filterReady, selected } = useBrandSelection();
   const navigate = useNavigate({ from: "/products" });
+  const choice = useSearchChoice();
   const [creating, setCreating] = useState(false);
   const brands = useOp("brands.list", {});
   const allBrands = brands.data?.brands;
@@ -58,6 +61,7 @@ export function Products() {
   function productRow(product: Output<"products.list">["products"][number]): TableRow {
     return {
       key: product.id,
+      onIntent: () => preloadProduct(product.id),
       onOpen: () =>
         void navigate({
           to: "/products/$id",
@@ -180,9 +184,7 @@ export function Products() {
                   ? currency
                   : stats.data.currency
               }
-              onChange={(value) =>
-                void navigate({ search: (previous) => ({ ...previous, currency: value }) })
-              }
+              {...choice((value: string) => ({ currency: value }))}
               options={stats.data.currencies.map((code) => ({ value: code, label: code }))}
             />
           ) : null}

@@ -3,6 +3,7 @@ import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
 import { selectionText, toggleValue } from "./filter-values.ts";
+import { itemIntent } from "./intent.ts";
 import { Tooltip } from "./tooltip.tsx";
 
 export type FilterOption = {
@@ -21,24 +22,27 @@ const itemClass =
   "flex h-9 cursor-pointer items-center gap-1.5 rounded-(--radius-menu-item) px-2.5 outline-none data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:text-muted";
 
 type Selection =
-  | { value: string; onChange: (value: string) => void; values?: never; onValuesChange?: never }
+  | {
+      value: string;
+      onChange: (value: string) => void;
+      onIntent?: ((value: string) => void) | undefined;
+      values?: never;
+    }
   | {
       values: readonly string[];
-      onValuesChange: (values: string[]) => void;
+      onChange: (values: string[]) => void;
+      onIntent?: ((values: string[]) => void) | undefined;
       value?: never;
-      onChange?: never;
     };
 
 export function FilterMenu({
   label,
   options,
-  value,
-  onChange,
-  values,
-  onValuesChange,
   showLabel = true,
   portal,
-  ...props
+  id,
+  disabled,
+  ...selection
 }: Selection & {
   label: string;
   options: readonly FilterOption[];
@@ -47,6 +51,7 @@ export function FilterMenu({
   id?: string | undefined;
   disabled?: boolean | undefined;
 }) {
+  const { value, values } = selection;
   const trigger = useRef<HTMLButtonElement>(null);
   const startAtEnd = useRef(false);
   const focusInitial = useRef(false);
@@ -99,7 +104,8 @@ export function FilterMenu({
   return (
     <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
-        {...props}
+        id={id}
+        disabled={disabled}
         ref={trigger}
         className={cn(
           "inline-flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-(--radius-pill) border border-border px-3 enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40",
@@ -202,22 +208,28 @@ export function FilterMenu({
             setOpen(false);
           }}
         >
-          {values ? (
+          {selection.values ? (
             <>
               {options.map((option) => (
                 <DropdownMenu.CheckboxItem
                   key={option.value}
-                  checked={values.includes(option.value)}
+                  checked={selection.values.includes(option.value)}
                   textValue={option.label}
                   aria-label={option.accessibleLabel ?? option.label}
                   disabled={option.disabled}
                   onSelect={(event) => event.preventDefault()}
-                  onCheckedChange={() => onValuesChange(toggleValue(values, option.value))}
+                  onCheckedChange={() =>
+                    selection.onChange(toggleValue(selection.values, option.value))
+                  }
+                  {...itemIntent(
+                    selection.onIntent &&
+                      (() => selection.onIntent?.(toggleValue(selection.values, option.value))),
+                  )}
                   className={itemClass}
                 >
                   <span
                     aria-hidden="true"
-                    data-on={values.includes(option.value)}
+                    data-on={selection.values.includes(option.value)}
                     className="grid size-4 shrink-0 place-items-center rounded-[4px] border border-border data-[on=true]:border-fg data-[on=true]:bg-fg data-[on=true]:text-bg"
                   >
                     <DropdownMenu.ItemIndicator>
@@ -232,14 +244,14 @@ export function FilterMenu({
                   </Tooltip>
                 </DropdownMenu.CheckboxItem>
               ))}
-              {values.length ? (
+              {selection.values.length ? (
                 <>
                   <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />
                   <DropdownMenu.Item
                     className={cn(itemClass, "text-muted")}
                     onSelect={() => {
                       restoreFocus.current = true;
-                      onValuesChange([]);
+                      selection.onChange([]);
                     }}
                   >
                     Clear {label.toLowerCase()}
@@ -248,7 +260,7 @@ export function FilterMenu({
               ) : null}
             </>
           ) : (
-            <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+            <DropdownMenu.RadioGroup value={selection.value} onValueChange={selection.onChange}>
               {options.map((option) => (
                 <DropdownMenu.RadioItem
                   key={option.value}
@@ -259,6 +271,7 @@ export function FilterMenu({
                   onSelect={() => {
                     restoreFocus.current = true;
                   }}
+                  {...itemIntent(selection.onIntent && (() => selection.onIntent?.(option.value)))}
                   className={itemClass}
                 >
                   {iconSlots ? (

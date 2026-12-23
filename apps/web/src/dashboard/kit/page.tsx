@@ -20,7 +20,7 @@ export function Heading({ title, rest, level = 1, className }: HeadingProps) {
             : "text-[22px] leading-[1.25]",
         )}
       >
-        <span className="after:content-['.']">{title}</span>
+        <span className={title.trim() && "after:content-['.']"}>{title}</span>
         {rest ? <span className="ok-text-links text-muted"> {rest}</span> : null}
       </Tag>
     </div>

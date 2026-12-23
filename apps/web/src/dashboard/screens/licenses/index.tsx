@@ -1,16 +1,14 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
-import { errorText } from "../../../shared/errors.ts";
 import { formatDate, formatMaskedKey } from "../../../shared/format.ts";
-import { type DashboardInput, type DashboardOutput, op } from "../../api.ts";
+import type { DashboardOutput } from "../../api.ts";
 import { BrandLogoTile, productFilterOptions, rowLogo } from "../../kit/brand-logo.tsx";
 import { FilterMenu } from "../../kit/filter-menu.tsx";
-import { joinList, parseList } from "../../kit/filter-values.ts";
+import { joinList } from "../../kit/filter-values.ts";
 import {
-  Button,
   Empty,
+  ListPages,
   Mono,
   Page,
   SearchField,
@@ -21,21 +19,23 @@ import {
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters.tsx";
 import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
-import { useOp } from "../../query.ts";
+import { preloadLicense } from "../../preload.ts";
+import { useList, useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-import { useChartColor } from "../overview/chart.tsx";
+import { useChartColor } from "../overview/chart-color.ts";
 import { LicenseDrawer } from "./license-drawer.tsx";
-import { LicenseStatus, licenseStates, parseLicenseState } from "./status.tsx";
+import { licenseFilters, licenseHistoryInput, licenseList, licensePageSize } from "./list-query.ts";
+import { LicenseStatus, licenseStates } from "./status.tsx";
 
 type List = DashboardOutput<"licenses.listForDashboard">;
 type StatsKey = keyof List["counts"];
 type HistoryKey = Exclude<StatsKey, "past_due">;
 
-const pageSize = 50;
 const statusOptions = Object.entries(licenseStates).map(([value, { label }]) => ({
   value,
   label,
@@ -56,48 +56,27 @@ export function Licenses() {
       }),
     [router],
   );
+  const choice = useSearchChoice();
   const search = useListSearch(q);
   const query = search.active;
-  const productIds = parseList(product, (item) => item);
-  const statuses = parseList(status, parseLicenseState);
-  const filters: DashboardInput<"licenses.listForDashboard"> = {
-    ...(brand && { brand }),
-    ...(query && { q: query }),
-    ...(productIds.length && { products: productIds }),
-    ...(statuses.length && { statuses }),
-    ...(sort && { sort }),
-  };
+  const { products: productIds, statuses } = licenseFilters({ product, status });
   const products = useOp("products.list", brand === undefined ? {} : { brand }, {
     enabled: filterReady,
   });
-  const list = useInfiniteQuery({
-    queryKey: ["licenses.list", "pages", filters],
+  const list = useList(licenseList(brand, { product, status, sort, q: query }), {
     enabled: filterReady,
-    initialPageParam: undefined as { before: string; before_sites: number } | undefined,
-    queryFn: ({ pageParam }) =>
-      op("licenses.listForDashboard", { ...filters, limit: pageSize + 1, ...pageParam }),
-    getNextPageParam: ({ licenses }) => {
-      const last = licenses.length > pageSize ? licenses[pageSize - 1] : undefined;
-      return last && { before: last.id, before_sites: last.sites.production };
-    },
   });
-  usePublishedSearch(
-    q,
-    search,
-    list.data ? !list.data.pages[0]?.query_has_key_match : undefined,
-    writeQuery,
-  );
-  const history = useOp(
-    "licenses.statusHistory",
-    { ...(brand && { brand }), ...(productIds.length && { products: productIds }) },
-    { enabled: filterReady },
-  );
+  const current = list.isPlaceholderData ? undefined : list.data?.pages[0];
+  usePublishedSearch(q, search, current && !current.query_has_key_match, writeQuery);
+  const history = useOp("licenses.statusHistory", licenseHistoryInput(brand, productIds), {
+    enabled: filterReady,
+  });
   const color = useChartColor(selected?.colors?.primary);
   const daily = history.data?.daily.some((day) => day.valid || day.expiring || day.disabled)
     ? history.data
     : undefined;
   const catalog = products.data?.products ?? [];
-  const rows = list.data?.pages.flatMap(({ licenses }) => licenses.slice(0, pageSize));
+  const rows = list.data?.pages.flatMap(({ licenses }) => licenses.slice(0, licensePageSize));
   const counts = list.data?.pages[0]?.counts;
 
   function trend(value: HistoryKey) {
@@ -158,17 +137,10 @@ export function Licenses() {
               { value: "expires", label: "Expires first" },
               { value: "sites", label: "Most active sites" },
             ]}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  sort:
-                    value === "oldest" || value === "expires" || value === "sites"
-                      ? value
-                      : undefined,
-                }),
-              })
-            }
+            {...choice((value: string) => ({
+              sort:
+                value === "oldest" || value === "expires" || value === "sites" ? value : undefined,
+            }))}
           />
         }
       >
@@ -177,18 +149,14 @@ export function Licenses() {
           label="Status"
           options={statusOptions}
           values={statuses}
-          onValuesChange={(next) =>
-            void navigate({ search: (previous) => ({ ...previous, status: joinList(next) }) })
-          }
+          {...choice((next: string[]) => ({ status: joinList(next) }))}
         />
         {productIds.length || catalog.length >= 2 ? (
           <FilterMenu
             label="Product"
             options={productFilterOptions(catalog, productIds)}
             values={productIds}
-            onValuesChange={(next) =>
-              void navigate({ search: (previous) => ({ ...previous, product: joinList(next) }) })
-            }
+            {...choice((next: string[]) => ({ product: joinList(next) }))}
           />
         ) : null}
       </ListFilters>
@@ -196,7 +164,7 @@ export function Licenses() {
       {products.error && !products.data ? (
         <LoadFailure error={products.error} retry={() => void products.refetch()} />
       ) : null}
-      {!rows ? (
+      {!rows || (list.isPlaceholderData && rows.length === 0) ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
@@ -213,28 +181,12 @@ export function Licenses() {
           />
         )
       ) : (
-        <>
+        <ListPages list={list}>
           <LicensesTable
             licenses={rows}
             onOpen={(id) => void navigate({ to: "/licenses/$id", params: { id }, search: true })}
           />
-          {list.hasNextPage ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                busy={list.isFetchingNextPage}
-                busyLabel="Loading…"
-                onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
-              >
-                Load more
-              </Button>
-              {list.isFetchNextPageError ? (
-                <p className="ok-error wrap-anywhere" role="alert">
-                  {errorText(list.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
+        </ListPages>
       )}
       {id ? (
         <LicenseDrawer
@@ -281,6 +233,7 @@ function LicensesTable({
       rows={licenses.map((license) => ({
         key: license.id,
         onOpen: () => onOpen(license.id),
+        onIntent: () => preloadLicense(license.id),
         cells: [
           <span key="customer" className="flex items-start gap-2.5">
             <Avatar name={license.customer_name} email={license.customer_email} size={22} />
