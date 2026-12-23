@@ -8,6 +8,7 @@ import {
   Refusal,
   readArchivedReceipt,
   verifyDownload,
+  wasReplaced,
 } from "@ownkey/core";
 import { captureException } from "@sentry/cloudflare";
 import { drizzle } from "drizzle-orm/d1";
@@ -162,10 +163,19 @@ async function serveDownload(
   requestedRange: string | undefined,
 ) {
   const range = head ? null : /^bytes=(\d*)-(\d*)$/i.exec(requestedRange ?? "");
-  if (range && (range[1] || range[2])) {
+  const ifRange = c.req.header("if-range");
+  // Without If-Range the client may hold part of the file this one replaced.
+  const unsafe = ifRange === undefined && wasReplaced(asset);
+  if (unsafe && range && (range[1] ? Number(range[1]) > 0 : range[2])) {
+    // wget joins its part to a 200 as well, so only an error keeps the two files apart.
+    const message = "This file was replaced. Download it from the start, or resume with If-Range";
+    return c.json({ error: { code: "file_replaced", message } }, 428, {
+      "Cache-Control": "private, no-store",
+    });
+  }
+  if (range && (range[1] || range[2]) && !unsafe) {
     const metadata = await c.env.FILES.head(asset.r2Key);
     if (!metadata || metadata.customMetadata?.retired === "true") throw missingFile();
-    const ifRange = c.req.header("if-range");
     if (ifRange === undefined || ifRange === metadata.httpEtag) {
       const size = metadata.size;
       const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));

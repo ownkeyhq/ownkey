@@ -52,9 +52,11 @@ reservation sweep clears it. Until then it counts as reserved bytes, so a replac
 storage for both files. A plan-only file that `replaces` the shared one keeps its own bytes. Replace
 it separately.
 
-A download that breaks off before the switch and resumes after it gets the whole new file when the
-client sends `If-Range`. A client that resumes without it, such as `curl -C -`, joins parts of both
-files and has to download again. The file then fails its `X-Checksum-Sha256`.
+A download that breaks off before the switch never ends up with parts of both files. A client that
+resumes with `If-Range`, as browsers do, gets the whole new file. A client that resumes without it,
+such as `curl -C -` or `wget -c`, gets `428` with the code `file_replaced` and has to download the
+file from the start. This applies to a replaced file from then on, because Ownkey cannot tell which
+file the client's part came from. Files that were never replaced resume without `If-Range`.
 
 ## Uploads and storage
 
