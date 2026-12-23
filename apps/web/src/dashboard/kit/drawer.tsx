@@ -52,6 +52,20 @@ type DrawerProps = DrawerPanelProps & {
   detail?: { id: string; content: ReactElement; onBack: () => void } | undefined;
 };
 
+let lastGone = Number.NEGATIVE_INFINITY;
+
+/** True for a drawer that takes the place of another, as when a payment links to its license. */
+function useTakesOver() {
+  const [takesOver, setTakesOver] = useState(false);
+  useLayoutEffect(() => {
+    if (performance.now() - lastGone < 100) setTakesOver(true);
+    return () => {
+      lastGone = performance.now();
+    };
+  }, []);
+  return takesOver;
+}
+
 export function Drawer({ open = true, ...props }: DrawerProps) {
   return open ? <DrawerFrame {...props} /> : null;
 }
@@ -63,6 +77,7 @@ function DrawerFrame({ onClose, busy, detail, ...content }: DrawerProps) {
     detailId: string | undefined;
   } | null>(null);
   const [formBusy, setFormBusy] = useState(false);
+  const still = useTakesOver();
   const view = formView?.detailId === detailId ? formView?.content : undefined;
   const dismissalBlocked = Boolean(busy || (view && formBusy));
   const opener = useRef<HTMLElement | null>(null);
@@ -135,6 +150,7 @@ function DrawerFrame({ onClose, busy, detail, ...content }: DrawerProps) {
       >
         <SheetContent
           ref={panel}
+          still={still}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             if (

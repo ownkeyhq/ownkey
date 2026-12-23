@@ -488,6 +488,10 @@
     .ok-drawer {
       animation: ok-slide 180ms cubic-bezier(0.2, 0, 0, 1);
     }
+
+    .ok-still {
+      animation: none;
+    }
   }
 
   @keyframes ok-fade {
