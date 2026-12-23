@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { open, seal } from "../crypto/secretbox";
+import { hasColumn } from "../db/migrated";
 import {
   type ConnectionRow,
   connectionColumns,
@@ -311,7 +312,7 @@ async function connectionColumnNames(ctx: OpContext): Promise<string[]> {
 
 export async function stripeModeOf(ctx: OpContext, row: ConnectionRow): Promise<StripeMode> {
   const { stripeMode } = connections;
-  const [stored] = (await connectionColumnNames(ctx)).includes("stripe_mode")
+  const [stored] = (await hasColumn(ctx.d1, "connections", "stripe_mode"))
     ? await ctx.db.select({ stripeMode }).from(connections).where(eq(connections.id, row.id))
     : [];
   if (!stored?.stripeMode) {
@@ -347,12 +348,12 @@ function validateStripeKey(
     );
   }
 }
-export async function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
-  return (await connectionColumnNames(ctx)).includes("tax_behavior");
+export function hasConnectionTaxBehavior(ctx: OpContext): Promise<boolean> {
+  return hasColumn(ctx.d1, "connections", "tax_behavior");
 }
 
-export async function hasConnectionStoreSlug(ctx: OpContext): Promise<boolean> {
-  return (await connectionColumnNames(ctx)).includes("external_store_slug");
+export function hasConnectionStoreSlug(ctx: OpContext): Promise<boolean> {
+  return hasColumn(ctx.d1, "connections", "external_store_slug");
 }
 
 export async function fillStoreSlug(ctx: OpContext, row: ConnectionRow): Promise<string | null> {
@@ -425,7 +426,7 @@ export const connectionOps = [
     handler: async (ctx, input) => {
       const brandId = input.brand === undefined ? null : (await findBrand(ctx, input.brand)).id;
       const includeShared = brandId !== null && input.include_shared;
-      const hasStripeMode = (await connectionColumnNames(ctx)).includes("stripe_mode");
+      const hasStripeMode = await hasColumn(ctx.d1, "connections", "stripe_mode");
       const rows = await ctx.db
         .select({
           ...connectionColumns,

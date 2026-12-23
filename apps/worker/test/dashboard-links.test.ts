@@ -96,6 +96,32 @@ function links(p: Json) {
 }
 
 describe("provider dashboard links", () => {
+  // First in the file: a Worker that has seen the column never meets a database without it.
+  it("reads payments without Polar links before the store slug migration", async () => {
+    const { results: slugs } = await env.DB.prepare(
+      "SELECT id, external_store_slug AS slug FROM connections WHERE external_store_slug IS NOT NULL",
+    ).all<{ id: string; slug: string }>();
+    await env.DB.prepare("ALTER TABLE connections DROP COLUMN external_store_slug").run();
+    try {
+      const provider = vi.spyOn(globalThis, "fetch");
+      expect(links(await payment("pay_polar"))).toEqual([null, null]);
+      expect(links(await payment("pay_classic"))[0]).toBe(
+        "https://sandbox-vendors.paddle.com/orders/detail/123-456",
+      );
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("ALTER TABLE connections ADD COLUMN external_store_slug TEXT"),
+        ...slugs.map(({ id, slug }) =>
+          env.DB.prepare("UPDATE connections SET external_store_slug = ? WHERE id = ?").bind(
+            slug,
+            id,
+          ),
+        ),
+      ]);
+    }
+  });
+
   it("builds each payment's order and subscription links from the provider's template", async () => {
     expect(links(await payment("pay_polar"))).toEqual([
       "https://polar.sh/dashboard/acme%20shop/sales/ord%201",
@@ -254,20 +280,6 @@ describe("provider dashboard links", () => {
       expect(provider.mock.calls).toHaveLength(2);
     } finally {
       vi.useRealTimers();
-    }
-  });
-
-  it("reads payments without Polar links before the store slug migration", async () => {
-    await env.DB.prepare("ALTER TABLE connections DROP COLUMN external_store_slug").run();
-    try {
-      const provider = vi.spyOn(globalThis, "fetch");
-      expect(links(await payment("pay_polar"))).toEqual([null, null]);
-      expect(links(await payment("pay_classic"))[0]).toBe(
-        "https://sandbox-vendors.paddle.com/orders/detail/123-456",
-      );
-      expect(provider).not.toHaveBeenCalled();
-    } finally {
-      await env.DB.prepare("ALTER TABLE connections ADD COLUMN external_store_slug TEXT").run();
     }
   });
 });

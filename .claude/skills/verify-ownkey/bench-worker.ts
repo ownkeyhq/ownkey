@@ -39,8 +39,13 @@ function withRoundTrip(db: D1Database, ms: number): D1Database {
 
 type BenchEnv = Parameters<typeof worker.fetch>[1] & { BENCH_D1_MS: string };
 
+// A deployed Worker sees the same binding on every request.
+let db: D1Database | undefined;
+
 export default {
   ...worker,
-  fetch: (request: Request, env: BenchEnv, ctx: ExecutionContext) =>
-    worker.fetch(request, { ...env, DB: withRoundTrip(env.DB, Number(env.BENCH_D1_MS)) }, ctx),
+  fetch: (request: Request, env: BenchEnv, ctx: ExecutionContext) => {
+    db ??= withRoundTrip(env.DB, Number(env.BENCH_D1_MS));
+    return worker.fetch(request, { ...env, DB: db }, ctx);
+  },
 };

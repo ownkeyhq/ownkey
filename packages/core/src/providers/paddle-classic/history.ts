@@ -1,14 +1,10 @@
-export async function hasHistoricalPaddleAdjustments(d1: D1Database): Promise<boolean> {
-  return (
-    (await d1
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .bind("historical_paddle_adjustments")
-      .first()) !== null
-  );
-}
-
 import { sql } from "drizzle-orm";
+import { hasTable } from "../../db/migrated";
 import { taxOrderRef } from "./refs";
+
+export function hasHistoricalPaddleAdjustments(d1: D1Database): Promise<boolean> {
+  return hasTable(d1, "historical_paddle_adjustments");
+}
 
 export async function historicalPaddleOrderConflict(
   d1: D1Database,

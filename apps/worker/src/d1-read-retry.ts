@@ -20,11 +20,20 @@ async function retryRead<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+const wrappers = new WeakMap<D1Database, D1Database>();
+
 /**
  * Repeats reads refused during an export. "internal error" does not say whether a write ran, so
- * writes and batches that contain one fail as before.
+ * writes and batches that contain one fail as before. One binding always gives the same wrapper,
+ * because callers remember by it which migrations the database has.
  */
 export function withReadRetry(db: D1Database): D1Database {
+  const wrapper = wrappers.get(db) ?? retryingReads(db);
+  wrappers.set(db, wrapper);
+  return wrapper;
+}
+
+function retryingReads(db: D1Database): D1Database {
   const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
   const retrying = (statement: D1PreparedStatement): D1PreparedStatement => {
     const wrapped = new Proxy(statement, {
