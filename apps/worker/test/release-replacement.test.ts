@@ -196,7 +196,7 @@ it("never joins a resumed download to bytes of a replaced file", async () => {
   const oldEtag = part.headers.get("etag") ?? "";
 
   expect((await f.replace(await f.staged(newBytes))).status).toBe(200);
-  for (const unsafe of [range, "bytes=-4", "bytes=1-", "bytes=9999-"]) {
+  for (const unsafe of [range, "bytes=-4", "bytes=1-", "bytes=9999-", "bytes=5-8,9-"]) {
     const refused = await get({ range: unsafe });
     expect(refused.status, unsafe).toBe(428);
     expect(refused.headers.get("cache-control")).toBe("private, no-store");

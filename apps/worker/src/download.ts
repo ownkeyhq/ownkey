@@ -166,7 +166,7 @@ async function serveDownload(
   const ifRange = c.req.header("if-range");
   // Without If-Range the client may hold part of the file this one replaced.
   const unsafe = ifRange === undefined && wasReplaced(asset);
-  if (unsafe && range && (range[1] ? Number(range[1]) > 0 : range[2])) {
+  if (unsafe && !head && requestedRange && !/^bytes=0+-\d*$/i.test(requestedRange)) {
     // wget joins its part to a 200 as well, so only an error keeps the two files apart.
     const message = "This file was replaced. Download it from the start, or resume with If-Range";
     return c.json({ error: { code: "file_replaced", message } }, 428, {
