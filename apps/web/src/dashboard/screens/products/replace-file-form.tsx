@@ -96,22 +96,25 @@ export function ReplaceFileForm({
       back();
     } catch (failure) {
       if (replacing) void refreshReleases();
-      else if (signal.aborted) {
-        setCanceled(true);
-        if (requestId)
-          await op("releases.cancelUpload", { release: release.id, request_id: requestId }).catch(
-            handleError,
-          );
-        return;
-      }
-      handleError(failure);
       const answered = failure instanceof ApiError && failure.status >= 400 && failure.status < 500;
-      if (replacing && !answered)
-        setError("The file may already be replaced. Try again to make sure.");
-      else if (failure instanceof ApiError && failure.code === "network")
-        setError(`The upload stopped. ${oldFileServed} Check your connection and try again.`);
-      else if (failure instanceof ApiError && failure.status === 404) setError(errorText(failure));
-      else setError(`${oldFileServed} ${errorText(failure)}`);
+      if (!replacing && signal.aborted) setCanceled(true);
+      else {
+        handleError(failure);
+        if (replacing && !answered) {
+          setError("The file may already be replaced. Try again to make sure.");
+          return;
+        }
+        if (failure instanceof ApiError && failure.code === "network")
+          setError(`The upload stopped. ${oldFileServed} Check your connection and try again.`);
+        else if (failure instanceof ApiError && failure.status === 404)
+          setError(errorText(failure));
+        else setError(`${oldFileServed} ${errorText(failure)}`);
+      }
+      // An abandoned upload would hold storage and keep a beta release from moving to stable.
+      if (requestId)
+        await op("releases.cancelUpload", { release: release.id, request_id: requestId }).catch(
+          handleError,
+        );
     } finally {
       active.current = null;
       setPhase("idle");

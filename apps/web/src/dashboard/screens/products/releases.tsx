@@ -280,7 +280,9 @@ function ReleaseFile({
             Replaces <Mono>{asset.replaces}</Mono>
           </div>
         ) : null}
-        {replaced ? <p role="status">Replaced. Downloads now serve the new file.</p> : null}
+        {replaced && !release.yanked_at ? (
+          <p role="status">Replaced. Downloads now serve the new file.</p>
+        ) : null}
       </div>
       {canWrite || !release.yanked_at ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 min-[641px]:col-start-2 min-[641px]:row-span-2 min-[641px]:row-start-1 min-[641px]:mt-0 min-[641px]:self-center">
