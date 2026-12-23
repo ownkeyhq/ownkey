@@ -455,20 +455,22 @@ async function listLicenses(ctx: OpContext, input: z.output<typeof licenseListIn
       .orderBy(...ordering)
       .limit(input.limit),
   ]);
+  return { rows, counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 } };
+}
+
+type ListedLicense = Awaited<ReturnType<typeof listLicenses>>["rows"][number];
+
+async function listedLicenses(ctx: OpContext, rows: ListedLicense[]) {
   const hidden = ctx.includeKeyVisibility
     ? await hiddenBuyerPlans(
         ctx.d1,
         rows.map(({ license }) => license.planId),
       )
     : null;
-  return {
-    licenses: rows.map(({ license, sortedSites: _sortedSites, ...details }) => ({
-      ...toLicense(license, hidden === null ? undefined : !hidden.has(license.planId)),
-      ...details,
-    })),
-    counts: counts ?? { valid: 0, expiring: 0, past_due: 0, disabled: 0 },
-    sortedSites: new Map(rows.map(({ license, sortedSites }) => [license.id, sortedSites])),
-  };
+  return rows.map(({ license, sortedSites: _sortedSites, ...details }) => ({
+    ...toLicense(license, hidden === null ? undefined : !hidden.has(license.planId)),
+    ...details,
+  }));
 }
 
 async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof licenseListInput>) {
@@ -493,9 +495,10 @@ async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof lice
           .limit(1)
       : [],
   ]);
-  const ids = list.licenses.map(({ id }) => id);
-  const productIds = [...new Set(list.licenses.map(({ product_id }) => product_id))];
-  const [sites, logos] = await Promise.all([
+  const ids = list.rows.map(({ license }) => license.id);
+  const productIds = [...new Set(list.rows.map(({ license }) => license.productId))];
+  const [listed, sites, logos] = await Promise.all([
+    listedLicenses(ctx, list.rows),
     Promise.all(
       chunks(ids, 1).map((page) =>
         ctx.db
@@ -526,6 +529,7 @@ async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof lice
     ).then((pages) => pages.flat()),
   ]);
   const logoOf = new Map(logos.map(({ id, logo }) => [id, logo]));
+  const sortedSites = new Map(list.rows.map((row) => [row.license.id, row.sortedSites]));
   const sitesOf = new Map(ids.map((id) => [id, { production: 0, staging: 0, local: 0 }]));
   for (const { license, kind, count } of sites) {
     const counts = sitesOf.get(license);
@@ -533,9 +537,9 @@ async function listDashboardLicenses(ctx: OpContext, input: z.output<typeof lice
   }
   return {
     counts: list.counts,
-    licenses: list.licenses.map((license) => {
+    licenses: listed.map((license) => {
       const sites = sitesOf.get(license.id) ?? { production: 0, staging: 0, local: 0 };
-      const sorted = list.sortedSites.get(license.id);
+      const sorted = sortedSites.get(license.id);
       return {
         ...license,
         product_logo_url: logoOf.get(license.product_id) ?? null,
@@ -637,8 +641,8 @@ export const licenseOps = [
     output: licenseListOut,
     http: { method: "GET", path: "/v1/licenses" },
     handler: async (ctx, input) => {
-      const { licenses, counts } = await listLicenses(ctx, input);
-      return { licenses, counts };
+      const { rows, counts } = await listLicenses(ctx, input);
+      return { licenses: await listedLicenses(ctx, rows), counts };
     },
   }),
   defineOp({
