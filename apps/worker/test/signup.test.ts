@@ -268,6 +268,7 @@ describe("dashboard URLs", () => {
       const response = await request(path, undefined, env);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
       expect(await response.text()).toContain(
         '<script id="ownkey-config" type="application/json">',
       );
