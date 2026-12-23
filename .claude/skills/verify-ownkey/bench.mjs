@@ -115,6 +115,10 @@ async function openBench(browser, { hold }) {
   await page.addInitScript(recorder);
   const pending = new Set();
   const requests = [];
+  const failed = [];
+  page.on("response", (response) => {
+    if (response.status() >= 500) failed.push(new URL(response.url()).pathname);
+  });
   page.on("request", (request) => {
     pending.add(request);
     requests.push(new URL(request.url()).pathname);
@@ -143,7 +147,7 @@ async function openBench(browser, { hold }) {
       if (pending.size > 0) calm = -1;
     }
   };
-  return { context, page, session, requests, quiet, holdNow: () => (holding = hold > 0) };
+  return { context, page, session, requests, failed, quiet, holdNow: () => (holding = hold > 0) };
 }
 
 async function filmFrames(session, directory) {
@@ -161,7 +165,7 @@ async function filmFrames(session, directory) {
 
 async function measure(browser, config, flow, options) {
   const opened = await openBench(browser, options);
-  const { context, page, session, requests, quiet, holdNow } = opened;
+  const { context, page, session, requests, failed, quiet, holdNow } = opened;
   try {
     const wanted = {
       selectors: flow.ready.map(asTarget),
@@ -216,6 +220,7 @@ async function measure(browser, config, flow, options) {
     await page.waitForFunction(() => window.__bench?.ready !== null, null, { polling: 50 });
     await quiet();
     if (options.film) await session.send("Page.stopScreencast");
+    if (failed.length) throw new Error(`HTTP 5xx from ${failed.join(", ")}`);
     return await page.evaluate((count) => {
       const { frames, ready, shift } = window.__bench;
       const changed = frames.filter((frame) => frame.dirty);
