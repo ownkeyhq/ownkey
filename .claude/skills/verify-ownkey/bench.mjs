@@ -255,6 +255,12 @@ async function start(config, state, keepData) {
       ...["d1", "execute", "ownkey-staging", "--local", "--yes"],
       ...["--file", file, ...persist],
     ]);
+  } else {
+    // A sign-in code works once.
+    await wrangler(config, [
+      ...["d1", "execute", "ownkey-staging", "--local", "--yes", ...persist, "--command"],
+      "UPDATE sessions SET used_at = NULL WHERE kind = 'signin_code'",
+    ]);
   }
   const vars = {
     APP_ORIGIN: config.app,

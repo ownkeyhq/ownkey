@@ -88,7 +88,9 @@ Studio EDD source has a ready job whose snapshot has expired.
 give it a port no other Worker uses: `bench customer license --runs 5 --port 3791`. It seeds a
 synthetic store with several thousand licenses and needs http origins, so unset
 `OWNKEY_APP_ORIGIN` and `OWNKEY_API_ORIGIN`. Local D1 and the local network answer at once;
-`bench` adds the round trips a deployed Worker and a remote browser pay.
+`bench` adds the round trips a deployed Worker and a remote browser pay. The browser reaches the
+Worker through an HTTPS front on the next port, which adds the HTTP/2 and compression of
+Cloudflare's edge. `--keep-data` makes used buyer sign-in codes valid again.
 
 Each row is the median in milliseconds from the action: `first` painted change, `ready` when the
 content the person came for is painted, `settled` at the last change. `waiting` is the time a
