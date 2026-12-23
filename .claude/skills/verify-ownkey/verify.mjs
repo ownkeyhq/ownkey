@@ -283,6 +283,10 @@ async function checkFeature(browser, config, options, feature, file) {
       seller: feature.seller ?? options.seller,
     });
     const { page } = opened;
+    const steps = feature.steps ?? [];
+    // The dashboard starts reading while it loads, so its first responses are ready before that.
+    const ahead = buyer ? 0 : steps.findIndex(({ respond }) => !respond);
+    const early = await applySteps(page, ahead < 0 ? steps : steps.slice(0, ahead), file);
     if (buyer) {
       const url = new URL(feature.path, config.api);
       if (url.origin !== config.api) throw new Error("Expected a local buyer account path");
@@ -291,7 +295,10 @@ async function checkFeature(browser, config, options, feature, file) {
       );
       if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
     } else await openPath(page, config, feature.path);
-    const routes = await applySteps(page, feature.steps ?? [], file);
+    const routes = [
+      ...early,
+      ...(ahead < 0 ? [] : await applySteps(page, steps.slice(ahead), file)),
+    ];
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
     );
