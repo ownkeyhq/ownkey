@@ -109,16 +109,52 @@ export interface SessionRow {
   createdAt: string;
 }
 
+function sessionKindOf(token: string): SessionKind | undefined {
+  if (!tokenShape.test(token)) return undefined;
+  return (Object.entries(prefixes) as [SessionKind, string][]).find(([, p]) =>
+    token.startsWith(p),
+  )?.[0];
+}
+
+export interface UserSessionRow {
+  sellerId: string;
+  sellerName: string;
+  userId: string;
+  email: string;
+  role: string;
+  createdAt: string;
+}
+
+/** Every dashboard request starts here, so the session and its membership take one round trip. */
+export async function findUserSession(
+  d1: D1Database,
+  token: string | null,
+  now: Date,
+): Promise<UserSessionRow | null> {
+  if (token === null || sessionKindOf(token) !== "user") return null;
+  return d1
+    .prepare(
+      `SELECT s.seller_id AS sellerId, sellers.name AS sellerName, s.subject_id AS userId,
+         users.email AS email, su.role AS role, s.created_at AS createdAt
+       FROM sessions s
+       JOIN seller_users su ON su.seller_id = s.seller_id AND su.user_id = s.subject_id
+       JOIN users ON users.id = su.user_id
+       JOIN sellers ON sellers.id = s.seller_id
+       WHERE s.hash = ? AND s.kind = 'user' AND s.expires_at > ? AND s.used_at IS NULL
+       LIMIT 1`,
+    )
+    .bind(await sha256Hex(token), now.toISOString())
+    .first<UserSessionRow>();
+}
+
 export async function findSession(
   d1: D1Database,
   token: string | null,
   kinds: SessionKind[],
   now: Date,
 ): Promise<SessionRow | null> {
-  if (token === null || !tokenShape.test(token)) return null;
-  const kind = (Object.entries(prefixes) as [SessionKind, string][]).find(([, p]) =>
-    token.startsWith(p),
-  )?.[0];
+  if (token === null) return null;
+  const kind = sessionKindOf(token);
   if (kind === undefined || kind === "signin_code" || !kinds.includes(kind)) return null;
   const row = await d1
     .prepare(
