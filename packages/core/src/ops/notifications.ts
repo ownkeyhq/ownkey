@@ -153,14 +153,11 @@ export const notificationOps = [
     http: path("notifications.list"),
     handler: async (ctx, input) => {
       const user = userOf(ctx);
-      return {
-        notifications: await notificationViews(
-          ctx.d1,
-          { ...user, before: input.before },
-          input.limit,
-        ),
-        unread: await unread(ctx, user),
-      };
+      const [list, unreadCount] = await Promise.all([
+        notificationViews(ctx.d1, { ...user, before: input.before }, input.limit),
+        unread(ctx, user),
+      ]);
+      return { notifications: list, unread: unreadCount };
     },
   }),
   defineOp({

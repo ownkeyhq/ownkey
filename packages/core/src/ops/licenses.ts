@@ -219,51 +219,63 @@ async function licenseDetail(
   licenseId: string,
 ): Promise<z.input<typeof licenseDetailOut>> {
   const now = nowIso(ctx);
-  const [found] = await ctx.db
-    .select({ row: licenses, state: licenseStateAt(now), graceUntil: paymentGraceUntil(now) })
-    .from(licenses)
-    .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
-    .limit(1);
-  if (!found) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
-  const { row, state, graceUntil } = found;
+  const [{ row, state, graceUntil, keyVisible }, periodRows, activationRows, subs, renewal] =
+    await Promise.all([
+      ctx.db
+        .select({ row: licenses, state: licenseStateAt(now), graceUntil: paymentGraceUntil(now) })
+        .from(licenses)
+        .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.id, licenseId)))
+        .limit(1)
+        .then(async ([found]) => {
+          if (!found) throw new Refusal("not_found", `No license "${licenseId}"`, 404);
+          const keyVisible = ctx.includeKeyVisibility
+            ? await buyerKeyVisible(ctx.d1, found.row.planId)
+            : undefined;
+          return { ...found, keyVisible };
+        }),
+      ctx.db
+        .select({
+          id: licensePeriods.id,
+          paymentId: licensePeriods.paymentId,
+          startsAt: licensePeriods.startsAt,
+          endsAt: licensePeriods.endsAt,
+          interval: licensePeriods.interval,
+          intervalCount: licensePeriods.intervalCount,
+          voidedAt: licensePeriods.voidedAt,
+          createdAt: licensePeriods.createdAt,
+          updatedAt: licensePeriods.updatedAt,
+        })
+        .from(licensePeriods)
+        .where(
+          and(
+            eq(licensePeriods.sellerId, ctx.auth.sellerId),
+            eq(licensePeriods.licenseId, licenseId),
+          ),
+        )
+        .orderBy(asc(licensePeriods.startsAt), asc(licensePeriods.id)),
+      activationsOf(ctx, licenseId),
+      ctx.db
+        .select()
+        .from(subscriptions)
+        .where(
+          and(
+            eq(subscriptions.sellerId, ctx.auth.sellerId),
+            eq(subscriptions.licenseId, licenseId),
+          ),
+        )
+        .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id))
+        .then(async (rows) => ({
+          rows,
+          dashboardUrl: await dashboardUrls(
+            ctx,
+            rows.map((s) => s.connectionId),
+          ),
+        })),
+      renewability(ctx, licenseId),
+    ]);
   const importedPeriod = `per_${row.id.slice(4)}`;
-  const [periodRows, activationRows, subscriptionRows, renewal] = await Promise.all([
-    ctx.db
-      .select({
-        id: licensePeriods.id,
-        paymentId: licensePeriods.paymentId,
-        startsAt: licensePeriods.startsAt,
-        endsAt: licensePeriods.endsAt,
-        interval: licensePeriods.interval,
-        intervalCount: licensePeriods.intervalCount,
-        voidedAt: licensePeriods.voidedAt,
-        createdAt: licensePeriods.createdAt,
-        updatedAt: licensePeriods.updatedAt,
-      })
-      .from(licensePeriods)
-      .where(
-        and(eq(licensePeriods.sellerId, ctx.auth.sellerId), eq(licensePeriods.licenseId, row.id)),
-      )
-      .orderBy(asc(licensePeriods.startsAt), asc(licensePeriods.id)),
-    activationsOf(ctx, row.id),
-    ctx.db
-      .select()
-      .from(subscriptions)
-      .where(
-        and(eq(subscriptions.sellerId, ctx.auth.sellerId), eq(subscriptions.licenseId, row.id)),
-      )
-      .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id)),
-    renewability(ctx, row.id),
-  ]);
-  const dashboardUrl = await dashboardUrls(
-    ctx,
-    subscriptionRows.map((s) => s.connectionId),
-  );
   return {
-    ...toLicense(
-      row,
-      ctx.includeKeyVisibility ? await buyerKeyVisible(ctx.d1, row.planId) : undefined,
-    ),
+    ...toLicense(row, keyVisible),
     state,
     ...(graceUntil === null ? {} : { payment_grace_until: graceUntil }),
     periods: periodRows.map((p) => ({
@@ -282,11 +294,11 @@ async function licenseDetail(
     })),
     activations: activationRows,
     renewal,
-    subscriptions: subscriptionRows.map((s) => ({
+    subscriptions: subs.rows.map((s) => ({
       id: s.id,
       connection_id: s.connectionId,
       external_subscription_id: s.externalSubscriptionId,
-      dashboard_url: dashboardUrl("subscription", s.connectionId, s.externalSubscriptionId),
+      dashboard_url: subs.dashboardUrl("subscription", s.connectionId, s.externalSubscriptionId),
       status: s.status,
       cancel_at_period_end: s.cancelAtPeriodEnd,
       amount: s.amount,
@@ -671,12 +683,16 @@ export const licenseOps = [
     output: z.object({ licenses: z.array(licenseOut) }),
     http: { method: "GET", path: "/v1/customers/{customer}/licenses" },
     handler: async (ctx, input) => {
-      const customer = await findCustomer(ctx, input.customer);
-      const rows = await ctx.db
-        .select()
-        .from(licenses)
-        .where(and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.customerId, customer.id)))
-        .orderBy(asc(licenses.createdAt), asc(licenses.id));
+      const [rows] = await Promise.all([
+        ctx.db
+          .select()
+          .from(licenses)
+          .where(
+            and(eq(licenses.sellerId, ctx.auth.sellerId), eq(licenses.customerId, input.customer)),
+          )
+          .orderBy(asc(licenses.createdAt), asc(licenses.id)),
+        findCustomer(ctx, input.customer),
+      ]);
       const hidden = ctx.includeKeyVisibility
         ? await hiddenBuyerPlans(
             ctx.d1,

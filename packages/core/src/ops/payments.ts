@@ -350,7 +350,6 @@ const paymentWithMoneyOut = paymentOut.extend({
   fee_amount: z.int().nullable(),
   net_amount: z.int().nullable(),
 });
-const paymentMoneyOut = z.object({ payments: z.array(paymentWithMoneyOut) });
 const paymentProducts = z.array(
   z.object({ id: z.string(), name: z.string(), logo_url: z.string().nullable() }),
 );
@@ -498,11 +497,31 @@ function toPayment(
   };
 }
 
+async function paymentDetails(ctx: OpContext, rows: PaymentRow[], withProducts: boolean) {
+  const [byPayment, dashboardUrl, products] = await Promise.all([
+    readRefunds(ctx, rows).then(groupRefunds),
+    dashboardUrls(
+      ctx,
+      rows.flatMap((row) =>
+        row.paddleConnectionId ? [row.connectionId, row.paddleConnectionId] : [row.connectionId],
+      ),
+    ),
+    withProducts
+      ? readPaymentProducts(
+          ctx,
+          rows.map(({ id }) => id),
+        )
+      : undefined,
+  ]);
+  return { byPayment, dashboardUrl, products };
+}
+
 async function sellerPayments(
   ctx: OpContext,
   limit: number,
   filters: (SQL | undefined)[],
   ordering: SQL[] = [desc(payments.paidAt), desc(payments.id)],
+  withProducts = false,
 ) {
   const {
     db,
@@ -528,21 +547,14 @@ async function sellerPayments(
     .where(and(eq(payments.sellerId, sellerId), ...filters))
     .orderBy(...ordering)
     .limit(limit);
-  const [byPayment, dashboardUrl] = await Promise.all([
-    readRefunds(ctx, rows).then(groupRefunds),
-    dashboardUrls(
-      ctx,
-      rows.flatMap((row) =>
-        row.paddleConnectionId ? [row.connectionId, row.paddleConnectionId] : [row.connectionId],
-      ),
-    ),
-  ]);
+  const { byPayment, dashboardUrl, products } = await paymentDetails(ctx, rows, withProducts);
   return rows.map(({ customer_email, customer_name, ...p }) => ({
     ...toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl),
     import_provider: p.paddleOrderId === null ? null : ("edd" as const),
     dashboard_order_id: p.paddleOrderId ?? p.externalOrderId,
     customer_email,
     customer_name,
+    products: products?.get(p.id) ?? [],
   }));
 }
 
@@ -590,36 +602,29 @@ function sellerPaymentFilters(ctx: OpContext, input: z.output<typeof sellerPayme
   ];
 }
 
-async function listCustomerPayments(
-  ctx: OpContext,
-  customerId: string,
-  includeMoney = false,
-): Promise<z.output<typeof paymentMoneyOut>> {
-  const customer = await findCustomer(ctx, customerId);
-  const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customer.id));
-  const rows = await (includeMoney
-    ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns })
-    : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns })
-  )
-    .from(payments)
-    .innerJoin(
-      connections,
-      and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
+async function listCustomerPayments(ctx: OpContext, customerId: string, forDashboard = false) {
+  const mine = and(eq(payments.sellerId, ctx.auth.sellerId), eq(payments.customerId, customerId));
+  const [rows] = await Promise.all([
+    (forDashboard
+      ? ctx.db.select({ ...paymentMoneyColumns, ...paymentProviderColumns })
+      : ctx.db.select({ ...paymentColumns, ...paymentProviderColumns })
     )
-    .leftJoin(externalRefs, importedPaddleOrder)
-    .where(mine)
-    .orderBy(desc(payments.paidAt), desc(payments.id));
-  const [byPayment, dashboardUrl] = await Promise.all([
-    readRefunds(ctx, rows).then(groupRefunds),
-    dashboardUrls(
-      ctx,
-      rows.flatMap((row) =>
-        row.paddleConnectionId ? [row.connectionId, row.paddleConnectionId] : [row.connectionId],
-      ),
-    ),
+      .from(payments)
+      .innerJoin(
+        connections,
+        and(eq(connections.id, payments.connectionId), eq(connections.sellerId, payments.sellerId)),
+      )
+      .leftJoin(externalRefs, importedPaddleOrder)
+      .where(mine)
+      .orderBy(desc(payments.paidAt), desc(payments.id)),
+    findCustomer(ctx, customerId),
   ]);
+  const { byPayment, dashboardUrl, products } = await paymentDetails(ctx, rows, forDashboard);
   return {
-    payments: rows.map((p) => toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl)),
+    payments: rows.map((p) => ({
+      ...toPayment(p, byPayment.get(p.id) ?? [], dashboardUrl),
+      products: products?.get(p.id) ?? [],
+    })),
   };
 }
 
@@ -636,14 +641,14 @@ function paymentSearch(q: string) {
 async function listSellerPayments(
   ctx: OpContext,
   input: z.output<typeof sellerPaymentListInput>,
-  net = false,
+  forDashboard = false,
 ) {
   const sellerId = ctx.auth.sellerId;
   const byAmount = input.sort === "amount";
-  const amountKey = net
+  const amountKey = forDashboard
     ? sql`(${payments.netAmount} IS NOT NULL, coalesce(${payments.netAmount}, 0), ${payments.id})`
     : sql`(${payments.amount}, ${payments.id})`;
-  const cursorAmount = net
+  const cursorAmount = forDashboard
     ? sql`p.net_amount IS NOT NULL, coalesce(p.net_amount, 0)`
     : sql`p.amount`;
   const oldestFirst = input.sort === "oldest";
@@ -683,10 +688,11 @@ async function listSellerPayments(
         : undefined,
     ],
     byAmount
-      ? [desc(net ? payments.netAmount : payments.amount), desc(payments.id)]
+      ? [desc(forDashboard ? payments.netAmount : payments.amount), desc(payments.id)]
       : oldestFirst
         ? [asc(payments.paidAt), asc(payments.id)]
         : [desc(payments.paidAt), desc(payments.id)],
+    forDashboard,
   );
 }
 
@@ -710,12 +716,8 @@ async function listDashboardPayments(
           .orderBy(asc(payments.currency))
       : [],
   ]);
-  const byPayment = await readPaymentProducts(
-    ctx,
-    rows.map(({ id }) => id),
-  );
   return {
-    payments: rows.map((payment) => ({ ...payment, products: byPayment.get(payment.id) ?? [] })),
+    payments: rows,
     currencies: currencies.map(({ currency }) => currency),
   };
 }
@@ -790,19 +792,7 @@ export const dashboardPaymentOps = [
       payments: z.array(paymentWithMoneyOut.extend({ products: paymentProducts })),
     }),
     http: { method: "POST", path: "/app/ops/payments.listByCustomerWithMoney" },
-    handler: async (ctx, input) => {
-      const { payments } = await listCustomerPayments(ctx, input.customer, true);
-      const products = await readPaymentProducts(
-        ctx,
-        payments.map(({ id }) => id),
-      );
-      return {
-        payments: payments.map((payment) => ({
-          ...payment,
-          products: products.get(payment.id) ?? [],
-        })),
-      };
-    },
+    handler: (ctx, input) => listCustomerPayments(ctx, input.customer, true),
   }),
 ];
 
