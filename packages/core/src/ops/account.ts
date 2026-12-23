@@ -161,14 +161,12 @@ const accountLicenseOut = z.object({
     .describe("eligible ZIPs included in a bundle plan"),
 });
 
+function brandNamed(ctx: OpContext, ref: string) {
+  return and(eq(brands.sellerId, ctx.auth.sellerId), or(eq(brands.id, ref), eq(brands.slug, ref)));
+}
+
 async function brandOrRefuse(ctx: OpContext, ref: string): Promise<BrandRow> {
-  const [row] = await ctx.db
-    .select()
-    .from(brands)
-    .where(
-      and(eq(brands.sellerId, ctx.auth.sellerId), or(eq(brands.id, ref), eq(brands.slug, ref))),
-    )
-    .limit(1);
+  const [row] = await ctx.db.select().from(brands).where(brandNamed(ctx, ref)).limit(1);
   if (!row) throw new Refusal("not_found", "No such brand", 404);
   return row;
 }
@@ -324,14 +322,9 @@ const accountOut = z.object({
   licenses: z.array(accountLicenseOut),
 });
 
-async function loadAccount(
-  ctx: OpContext,
-  input: z.output<typeof accountInput>,
-): Promise<z.input<typeof accountOut>> {
-  const brand = await brandOrRefuse(ctx, input.brand);
-  const customer = await findCustomer(ctx, customerId(ctx));
-  const now = ctx.now();
-  const rows = await withProductFields((fields) =>
+async function ownedLicenses(ctx: OpContext, brand: string, now: Date) {
+  const owner = customerId(ctx);
+  const licensesRead = withProductFields((fields) =>
     ctx.db
       .select({
         license: licenses,
@@ -358,13 +351,29 @@ async function loadAccount(
       .where(
         and(
           eq(licenses.sellerId, ctx.auth.sellerId),
-          eq(licenses.customerId, customer.id),
+          eq(licenses.customerId, owner),
           eq(products.sellerId, ctx.auth.sellerId),
-          eq(products.brandId, brand.id),
+          eq(
+            products.brandId,
+            ctx.db.select({ id: brands.id }).from(brands).where(brandNamed(ctx, brand)).limit(1),
+          ),
         ),
       )
       .orderBy(asc(licenses.createdAt), asc(licenses.id)),
   );
+  const [customer, rows] = await Promise.all([
+    findCustomer(ctx, owner),
+    licensesRead,
+    brandOrRefuse(ctx, brand),
+  ]);
+  return { customer, rows };
+}
+
+async function accountOf(
+  ctx: OpContext,
+  { customer, rows }: Awaited<ReturnType<typeof ownedLicenses>>,
+  now: Date,
+): Promise<z.input<typeof accountOut>> {
   const buyer = { email: customer.email, name: customer.name };
   const [first] = rows;
   if (!first) return { customer: buyer, licenses: [] };
@@ -374,7 +383,7 @@ async function loadAccount(
     inArray(activations.licenseId, sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`),
     isNull(activations.deactivatedAt),
   );
-  const [sites, devices, paymentHistory] = await ctx.db.batch([
+  const recordsRead = ctx.db.batch([
     ctx.db
       .select({
         id: activations.id,
@@ -401,17 +410,28 @@ async function loadAccount(
       .orderBy(asc(activations.firstSeenAt), asc(activations.id)),
     customerPayments(ctx, customer.id, ids, first.historyAvailable, first.receiptColumn),
   ]);
-  const bundleFiles = await bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now);
+  const entriesRead = Promise.all(
+    rows.map(async (row) => {
+      const { license, plan, eddBound, state } = row;
+      const terms = await Promise.all([
+        renewability(ctx, license.id),
+        liveSubscription(ctx, license.id),
+        plan.kind === "single" && mayDownload({ state, downloads: plan.downloads })
+          ? latestFor(ctx, license.productId, license.planId)
+          : Promise.resolve(null),
+        renewalPrice(ctx, license, plan, Boolean(eddBound)),
+      ]);
+      return { ...row, terms };
+    }),
+  );
+  const [[sites, devices, paymentHistory], bundleFiles, entries] = await Promise.all([
+    recordsRead,
+    bundleDownloadsFor(ctx, ctx.auth.sellerId, rows, now),
+    entriesRead,
+  ]);
   const out = [];
-  for (const { license, plan, product, eddBound, state, graceUntil } of rows) {
-    const [r, live, latest, renewal] = await Promise.all([
-      renewability(ctx, license.id),
-      liveSubscription(ctx, license.id),
-      plan.kind === "single" && mayDownload({ state, downloads: plan.downloads })
-        ? latestFor(ctx, license.productId, license.planId)
-        : Promise.resolve(null),
-      renewalPrice(ctx, license, plan, Boolean(eddBound)),
-    ]);
+  for (const { license, plan, product, state, graceUntil, terms } of entries) {
+    const [r, live, latest, renewal] = terms;
     out.push({
       id: license.id,
       key: license.key,
@@ -601,7 +621,10 @@ export const accountOps = [
     input: accountInput,
     output: accountOut,
     http: { method: "GET", path: "/v1/account" },
-    handler: loadAccount,
+    handler: async (ctx, input) => {
+      const now = ctx.now();
+      return accountOf(ctx, await ownedLicenses(ctx, input.brand, now), now);
+    },
   }),
   defineOp({
     name: "account.getForBuyer",
@@ -615,11 +638,15 @@ export const accountOps = [
     }),
     http: { method: "GET", path: "/app/account/{brand}/view" },
     handler: async (ctx, input) => {
-      const account = await loadAccount(ctx, input);
-      const hidden = await hiddenBuyerPlans(
-        ctx.d1,
-        account.licenses.map(({ plan }) => plan.id),
-      );
+      const now = ctx.now();
+      const owned = await ownedLicenses(ctx, input.brand, now);
+      const [account, hidden] = await Promise.all([
+        accountOf(ctx, owned, now),
+        hiddenBuyerPlans(
+          ctx.d1,
+          owned.rows.map(({ plan }) => plan.id),
+        ),
+      ]);
       return {
         ...account,
         licenses: account.licenses.map(({ key, product, ...license }) => {
