@@ -69,6 +69,36 @@ it("preserves escaped text produced by the editor without creating tags", () => 
   );
 });
 
+it("preserves numeric references without turning encoded whitespace into line breaks", () => {
+  const input = "One&#10;Two **Three&#x0A;Four** &#60;folder&#62; &#38;copy;\nNext";
+  const html = "One&#10;Two <strong>Three&#x0A;Four</strong> &#60;folder&#62; &#38;copy;<br>Next";
+  expect(renderInstructions(input)).toBe(`<p>${html}</p>`);
+  expect(renderInstructions(input, "email")).toBe(`<p style="margin:0 0 6px">${html}</p>`);
+});
+
+it("keeps the mailto prefix outside bare address links and respects explicit labels", () => {
+  const link = '<a href="mailto:help@example.test" rel="noopener noreferrer" target="_blank">';
+  expect(renderInstructions("Write to mailto:help@example.test.")).toBe(
+    `<p>Write to mailto:${link}help@example.test</a>.</p>`,
+  );
+  expect(renderInstructions("<mailto:help@example.test> [Email](mailto:help@example.test)")).toBe(
+    `<p>${link}mailto:help@example.test</a> ${link}Email</a></p>`,
+  );
+});
+
+it("keeps nested parentheses in a bare HTTPS link but leaves sentence punctuation outside", () => {
+  const url = "https://example.test/setup?options=(install:(zip))";
+  expect(renderInstructions(`Read (${url}).`)).toBe(
+    `<p>Read (<a href="${url}" rel="noopener noreferrer" target="_blank">${url}</a>).</p>`,
+  );
+});
+
+it("renders an indented line as the body of its list item", () => {
+  expect(renderInstructions("- \n  Unpack the archive.")).toBe(
+    "<ul><li>Unpack the archive.</li></ul>",
+  );
+});
+
 it("preserves a legacy Windows network path and its Markdown-escaped equivalent", () => {
   const path = String.raw`\\server\share`;
   expect(renderInstructions(`Copy the file to ${path}`)).toBe(`<p>Copy the file to ${path}</p>`);

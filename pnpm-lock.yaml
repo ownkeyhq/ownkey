@@ -359,8 +359,8 @@ importers:
         specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@5.20261217.1)(@opentelemetry/api@1.10.0)
       marked:
-        specifier: 17.0.6
-        version: 17.0.6
+        specifier: 18.4.4
+        version: 18.4.4
       tldts:
         specifier: 7.6.10
         version: 7.6.10
@@ -3551,6 +3551,11 @@ packages:
 
   marked@17.0.6:
     resolution: {integrity: sha512-gB0gkNafnonOw0obSTEGZTT86IuhILt2Wfx0mWH/1Au83kybTayroZ/V6nS25mN7u8ASy+5fMhgB3XPNrOZdmA==}
+    engines: {node: '>= 20'}
+    hasBin: true
+
+  marked@18.4.4:
+    resolution: {integrity: sha512-ckL5Z3LCJOwBqkBvc8CyXeLTQEuudO3UPs7aqAt//ffRQX8vsX/T5aIHmyl4ppMXUwQbZCRzGCQVtlYRgPbGkA==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -6869,6 +6874,8 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   marked@17.0.6: {}
+
+  marked@18.4.4: {}
 
   math-intrinsics@1.1.0: {}
 
