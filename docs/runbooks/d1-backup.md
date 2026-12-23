@@ -8,7 +8,9 @@ D1 credentials encryption key separately through the existing secret store.
 
 Cloudflare can block D1 queries during an export. The Workflow stops
 requesting export results after 30 seconds. It can retry copying a finished export to R2 using
-the same signed URL. Cloudflare controls when D1 resumes serving queries.
+the same signed URL. Cloudflare controls when D1 resumes serving queries. HTTP requests repeat
+refused reads for up to eight seconds. Writes are never repeated, because the refusal does not say
+whether they ran.
 
 ## Check the first scheduled copy
 
