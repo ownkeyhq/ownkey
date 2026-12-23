@@ -19,12 +19,19 @@ export function reportInput(
   } satisfies DashboardInput<"overview.chart">;
 }
 
-/** The days a report of this period covers, so its histories load beside it, not after it. */
-export function historyInput(brand: string | undefined, period: keyof typeof periodDays) {
+/**
+ * The days of a report's histories. Until the report says which it covers, they are worked out
+ * here, so the histories load beside it. The two differ when this clock is wrong near midnight.
+ */
+export function historyInput(
+  brand: string | undefined,
+  period: keyof typeof periodDays,
+  report?: { from: string; to: string },
+) {
   const now = Date.now();
   return {
-    from: shiftDays(now, 1 - periodDays[period]).slice(0, 10),
-    to: shiftDays(now, 0).slice(0, 10),
+    from: (report?.from ?? shiftDays(now, 1 - periodDays[period])).slice(0, 10),
+    to: (report?.to ?? shiftDays(now, 0)).slice(0, 10),
     ...(brand && { brand }),
   };
 }

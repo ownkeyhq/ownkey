@@ -26,7 +26,7 @@ export function LicenseDrawer({
     (record.error instanceof ApiError && record.error.status === 404) ||
     (customerId !== undefined && record.data && record.data.customer_id !== customerId);
   const license = missing ? undefined : record.data;
-  const [row] = useState(() => loadedLicense(id));
+  const [row] = useState(() => loadedLicense(id, customerId));
   const [owned] = useState(() =>
     customerId === undefined ? undefined : loadedCustomerLicense(id, customerId),
   );

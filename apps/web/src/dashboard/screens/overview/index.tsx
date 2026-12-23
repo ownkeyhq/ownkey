@@ -36,7 +36,6 @@ export function Overview() {
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
   const request = reportInput(brand, { period, provider, currency });
-  const history = historyInput(brand, request.period);
   const options = {
     enabled: filterReady,
     placeholderData<T>(
@@ -48,21 +47,18 @@ export function Overview() {
   };
   const summary = useOp("overview.summaryForDashboard", request, options);
   const chart = useOp("overview.chart", request, options);
+  const covered = summary.isPlaceholderData ? undefined : summary.data;
+  const history = historyInput(brand, request.period, covered);
   const validHistory = useOp("overview.validLicenseHistory", history, options);
   const siteHistory = useOp("overview.productionSiteHistory", history, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   // The blocks appear together instead of pushing each other. One that fails holds nothing back.
   const OverviewChart = useChart();
-  const reading = [
-    summary,
-    chart,
-    validHistory,
-    siteHistory,
-    attention,
-    connections,
-    products,
-  ].some(({ isPending, failureCount }) => isPending && failureCount === 0);
+  const reading = [summary, chart, validHistory, siteHistory, connections, products].some(
+    ({ isPending, failureCount }) => isPending && failureCount === 0,
+  );
   const loading = reading || !OverviewChart;
+  const loadingBelow = loading || (attention.isPending && attention.failureCount === 0);
   const labeledConnections =
     activityConnections.data ??
     (connections.data &&
@@ -164,14 +160,14 @@ export function Overview() {
           ) : (
             <OverviewLoading />
           )}
-          {loading ? null : attention.isError && !attention.data ? (
+          {loadingBelow ? null : attention.isError && !attention.data ? (
             <Section title="Needs attention">
               <LoadFailure error={attention.error} retry={() => void attention.refetch()} />
             </Section>
           ) : items?.length ? (
             <Attention items={items} />
           ) : null}
-          {!loading && summary.data?.top_products.length ? (
+          {!loadingBelow && summary.data?.top_products.length ? (
             <TopProducts
               products={summary.data.top_products}
               chart={chart.data}

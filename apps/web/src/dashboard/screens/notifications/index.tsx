@@ -29,7 +29,7 @@ export function Notifications() {
     <Page
       title="Notifications"
       actions={
-        unread > 0 ? (
+        unread > 0 || markAll.busy ? (
           <Button
             busy={markAll.busy}
             busyLabel="Marking…"
