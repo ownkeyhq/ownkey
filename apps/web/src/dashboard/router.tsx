@@ -230,7 +230,7 @@ function Root() {
       ? { ...unnamedUser, role: current.role ?? "support" }
       : current.user;
   return (
-    <Shell user={user}>
+    <Shell user={user} confirmed={current.kind === "signedIn"}>
       <Outlet />
     </Shell>
   );

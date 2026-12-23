@@ -14,7 +14,16 @@ import { OrganizationScope, Sidebar, ThemeButton, Wordmark } from "./sidebar.tsx
 const narrowViewport = "(width < 760px)";
 const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
 
-export function Shell({ user, children }: { user: Me; children: ReactNode }) {
+export function Shell({
+  user,
+  confirmed,
+  children,
+}: {
+  user: Me;
+  /** False while the role is only remembered from the last visit, which allows no writes. */
+  confirmed: boolean;
+  children: ReactNode;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState("");
@@ -29,7 +38,8 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   });
   const { requested, brands, selected } = useBrandSelection();
   const navigate = useNavigate();
-  const canWrite = user.role !== "support";
+  const readOnly = user.role === "support";
+  const canWrite = confirmed && !readOnly;
 
   useEffect(() => {
     if (brands && requested !== undefined && !selected) {
@@ -167,7 +177,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
             </div>
           </header>
           <main ref={scroll} className="min-h-0 min-w-0 overflow-auto">
-            {canWrite ? null : (
+            {readOnly ? (
               <div className="border-b border-border">
                 <p
                   role="note"
@@ -176,7 +186,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
                   {READ_ONLY}
                 </p>
               </div>
-            )}
+            ) : null}
             {children}
           </main>
         </div>
