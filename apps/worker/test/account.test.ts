@@ -315,6 +315,7 @@ describe("rule-15: embed tokens and the account iframe", () => {
     const csp = res.headers.get("content-security-policy") ?? "";
     expect(csp).toContain(`frame-ancestors ${brandSite}`);
     expect(csp).toContain("script-src 'self'");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
     const html = await res.text();
     const config = JSON.parse(
       /<script id="ownkey-config" type="application\/json">(.*?)<\/script>/.exec(html)?.[1] ??
