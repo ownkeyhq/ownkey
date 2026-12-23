@@ -99,6 +99,7 @@ async function fixture() {
     release,
     path,
     asset,
+    link: link.body.url as string,
     prepare,
     put,
     staged,
@@ -183,6 +184,47 @@ it("serves new bytes under the same version, file and links after one confirmed 
   expect((await env.FILES.head(oldKey))?.size).toBe(0);
   expect(await f.usage()).toEqual([committed, 0]);
   expect((await f.served()).text).toBe(newBytes);
+});
+
+it("never joins a resumed download to bytes of a replaced file", async () => {
+  const f = await fixture();
+  const get = (headers: Record<string, string>) => SELF.fetch(f.link, { headers });
+  const range = `bytes=${oldBytes.length - 4}-`;
+  const part = await get({ range });
+  expect(part.status).toBe(206);
+  await part.body?.cancel();
+  const oldEtag = part.headers.get("etag") ?? "";
+
+  expect((await f.replace(await f.staged(newBytes))).status).toBe(200);
+  for (const unsafe of [range, "bytes=-4", "bytes=1-", "bytes=9999-", "bytes=5-8,9-"]) {
+    const refused = await get({ range: unsafe });
+    expect(refused.status, unsafe).toBe(428);
+    expect(refused.headers.get("cache-control")).toBe("private, no-store");
+    expect(await refused.json()).toMatchObject({ error: { code: "file_replaced" } });
+  }
+  for (const headers of [{ range: "bytes=0-3" }, { range, "if-range": oldEtag }]) {
+    const whole = await get(headers);
+    expect(whole.status, JSON.stringify(headers)).toBe(200);
+    expect(whole.headers.has("content-range")).toBe(false);
+    expect(new TextDecoder().decode(await whole.arrayBuffer())).toBe(newBytes);
+  }
+  const etag = (await get({})).headers.get("etag") ?? "";
+  const resumed = await get({ range, "if-range": etag });
+  expect(resumed.status).toBe(206);
+  expect(new TextDecoder().decode(await resumed.arrayBuffer())).toBe(
+    newBytes.slice(oldBytes.length - 4),
+  );
+});
+
+it("still resumes a direct upload that never replaced a file", async () => {
+  const f = await fixture();
+  const next = await f.staged(newBytes, { filename: "extra.zip", replace_asset: undefined });
+  const confirmed = await api(f.seller.admin, "POST", `${f.path}/confirm-upload`, { asset: next });
+  expect(confirmed.status).toBe(200);
+  const link = await api(f.seller.admin, "POST", `/v1/assets/${next}/download-link`, {});
+  const part = await SELF.fetch(link.body.url, { headers: { range: "bytes=2-" } });
+  expect(part.status).toBe(206);
+  expect(new TextDecoder().decode(await part.arrayBuffer())).toBe(newBytes.slice(2));
 });
 
 it("keeps the old file when the new one is missing, wrong, or does not match the stored file", async () => {

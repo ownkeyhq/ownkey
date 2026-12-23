@@ -67,7 +67,8 @@ synthetic release and test accounts after the window.
 
 The read-only production check is `node scripts/check-production-delivery.mjs`. Set
 `OWNKEY_DELIVERY_FIXTURE` to the path of a private JSON file with `url` (a valid signed link for
-a synthetic entitled production buyer), `size` (the artifact's length), and `firstByte` (the
+a synthetic entitled production buyer, to a file that was never replaced), `size` (the artifact's
+length), and `firstByte` (the
 expected byte as an integer). The check prints PASS or FAIL and reads a single byte. Keep the
 fixture out of Git and remove it after use. The check needs an existing synthetic buyer and
 artifact, and does not create them. Without that fixture, production Range acceptance cannot

@@ -92,14 +92,20 @@ export function setUploadStatus(queue: UploadQueue, id: string, status: FileStat
   };
 }
 
+export function uploadSizeError(size: number, directUploadEnabled: boolean) {
+  if (size === 0) return "This file is empty.";
+  if (size > (directUploadEnabled ? 5_000_000_000 : 100_000_000))
+    return `This file is over ${directUploadEnabled ? "5 GB" : "100 MB"}.`;
+}
+
 export function validateUploadFiles(
   files: QueuedFile[],
   assets: Asset[],
   planIds: Set<string>,
   directUploadEnabled: boolean,
 ) {
-  const sizeLimit = directUploadEnabled ? 5_000_000_000 : 100_000_000;
-  const names = new Set(assets.map(({ filename }) => filename));
+  const stored = new Set(assets.map(({ filename }) => filename));
+  const names = new Set(stored);
   const duplicates = new Set<string>();
   for (const { name } of files) {
     if (names.has(name)) duplicates.add(name);
@@ -113,15 +119,12 @@ export function validateUploadFiles(
       const errors = {
         name: !validAssetName(name)
           ? "Use letters, digits, dots, dashes and underscores."
-          : duplicates.has(name)
-            ? "Another file has this name."
-            : undefined,
-        size:
-          file.size === 0
-            ? "This file is empty."
-            : file.size > sizeLimit
-              ? `This file is over ${directUploadEnabled ? "5 GB" : "100 MB"}.`
+          : directUploadEnabled && stored.has(name)
+            ? "This release already has this file. Go back and use Replace on it."
+            : duplicates.has(name)
+              ? "Another file has this name."
               : undefined,
+        size: uploadSizeError(file.size, directUploadEnabled),
         plans: picked ? planError(picked, planIds) : undefined,
         replacement:
           replacement && (picked === null || target === undefined)

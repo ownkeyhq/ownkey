@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Downloadable } from "../downloads/access";
 import { toHex } from "../encoding";
 import { statement } from "../licenses/ledger";
 import { log } from "../log";
@@ -75,6 +76,12 @@ async function assetId(ctx: OpContext, requestId: string) {
 
 export function uploadKeyPrefix(ctx: OpContext, id: string) {
   return `${ctx.auth.sellerId}/direct-assets/${id}-`;
+}
+
+// A replacement keeps the asset's ID and is stored under the ID of its own upload.
+export function wasReplaced({ sellerId, assetId, r2Key }: Downloadable): boolean {
+  const directKey = `${sellerId}/direct-assets/`;
+  return r2Key.startsWith(`${directKey}ast_`) && !r2Key.startsWith(`${directKey}${assetId}-`);
 }
 
 export async function prepareDirectUpload(

@@ -1,4 +1,5 @@
 import { useContext, useId, useRef, useState } from "react";
+import { readConfig } from "../../../shared/config.ts";
 import { formatDate } from "../../../shared/format.ts";
 import { HoldButton } from "../../../shared/HoldButton.tsx";
 import type { Output } from "../../api.ts";
@@ -23,6 +24,7 @@ import { useOp, useOpMutation } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { formatReleaseSize } from "./format-bytes.ts";
 import { ReleaseForm } from "./release-form.tsx";
+import { ReplaceFileForm } from "./replace-file-form.tsx";
 import "./release-files.css";
 
 type Release = Output<"releases.list">["releases"][number];
@@ -39,6 +41,7 @@ export function ProductReleases({
   const { replace } = useDrawerView();
   const [open, setOpen] = useState<string>();
   const [created, setCreated] = useState<string>();
+  const [replaced, setReplaced] = useState<string>();
   const entries = releases.data?.releases;
   function publish(existing?: Release) {
     const stable = entries?.find(({ channel, yanked_at }) => channel === "stable" && !yanked_at);
@@ -52,6 +55,13 @@ export function ProductReleases({
           setOpen(id);
         }}
       />,
+    );
+  }
+
+  function replaceFile(release: Release, asset: Asset) {
+    setReplaced(undefined);
+    replace(
+      <ReplaceFileForm release={release} asset={asset} onReplaced={() => setReplaced(asset.id)} />,
     );
   }
 
@@ -95,7 +105,14 @@ export function ProductReleases({
                 onOpen: () => setOpen(open === release.id ? undefined : release.id),
                 disclosure: {
                   expanded: open === release.id,
-                  content: <ReleaseFiles release={release} onAddFiles={() => publish(release)} />,
+                  content: (
+                    <ReleaseFiles
+                      release={release}
+                      replaced={replaced}
+                      onAddFiles={() => publish(release)}
+                      onReplace={(asset) => replaceFile(release, asset)}
+                    />
+                  ),
                 },
                 cells: [
                   <Mono key="version">
@@ -126,7 +143,17 @@ export function ProductReleases({
   );
 }
 
-function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: () => void }) {
+function ReleaseFiles({
+  release,
+  replaced,
+  onAddFiles,
+  onReplace,
+}: {
+  release: Release;
+  replaced: string | undefined;
+  onAddFiles: () => void;
+  onReplace: (asset: Asset) => void;
+}) {
   const { canWrite } = useContext(RoleContext);
   const files = useRef<HTMLDivElement>(null);
   const plans = useOp(
@@ -158,6 +185,8 @@ function ReleaseFiles({ release, onAddFiles }: { release: Release; onAddFiles: (
                     ? `Only ${asset.plan_ids.map((id) => names.get(id) ?? "Unknown plan").join(", ")}`
                     : "Plan restricted")
                 }
+                replaced={asset.id === replaced}
+                onReplace={() => onReplace(asset)}
                 fallbackFocus={() => files.current}
               />
             ))}
@@ -217,11 +246,15 @@ function ReleaseFile({
   asset,
   release,
   restriction,
+  replaced,
+  onReplace,
   fallbackFocus,
 }: {
   asset: Asset;
   release: Release;
   restriction: string | null;
+  replaced: boolean;
+  onReplace: () => void;
   fallbackFocus: () => HTMLElement | null;
 }) {
   const { canWrite } = useContext(RoleContext);
@@ -247,6 +280,9 @@ function ReleaseFile({
             Replaces <Mono>{asset.replaces}</Mono>
           </div>
         ) : null}
+        {replaced && !release.yanked_at ? (
+          <p role="status">Replaced. Downloads now serve the new file.</p>
+        ) : null}
       </div>
       {canWrite || !release.yanked_at ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 min-[641px]:col-start-2 min-[641px]:row-span-2 min-[641px]:row-start-1 min-[641px]:mt-0 min-[641px]:self-center">
@@ -258,6 +294,11 @@ function ReleaseFile({
           ) : (
             <WriteButton size="sm">Copy 1-hour link</WriteButton>
           )}
+          {canWrite && !release.yanked_at && readConfig().direct_upload_enabled ? (
+            <WriteButton size="sm" disabled={remove.isPending} onClick={onReplace}>
+              Replace
+            </WriteButton>
+          ) : null}
           {canWrite ? (
             <div className="ml-auto">
               <div className="release-file-hold">

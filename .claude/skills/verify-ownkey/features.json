@@ -5415,6 +5415,49 @@
       "role": "owner"
     },
     {
+      "id": "release-replace-file-fails",
+      "title": "Replace a published file; the upload fails and buyers keep the current file",
+      "path": "/products/prd_verifybundle?tab=releases",
+      "route": "/products",
+      "url": "^/products/prd_verifybundle\\?tab=releases$",
+      "writes": true,
+      "steps": [
+        {
+          "click": "role=dialog >> role=button[name=\"2.0.0\"s]"
+        },
+        {
+          "click": "role=dialog >> li:has(> span:text-is(\"publisher.zip\")) >> role=button[name=\"Replace\"s] >> nth=0"
+        },
+        {
+          "wait": "role=dialog >> text=\"The version stays 2.0.0.\""
+        },
+        {
+          "files": "role=dialog >> input[type=file]",
+          "value": [
+            {
+              "name": "publisher-fixed.zip",
+              "size": 1048576,
+              "fill": 4
+            }
+          ]
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Replace file\"s]"
+        }
+      ],
+      "proof": [
+        "role=dialog >> text=\"The upload stopped. Buyers still get the current file. Check your connection and try again.\"",
+        "role=dialog >> role=button[name=\"Replace file\"s]"
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/products/**",
+        "packages/core/src/ops/releases.ts",
+        "packages/core/src/releases/direct.ts"
+      ],
+      "role": "owner",
+      "seller": "full"
+    },
+    {
       "id": "release-remove-file-confirmation",
       "title": "Warn before removing an archived release file",
       "path": "/products/prd_verifybundle?tab=releases",
