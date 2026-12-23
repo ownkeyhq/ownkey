@@ -9,6 +9,7 @@ import { signUpload } from "./presign";
 import {
   abandonStorage,
   commitStorage,
+  replaceStoredFile,
   reserveStorage,
   storageClock,
   withQuotaFileWrite,
@@ -24,6 +25,7 @@ interface DirectFile {
   planIds: string[] | null;
   replaces: string | null;
   sha256: string;
+  replaceAsset?: string | undefined;
 }
 
 interface PendingUpload {
@@ -71,6 +73,10 @@ async function assetId(ctx: OpContext, requestId: string) {
   return `ast_${toHex(await crypto.subtle.digest("SHA-256", input)).slice(0, 40)}`;
 }
 
+export function uploadKeyPrefix(ctx: OpContext, id: string) {
+  return `${ctx.auth.sellerId}/direct-assets/${id}-`;
+}
+
 export async function prepareDirectUpload(
   ctx: OpContext,
   productId: string,
@@ -99,7 +105,7 @@ export async function prepareDirectUpload(
     if (!row) {
       if (await committed(id)) return { asset_id: id, transfer: null };
       await validate();
-      const key = `${ctx.auth.sellerId}/direct-assets/${crypto.randomUUID()}/${file.filename}`;
+      const key = `${uploadKeyPrefix(ctx, id)}${crypto.randomUUID()}/${file.filename}`;
       const writer = directWriterKey(key);
       if (!writer) throw new Error("Missing direct upload writer key");
       await ctx.files.put(writer, "");
@@ -151,11 +157,12 @@ export async function prepareDirectUpload(
   });
 }
 
-export async function confirmDirectUpload(
+async function finishDirectUpload(
   ctx: OpContext,
   id: string,
   releaseId: string,
-  validate: (file: DirectFile) => Promise<void>,
+  validate: (file: DirectFile) => void | Promise<void>,
+  commit: (file: DirectFile, key: string, size: number) => Promise<boolean>,
 ): Promise<void> {
   if (!(await directUploadsReady(ctx))) throw unavailable();
   await withQuotaFileWrite(ctx, async () => {
@@ -179,16 +186,48 @@ export async function confirmDirectUpload(
     }
     const writer = directWriterKey(row.r2_key);
     if (writer) await ctx.files.delete(writer);
-    if (
-      !(await commitStorage(ctx, id, {
-        ...file,
-        sha256,
-        legacyKey: null,
-        reservationKey: row.r2_key,
-      }))
-    )
-      throw conflict();
+    if (!(await commit(file, row.r2_key, row.size))) throw conflict();
   });
+}
+
+export async function confirmDirectUpload(
+  ctx: OpContext,
+  id: string,
+  releaseId: string,
+  validate: (file: DirectFile) => Promise<void>,
+): Promise<void> {
+  await finishDirectUpload(
+    ctx,
+    id,
+    releaseId,
+    async (file) => {
+      if (file.replaceAsset !== undefined)
+        throw new Refusal(
+          "conflict",
+          "This upload replaces a stored file. Finish it with releases.replaceAsset",
+          409,
+        );
+      await validate(file);
+    },
+    (file, key) => commitStorage(ctx, id, { ...file, legacyKey: null, reservationKey: key }),
+  );
+}
+
+export async function replaceWithDirectUpload(
+  ctx: OpContext,
+  id: string,
+  stored: { id: string; releaseId: string; r2Key: string; size: number },
+): Promise<void> {
+  await finishDirectUpload(
+    ctx,
+    id,
+    stored.releaseId,
+    (file) => {
+      if (file.replaceAsset !== stored.id) throw conflict();
+    },
+    (file, key, size) =>
+      replaceStoredFile(ctx, id, stored, { r2Key: key, sha256: file.sha256, size }),
+  );
 }
 
 export async function cancelDirectUpload(ctx: OpContext, releaseId: string, requestId: string) {

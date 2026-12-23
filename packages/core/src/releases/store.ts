@@ -7,6 +7,7 @@ import type { OpContext } from "../ops/context";
 import { Refusal, type Upload } from "../ops/registry";
 import {
   abandonStorage,
+  awaitsCleanup,
   commitStorage,
   discardUnusedReservations,
   type Reservation,
@@ -169,7 +170,8 @@ export async function storeAsset(
 
     mode ??= await reserveStorage(ctx, [attempt]);
     const legacyKey = `${sellerId}/${release.productId}/${release.version}/${filename}`;
-    const legacy = await ctx.files.get(legacyKey);
+    const retired = mode === "reserved" && (await awaitsCleanup(ctx, legacyKey));
+    const legacy = retired ? null : await ctx.files.get(legacyKey);
     const key = legacy || mode === "legacy" ? legacyKey : attempt.r2Key;
     const sha256 = legacy
       ? await legacyDigest(upload, legacy)

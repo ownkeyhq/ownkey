@@ -619,7 +619,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id. */
+        /** Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id. With replace_asset, the file replaces that one once releases.replaceAsset confirms it. */
         post: operations["releases.prepareUpload"];
         delete?: never;
         options?: never;
@@ -638,6 +638,23 @@ export interface paths {
         put?: never;
         /** Verify the complete R2 file and register its immutable SHA-256. Safe to retry after a lost response. */
         post: operations["releases.confirmUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/releases/{release}/replace-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the bytes of one stored file, also in a published release, with explicit confirmation. Prepare the new file with releases.prepareUpload and replace_asset and send it first. The file keeps its ID, name, plans and download links. Buyers who already installed this version are not offered an update. Safe to retry after a lost response. */
+        post: operations["releases.replaceAsset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4601,6 +4618,8 @@ export interface operations {
                     request_id: string;
                     size: number;
                     sha256: string;
+                    /** @description the stored file of this release to replace; give its filename, and leave out plan_ids and replaces, which it keeps */
+                    replace_asset?: string;
                 };
             };
         };
@@ -4612,7 +4631,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description asset id */
+                        /** @description pass it as asset to releases.confirmUpload, or as upload to releases.replaceAsset */
                         asset_id: string;
                         transfer: {
                             /** Format: uri */
@@ -4658,6 +4677,67 @@ export interface operations {
                 "application/json": {
                     /** @description asset id */
                     asset: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        release_id: string;
+                        filename: string;
+                        sha256: string;
+                        size: number;
+                        /** @description null = every plan that grants the product */
+                        plan_ids: string[] | null;
+                        /** @description the shared file this plan-only file replaces for its plans, as their update */
+                        replaces: string | null;
+                        platform: string | null;
+                        arch: string | null;
+                        created_at: string;
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Refusal */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "releases.replaceAsset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description asset id */
+                    asset: string;
+                    /** @description asset_id from releases.prepareUpload */
+                    upload: string;
+                    /** @constant */
+                    confirm: true;
                 };
             };
         };

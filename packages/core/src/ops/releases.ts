@@ -17,8 +17,10 @@ import {
   confirmDirectUpload,
   noPendingDirectUploads,
   prepareDirectUpload,
+  replaceWithDirectUpload,
+  uploadKeyPrefix,
 } from "../releases/direct";
-import { storageUsage, withQuotaFileWrite } from "../releases/quota";
+import { awaitsCleanup, storageUsage, withQuotaFileWrite } from "../releases/quota";
 import { noPendingRemoval, removalRecorded, removeReleaseAsset } from "../releases/removal";
 import { compareVersions, isVersion } from "../releases/semver";
 import { type NewAsset, storeAsset } from "../releases/store";
@@ -136,6 +138,20 @@ async function findRelease(ctx: OpContext, releaseId: string) {
   return row;
 }
 
+async function findAsset(ctx: OpContext, releaseId: string, assetId: string) {
+  const [row] = await ctx.db
+    .select()
+    .from(releaseAssets)
+    .where(
+      and(
+        eq(releaseAssets.id, assetId),
+        eq(releaseAssets.releaseId, releaseId),
+        eq(releaseAssets.sellerId, ctx.auth.sellerId),
+      ),
+    );
+  return row;
+}
+
 async function loadRelease(ctx: OpContext, releaseId: string): Promise<ReleaseOut> {
   const [out] = await withAssets(ctx, [await findRelease(ctx, releaseId)]);
   return out as ReleaseOut;
@@ -153,6 +169,17 @@ function stableForProduct(productId: string) {
   return and(eq(releases.productId, productId), eq(releases.channel, "stable"));
 }
 
+async function fileReplaced(ctx: OpContext, cached: AssetOut[]): Promise<boolean> {
+  const rows = await ctx.db
+    .select({ id: releaseAssets.id, sha256: releaseAssets.sha256 })
+    .from(releaseAssets)
+    .where(
+      sql`${releaseAssets.id} IN (SELECT value FROM json_each(${JSON.stringify(cached.map(({ id }) => id))}))`,
+    );
+  const stored = new Map(rows.map(({ id, sha256 }) => [id, sha256]));
+  return cached.some(({ id, sha256 }) => stored.has(id) && stored.get(id) !== sha256);
+}
+
 // The Cache API is per data center: a purge reaches this one, the others expire within 5 minutes.
 async function stableReleases(
   ctx: OpContext,
@@ -164,14 +191,15 @@ async function stableReleases(
   if (cached) {
     const list = (await cached.json()) as ReleaseOut[];
     const { release } = latestIn(list, planId);
-    if (
-      !release ||
-      !(await removalRecorded(
+    if (!release) return list;
+    const [removed, replaced] = await Promise.all([
+      removalRecorded(
         ctx,
         release.assets.map(({ id }) => id),
-      ))
-    )
-      return list;
+      ),
+      fileReplaced(ctx, release.assets),
+    ]);
+    if (!removed && !replaced) return list;
   }
   const rows = await ctx.db.select().from(releases).where(stableForProduct(productId));
   const list = (await withAssets(ctx, rows)).filter(
@@ -360,16 +388,7 @@ const assetInput = z.object({
 });
 
 async function directAsset(ctx: OpContext, releaseId: string, assetId: string) {
-  const [asset] = await ctx.db
-    .select()
-    .from(releaseAssets)
-    .where(
-      and(
-        eq(releaseAssets.id, assetId),
-        eq(releaseAssets.releaseId, releaseId),
-        eq(releaseAssets.sellerId, ctx.auth.sellerId),
-      ),
-    );
+  const asset = await findAsset(ctx, releaseId, assetId);
   return asset?.r2Key.startsWith(`${ctx.auth.sellerId}/direct-assets/`) ? asset : undefined;
 }
 
@@ -478,15 +497,22 @@ export const releaseOps = [
   defineOp({
     name: "releases.prepareUpload",
     summary:
-      "Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id.",
+      "Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id. With replace_asset, the file replaces that one once releases.replaceAsset confirms it.",
     scope: "admin",
     input: assetInput.extend({
       request_id: z.uuid(),
       size: z.int().min(1).max(5_000_000_000),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      replace_asset: id("asset")
+        .optional()
+        .describe(
+          "the stored file of this release to replace; give its filename, and leave out plan_ids and replaces, which it keeps",
+        ),
     }),
     output: z.object({
-      asset_id: id("asset"),
+      asset_id: id("asset").describe(
+        "pass it as asset to releases.confirmUpload, or as upload to releases.replaceAsset",
+      ),
       transfer: z
         .object({
           url: z.url(),
@@ -506,6 +532,7 @@ export const releaseOps = [
         planIds,
         replaces,
         sha256: input.sha256,
+        replaceAsset: input.replace_asset,
       };
       return prepareDirectUpload(
         ctx,
@@ -515,6 +542,14 @@ export const releaseOps = [
         file,
         async (assetId) => {
           const stored = await directAsset(ctx, release.id, assetId);
+          if (input.replace_asset !== undefined) {
+            const current = await findAsset(ctx, release.id, input.replace_asset);
+            const replaced = current?.r2Key.startsWith(uploadKeyPrefix(ctx, assetId));
+            if (!stored && !replaced) return false;
+            if (!stored && current?.sha256 === input.sha256 && current.size === input.size)
+              return true;
+            throw new Refusal("conflict", "This request_id already stored another file", 409);
+          }
           if (stored) {
             if (
               stored.filename === file.filename &&
@@ -533,6 +568,17 @@ export const releaseOps = [
           return false;
         },
         async () => {
+          if (input.replace_asset !== undefined) {
+            const current = await findAsset(ctx, release.id, input.replace_asset);
+            if (!current) throw new Refusal("not_found", "No such release file", 404);
+            if (current.filename !== input.filename || planIds || replaces)
+              throw new Refusal(
+                "invalid_input",
+                `replace_asset: give the filename ${current.filename}, without plan_ids or replaces`,
+                400,
+              );
+            return;
+          }
           await checkAssetSettings(ctx, release, input.plan_ids, input.replaces);
           const [existing] = await ctx.db
             .select({ id: releaseAssets.id })
@@ -544,7 +590,10 @@ export const releaseOps = [
               ),
             );
           const legacyKey = `${ctx.auth.sellerId}/${release.productId}/${release.version}/${input.filename}`;
-          if (existing || (await ctx.files.head(legacyKey)))
+          if (
+            existing ||
+            (!(await awaitsCleanup(ctx, legacyKey)) && (await ctx.files.head(legacyKey)))
+          )
             throw new Refusal("conflict", "This release already has a file with this name", 409);
         },
       );
@@ -573,6 +622,41 @@ export const releaseOps = [
         asset ??= await directAsset(ctx, releaseId, assetId);
       }
       if (!asset) throw new Error("Asset missing after confirmation");
+      await purgeLatest(ctx, release.productId);
+      return toAsset(asset);
+    },
+  }),
+  defineOp({
+    name: "releases.replaceAsset",
+    summary:
+      "Replace the bytes of one stored file, also in a published release, with explicit confirmation. Prepare the new file with releases.prepareUpload and replace_asset and send it first. The file keeps its ID, name, plans and download links. Buyers who already installed this version are not offered an update. Safe to retry after a lost response.",
+    scope: "admin",
+    input: z.object({
+      release: id("release"),
+      asset: id("asset"),
+      upload: id("asset").describe("asset_id from releases.prepareUpload"),
+      confirm: z.literal(true),
+    }),
+    output: assetOut,
+    http: { method: "POST", path: "/v1/releases/{release}/replace-asset" },
+    handler: async (ctx, input) => {
+      const release = await findRelease(ctx, input.release);
+      const load = async () => {
+        const row = await findAsset(ctx, release.id, input.asset);
+        if (!row) throw new Refusal("not_found", "No such release file", 404);
+        return row;
+      };
+      const replaced = (row: AssetRow) =>
+        input.upload !== row.id && row.r2Key.startsWith(uploadKeyPrefix(ctx, input.upload));
+      let asset = await load();
+      if (!replaced(asset)) {
+        try {
+          await replaceWithDirectUpload(ctx, input.upload, asset);
+        } catch (error) {
+          if (!replaced(await load())) throw error;
+        }
+        asset = await load();
+      }
       await purgeLatest(ctx, release.productId);
       return toAsset(asset);
     },
