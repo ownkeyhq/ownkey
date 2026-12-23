@@ -5,11 +5,13 @@ import { providerName } from "../../../shared/provider-mark.tsx";
 import type { DashboardOutput, Output } from "../../api.ts";
 import { DetailSection } from "../../kit/detail-section.tsx";
 import { Facts, Mono, ProviderLabel, Status, Table, type Tone, Truncate } from "../../kit/index.ts";
+import { rowIntent } from "../../kit/intent.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { rowPress } from "../../kit/table.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
+import { preloadLicense, preloadPayment } from "../../preload.ts";
 import { useOp } from "../../query.ts";
 import { PaymentProductNames } from "../payments/payment-summary.tsx";
 import { PaymentAmount } from "../payments/refund-list.tsx";
@@ -133,6 +135,7 @@ export function CustomerLicenses({
           <RecordRow
             key={license.id}
             id={license.id}
+            onIntent={preloadLicense}
             onPick={onPick}
             aside={
               license.disabled_at ? (
@@ -185,6 +188,7 @@ export function Payments({
         <RecordRow
           key={payment.id}
           id={payment.id}
+          onIntent={preloadPayment}
           onPick={onPick}
           aside={<PaymentAmount payment={payment} focusable={false} />}
         >
@@ -207,17 +211,19 @@ export function Payments({
 
 function RecordRow({
   id,
+  onIntent,
   onPick,
   aside,
   children,
 }: {
   id: string;
+  onIntent: (id: string) => void;
   onPick: (id: string) => void;
   aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <li className="ok-action-row">
+    <li className="ok-action-row" {...rowIntent(() => onIntent(id))}>
       <button
         type="button"
         className="group/payment ok-record-row grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 rounded-(--radius-row) py-2.5 text-left"

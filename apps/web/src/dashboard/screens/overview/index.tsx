@@ -1,26 +1,33 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
-import type { DashboardInput, DashboardOutput, OverviewSummary } from "../../api.ts";
+import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { Page, providerFilterOption, Section, Select, Table, Truncate } from "../../kit/index.ts";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Sparkline } from "../../kit/sparkline.tsx";
 import { trailingAverage } from "../../kit/sparkline-math.ts";
+import { Updating } from "../../kit/updating.tsx";
 import { useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { distinguishConnections, useActivityConnections } from "../activity/connections.tsx";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
-import { OverviewChart, useChartColor } from "./chart.tsx";
+import { useChartColor } from "./chart-color.ts";
+import { useChart } from "./lazy-chart.tsx";
+import { historyInput, reportInput } from "./reports.ts";
 import { Setup } from "./setup.tsx";
-import { OverviewStats } from "./stats.tsx";
+import { OverviewLoading, OverviewStats } from "./stats.tsx";
 
 export function Overview() {
   const { period, provider, by, currency } = useSearch({ from: "/overview" });
   const navigate = useNavigate({ from: "/overview" });
+  const choice = useSearchChoice();
+  const currencyChoice = choice((value: string) => ({ currency: value }));
   const session = useSession();
-  const seller = session.kind === "signedIn" ? session.user.seller_name : "";
+  const seller = session.kind === "signedIn" ? session.user.seller_name : "\u00a0";
   const { filter: brand, filterReady, selected, brands } = useBrandSelection();
   const chartColor = useChartColor(selected?.colors?.primary);
 
@@ -29,26 +36,51 @@ export function Overview() {
   const products = useOp("products.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
   const scope = brand ? { brand } : {};
-  const filters = {
-    ...scope,
-    period: period ?? "30d",
-    basis: "revenue",
-    ...(provider && { provider }),
-  } satisfies DashboardInput<"overview.chart">;
-  const request = { ...filters, ...(currency && { currency }) };
+  const request = reportInput(brand, { period, provider, currency });
   const options = {
     enabled: filterReady,
     placeholderData<T>(
       previous: T | undefined,
-      previousQuery?: { queryKey: readonly [string, { currency?: string }] },
+      previousQuery?: { queryKey: readonly [string, { brand?: string }] },
     ) {
-      const { currency: _, ...previousFilters } = previousQuery?.queryKey[1] ?? {};
-      return JSON.stringify(previousFilters) === JSON.stringify(filters) ? previous : undefined;
+      return previousQuery?.queryKey[1].brand === brand ? previous : undefined;
     },
   };
   const summary = useOp("overview.summaryForDashboard", request, options);
   const chart = useOp("overview.chart", request, options);
+  const covered = summary.isPlaceholderData ? undefined : summary.data;
+  const history = historyInput(brand, request.period, covered);
+  const validHistory = useOp("overview.validLicenseHistory", history, options);
+  const siteHistory = useOp("overview.productionSiteHistory", history, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
+  // The blocks appear together instead of pushing each other. One that fails holds nothing back.
+  const OverviewChart = useChart();
+  const reading = [summary, chart, validHistory, siteHistory, connections, products].some(
+    ({ isPending, failureCount }) => isPending && failureCount === 0,
+  );
+  const loading = reading || !OverviewChart;
+  // Another period or provider replaces every block at once, and until then the last set stays.
+  const updating =
+    summary.isPlaceholderData ||
+    chart.isPlaceholderData ||
+    [validHistory, siteHistory].some(
+      ({ isPlaceholderData, failureCount }) => isPlaceholderData && failureCount === 0,
+    );
+  const current = {
+    brand,
+    hasProvider: provider !== undefined,
+    summary: summary.data,
+    chart: chart.data,
+    validHistory: validHistory.data?.daily,
+    siteHistory: siteHistory.data?.daily,
+  };
+  const settled = useRef<typeof current>(undefined);
+  useEffect(() => {
+    if (!loading && !updating) settled.current = current;
+  });
+  const last = settled.current;
+  const shown = updating && last && last.brand === brand ? last : current;
+  const loadingBelow = loading || (attention.isPending && attention.failureCount === 0);
   const labeledConnections =
     activityConnections.data ??
     (connections.data &&
@@ -87,12 +119,10 @@ export function Overview() {
             label="Period"
             options={paymentPeriods}
             value={period ?? "30d"}
-            onChange={(value) => {
+            {...choice((value: string) => {
               const next = paymentPeriods.find((option) => option.value === value)?.value;
-              void navigate({
-                search: (previous) => ({ ...previous, period: next === "30d" ? undefined : next }),
-              });
-            }}
+              return { period: next === "30d" ? undefined : next };
+            })}
           />
           <Select
             label="Provider"
@@ -101,14 +131,9 @@ export function Overview() {
               ...providers.map((value) => providerFilterOption(value)),
             ]}
             value={provider ?? "all"}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  provider: paymentProviders.find((option) => option === value),
-                }),
-              })
-            }
+            {...choice((value: string) => ({
+              provider: paymentProviders.find((option) => option === value),
+            }))}
           />
         </div>
       )}
@@ -123,23 +148,23 @@ export function Overview() {
         <>
           {summary.isError && !summary.data ? (
             <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
-          ) : summary.data && !connections.isPending && !products.isPending ? (
-            <>
+          ) : shown.summary && !loading ? (
+            <Updating active={updating}>
               <OverviewStats
-                summary={summary.data}
+                summary={shown.summary}
+                validHistory={shown.validHistory}
+                siteHistory={shown.siteHistory}
                 brand={brand}
-                hasProvider={provider !== undefined}
+                hasProvider={shown.hasProvider}
                 color={chartColor}
               />
               {chart.isError && !chart.data ? (
                 <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
-              ) : !chart.data ? (
-                <div className="h-[377px]" aria-hidden="true" />
-              ) : (
+              ) : shown.chart ? (
                 <OverviewChart
-                  key={JSON.stringify(filters)}
-                  chart={chart.data}
-                  pendingCurrency={chart.isPlaceholderData ? currency : undefined}
+                  key={shown.chart.period}
+                  chart={shown.chart}
+                  pendingCurrency={updating ? currency : undefined}
                   breakdown={by ?? "kind"}
                   onBreakdown={(breakdown) =>
                     void navigate({
@@ -149,26 +174,25 @@ export function Overview() {
                       }),
                     })
                   }
-                  onCurrency={(value) =>
-                    void navigate({ search: (previous) => ({ ...previous, currency: value }) })
-                  }
+                  onCurrency={currencyChoice.onChange}
+                  onCurrencyIntent={currencyChoice.onIntent}
                 />
-              )}
-            </>
+              ) : null}
+            </Updating>
           ) : (
-            <div className="mb-(--gap-section) h-24 max-[760px]:h-40" aria-hidden="true" />
+            <OverviewLoading />
           )}
-          {attention.isError && !attention.data ? (
+          {loadingBelow ? null : attention.isError && !attention.data ? (
             <Section title="Needs attention">
               <LoadFailure error={attention.error} retry={() => void attention.refetch()} />
             </Section>
           ) : items?.length ? (
             <Attention items={items} />
           ) : null}
-          {summary.data?.top_products.length ? (
+          {!loadingBelow && shown.summary?.top_products.length ? (
             <TopProducts
-              products={summary.data.top_products}
-              chart={chart.data}
+              products={shown.summary.top_products}
+              chart={shown.chart}
               color={chartColor}
               logos={
                 new Map(products.data?.products.map((product) => [product.id, product.logo_url]))

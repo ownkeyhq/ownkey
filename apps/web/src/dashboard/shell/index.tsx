@@ -14,7 +14,16 @@ import { OrganizationScope, Sidebar, ThemeButton, Wordmark } from "./sidebar.tsx
 const narrowViewport = "(width < 760px)";
 const sidebarLayout = "min-h-0 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-3";
 
-export function Shell({ user, children }: { user: Me; children: ReactNode }) {
+export function Shell({
+  user,
+  confirmed,
+  children,
+}: {
+  user: Me;
+  /** False while the role is only remembered from the last visit, which allows no writes. */
+  confirmed: boolean;
+  children: ReactNode;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState("");
@@ -96,7 +105,7 @@ export function Shell({ user, children }: { user: Me; children: ReactNode }) {
   }
 
   return (
-    <RoleContext.Provider value={{ canWrite }}>
+    <RoleContext.Provider value={{ canWrite, confirmed }}>
       <div className="sb-shell">
         <aside className={`sb-desktop border-r border-border bg-plate ${sidebarLayout}`}>
           <Sidebar user={user} onSearch={openPalette} />

@@ -7,7 +7,6 @@ import {
   defaultParseSearch,
   defaultStringifySearch,
   Link,
-  lazyRouteComponent,
   Navigate,
   notFound,
   Outlet,
@@ -16,12 +15,26 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { isSignupPath, signupEnabled, startSession, useSession } from "./auth/session-state.ts";
+import {
+  isSignupPath,
+  mayRead,
+  signupEnabled,
+  startSession,
+  useSession,
+} from "./auth/session-state.ts";
 import { SessionError, SignIn } from "./auth/sign-in.tsx";
 import { identifier, legacyDetailHref, withDetailPath } from "./detail-url.ts";
 import { joinList, maxProducts, parseList } from "./kit/filter-values.ts";
 import { Page } from "./kit/index.ts";
 import { dateSortOptions } from "./kit/list-filters.tsx";
+import {
+  preloadCatalog,
+  preloadLicense,
+  preloadPayment,
+  preloadProduct,
+  preloadScreen,
+} from "./preload.ts";
+import { prefetchOp } from "./query.ts";
 import { Events } from "./screens/activity/events.tsx";
 import { MatchQueue } from "./screens/activity/match-queue.tsx";
 import { Customers } from "./screens/customers/index.tsx";
@@ -29,9 +42,11 @@ import { parseSubscriptionStatus } from "./screens/customers/summary.tsx";
 import { Licenses } from "./screens/licenses/index.tsx";
 import { type LicenseState, parseLicenseState } from "./screens/licenses/status.tsx";
 import { Notifications } from "./screens/notifications/index.tsx";
+import { Overview } from "./screens/overview/index.tsx";
 import { currencySearch, overviewSearch } from "./screens/overview/search.ts";
 import { paymentPeriods, paymentProviders, paymentTypes } from "./screens/payments/filters.ts";
 import { Payments } from "./screens/payments/index.tsx";
+import type { PaymentSearch } from "./screens/payments/list-query.ts";
 import { Products } from "./screens/products/index.tsx";
 import { productSearch } from "./screens/products/search.ts";
 import { ApiKeys } from "./screens/settings/api-keys.tsx";
@@ -111,18 +126,6 @@ function licenseSearch(search: Search): LicenseSearch {
   return { q, product, status, sort };
 }
 
-type PaymentSearch = {
-  q?: string | undefined;
-  provider?: string | undefined;
-  period?: (typeof paymentPeriods)[number]["value"] | undefined;
-  from?: string | undefined;
-  to?: string | undefined;
-  product?: string | undefined;
-  type?: string | undefined;
-  sort?: (typeof dateSortOptions)[number]["value"] | "amount" | undefined;
-  currency?: string | undefined;
-};
-
 function dateSearch(value: unknown) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
   const time = Date.parse(value);
@@ -185,6 +188,20 @@ function matchSearch(search: Search): {
   };
 }
 
+/**
+ * Starts a screen's reads when a link to it gets the pointer or the address opens, beside the code
+ * and the session check. Once the screen is up it asks for its own changes.
+ */
+function preload<S>(validate: (search: Search) => S, load: (search: S & Search) => void) {
+  return ({ cause, location }: { cause: string; location: { search: object } }) => {
+    if (cause === "stay" || !mayRead()) return;
+    const search: Search = { ...location.search };
+    load({ ...search, ...validate(search) });
+  };
+}
+
+const unnamedUser = { email: "\u00a0", seller_id: "", seller_name: "\u00a0" };
+
 function Root() {
   const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -198,7 +215,6 @@ function Root() {
   }, [router, signingUp]);
 
   if (signingUp && !signupEnabled) return <NotFound />;
-  if (current.kind === "checking") return null;
   if (current.kind === "error") return <SessionError message={current.message} />;
   if (current.kind === "signedOut") {
     const [, params, route] = router.getMatchedRoutes(pathname);
@@ -207,9 +223,14 @@ function Root() {
     if (current.notice === null && !known) return <NotFound />;
     return <SignIn key={String(signingUp)} notice={current.notice} signingUp={signingUp} />;
   }
+  if (current.kind === "checking" && (signingUp || !current.role)) return null;
   if (signingUp) return <Navigate to="/" replace />;
+  const user =
+    current.kind === "checking"
+      ? { ...unnamedUser, role: current.role ?? "support" }
+      : current.user;
   return (
-    <Shell user={current.user}>
+    <Shell user={user} confirmed={current.kind === "signedIn"}>
       <Outlet />
     </Shell>
   );
@@ -232,10 +253,16 @@ const rootRoute = createRootRoute({
   validateSearch: brandSearch,
   search: { middlewares: [retainSearchParams(["brand"])] },
 });
-function detailRoute<TParent extends AnyRoute>(parent: TParent) {
+function detailRoute<TParent extends AnyRoute>(
+  parent: TParent,
+  load?: (id: string, search: object) => void,
+) {
   return createRoute({
     getParentRoute: () => parent,
     path: "$id",
+    loader: ({ params, location }: { params: { id: string }; location: { search: object } }) => {
+      if (load && mayRead()) load(params.id, location.search);
+    },
     params: {
       parse: ({ id }) => {
         if (!identifier(id)) throw notFound();
@@ -254,47 +281,62 @@ const overviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/overview",
   validateSearch: overviewSearch,
-  component: lazyRouteComponent(() => import("./screens/overview/index.tsx"), "Overview"),
+  loaderDeps: ({ search }) => search,
+  loader: preload(overviewSearch, preloadScreen.overview),
+  component: Overview,
 });
 const customersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/customers",
   validateSearch: customerSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(customerSearch, preloadScreen.customers),
   component: Customers,
 });
 const licensesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/licenses",
   validateSearch: licenseSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(licenseSearch, preloadScreen.licenses),
   component: Licenses,
 });
 const paymentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/payments",
   validateSearch: paymentSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(paymentSearch, preloadScreen.payments),
   component: Payments,
 });
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/products",
   validateSearch: productSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(productSearch, preloadScreen.products),
   component: Products,
 });
 const eventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/events",
   validateSearch: eventSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(eventSearch, preloadScreen.events),
   component: Events,
 });
 const matchQueueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/match-queue",
   validateSearch: matchSearch,
+  loaderDeps: ({ search }) => search,
+  loader: preload(matchSearch, preloadScreen.matchQueue),
   component: MatchQueue,
 });
 const notificationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/notifications",
+  loader: preload(brandSearch, preloadScreen.notifications),
   component: Notifications,
 });
 const settingsRoute = createRoute({
@@ -305,16 +347,19 @@ const settingsRoute = createRoute({
 const brandsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/brands",
+  loader: preload(brandSearch, preloadCatalog),
   component: Brands,
 });
 const connectionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/connections",
+  loader: preload(brandSearch, preloadCatalog),
   component: Connections,
 });
 const importsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/imports",
+  loader: preload(brandSearch, preloadCatalog),
   validateSearch: (search: Search) => ({
     source: identifier(search.source),
     job: identifier(search.job),
@@ -324,6 +369,7 @@ const importsRoute = createRoute({
 const apiKeysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/api-keys",
+  loader: preload(brandSearch, () => void prefetchOp("apiKeys.list", {})),
   component: ApiKeys,
 });
 const dataExportRoute = createRoute({
@@ -334,11 +380,16 @@ const dataExportRoute = createRoute({
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/usage",
+  loader: preload(brandSearch, () => {
+    void prefetchOp("releases.storageUsage", {});
+    void prefetchOp("hostedBilling.get", {});
+  }),
   component: Usage,
 });
 const notificationSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/notifications",
+  loader: preload(brandSearch, () => void prefetchOp("notifications.getSettings", {})),
   component: NotificationSettings,
 });
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/signup" });
@@ -396,13 +447,16 @@ replaceLegacyId();
 
 export const router = createRouter({
   history: dashboardHistory,
+  defaultPreload: "intent",
+  // The query cache decides what is fresh.
+  defaultPreloadStaleTime: 0,
   routeTree: rootRoute.addChildren([
     indexRoute,
     overviewRoute,
-    customersRoute.addChildren([detailRoute(customersRoute)]),
-    licensesRoute.addChildren([detailRoute(licensesRoute)]),
-    paymentsRoute.addChildren([detailRoute(paymentsRoute)]),
-    productsRoute.addChildren([detailRoute(productsRoute)]),
+    customersRoute.addChildren([detailRoute(customersRoute, preloadScreen.customer)]),
+    licensesRoute.addChildren([detailRoute(licensesRoute, preloadLicense)]),
+    paymentsRoute.addChildren([detailRoute(paymentsRoute, preloadPayment)]),
+    productsRoute.addChildren([detailRoute(productsRoute, preloadProduct)]),
     eventsRoute.addChildren([detailRoute(eventsRoute)]),
     matchQueueRoute.addChildren([detailRoute(matchQueueRoute)]),
     notificationsRoute,

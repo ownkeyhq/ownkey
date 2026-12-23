@@ -268,7 +268,7 @@ function ConnectionActions({
   onDeleteRefused: () => void;
   onClose: () => void;
 }) {
-  const { canWrite } = useContext(RoleContext);
+  const role = useContext(RoleContext);
   const { replace } = useDrawerView();
   const [confirming, setConfirming] = useState(false);
   const remove = useOpMutation("connections.delete", { invalidates: ["connections", "brands"] });
@@ -289,14 +289,14 @@ function ConnectionActions({
       <Menu
         label="Connection actions"
         items={[
-          writeItem(canWrite, {
+          writeItem(role, {
             label: "Change state",
             onSelect: () =>
               replace(
                 <ConnectionStateForm connection={connection} brand={brand} onSaved={onSaved} />,
               ),
           }),
-          writeItem(canWrite, {
+          writeItem(role, {
             label: "Delete connection",
             danger: true,
             onSelect: () => setConfirming(true),

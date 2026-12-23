@@ -158,6 +158,23 @@ it("serves round country flags with the dashboard assets", async () => {
   );
 });
 
+it("lets browsers keep only the files whose names change with their content", async () => {
+  const html = await (await SELF.fetch(`${env.APP_ORIGIN}/`)).text();
+  const paths = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g), ([, path]) => path!);
+  expect(paths.some((path) => path.endsWith(".js"))).toBe(true);
+  expect(paths.some((path) => path.endsWith(".css"))).toBe(true);
+  for (const path of paths) {
+    const asset = await SELF.fetch(`${env.APP_ORIGIN}${path}`);
+    await asset.arrayBuffer();
+    expect(asset.headers.get("cache-control"), path).toBe("public, max-age=31536000, immutable");
+  }
+  for (const path of ["/", "/assets/flags/us.svg", "/assets/missing-abcd1234.js"]) {
+    const response = await SELF.fetch(`${env.APP_ORIGIN}${path}`);
+    await response.arrayBuffer();
+    expect(response.headers.get("cache-control") ?? "", path).not.toContain("immutable");
+  }
+});
+
 it("serves the Ownkey favicon on the dashboard and none on the account", async () => {
   const page = await SELF.fetch(`${env.APP_ORIGIN}/`);
   const html = await page.text();

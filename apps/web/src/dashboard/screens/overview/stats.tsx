@@ -3,9 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
-import { Stats, Truncate } from "../../kit/index.ts";
+import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
-import { useOp } from "../../query.ts";
+import { cn } from "../../lib/utils.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 
 type Summary = OverviewSummary;
@@ -72,24 +72,55 @@ function tierHint(tier: Tier, hasBrand: boolean) {
     : `${name} tier ≤${licenses.toLocaleString("en")}`;
 }
 
+export function OverviewLoading() {
+  // On a phone two cards share a row, and the hints of the first two take one line.
+  const stat = (label: string, hint = "h-[39px]") => ({
+    ...loadingStat(label),
+    hint: <span className={cn("block", hint)} />,
+  });
+  const oneLine = "h-[39px] max-[760px]:h-5";
+  return (
+    <>
+      <span role="status" className="ok-skeleton sr-only">
+        Loading overview…
+      </span>
+      <div aria-hidden="true">
+        <Stats
+          items={[
+            stat("Revenue", oneLine),
+            stat("New licenses", oneLine),
+            stat("Valid licenses"),
+            stat("Production sites"),
+          ]}
+        />
+        <div className="h-[377px] rounded-frame border border-border" />
+      </div>
+    </>
+  );
+}
+
+type History = { date: string; count: number }[] | undefined;
+
 export function OverviewStats({
   summary,
+  validHistory: validDays,
+  siteHistory: siteDays,
   brand,
   hasProvider,
   color,
 }: {
   summary: Summary;
+  validHistory: History;
+  siteHistory: History;
   brand: string | undefined;
   hasProvider: boolean;
   color: string;
 }) {
-  const range = {
-    from: summary.from.slice(0, 10),
-    to: summary.to.slice(0, 10),
-    ...(brand && { brand }),
-  };
-  const validHistory = useOp("overview.validLicenseHistory", range).data?.daily;
-  const siteHistory = useOp("overview.productionSiteHistory", range).data?.daily;
+  // The histories load beside the summary, so one of them can still cover the previous period.
+  const ofPeriod = (days: History) =>
+    days?.[0]?.date === summary.from.slice(0, 10) ? days : undefined;
+  const validHistory = ofPeriod(validDays);
+  const siteHistory = ofPeriod(siteDays);
   const [main, ...others] = summary.revenue;
   const othersWithTransactions = others.filter(({ has_transactions }) => has_transactions);
   const revenueChange =

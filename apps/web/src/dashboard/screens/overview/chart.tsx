@@ -7,7 +7,6 @@ import { ChartContainer, ChartTooltip } from "../../components/ui/chart.tsx";
 import { BrandLogoTile } from "../../kit/brand-logo.tsx";
 import { count, Segmented, Select, Truncate } from "../../kit/index.ts";
 import { cn } from "../../lib/utils.ts";
-import { subscribeToTheme } from "../../theme.ts";
 import { barWidth, type SegmentBox, segmentShape, valueTicks } from "./bars.ts";
 import { formatShortDate, periodWords } from "./stats.tsx";
 
@@ -39,28 +38,6 @@ const plotHeight = "h-[240px] max-[760px]:h-[200px]";
 const narrowScreen = "(width < 760px)";
 const productColors = [1, 2, 3, 4, 5].map((slot) => `var(--series-${slot})`);
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
-
-function background() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-}
-
-function luminance(hex: string) {
-  const fullHex = hex.length === 4 ? hex.replace(/[\da-f]/gi, (digit) => digit.repeat(2)) : hex;
-  const channels = [1, 3, 5].map((position) => {
-    const channel = Number.parseInt(fullHex.slice(position, position + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
-}
-
-export function useChartColor(primary: string | undefined) {
-  const bg = useSyncExternalStore(subscribeToTheme, background);
-  if (!primary || !/^#[\da-f]{6}$/i.test(primary)) return "var(--chart)";
-  const color = luminance(primary);
-  const surface = luminance(bg);
-  const contrast = (Math.max(color, surface) + 0.05) / (Math.min(color, surface) + 0.05);
-  return contrast >= 3 ? primary : "var(--chart)";
-}
 
 function subscribeToNarrow(callback: () => void) {
   const media = matchMedia(narrowScreen);
@@ -163,12 +140,14 @@ export function OverviewChart({
   breakdown,
   onBreakdown,
   onCurrency,
+  onCurrencyIntent,
 }: {
   chart: ChartData;
   pendingCurrency: string | undefined;
   breakdown: Breakdown;
   onBreakdown: (breakdown: Breakdown) => void;
   onCurrency: (currency: string) => void;
+  onCurrencyIntent: (currency: string) => void;
 }) {
   const captionId = useId();
   const metric = "Revenue";
@@ -279,6 +258,7 @@ export function OverviewChart({
                   }
                   options={currencies.map((value) => ({ value, label: value }))}
                   onChange={onCurrency}
+                  onIntent={onCurrencyIntent}
                 />
               ) : null}
               <Segmented

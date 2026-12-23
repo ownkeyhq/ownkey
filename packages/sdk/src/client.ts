@@ -124,7 +124,8 @@ function table(): Map<string, Operation> {
   return out;
 }
 
-const ops = table();
+// Lets a bundler that takes only the upload helpers drop the whole specification.
+const ops = /* @__PURE__ */ table();
 
 export function operations(): Operation[] {
   return [...ops.values()];

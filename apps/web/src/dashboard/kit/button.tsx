@@ -44,9 +44,13 @@ export function Button({
 }
 
 export function WriteButton({ disabled, title, ...props }: ButtonProps) {
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   return (
-    <Button {...props} disabled={disabled || !canWrite} title={canWrite ? title : READ_ONLY} />
+    <Button
+      {...props}
+      disabled={disabled || !canWrite || !confirmed}
+      title={canWrite ? title : READ_ONLY}
+    />
   );
 }
 

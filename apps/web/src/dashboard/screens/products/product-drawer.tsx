@@ -16,7 +16,7 @@ import {
   WriteButton,
 } from "../../kit/index.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
-import { useOp } from "../../query.ts";
+import { loaded, useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { CatalogLogoField } from "../settings/brand-logo-field.tsx";
 import { ProductPlans } from "./plans.tsx";
@@ -36,7 +36,16 @@ export function ProductDrawer({
   tab: ProductTab;
   onClose: () => void;
 }) {
-  const product = useOp("products.get", { product: id });
+  const product = useOp(
+    "products.get",
+    { product: id },
+    {
+      placeholderData: () =>
+        loaded<Output<"products.list">>("products.list")
+          .flatMap(({ data }) => data.products)
+          .find((product) => product.id === id),
+    },
+  );
   const brands = useOp("brands.list", {});
   const brand = brands.data?.brands.find(({ id }) => id === product.data?.brand_id);
   return (

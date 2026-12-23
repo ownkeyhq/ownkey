@@ -247,18 +247,21 @@ export const customerOps = [
     }),
     http: { method: "GET", path: "/v1/customers/{customer}" },
     handler: async (ctx, input) => {
-      const row = await findCustomer(ctx, input.customer);
       const {
         db,
         auth: { sellerId },
       } = ctx;
       const source = selectEddSources(db, sellerId).as("source");
-      const [accounts, dates] = await Promise.all([
+      const [row, accounts, dates] = await Promise.all([
+        findCustomer(ctx, input.customer),
         db
           .select()
           .from(customerAccounts)
           .where(
-            and(eq(customerAccounts.sellerId, sellerId), eq(customerAccounts.customerId, row.id)),
+            and(
+              eq(customerAccounts.sellerId, sellerId),
+              eq(customerAccounts.customerId, input.customer),
+            ),
           )
           .orderBy(asc(customerAccounts.createdAt), asc(customerAccounts.id)),
         db
@@ -271,7 +274,7 @@ export const customerOps = [
           .where(
             and(
               eq(externalRefs.sellerId, sellerId),
-              eq(externalRefs.targetId, row.id),
+              eq(externalRefs.targetId, input.customer),
               isNotNull(externalRefs.note),
             ),
           )

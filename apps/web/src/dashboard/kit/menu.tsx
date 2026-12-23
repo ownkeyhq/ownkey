@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
 import { Button } from "./button.tsx";
-import { READ_ONLY } from "./role.tsx";
+import { READ_ONLY, type Role } from "./role.tsx";
 
 export type MenuItem = {
   label: string;
@@ -81,6 +81,7 @@ export function Menu({
   );
 }
 
-export function writeItem(canWrite: boolean, item: MenuItem): MenuItem {
-  return canWrite ? item : { ...item, disabled: true, reason: READ_ONLY, readOnly: true };
+export function writeItem({ canWrite, confirmed }: Role, item: MenuItem): MenuItem {
+  if (!canWrite) return { ...item, disabled: true, reason: READ_ONLY, readOnly: true };
+  return confirmed ? item : { ...item, disabled: true };
 }

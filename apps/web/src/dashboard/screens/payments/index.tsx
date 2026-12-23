@@ -1,15 +1,13 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback, useId } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
-import { errorText } from "../../../shared/errors.ts";
-import { type DashboardInput, type DashboardOutput, op } from "../../api.ts";
+import type { DashboardOutput } from "../../api.ts";
 import { BrandLogoTile, productFilterOptions, rowLogo } from "../../kit/brand-logo.tsx";
 import { FilterMenu } from "../../kit/filter-menu.tsx";
-import { joinList, parseList } from "../../kit/filter-values.ts";
+import { joinList } from "../../kit/filter-values.ts";
 import {
-  Button,
   Empty,
+  ListPages,
   Page,
   providerFilterOption,
   SearchField,
@@ -21,17 +19,19 @@ import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters
 import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
 import { ProviderIcon } from "../../kit/provider-label.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
-import { useOp } from "../../query.ts";
+import { preloadPayment } from "../../preload.ts";
+import { useList, useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders, paymentTypes, shiftDays } from "./filters.ts";
+import { paymentFilters, paymentList, paymentPageSize } from "./list-query.ts";
 import { PaymentDrawer } from "./payment-drawer.tsx";
 import { PaymentProductNames, paymentKind } from "./payment-summary.tsx";
 import { PaymentAmount } from "./refund-list.tsx";
 
 type Payment = DashboardOutput<"payments.listDashboard">["payments"][number];
-const pageSize = 50;
 const periods = [
   { value: "all", label: "All time" },
   ...paymentPeriods,
@@ -58,11 +58,12 @@ export function Payments() {
   );
   const search = useListSearch(q);
   const query = search.active;
-  const chosenProviders = parseList(provider, (item) =>
-    paymentProviders.find((value) => value === item),
-  );
-  const productIds = parseList(product, (item) => item);
-  const types = parseList(type, (item) => paymentTypes.find((value) => value === item));
+  const {
+    providers: chosenProviders,
+    products: productIds,
+    types,
+  } = paymentFilters({ provider, product, type });
+  const choice = useSearchChoice();
   const { filter: brand, filterReady } = useBrandSelection();
   const connections = useOp("connections.list", {});
   const eddSources = useOp("imports.edd.listSources", {});
@@ -78,50 +79,36 @@ export function Payments() {
     (value) => connected.has(value) || chosenProviders.includes(value),
   );
   const catalog = products.data?.products ?? [];
-  const preset = paymentPeriods.find(({ value }) => value === period);
   const custom = from !== undefined || to !== undefined;
   const dateError = from && to && to < from ? "The end date must be on or after the start." : null;
   const dateErrorId = useId();
-  const filters: DashboardInput<"payments.listDashboard"> = {
-    ...(brand && { brand }),
-    ...(query && { q: query }),
-    ...(chosenProviders.length && { providers: chosenProviders }),
-    ...(productIds.length && { products: productIds }),
-    ...(types.length && { types }),
-    ...(sort && { sort }),
-    ...(currency && { currency }),
-  };
-  const list = useInfiniteQuery({
-    queryKey: ["payments.listDashboard", "pages", { ...filters, period, from, to }],
-    enabled: filterReady && !dateError,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      op("payments.listDashboard", {
-        ...filters,
-        ...(preset ? { from: preset.from(Date.now()) } : from && { from: `${from}T00:00:00.000Z` }),
-        ...(to && { to: shiftDays(Date.parse(to), 1) }),
-        limit: pageSize + 1,
-        ...(pageParam === undefined ? {} : { before: pageParam }),
-      }),
-    getNextPageParam: ({ payments }) =>
-      payments.length > pageSize ? payments[pageSize - 1]?.id : undefined,
-  });
-  const rows = list.data?.pages.flatMap(({ payments }) => payments.slice(0, pageSize));
+  const list = useList(
+    paymentList(brand, {
+      q: query,
+      provider,
+      period,
+      from,
+      to,
+      product,
+      type,
+      sort,
+      currency,
+    }),
+    { enabled: filterReady && !dateError },
+  );
+  const rows = list.data?.pages.flatMap(({ payments }) => payments.slice(0, paymentPageSize));
   usePublishedSearch(q, search, true, writeQuery);
   const currencies = new Set(list.data?.pages[0]?.currencies);
   if (currency) currencies.add(currency);
 
-  function setPeriod(value: string) {
+  function periodSearch(value: string) {
     const next = paymentPeriods.find((period) => period.value === value);
     const now = Date.now();
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        period: next?.value,
-        from: value === "custom" ? shiftDays(now, -30).slice(0, 10) : undefined,
-        to: value === "custom" ? shiftDays(now, 0).slice(0, 10) : undefined,
-      }),
-    });
+    return {
+      period: next?.value,
+      from: value === "custom" ? shiftDays(now, -30).slice(0, 10) : undefined,
+      to: value === "custom" ? shiftDays(now, 0).slice(0, 10) : undefined,
+    };
   }
 
   return (
@@ -139,16 +126,13 @@ export function Payments() {
               })),
             ]}
             value={currency ? `amount-${currency}` : (sort ?? "newest")}
-            onChange={(value) => {
+            {...choice((value: string) => {
               const code = /^amount-([A-Z]{3})$/.exec(value)?.[1];
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  sort: code ? "amount" : value === "oldest" ? value : undefined,
-                  currency: code,
-                }),
-              });
-            }}
+              return {
+                sort: code ? "amount" : value === "oldest" ? value : undefined,
+                currency: code,
+              };
+            })}
           />
         }
       >
@@ -157,33 +141,27 @@ export function Payments() {
           label="Provider"
           options={providers.map((value) => providerFilterOption(value))}
           values={chosenProviders}
-          onValuesChange={(next) =>
-            void navigate({ search: (previous) => ({ ...previous, provider: joinList(next) }) })
-          }
+          {...choice((next: string[]) => ({ provider: joinList(next) }))}
         />
         <Select
           label="Period"
           options={periods}
           value={custom ? "custom" : (period ?? "all")}
-          onChange={setPeriod}
+          {...choice(periodSearch)}
         />
         {productIds.length || catalog.length > 0 ? (
           <FilterMenu
             label="Product"
             options={productFilterOptions(catalog, productIds)}
             values={productIds}
-            onValuesChange={(next) =>
-              void navigate({ search: (previous) => ({ ...previous, product: joinList(next) }) })
-            }
+            {...choice((next: string[]) => ({ product: joinList(next) }))}
           />
         ) : null}
         <FilterMenu
           label="Type"
           options={typeOptions}
           values={types}
-          onValuesChange={(next) =>
-            void navigate({ search: (previous) => ({ ...previous, type: joinList(next) }) })
-          }
+          {...choice((next: string[]) => ({ type: joinList(next) }))}
         />
         {custom
           ? (["from", "to"] as const).map((key) => (
@@ -224,7 +202,7 @@ export function Payments() {
       {filtersFailed?.error ? (
         <LoadFailure error={filtersFailed.error} retry={() => void filtersFailed.refetch()} />
       ) : null}
-      {dateError ? null : !rows ? (
+      {dateError ? null : !rows || (list.isPlaceholderData && rows.length === 0) ? (
         list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
@@ -248,28 +226,12 @@ export function Payments() {
           />
         )
       ) : (
-        <>
+        <ListPages list={list}>
           <PaymentsTable
             payments={rows}
             onOpen={(id) => void navigate({ to: "/payments/$id", params: { id }, search: true })}
           />
-          {list.hasNextPage ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                busy={list.isFetchingNextPage}
-                busyLabel="Loading…"
-                onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
-              >
-                Load more
-              </Button>
-              {list.isFetchNextPageError ? (
-                <p className="ok-error wrap-anywhere" role="alert">
-                  {errorText(list.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
+        </ListPages>
       )}
       {id ? (
         <PaymentDrawer
@@ -319,6 +281,7 @@ function PaymentsTable({
       rows={payments.map((payment) => ({
         key: payment.id,
         onOpen: () => onOpen(payment.id),
+        onIntent: () => preloadPayment(payment.id),
         cells: [
           <span key="customer" className="flex items-start gap-2.5 max-[760px]:gap-1.5">
             {payment.customer_name || payment.customer_email ? (

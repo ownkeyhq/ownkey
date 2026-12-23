@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { hasTable } from "../db/migrated";
 import { type Statement, statement } from "../licenses/ledger";
 
 export interface NoticeScope {
@@ -8,16 +9,8 @@ export interface NoticeScope {
   notices?: boolean | undefined;
 }
 
-const migrated = new WeakSet<D1Database>();
-
-// The Worker can run before migration 0030 has reached its database.
-export async function noticesReady(d1: D1Database): Promise<boolean> {
-  if (migrated.has(d1)) return true;
-  const found = await d1
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
-    .first();
-  if (found !== null) migrated.add(d1);
-  return found !== null;
+export function noticesReady(d1: D1Database): Promise<boolean> {
+  return hasTable(d1, "notifications");
 }
 
 const columns = sql`(id, seller_id, user_id, kind, subject_id, amount, currency, dedupe_key, created_at, updated_at)`;

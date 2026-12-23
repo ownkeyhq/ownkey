@@ -111,20 +111,20 @@ function toRelease(row: ReleaseRow, assets: AssetRow[]): ReleaseOut {
 }
 
 async function withAssets(ctx: OpContext, rows: ReleaseRow[]): Promise<ReleaseOut[]> {
-  const assets: AssetRow[] = [];
-  for (const ids of chunks(
-    rows.map((r) => r.id),
-    1,
-  )) {
-    assets.push(
-      ...(await ctx.db
+  const pages = await Promise.all(
+    chunks(
+      rows.map((r) => r.id),
+      1,
+    ).map((ids) =>
+      ctx.db
         .select()
         .from(releaseAssets)
         .where(
           and(eq(releaseAssets.sellerId, ctx.auth.sellerId), inArray(releaseAssets.releaseId, ids)),
-        )),
-    );
-  }
+        ),
+    ),
+  );
+  const assets = pages.flat();
   return rows.sort(newestFirst).map((row) => toRelease(row, assets));
 }
 

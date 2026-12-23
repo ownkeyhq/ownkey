@@ -1,32 +1,23 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { errorText } from "../../../shared/errors.ts";
-import { type Notification, op } from "../../api.ts";
-import { Button, Empty, Page, Table, Truncate, useBusyAction } from "../../kit/index.ts";
+import type { Notification } from "../../api.ts";
+import { Button, Empty, ListPages, Page, Table, Truncate, useBusyAction } from "../../kit/index.ts";
 import { RelativeDate } from "../../kit/relative-date.tsx";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { cn } from "../../lib/utils.ts";
-import { useOpMutation } from "../../query.ts";
+import { useList } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
-
-const pageSize = 30;
+import { notificationList, notificationPageSize } from "./list-query.ts";
+import { useMarkRead, usePendingMarks } from "./mark-read.ts";
+import { withRead } from "./read-state.ts";
 
 export function Notifications() {
   const navigate = useNavigate();
-  const list = useInfiniteQuery({
-    queryKey: ["notifications.list", "pages"],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      op("notifications.list", {
-        limit: pageSize + 1,
-        ...(pageParam === undefined ? {} : { before: pageParam }),
-      }),
-    getNextPageParam: ({ notifications }) =>
-      notifications.length > pageSize ? notifications[pageSize - 1]?.id : undefined,
-  });
-  const rows = list.data?.pages.flatMap(({ notifications }) => notifications.slice(0, pageSize));
-  const unread = list.data?.pages[0]?.unread ?? 0;
-  const markRead = useOpMutation("notifications.markRead", { invalidates: ["notifications"] });
+  const list = useList(notificationList);
+  const marks = usePendingMarks();
+  const pages = list.data?.pages.map((page) => withRead(page, marks));
+  const rows = pages?.flatMap(({ notifications }) => notifications.slice(0, notificationPageSize));
+  const unread = pages?.[0]?.unread ?? 0;
+  const markRead = useMarkRead();
   const markAll = useBusyAction();
 
   function open(notification: Notification) {
@@ -38,7 +29,7 @@ export function Notifications() {
     <Page
       title="Notifications"
       actions={
-        unread > 0 ? (
+        unread > 0 || markAll.busy ? (
           <Button
             busy={markAll.busy}
             busyLabel="Marking…"
@@ -67,7 +58,7 @@ export function Notifications() {
           action={<Link to="/settings/notifications">Notification settings</Link>}
         />
       ) : (
-        <>
+        <ListPages list={list} more="Show more" size="sm">
           <Table
             chevron
             openColumn="notification"
@@ -101,24 +92,7 @@ export function Notifications() {
               ],
             }))}
           />
-          {list.hasNextPage ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                size="sm"
-                busy={list.isFetchingNextPage}
-                busyLabel="Loading…"
-                onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
-              >
-                Show more
-              </Button>
-              {list.isFetchNextPageError ? (
-                <p className="ok-error wrap-anywhere" role="alert">
-                  {errorText(list.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
+        </ListPages>
       )}
     </Page>
   );

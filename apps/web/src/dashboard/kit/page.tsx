@@ -20,7 +20,7 @@ export function Heading({ title, rest, level = 1, className }: HeadingProps) {
             : "text-[22px] leading-[1.25]",
         )}
       >
-        <span className="after:content-['.']">{title}</span>
+        <span className={title.trim() && "after:content-['.']"}>{title}</span>
         {rest ? <span className="ok-text-links text-muted"> {rest}</span> : null}
       </Tag>
     </div>
@@ -59,6 +59,19 @@ export type Stat = {
   hint?: ReactNode;
   trend?: ReactNode;
 };
+
+/** Holds the place of a number and its sparkline until they load. */
+export function loadingStat(label: string): Stat {
+  return {
+    label,
+    value: (
+      <span className="flex h-[33px] items-center max-[760px]:h-[26px]">
+        <span className="h-3.5 w-2/3 rounded-full bg-well" />
+      </span>
+    ),
+    trend: <span className="block h-8" />,
+  };
+}
 
 export function Stats({
   items,

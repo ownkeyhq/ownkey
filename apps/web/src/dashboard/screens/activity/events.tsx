@@ -1,16 +1,15 @@
 import { RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { redactText } from "@ownkey/core/log";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useContext, useState } from "react";
-import { ApiError, errorText } from "../../../shared/errors.ts";
-import { type DashboardInput, type Output, op } from "../../api.ts";
+import { ApiError } from "../../../shared/errors.ts";
+import type { Output } from "../../api.ts";
 import {
-  Button,
   Drawer,
   Empty,
   Facts,
+  ListPages,
   Mono,
   Page,
   providerFilterOption,
@@ -26,13 +25,15 @@ import {
 } from "../../kit/index.ts";
 import { dateSortOptions, ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
 import { cn } from "../../lib/utils.ts";
-import { useOp, useOpMutation } from "../../query.ts";
+import { useList, useOp, useOpMutation } from "../../query.ts";
 import { ActivityTabs } from "../../shell/activity-tabs.tsx";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { type ActivityConnection, ConnectionName, useActivityConnections } from "./connections.tsx";
+import { eventList, eventPageSize } from "./list-query.ts";
 
 type ProviderEvent = Output<"providerEvents.get">;
 const statuses = { failed: "Failed", pending: "Pending", processed: "Processed" } as const;
@@ -40,35 +41,17 @@ const statusOptions = [
   { value: "all", label: "All" },
   ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
 ];
-const pageSize = 50;
 
 export function Events() {
   const { id } = useParams({ strict: false });
   const { connection, status, sort } = useSearch({ from: "/events" });
   const navigate = useNavigate({ from: "/events" });
+  const choice = useSearchChoice();
   const { filter: brand, filterReady } = useBrandSelection();
-  const filters: DashboardInput<"providerEvents.listForDashboard"> = {
-    ...(brand && { brand }),
-    ...(connection && { connection }),
-    ...(status && { status }),
-    ...(sort && { sort }),
-  };
   const connections = useActivityConnections();
   const inBrand = (id: string) => !brand || connections.data?.get(id)?.brand_id === brand;
-  const events = useInfiniteQuery({
-    queryKey: ["providerEvents.list", "pages", filters],
-    enabled: filterReady,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      op("providerEvents.listForDashboard", {
-        ...filters,
-        limit: pageSize + 1,
-        ...(pageParam === undefined ? {} : { before: pageParam }),
-      }),
-    getNextPageParam: ({ events }) =>
-      events.length > pageSize ? events[pageSize - 1]?.id : undefined,
-  });
-  const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, pageSize));
+  const events = useList(eventList(brand, { connection, status, sort }), { enabled: filterReady });
+  const rows = events.data?.pages.flatMap(({ events }) => events.slice(0, eventPageSize));
   const [replayed, setReplayed] = useState<string | null>(null);
 
   return (
@@ -81,14 +64,7 @@ export function Events() {
             label="Sort"
             options={dateSortOptions}
             value={sort ?? "newest"}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  sort: value === "oldest" ? value : undefined,
-                }),
-              })
-            }
+            {...choice((value: string) => ({ sort: value === "oldest" ? value : undefined }))}
           />
         }
       >
@@ -96,13 +72,12 @@ export function Events() {
           label="Status"
           options={statusOptions}
           value={status ?? "all"}
-          onChange={(value) => {
-            const status =
+          {...choice((value: string) => ({
+            status:
               value === "failed" || value === "pending" || value === "processed"
                 ? value
-                : undefined;
-            void navigate({ search: (previous) => ({ ...previous, status }) });
-          }}
+                : undefined,
+          }))}
         />
         <div className="min-w-0 max-[760px]:basis-full">
           <Select
@@ -117,14 +92,7 @@ export function Events() {
                 ? [{ value: connection, label: "Unknown connection" }]
                 : []),
             ]}
-            onChange={(value) => {
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  connection: value === "all" ? undefined : value,
-                }),
-              });
-            }}
+            {...choice((value: string) => ({ connection: value === "all" ? undefined : value }))}
           />
         </div>
       </ListFilters>
@@ -134,7 +102,7 @@ export function Events() {
       <p role="status" className="text-[13px] text-muted [&:not(:empty)]:mb-3">
         {replayed ? `Replayed ${replayed}. It is back in the queue.` : null}
       </p>
-      {!rows ? (
+      {!rows || (events.isPlaceholderData && rows.length === 0) ? (
         events.error ? (
           <LoadFailure error={events.error} retry={() => void events.refetch()} />
         ) : (
@@ -151,7 +119,7 @@ export function Events() {
           />
         )
       ) : (
-        <>
+        <ListPages list={events} more="Show more" size="sm">
           <EventsTable
             events={rows}
             connections={connections.data}
@@ -160,31 +128,14 @@ export function Events() {
             }}
             onReplayed={setReplayed}
           />
-          {events.hasNextPage ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                size="sm"
-                busy={events.isFetchingNextPage}
-                busyLabel="Loading…"
-                onClick={() => void events.fetchNextPage({ cancelRefetch: false })}
-              >
-                Show more
-              </Button>
-              {events.isFetchNextPageError ? (
-                <p className="ok-error wrap-anywhere" role="alert">
-                  {errorText(events.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
+        </ListPages>
       )}
       {id ? (
         <EventDrawer
           key={id}
           id={id}
           initialData={rows?.find((event) => event.id === id)}
-          initialDataUpdatedAt={events.dataUpdatedAt}
+          initialDataUpdatedAt={events.isStale ? 0 : events.dataUpdatedAt}
           connections={connections.data}
           onClose={() => void navigate({ to: "/events", search: true })}
         />

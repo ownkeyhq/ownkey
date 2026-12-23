@@ -1,8 +1,8 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useRef } from "react";
-import { type DashboardInput, type DashboardOpName, op } from "../api.ts";
+import type { DashboardInput, DashboardOpName } from "../api.ts";
 import { joinList } from "../kit/filter-values.ts";
-import { queryClient, useOp } from "../query.ts";
+import { opQuery, queryClient, useOp } from "../query.ts";
 
 export function parseBrand(value: unknown) {
   return typeof value === "string" && /^[\w-]{1,80}$/.test(value) ? value : undefined;
@@ -126,7 +126,5 @@ async function detailScope(pathname: string, id: string, resolved: boolean) {
 }
 
 function read<N extends DashboardOpName>(name: N, input: DashboardInput<N>) {
-  return queryClient
-    .ensureQueryData({ queryKey: [name, input], queryFn: () => op(name, input) })
-    .catch(() => undefined);
+  return queryClient.ensureQueryData(opQuery(name, input)).catch(() => undefined);
 }

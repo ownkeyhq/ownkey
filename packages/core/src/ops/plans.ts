@@ -133,29 +133,35 @@ async function toPlan(
 }
 
 async function loadPlans(ctx: OpContext, rows: PlanRow[]) {
-  const grants: { planId: string; productId: string }[] = [];
-  const prices: PriceRow[] = [];
-  for (const ids of chunks(
+  const pages = chunks(
     rows.map((r) => r.id),
     1,
-  )) {
-    grants.push(
-      ...(await ctx.db
-        .select({ planId: planGrants.planId, productId: planGrants.productId })
-        .from(planGrants)
-        .where(and(eq(planGrants.sellerId, ctx.auth.sellerId), inArray(planGrants.planId, ids)))
-        .orderBy(asc(planGrants.productId))),
-    );
-    prices.push(
-      ...(await ctx.db
-        .select()
-        .from(providerPrices)
-        .where(
-          and(eq(providerPrices.sellerId, ctx.auth.sellerId), inArray(providerPrices.planId, ids)),
-        )
-        .orderBy(asc(providerPrices.id))),
-    );
-  }
+  );
+  const [grants, prices] = await Promise.all([
+    Promise.all(
+      pages.map((ids) =>
+        ctx.db
+          .select({ planId: planGrants.planId, productId: planGrants.productId })
+          .from(planGrants)
+          .where(and(eq(planGrants.sellerId, ctx.auth.sellerId), inArray(planGrants.planId, ids)))
+          .orderBy(asc(planGrants.productId)),
+      ),
+    ).then((found) => found.flat()),
+    Promise.all(
+      pages.map((ids) =>
+        ctx.db
+          .select()
+          .from(providerPrices)
+          .where(
+            and(
+              eq(providerPrices.sellerId, ctx.auth.sellerId),
+              inArray(providerPrices.planId, ids),
+            ),
+          )
+          .orderBy(asc(providerPrices.id)),
+      ),
+    ).then((found) => found.flat()),
+  ]);
   return Promise.all(
     rows.map((row) =>
       toPlan(

@@ -495,7 +495,7 @@ details[open] > summary > .disclosure-chevron {
   display: grid;
   gap: 12px;
   width: min(100%, 440px);
-  margin: 22px auto 0;
+  margin-top: 22px;
 }
 .inline-account .account-skeleton {
   margin-top: 6px;
@@ -655,11 +655,14 @@ details[open] > summary > .disclosure-chevron {
   }
 }
 
-.account-header:has(.account-popover) {
+/* The name keeps the size it has beside the avatar while the purchases load. */
+.account-header:has(.account-popover),
+.account-header:has(+ .account-skeleton):not(:has(.buyer-links)) {
   flex-wrap: nowrap;
   gap: 16px;
 }
-.account-header:has(.account-popover) .brand-name {
+.account-header:has(.account-popover) .brand-name,
+.account-header:has(+ .account-skeleton):not(:has(.buyer-links)) .brand-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

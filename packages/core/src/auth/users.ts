@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { sellerUsers, users } from "../db/schema";
 import { sendLoginLink } from "../emails/service";
 import type { Auth, OpContext } from "../ops/context";
 import {
   claimSignInCode,
-  findSession,
+  findUserSession,
   issueSession,
   signInCodeMs,
   userSessionMs,
@@ -59,30 +59,31 @@ export async function exchangeUserCode(ctx: OpContext, code: string) {
 }
 
 export async function userAuth(
-  ctx: Pick<OpContext, "d1" | "db" | "now">,
+  ctx: Pick<OpContext, "d1" | "now">,
   token: string | null,
-): Promise<{ auth: Auth; email: string; role: string; sessionCreatedAt: string } | null> {
-  const session = await findSession(ctx.d1, token, ["user"], ctx.now());
-  if (session === null) return null;
-  const [row] = await ctx.db
-    .select({ role: sellerUsers.role, email: users.email })
-    .from(sellerUsers)
-    .innerJoin(users, eq(users.id, sellerUsers.userId))
-    .where(
-      and(eq(sellerUsers.sellerId, session.sellerId), eq(sellerUsers.userId, session.subjectId)),
-    )
-    .limit(1);
-  if (!row || (row.role !== "owner" && row.role !== "admin" && row.role !== "support")) {
+): Promise<{
+  auth: Auth;
+  email: string;
+  role: string;
+  sellerName: string;
+  sessionCreatedAt: string;
+} | null> {
+  const session = await findUserSession(ctx.d1, token, ctx.now());
+  if (
+    session === null ||
+    (session.role !== "owner" && session.role !== "admin" && session.role !== "support")
+  ) {
     return null;
   }
   return {
     auth: {
       sellerId: session.sellerId,
-      scope: row.role === "support" ? "read" : "admin",
-      apiKeyId: `user:${session.subjectId}`,
+      scope: session.role === "support" ? "read" : "admin",
+      apiKeyId: `user:${session.userId}`,
     },
-    email: row.email,
-    role: row.role,
+    email: session.email,
+    role: session.role,
+    sellerName: session.sellerName,
     sessionCreatedAt: session.createdAt,
   };
 }

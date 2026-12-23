@@ -13,17 +13,19 @@ export function BusySwap({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const mounted = useRef(false);
+  const swapped = useRef(false);
   const shown = useRef(busy);
   const width = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    mounted.current = true;
     const button = ref.current?.parentElement;
     if (!button) return;
     const changed = shown.current !== busy;
     shown.current = busy;
-    if (changed) for (const running of button.getAnimations()) running.cancel();
+    if (changed) {
+      swapped.current = true;
+      for (const running of button.getAnimations()) running.cancel();
+    }
     const previous = width.current;
     const next = button.getBoundingClientRect().width;
     width.current = next;
@@ -47,7 +49,7 @@ export function BusySwap({
     <span
       ref={ref}
       key={busy ? "busy" : "idle"}
-      className={mounted.current ? "busy-swap busy-swap-in" : "busy-swap"}
+      className={swapped.current || shown.current !== busy ? "busy-swap busy-swap-in" : "busy-swap"}
     >
       {busy ? (
         <>

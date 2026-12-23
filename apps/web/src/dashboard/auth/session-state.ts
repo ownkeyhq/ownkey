@@ -6,26 +6,51 @@ import { type Me, me, op, session } from "../api.ts";
 
 export const signupEnabled = !import.meta.env.SSR && readConfig().signup_enabled === true;
 const returnKey = "ownkey.return";
+const roleKey = "ownkey.role";
 
 export type Notice = "expired" | "ended" | null;
 type SessionState =
-  | { kind: "checking" }
+  | { kind: "checking"; role: Me["role"] | undefined }
   | { kind: "signedOut"; notice: Notice }
   | { kind: "signedIn"; user: Me }
   | { kind: "error"; message: string };
 
-let state: SessionState = { kind: "checking" };
 let started = false;
+// A sign-in code in the address replaces the session, so reads wait for its exchange.
+const exchanging = !import.meta.env.SSR && takeCode(location.href) !== null;
+let state: SessionState = { kind: "checking", role: exchanging ? undefined : lastRole() };
 const listeners = new Set<() => void>();
+
+/** The role last signed in with in this browser, to draw the dashboard before the check ends. */
+function lastRole() {
+  if (import.meta.env.SSR) return;
+  try {
+    const role = localStorage.getItem(roleKey);
+    return (["owner", "admin", "support"] as const).find((value) => value === role);
+  } catch {}
+}
+
+function rememberRole(role: Me["role"] | null) {
+  try {
+    if (role === null) localStorage.removeItem(roleKey);
+    else localStorage.setItem(roleKey, role);
+  } catch {}
+}
 
 function setState(next: SessionState) {
   state = next;
+  if (next.kind === "signedIn") rememberRole(next.user.role);
+  else if (next.kind === "signedOut") rememberRole(null);
   for (const listener of listeners) listener();
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+export function mayRead() {
+  return state.kind === "signedIn" || (state.kind === "checking" && !exchanging);
 }
 
 export function useSession() {

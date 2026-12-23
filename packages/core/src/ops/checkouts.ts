@@ -118,8 +118,10 @@ export const checkoutOps = [
     output: z.object({ emails: z.array(emailOut) }),
     http: { method: "GET", path: "/v1/customers/{customer}/emails" },
     handler: async (ctx, input) => {
-      const customer = await findCustomer(ctx, input.customer);
-      const rows = await listCustomerEmails(ctx.db, ctx.auth.sellerId, customer.id);
+      const [rows] = await Promise.all([
+        listCustomerEmails(ctx.db, ctx.auth.sellerId, input.customer),
+        findCustomer(ctx, input.customer),
+      ]);
       return { emails: rows.map(({ email, delivery }) => toEmail(email, delivery)) };
     },
   }),

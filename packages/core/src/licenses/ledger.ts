@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
+import { hasColumn } from "../db/migrated";
 import { newId } from "../ids";
 import type { ProviderMoney } from "../providers/money";
 import { confirmedRenewalRef } from "../providers/paddle-classic/refs";
@@ -204,15 +205,12 @@ export interface NewPayment {
   onlyIf?: SQL;
 }
 
-// The Worker can run before the payment money migration has reached its database.
-export async function hasPaymentMoneyColumns(d1: D1Database): Promise<boolean> {
-  const { results } = await d1.prepare("PRAGMA table_info(payments)").all<{ name: string }>();
-  return results.some((column) => column.name === "tax_behavior");
+export function hasPaymentMoneyColumns(d1: D1Database): Promise<boolean> {
+  return hasColumn(d1, "payments", "tax_behavior");
 }
 
-export async function hasPaymentReceiptColumn(d1: D1Database): Promise<boolean> {
-  const { results } = await d1.prepare("PRAGMA table_info(payments)").all<{ name: string }>();
-  return results.some((column) => column.name === "receipt_url");
+export function hasPaymentReceiptColumn(d1: D1Database): Promise<boolean> {
+  return hasColumn(d1, "payments", "receipt_url");
 }
 
 export function insertPayment(d1: D1Database, p: NewPayment, now: string): Statement {

@@ -18,8 +18,6 @@ import {
   signupRegistry,
   userAuth,
 } from "@ownkey/core";
-import { sellers } from "@ownkey/core/db/schema";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context, Hono } from "hono";
 import { mountBrowserSession } from "./browser-session";
@@ -42,6 +40,7 @@ import { queryInput, uploadOf } from "./upload";
 
 const cookieName = "ownkey_session";
 const maxJsonBytes = 1_000_000;
+const hashedAsset = /^\/assets\/[^/]+-[\w-]{8}\.\w+$/;
 
 function hostOf(origin: string): string {
   return new URL(origin).host;
@@ -201,7 +200,14 @@ export function mountWeb(app: Hono<AppEnv>): void {
     });
   });
 
-  app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  app.get("/assets/*", async (c) => {
+    const asset = await c.env.ASSETS.fetch(c.req.raw);
+    // The build puts a hash of the content in these names. Flags and other copied files have none.
+    if (asset.status !== 200 || !hashedAsset.test(c.req.path)) return asset;
+    const response = new Response(asset.body, asset);
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return response;
+  });
   for (const [path, type] of [
     ["/sw.js", "text/javascript; charset=utf-8"],
     ["/theme.js", "text/javascript; charset=utf-8"],
@@ -416,40 +422,26 @@ export function mountWeb(app: Hono<AppEnv>): void {
 
   app.get("/app/me", async (c) => {
     if (!onApp(c)) return notFound(c);
-    const db = drizzle(c.env.DB);
-    const user = await userAuth({ d1: c.env.DB, db, now: () => new Date() }, sessionCookie(c));
+    const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
     if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
-    const sellerId = user.auth.sellerId;
-    const seller = await db
-      .select({ name: sellers.name })
-      .from(sellers)
-      .where(eq(sellers.id, sellerId))
-      .get();
-    if (!seller) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
     c.header("Cache-Control", "no-store");
     return c.json({
       email: user.email,
       role: user.role,
-      seller_id: sellerId,
-      seller_name: seller.name,
+      seller_id: user.auth.sellerId,
+      seller_name: user.sellerName,
     });
   });
 
   app.on(["GET", "HEAD"], "/app/exports/:id/:format", async (c) => {
     if (!onApp(c)) return notFound(c);
-    const user = await userAuth(
-      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-      sessionCookie(c),
-    );
+    const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
     return downloadExport(c, user?.auth ?? null, c.req.param("id"), c.req.param("format"));
   });
 
   app.on(["GET", "HEAD"], eddExporterPath, async (c) => {
     if (!onApp(c)) return notFound(c);
-    const user = await userAuth(
-      { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-      sessionCookie(c),
-    );
+    const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
     return downloadEddExporter(c, user?.auth ?? null);
   });
 
@@ -460,10 +452,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
       const name = c.req.param("name");
       const creatingKey = name === "apiKeys.create";
       const keyInput = creatingKey ? await body(c) : null;
-      const user = await userAuth(
-        { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-        sessionCookie(c),
-      );
+      const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
       if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
       const op = dashboardRegistry.get(name);
       if (!op || op.scope === "customer" || op.scope === "public" || op.upload) {
@@ -493,10 +482,7 @@ export function mountWeb(app: Hono<AppEnv>): void {
     c.header("Cache-Control", "no-store");
     if (!onApp(c) || !sameOrigin(c)) return notFound(c);
     try {
-      const user = await userAuth(
-        { d1: c.env.DB, db: drizzle(c.env.DB), now: () => new Date() },
-        sessionCookie(c),
-      );
+      const user = await userAuth({ d1: c.env.DB, now: () => new Date() }, sessionCookie(c));
       if (user === null) return c.json({ error: { code: "signed_out", message: "Sign in" } }, 401);
       const name = c.req.param("name");
       const op = dashboardRegistry.get(name);

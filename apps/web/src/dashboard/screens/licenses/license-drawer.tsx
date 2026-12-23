@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { Avatar } from "../../../shared/Avatar.tsx";
 import { ApiError } from "../../../shared/errors.ts";
 import { DrawerPanel } from "../../kit/drawer.tsx";
@@ -7,8 +8,9 @@ import { Skeleton } from "../../kit/skeleton.tsx";
 import { useOp } from "../../query.ts";
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
-import { activeSiteCount, LicenseBlock } from "./license-block.tsx";
-import { useLicenseRecords } from "./license-records.ts";
+import { activeSiteCount, LicenseBlock, LicenseSections } from "./license-block.tsx";
+import { failedOf, useLicenseRecords } from "./license-records.ts";
+import { loadedCustomerLicense, loadedLicense } from "./loaded.ts";
 import { LicenseStatus } from "./status.tsx";
 
 export function LicenseDrawer({
@@ -24,54 +26,74 @@ export function LicenseDrawer({
     (record.error instanceof ApiError && record.error.status === 404) ||
     (customerId !== undefined && record.data && record.data.customer_id !== customerId);
   const license = missing ? undefined : record.data;
-  const ownerId = license?.customer_id ?? "";
+  const [row] = useState(() => loadedLicense(id, customerId));
+  const [owned] = useState(() =>
+    customerId === undefined ? undefined : loadedCustomerLicense(id, customerId),
+  );
+  const shown = license ?? (missing || record.error ? undefined : (row ?? owned));
+  const state = shown && (license ?? row)?.state;
+  const ownerId = customerId ?? shown?.customer_id;
   const customer = useOp(
     "customers.get",
-    { customer: ownerId },
-    { enabled: !!license && !!onClose },
+    { customer: ownerId ?? "" },
+    { enabled: !!ownerId && !!onClose && !row },
   );
-  const { catalog, failed, pending, connectionNames, byPayment } = useLicenseRecords(ownerId, {
-    enabled: !!license,
-  });
-  const details = license && catalog(license);
-  const activeSites = license ? activeSiteCount(license) : 0;
-  const failure = [record, customer, failed].find((query) => query?.error && !query.data);
+  const owner = customer.data ?? (row && { name: row.customer_name, email: row.customer_email });
+  const records = useLicenseRecords(ownerId);
+  const details = shown && records.catalog(shown);
+  const planName = details?.plan?.name ?? row?.plan_name;
+  const activeSites = license
+    ? activeSiteCount(license)
+    : row
+      ? row.sites.production + (row.site_exemption ? 0 : row.sites.staging + row.sites.local)
+      : undefined;
+  const failure = failedOf(
+    record,
+    customer,
+    records.payments,
+    ...[records.connectionsFailed, records.actionsFailed].filter((query) => query !== undefined),
+  );
+  const retry = failure?.error ? (
+    <LoadFailure error={failure.error} retry={() => void failure.refetch()} />
+  ) : null;
 
   const content = {
-    title: missing ? "License not found" : (details?.product?.name ?? "License"),
-    badge: license ? <LicenseStatus state={license.state} showValid /> : null,
+    title: missing
+      ? "License not found"
+      : (details?.product?.name ?? row?.product_name ?? "License"),
+    badge: state ? <LicenseStatus state={state} showValid /> : null,
     rest:
-      customer.data && details ? (
+      owner && ownerId ? (
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          {details.plan?.name ? (
+          {planName ? (
             <span>
-              {details.plan.name} <span aria-hidden="true">·</span>
+              {planName} <span aria-hidden="true">·</span>
             </span>
           ) : null}
           <Link
             to="/customers/$id"
-            params={{ id: customer.data.id }}
+            params={{ id: ownerId }}
             search={{ tab: "licenses" }}
             className="inline-flex max-w-full min-w-0 items-center gap-1.5"
           >
-            <Avatar name={customer.data.name} email={customer.data.email} size={18} />
-            <span className="min-w-0 wrap-anywhere">
-              {customer.data.name || customer.data.email}
-            </span>
+            <Avatar name={owner.name} email={owner.email} size={18} />
+            <span className="min-w-0 wrap-anywhere">{owner.name || owner.email}</span>
           </Link>
         </span>
       ) : (
-        details?.plan?.name
+        planName
       ),
     actions:
-      license && details && !pending && !failure ? (
+      license && details && records.actionsReady ? (
         <LicenseActions
           license={license}
-          activeSites={activeSites}
+          activeSites={activeSiteCount(license)}
           plan={details.plan}
           priceWarning={details.priceWarning}
           showRenewal={!!onClose}
         />
+      ) : shown ? (
+        <span className="w-9" />
       ) : null,
     children: missing ? (
       <div className="ok-text-links grid gap-4 justify-items-start text-muted">
@@ -82,17 +104,23 @@ export function LicenseDrawer({
           </Link>
         ) : null}
       </div>
-    ) : failure?.error ? (
-      <LoadFailure error={failure.error} retry={() => void failure.refetch()} />
-    ) : license && (!onClose || customer.data) && !pending ? (
-      <LicenseBlock
-        license={license}
-        activeSites={activeSites}
-        connections={connectionNames}
-        payments={byPayment}
-      />
+    ) : shown ? (
+      <>
+        {retry ? <div className="mb-4">{retry}</div> : null}
+        <LicenseBlock license={shown} activeSites={activeSites}>
+          {license ? (
+            <LicenseSections
+              license={license}
+              connections={records.connectionsReady ? records.connectionNames : undefined}
+              payments={records.transactions && records.byPayment}
+            />
+          ) : (
+            <Skeleton label="Loading license…" />
+          )}
+        </LicenseBlock>
+      </>
     ) : (
-      <Skeleton label="Loading license…" />
+      (retry ?? <Skeleton label="Loading license…" />)
     ),
   };
   return onClose ? <Drawer {...content} onClose={onClose} /> : <DrawerPanel {...content} nested />;

@@ -2,11 +2,20 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Dialog } from "radix-ui";
-import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Avatar } from "../../shared/Avatar.tsx";
 import { errorText } from "../../shared/errors.ts";
 import { formatMaskedKey } from "../../shared/format.ts";
 import { Truncate } from "../kit/index.ts";
+import { preloadCustomer, preloadLicense, preloadProduct } from "../preload.ts";
 import { useOp } from "../query.ts";
 import { useCustomerSearch } from "../screens/customers/index.tsx";
 import { useBrandSelection } from "./brand.ts";
@@ -18,6 +27,7 @@ type Result = {
   label: string;
   detail?: string;
   identity?: { name: string | null; email: string };
+  preload: () => void;
   open: () => void;
 };
 
@@ -99,6 +109,7 @@ export function SellerSearch({
         id: license_id,
         label: formatMaskedKey(license_key),
         detail: customer.email,
+        preload: () => preloadLicense(license_id),
         open: () => void navigate({ to: "/licenses/$id", params: { id: license_id } }),
       });
     }
@@ -109,6 +120,7 @@ export function SellerSearch({
         label: customer.name || customer.email,
         identity: { name: customer.name, email: customer.email },
         ...(customer.name && { detail: customer.email }),
+        preload: () => preloadCustomer(customer.id, brand),
         open: () =>
           void navigate({
             to: "/customers/$id",
@@ -132,6 +144,7 @@ export function SellerSearch({
         id: product.id,
         label: product.name,
         detail: product.slug,
+        preload: () => preloadProduct(product.id),
         open: () => void navigate({ to: "/products/$id", params: { id: product.id } }),
       });
     }
@@ -145,6 +158,16 @@ export function SellerSearch({
   const searching = lookup.searching || (query !== "" && products.isFetching);
   const lookupError = products.error ?? lookup.error;
   const showResults = !mobile || query !== "";
+
+  const preload = searching ? undefined : active?.preload;
+  const preloadActive = useRef(preload);
+  useEffect(() => {
+    preloadActive.current = preload;
+  });
+  const settledId = preload && active?.id;
+  useEffect(() => {
+    if (settledId) preloadActive.current?.();
+  }, [settledId]);
 
   function choose(result: Result | undefined) {
     if (!result) return;

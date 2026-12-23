@@ -231,7 +231,7 @@ function CheckoutConnection({
   brand: Brand;
   connections: ActivityConnection[];
 }) {
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   const [draft, setDraft] = useState<string | null>();
   const { busy, error, run, setError } = useBusyAction();
   const warnings = useOp("connections.listPriceWarnings", {});
@@ -276,7 +276,7 @@ function CheckoutConnection({
                 value={choices.some((option) => option.value === value) ? value : ""}
                 placeholder={current?.label ?? "Unknown connection"}
                 options={choices}
-                disabled={!canWrite || busy}
+                disabled={!canWrite || !confirmed || busy}
                 onChange={(next) => {
                   setDraft(next === none ? null : next);
                   setError(null);

@@ -12,7 +12,7 @@ import {
 import { isVersion } from "../../../../../../packages/core/src/releases/semver.ts";
 import { readConfig } from "../../../shared/config.ts";
 import { ApiError, errorText } from "../../../shared/errors.ts";
-import { type Output, op, upload } from "../../api.ts";
+import { type Output, op, read, upload } from "../../api.ts";
 import {
   Button,
   Choice,
@@ -166,7 +166,7 @@ export async function sendFile(
     const retried = file.status.state === "failed" || file.status.state === "canceled";
     if (direct || !retried || !(error instanceof ApiError) || error.status !== 409) throw error;
     signal.throwIfAborted();
-    const { releases } = await op("releases.list", { product });
+    const { releases } = await read("releases.list", { product });
     signal.throwIfAborted();
     const asset = releases
       .find(({ id }) => id === release.id)
@@ -306,7 +306,7 @@ export function ReleaseForm({
         update({ ...current, phase: "creating" });
         let confirmed: Release | undefined;
         try {
-          const { releases } = await op("releases.list", { product });
+          const { releases } = await read("releases.list", { product });
           confirmed = releases.find(({ id }) => id === saved.id);
         } catch (failure) {
           handleError(failure);
@@ -349,7 +349,7 @@ export function ReleaseForm({
                 throw failure;
               }
               signal.throwIfAborted();
-              const { releases } = await op("releases.list", { product }).catch(
+              const { releases } = await read("releases.list", { product }).catch(
                 (error: unknown) => {
                   handleError(error);
                   throw error;
@@ -413,7 +413,7 @@ export function ReleaseForm({
             update({ ...current, phase: "moving" });
             let moved: Release;
             if (directUploadEnabled && current.files.length > 0) {
-              const { releases } = await op("releases.list", { product });
+              const { releases } = await read("releases.list", { product });
               signal.throwIfAborted();
               const stored = releases.find(({ id }) => id === step.release.id)?.assets ?? [];
               const expected = current.files.map(

@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { bench } from "./bench.mjs";
 import {
   browserProblems,
   checkDownload,
@@ -47,6 +48,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   buyer-instructions --out <dir>
   telemetry-startup
   map
+  bench [<flow>...] [--runs <n>] [--hold <ms>] [--film <dir>] [--json <file>] [--keep-data]
   shot and check accept --width <px> --theme light|dark --role owner|support.
   shot also accepts --seller full|empty.
 `;
@@ -70,6 +72,11 @@ const {
     affected: { type: "string" },
     block: { type: "string" },
     all: { type: "boolean" },
+    runs: { type: "string", default: "5" },
+    hold: { type: "string", default: "0" },
+    film: { type: "string" },
+    json: { type: "string" },
+    "keep-data": { type: "boolean" },
     help: { type: "boolean" },
   },
 });
@@ -276,6 +283,10 @@ async function checkFeature(browser, config, options, feature, file) {
       seller: feature.seller ?? options.seller,
     });
     const { page } = opened;
+    const steps = feature.steps ?? [];
+    // The dashboard starts reading while it loads, so its first responses are ready before that.
+    const ahead = buyer ? 0 : steps.findIndex(({ respond }) => !respond);
+    const early = await applySteps(page, ahead < 0 ? steps : steps.slice(0, ahead), file);
     if (buyer) {
       const url = new URL(feature.path, config.api);
       if (url.origin !== config.api) throw new Error("Expected a local buyer account path");
@@ -284,7 +295,10 @@ async function checkFeature(browser, config, options, feature, file) {
       );
       if (!response?.ok()) throw new Error(`Buyer account returned HTTP ${response?.status()}`);
     } else await openPath(page, config, feature.path);
-    const routes = await applySteps(page, feature.steps ?? [], file);
+    const routes = [
+      ...early,
+      ...(ahead < 0 ? [] : await applySteps(page, steps.slice(ahead), file)),
+    ];
     await page.waitForURL(({ pathname, search, hash }) =>
       new RegExp(feature.url).test(pathname + search + hash),
     );
@@ -404,7 +418,8 @@ async function main() {
     process.stdout.write(help);
     return;
   }
-  if (action !== "check" && ids.length) throw new Error(`Unexpected argument: ${ids[0]}`);
+  if (action !== "check" && action !== "bench" && ids.length)
+    throw new Error(`Unexpected argument: ${ids[0]}`);
   if (action === "list") return list();
   if (action === "map") return map();
   const config = local(values.port);
@@ -446,6 +461,14 @@ async function main() {
       return;
     case "shot":
       return shot(config);
+    case "bench":
+      return bench(config, ids, {
+        runs: Number(values.runs),
+        hold: Number(values.hold),
+        film: values.film && resolve(values.film),
+        json: values.json && resolve(values.json),
+        keepData: values["keep-data"],
+      });
     default:
       throw new Error(`Unknown command: ${action}`);
   }

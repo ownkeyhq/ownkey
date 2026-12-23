@@ -905,6 +905,8 @@
         {
           "wait": "role=button[name=\"Currency: EUR\"s]"
         },
+        { "wait": "button[aria-label='Currency: EUR']:focus" },
+        { "hidden": ".ok-updating[aria-busy]" },
         {
           "reload": true
         }
@@ -3446,8 +3448,8 @@
       ]
     },
     {
-      "id": "payment-drawer-loading",
-      "title": "Render a skeleton while a payment loads",
+      "id": "payment-drawer-from-list",
+      "title": "Show a payment from its list row before its own request answers",
       "pending": true,
       "path": "/payments",
       "route": "/payments",
@@ -3463,6 +3465,40 @@
         },
         {
           "click": "tr:has([data-payment-kind=\"upgrade\"]):has-text(\"Buyer 01\") >> role=button"
+        }
+      ],
+      "proof": [
+        "role=dialog[name=\"Payment from Buyer 01\"s] >> text=\"Net proceeds\"",
+        "role=dialog[name=\"Payment from Buyer 01\"s] >> text=\"Sale amount\""
+      ],
+      "code": [
+        "apps/web/src/dashboard/screens/payments/payment-drawer.tsx",
+        "apps/web/src/dashboard/kit/skeleton.tsx"
+      ]
+    },
+    {
+      "id": "payment-drawer-loading",
+      "title": "Render a skeleton while a payment opened by its link loads",
+      "pending": true,
+      "path": "/payments/pay_verifychargeback",
+      "route": "/payments",
+      "url": "^/payments/pay_verifychargeback$",
+      "steps": [
+        {
+          "respond": "**/app/ops/payments.get",
+          "with": [
+            {
+              "hold": true
+            }
+          ]
+        },
+        {
+          "respond": "**/app/ops/payments.listDashboard",
+          "with": [
+            {
+              "hold": true
+            }
+          ]
         }
       ],
       "proof": "role=dialog[name=\"Payment\"s] >> .ok-skeleton",

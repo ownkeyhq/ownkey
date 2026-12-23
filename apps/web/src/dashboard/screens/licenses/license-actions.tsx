@@ -50,7 +50,7 @@ export function LicenseActions({
   showRenewal?: boolean;
   inline?: boolean;
 }) {
-  const { canWrite } = useContext(RoleContext);
+  const role = useContext(RoleContext);
   const { replace } = useDrawerView();
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -130,7 +130,7 @@ export function LicenseActions({
         label="License actions"
         inline={inline}
         items={items.map((item) =>
-          writeItem(canWrite, {
+          writeItem(role, {
             ...item,
             onSelect: () => {
               setNotice(undefined);

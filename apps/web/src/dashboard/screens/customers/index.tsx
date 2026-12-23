@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData } from "@tanstack/react-query";
 import {
   Link,
   useNavigate,
@@ -8,13 +8,12 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { errorText } from "../../../shared/errors.ts";
 import { formatMaskedKey } from "../../../shared/format.ts";
-import { type DashboardInput, op } from "../../api.ts";
 import { CustomerAvatar } from "../../kit/customer-avatar.tsx";
 import {
   Button,
   Empty,
+  ListPages,
   Mono,
   Page,
   SearchField,
@@ -24,10 +23,13 @@ import {
 } from "../../kit/index.ts";
 import { ListFilters } from "../../kit/list-filters.tsx";
 import { RelativeDate } from "../../kit/relative-date.tsx";
+import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
-import { useOp } from "../../query.ts";
+import { preloadCustomer, preloadLicense } from "../../preload.ts";
+import { useList, useOp } from "../../query.ts";
 import { useBrandSelection } from "../../shell/brand.ts";
 import { CustomerDrawer } from "./customer-drawer.tsx";
+import { customerList } from "./list-query.ts";
 import { LoadFailure } from "./load-failure.tsx";
 
 import {
@@ -39,18 +41,16 @@ import {
   subscriptionOptions,
 } from "./summary.tsx";
 
-type ListInput = DashboardInput<"customers.listSummaries">;
 type SearchInput = {
   source: string;
   value: string;
   fromLegacy: boolean;
   nextSource?: string;
 };
-const pageSize = 50;
 function useSettledSearch(query: string) {
   const [settled, setSettled] = useState(query);
   useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(query), 250);
+    const timer = window.setTimeout(() => setSettled(query), 120);
     return () => window.clearTimeout(timer);
   }, [query]);
 
@@ -61,11 +61,23 @@ export function useCustomerSearch(query: string) {
   const settled = useSettledSearch(query);
   const canSearch = query.length >= 3 && query.length <= 320;
   const ready = settled === query;
-  const lookup = useOp("customers.search", { q: settled }, { enabled: canSearch && ready });
+  const lookup = useOp(
+    "customers.search",
+    { q: settled },
+    { enabled: canSearch && ready, placeholderData: keepPreviousData },
+  );
+  const searching = canSearch && (!ready || lookup.isPending || lookup.isPlaceholderData);
+  const text = query.toLowerCase();
+  const results = searching
+    ? lookup.data?.results.filter(
+        ({ customer: { name, email }, matched }) =>
+          matched !== "key" && [name, email].some((value) => value?.toLowerCase().includes(text)),
+      )
+    : lookup.data?.results;
   return {
-    results: canSearch && ready ? lookup.data?.results : undefined,
+    results: canSearch ? results : undefined,
     error: canSearch && ready ? lookup.error : null,
-    searching: canSearch && (!ready || lookup.isPending),
+    searching,
     retry: lookup.refetch,
   };
 }
@@ -78,6 +90,7 @@ export function Customers() {
   const { filter: brand, filterReady } = useBrandSelection();
   const router = useRouter();
   const navigate = useNavigate({ from: "/customers" });
+  const choice = useSearchChoice();
   const legacy = useRouterState({ select: (state) => state.location.state.legacyCustomerKey });
   const source = legacy ?? q ?? "";
   const [input, setInput] = useState<SearchInput>({
@@ -96,33 +109,24 @@ export function Customers() {
   const settled = useSettledSearch(query);
   const searching = query.length >= 3;
   const queryTooLong = query.length > 320;
-  const ready = filterReady && !queryTooLong && (!searching || settled === query);
-  const filters: ListInput = {
-    basis: "revenue",
-    ...(brand && { brand }),
-    ...(product && { product }),
-    ...(status && { status }),
-    ...(sort && { sort }),
-    ...(currency && { currency }),
-    ...(searching && ready && { q: settled }),
-  };
-  const list = useInfiniteQuery({
-    queryKey: ["customers.listSummaries", filters],
-    enabled: ready,
-    initialPageParam: undefined as ListInput["before"],
-    queryFn: ({ pageParam }) =>
-      op("customers.listSummaries", {
-        ...filters,
-        limit: pageSize,
-        ...(pageParam && { before: pageParam }),
-      }),
-    getNextPageParam: ({ next_cursor }) => next_cursor ?? undefined,
-  });
+  const settledQuery = !searching || settled === query;
+  const list = useList(
+    customerList(brand, {
+      product,
+      status,
+      sort,
+      currency,
+      q: searching && settled.length >= 3 && settled.length <= 320 ? settled : undefined,
+    }),
+    { enabled: filterReady && !queryTooLong && settledQuery },
+  );
   const products = useOp("products.list", brand ? { brand } : {}, { enabled: filterReady });
   const catalog = products.data?.products ?? [];
-  const firstPage = ready ? list.data?.pages[0] : undefined;
+  const rows = list.data?.pages.flatMap((page) => page.customers);
+  const updating = list.isPlaceholderData || !settledQuery;
+  const firstPage = updating ? undefined : list.data?.pages[0];
   const wholeLicense = firstPage?.exact_license_id;
-  const currencies = new Set(firstPage?.currencies);
+  const currencies = new Set(list.data?.pages[0]?.currencies);
   if (currency) currencies.add(currency);
   const urlQuery =
     searching && !input.fromLegacy && firstPage?.customers.length && !firstPage.query_has_key_match
@@ -240,17 +244,15 @@ export function Customers() {
                 label: `Revenue (${code})`,
               })),
             ]}
-            onChange={(value) => {
+            {...choice((value: string) => {
               const code = /^revenue-([A-Z]{3})$/.exec(value)?.[1];
               const order = code
                 ? "revenue"
                 : value === "payments" || value === "licenses"
                   ? value
                   : undefined;
-              void navigate({
-                search: (previous) => ({ ...previous, sort: order, currency: code }),
-              });
-            }}
+              return { sort: order, currency: code };
+            })}
           />
         }
       >
@@ -258,11 +260,7 @@ export function Customers() {
           label="Subscription status"
           value={status ?? "all"}
           options={subscriptionOptions}
-          onChange={(value) =>
-            void navigate({
-              search: (previous) => ({ ...previous, status: parseSubscriptionStatus(value) }),
-            })
-          }
+          {...choice((value: string) => ({ status: parseSubscriptionStatus(value) }))}
         />
         {product || catalog.length > 0 ? (
           <Select
@@ -275,14 +273,7 @@ export function Customers() {
                 ? [{ value: product, label: "Unknown product" }]
                 : []),
             ]}
-            onChange={(value) =>
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  product: value === "all" ? undefined : value,
-                }),
-              })
-            }
+            {...choice((value: string) => ({ product: value === "all" ? undefined : value }))}
           />
         ) : null}
       </ListFilters>
@@ -291,13 +282,13 @@ export function Customers() {
       ) : null}
       {queryTooLong ? (
         <p className="text-muted">Use 320 characters or fewer.</p>
-      ) : !firstPage || wholeLicense ? (
-        ready && list.error ? (
+      ) : !rows || wholeLicense || (updating && rows.length === 0) ? (
+        settledQuery && list.error ? (
           <LoadFailure error={list.error} retry={() => void list.refetch()} />
         ) : (
           <Skeleton label={searching ? "Searching customers…" : "Loading customers…"} />
         )
-      ) : firstPage.customers.length === 0 ? (
+      ) : rows.length === 0 ? (
         searching ? (
           <div className="wrap-anywhere">
             <Empty
@@ -318,28 +309,13 @@ export function Customers() {
           />
         )
       ) : (
-        <>
+        <ListPages list={{ ...list, isPlaceholderData: updating }}>
           <CustomerTable
-            rows={list.data?.pages.flatMap((page) => page.customers) ?? []}
-            showActivity={!searching}
+            rows={rows}
+            brand={brand}
+            showActivity={rows.every((row) => row.matched === null)}
           />
-          {list.hasNextPage ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                busy={list.isFetchingNextPage}
-                busyLabel="Loading…"
-                onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
-              >
-                Load more
-              </Button>
-              {list.isFetchNextPageError ? (
-                <p className="ok-error wrap-anywhere" role="alert">
-                  {errorText(list.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
+        </ListPages>
       )}
       {id ? (
         <CustomerDrawer
@@ -371,9 +347,11 @@ export function Customers() {
 
 function CustomerTable({
   rows,
+  brand,
   showActivity = false,
 }: {
   rows: CustomerSummary[];
+  brand: string | undefined;
   showActivity?: boolean;
 }) {
   const navigate = useNavigate({ from: "/customers" });
@@ -433,6 +411,10 @@ function CustomerTable({
             license_key: key,
           }) => ({
             key: id,
+            onIntent: () =>
+              matched === "key" && licenseId
+                ? preloadLicense(licenseId)
+                : preloadCustomer(id, brand),
             onOpen: () =>
               matched === "key" && licenseId
                 ? void navigate({ to: "/licenses/$id", params: { id: licenseId } })
