@@ -40,6 +40,7 @@ import { queryInput, uploadOf } from "./upload";
 
 const cookieName = "ownkey_session";
 const maxJsonBytes = 1_000_000;
+const hashedAsset = /^\/assets\/[^/]+-[\w-]{8}\.\w+$/;
 
 function hostOf(origin: string): string {
   return new URL(origin).host;
@@ -199,7 +200,14 @@ export function mountWeb(app: Hono<AppEnv>): void {
     });
   });
 
-  app.get("/assets/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  app.get("/assets/*", async (c) => {
+    const asset = await c.env.ASSETS.fetch(c.req.raw);
+    // The build puts a hash of the content in these names. Flags and other copied files have none.
+    if (asset.status !== 200 || !hashedAsset.test(c.req.path)) return asset;
+    const response = new Response(asset.body, asset);
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return response;
+  });
   for (const [path, type] of [
     ["/sw.js", "text/javascript; charset=utf-8"],
     ["/theme.js", "text/javascript; charset=utf-8"],
