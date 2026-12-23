@@ -344,7 +344,7 @@ export function App({ page }: { page: Page }) {
 
   return (
     <main
-      className={`account${inlineAccount ? " inline-account" : ""}${session.kind === "signedIn" ? "" : " narrow"}`}
+      className={`account${inlineAccount ? " inline-account" : ""}${session.kind === "signedIn" || session.kind === "exchanging" ? "" : " narrow"}`}
     >
       {session.kind === "signedIn" ? (
         <SignedIn
