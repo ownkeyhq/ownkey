@@ -16,6 +16,7 @@ Run commands from the checkout root with `node .claude/skills/verify-ownkey/veri
 | `list [--affected <base>]` | Lists features, optionally scoped to changes since the base. Unmapped changed files appear on standard error. |
 | `check <id>...\|--all [--out <dir>] [--block <url glob>]` | Walks each feature, checks the URL and visible proof, and saves screenshots. Seed fixtures for signed-in and buyer account checks. Blocks matching requests when asked. |
 | `telemetry-startup` | Checks that the compiled dashboard reports a synthetic dependency error to Sentry before React mounts. Chrome intercepts the Sentry request locally. |
+| `bench [<flow>...]` | Times what a person waits for in each dashboard and buyer account flow. See [Bench](#bench). |
 | `map` | Checks route coverage and verifies that each feature's code globs match files. |
 | `stop` | Stops the background process started by `start` and waits for its listener to close. A reused foreground server stays running. |
 
@@ -80,6 +81,21 @@ saved sessions. The read checks exercise dashboard POST operations as the full o
 The Workshop's Lemon Squeezy connection has three completed parts, paused payments, and an
 older failed files run. Seeding clears the Studio connection created by the Connect walk. The
 Studio EDD source has a ready job whose snapshot has expired.
+
+## Bench
+
+`bench` starts its own Worker with its own database under the verification temp directory, so
+give it a port no other Worker uses: `bench customer license --runs 5 --port 3791`. It seeds a
+synthetic store with several thousand licenses and needs http origins, so unset
+`OWNKEY_APP_ORIGIN` and `OWNKEY_API_ORIGIN`. Local D1 and the local network answer at once;
+`bench` adds the round trips a deployed Worker and a remote browser pay.
+
+Each row is the median in milliseconds from the action: `first` painted change, `ready` when the
+content the person came for is painted, `settled` at the last change. `waiting` is the time a
+skeleton was on screen, `shift` the layout shift, `gap` the longest time between two frames.
+`--hold 1500` delays every operation response after the action, `--film <dir>` saves the frames,
+`--json <file>` keeps the samples, and `--keep-data` reuses the seeded database. Flows live in
+`bench-flows.mjs`.
 
 ## Revenue reports
 

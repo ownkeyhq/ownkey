@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
 export const worker = join(root, "apps/worker");
-const wranglerBin = join(worker, "node_modules/wrangler/bin/wrangler.js");
+export const wranglerBin = join(worker, "node_modules/wrangler/bin/wrangler.js");
 const cli = fileURLToPath(new URL("./verify.mjs", import.meta.url));
 const run = promisify(execFile);
 
@@ -71,7 +71,7 @@ export function installPresent() {
   return existsSync(wranglerBin) && existsSync(join(root, "apps/web/node_modules/.bin/vite"));
 }
 
-function wranglerEnv(config) {
+export function wranglerEnv(config) {
   return {
     ...process.env,
     XDG_CONFIG_HOME: join(config.state, "config"),
@@ -96,7 +96,7 @@ export async function build() {
   await command("pnpm", ["--filter", "@ownkey/web", "build"]);
 }
 
-function createDevVars() {
+export function createDevVars() {
   try {
     writeFileSync(
       join(worker, ".dev.vars"),

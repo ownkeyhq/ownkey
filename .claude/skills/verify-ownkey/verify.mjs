@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { bench } from "./bench.mjs";
 import {
   browserProblems,
   checkDownload,
@@ -47,6 +48,7 @@ const help = `Usage: node .claude/skills/verify-ownkey/verify.mjs <command> [--p
   buyer-instructions --out <dir>
   telemetry-startup
   map
+  bench [<flow>...] [--runs <n>] [--hold <ms>] [--film <dir>] [--json <file>] [--keep-data]
   shot and check accept --width <px> --theme light|dark --role owner|support.
   shot also accepts --seller full|empty.
 `;
@@ -70,6 +72,11 @@ const {
     affected: { type: "string" },
     block: { type: "string" },
     all: { type: "boolean" },
+    runs: { type: "string", default: "5" },
+    hold: { type: "string", default: "0" },
+    film: { type: "string" },
+    json: { type: "string" },
+    "keep-data": { type: "boolean" },
     help: { type: "boolean" },
   },
 });
@@ -404,7 +411,8 @@ async function main() {
     process.stdout.write(help);
     return;
   }
-  if (action !== "check" && ids.length) throw new Error(`Unexpected argument: ${ids[0]}`);
+  if (action !== "check" && action !== "bench" && ids.length)
+    throw new Error(`Unexpected argument: ${ids[0]}`);
   if (action === "list") return list();
   if (action === "map") return map();
   const config = local(values.port);
@@ -446,6 +454,14 @@ async function main() {
       return;
     case "shot":
       return shot(config);
+    case "bench":
+      return bench(config, ids, {
+        runs: Number(values.runs),
+        hold: Number(values.hold),
+        film: values.film && resolve(values.film),
+        json: values.json && resolve(values.json),
+        keepData: values["keep-data"],
+      });
     default:
       throw new Error(`Unknown command: ${action}`);
   }
