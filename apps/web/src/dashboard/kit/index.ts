@@ -8,7 +8,7 @@ export { Drawer, DrawerForm, useDrawerView } from "./drawer.tsx";
 export { Choice, Field, Input, SearchField } from "./field.tsx";
 export { ListPages } from "./list-pages.tsx";
 export { Menu, type MenuItem, writeItem } from "./menu.tsx";
-export { Heading, Page, Stats } from "./page.tsx";
+export { Heading, loadingStat, Page, Stats } from "./page.tsx";
 export { ProviderIcon, ProviderLabel, providerFilterOption } from "./provider-label.tsx";
 export { READ_ONLY, RoleContext } from "./role.tsx";
 export { Segmented } from "./segmented.tsx";

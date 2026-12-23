@@ -13,6 +13,7 @@ import { parseBrand } from "./shell/brand.ts";
 /** What the details of any record name: small lists that most screens share. */
 export function preloadCatalog() {
   void prefetchOp("connections.list", {});
+  void prefetchOp("imports.edd.listSources", {});
   void prefetchOp("products.list", {});
   void prefetchOp("plans.list", {});
   void prefetchOp("brands.list", {});
@@ -82,7 +83,6 @@ export const preloadScreen = {
     void prefetchOp("overview.attention", inBrand(brand));
     void prefetchOp("overview.validLicenseHistory", historyInput(brand, report.period));
     void prefetchOp("overview.productionSiteHistory", historyInput(brand, report.period));
-    void prefetchOp("imports.edd.listSources", {});
   }),
   customers: forBrand<Parameters<typeof customerList>[1]>((brand, search) => {
     void prefetchList(customerList(brand, search));

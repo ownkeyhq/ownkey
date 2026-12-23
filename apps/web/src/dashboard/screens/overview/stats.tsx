@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
-import { Stats, Truncate } from "../../kit/index.ts";
+import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
 import { paymentPeriods } from "../payments/filters.ts";
 
@@ -73,14 +73,8 @@ function tierHint(tier: Tier, hasBrand: boolean) {
 
 export function OverviewLoading() {
   const stat = (label: string) => ({
-    label,
-    value: (
-      <span className="flex h-[33px] items-center max-[760px]:h-[26px]">
-        <span className="h-3.5 w-2/3 rounded-full bg-well" />
-      </span>
-    ),
+    ...loadingStat(label),
     hint: <span className="block h-[39px]" />,
-    trend: <span className="block h-8" />,
   });
   return (
     <>

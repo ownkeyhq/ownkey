@@ -359,10 +359,7 @@ const connectionsRoute = createRoute({
 const importsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/imports",
-  loader: preload(brandSearch, () => {
-    preloadCatalog();
-    void prefetchOp("imports.edd.listSources", {});
-  }),
+  loader: preload(brandSearch, preloadCatalog),
   validateSearch: (search: Search) => ({
     source: identifier(search.source),
     job: identifier(search.job),

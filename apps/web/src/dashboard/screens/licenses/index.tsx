@@ -9,6 +9,7 @@ import { joinList } from "../../kit/filter-values.ts";
 import {
   Empty,
   ListPages,
+  loadingStat,
   Mono,
   Page,
   SearchField,
@@ -80,7 +81,7 @@ export function Licenses() {
   const counts = list.data?.pages[0]?.counts;
 
   function trend(value: HistoryKey) {
-    if (!daily) return undefined;
+    if (!daily) return history.isPending ? <span className="block h-8" /> : undefined;
     return (
       <LinkedSparkline
         label={`Daily ${value} license counts`}
@@ -94,7 +95,8 @@ export function Licenses() {
   }
 
   function stat(value: StatsKey, label: string = licenseStates[value].label) {
-    const amount = counts?.[value].toLocaleString("en");
+    if (!counts) return loadingStat(label);
+    const amount = counts[value].toLocaleString("en");
     return {
       label,
       trend: value === "past_due" ? undefined : trend(value),
@@ -114,7 +116,7 @@ export function Licenses() {
 
   return (
     <Page title="Licenses">
-      {counts ? (
+      {counts || !list.error ? (
         <SparklineGroup>
           <Stats
             items={[

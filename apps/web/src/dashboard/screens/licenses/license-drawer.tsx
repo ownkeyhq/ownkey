@@ -10,7 +10,7 @@ import { LoadFailure } from "../customers/load-failure.tsx";
 import { LicenseActions } from "./license-actions.tsx";
 import { activeSiteCount, LicenseBlock, LicenseSections } from "./license-block.tsx";
 import { failedOf, useLicenseRecords } from "./license-records.ts";
-import { loadedLicense } from "./loaded.ts";
+import { loadedCustomerLicense, loadedLicense } from "./loaded.ts";
 import { LicenseStatus } from "./status.tsx";
 
 export function LicenseDrawer({
@@ -27,7 +27,11 @@ export function LicenseDrawer({
     (customerId !== undefined && record.data && record.data.customer_id !== customerId);
   const license = missing ? undefined : record.data;
   const [row] = useState(() => loadedLicense(id));
-  const shown = license ?? (missing || record.error ? undefined : row);
+  const [owned] = useState(() =>
+    customerId === undefined ? undefined : loadedCustomerLicense(id, customerId),
+  );
+  const shown = license ?? (missing || record.error ? undefined : (row ?? owned));
+  const state = shown && (license ?? row)?.state;
   const ownerId = customerId ?? shown?.customer_id;
   const customer = useOp(
     "customers.get",
@@ -42,7 +46,7 @@ export function LicenseDrawer({
     ? activeSiteCount(license)
     : row
       ? row.sites.production + (row.site_exemption ? 0 : row.sites.staging + row.sites.local)
-      : 0;
+      : undefined;
   const failure = failedOf(
     record,
     customer,
@@ -57,7 +61,7 @@ export function LicenseDrawer({
     title: missing
       ? "License not found"
       : (details?.product?.name ?? row?.product_name ?? "License"),
-    badge: shown ? <LicenseStatus state={shown.state} showValid /> : null,
+    badge: state ? <LicenseStatus state={state} showValid /> : null,
     rest:
       onClose && owner && ownerId ? (
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -83,7 +87,7 @@ export function LicenseDrawer({
       license && details && records.actionsReady ? (
         <LicenseActions
           license={license}
-          activeSites={activeSites}
+          activeSites={activeSiteCount(license)}
           plan={details.plan}
           priceWarning={details.priceWarning}
           showRenewal={!!onClose}

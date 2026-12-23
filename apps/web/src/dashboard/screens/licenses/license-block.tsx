@@ -33,7 +33,7 @@ export function LicenseBlock({
   children,
 }: {
   license: LicenseSummary;
-  activeSites: number;
+  activeSites: number | undefined;
   children: ReactNode;
 }) {
   return (
@@ -55,7 +55,7 @@ export function LicenseBlock({
           ["Paid until", license.paid_until === null ? "Lifetime" : formatDate(license.paid_until)],
           [
             "Sites",
-            `${activeSites.toLocaleString("en")} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
+            `${activeSites?.toLocaleString("en") ?? "—"} of ${license.activation_limit?.toLocaleString("en") ?? "unlimited"}`,
           ],
           [
             "Support until",
