@@ -3,6 +3,7 @@ import { linkedErrorsIntegration, setTag, withSentry } from "@sentry/cloudflare"
 import { getPath } from "hono/utils/url";
 import { app } from "./app";
 import type { AppEnv } from "./context";
+import { withReadRetry } from "./d1-read-retry";
 import { queue, scheduled } from "./queues";
 
 export { D1BackupWorkflow } from "./backup";
@@ -90,7 +91,7 @@ export default {
         }
       }
     }
-    const run = () => app.fetch(request, env, ctx);
+    const run = () => app.fetch(request, { ...env, DB: withReadRetry(env.DB) }, ctx);
     return env.SENTRY_DSN
       ? reports.fetch(request, reportedInvocation(env, "worker_http", run), ctx)
       : run();
