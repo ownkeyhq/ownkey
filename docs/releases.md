@@ -4,7 +4,7 @@ A release belongs to a product. Its assets can be shared across plans or restric
 specific plans. See [catalog grants](licensing.md#keys-and-catalog) and
 [rule-12](../SPEC.md#rule-12) for buyer access.
 
-* Published assets are immutable in private R2. Their database rows hold the storage keys. New uploads
+* Stored objects in private R2 are never overwritten. Asset rows hold the storage keys. New uploads
   get attempt-specific keys. Legacy keys at `{seller}/{product}/{version}/{filename}` remain readable
   and can be adopted after SHA-256 verification. The server computes SHA-256 on upload.
 * Binary, MCP and provider-import writes reserve the exact file size before writing to R2. An import
@@ -12,7 +12,8 @@ specific plans. See [catalog grants](licensing.md#keys-and-catalog) and
   rate-limits a file, the importer defers that entire version until the provider delay has passed and
   continues with other versions. A committed asset replaces its reservation atomically. The ten-minute
   Cron reconciles expired attempts. Quota remains reserved until their bytes are cleared and any late
-  write is fenced. Published assets and legacy keys are outside this cleanup.
+  write is fenced. Published assets and legacy keys are outside this cleanup until
+  [a replacement](#replace-a-published-file) retires them.
 * The asset a license gets for a release: its plan's own build of the unrestricted file if there is one (an asset restricted to the plan that names the file it `replaces`; the importer marks a per-variant build this way), otherwise the unrestricted one. Any other asset restricted to the plan is an extra the plan can download, never its update.
 * `releases latest` picks the highest semver in the `stable` channel without `yanked_at`.
 * `download_link` = `https://api.ownkey.dev/download/{token}`, where the token is base64url(asset_id, license_id or null, exp) plus an HMAC. Update links and the release download-link operation include the same Unix expiry as `?expires={exp}` so installed WordPress clients can refresh a cached link. The download route uses the signed expiry. For a key checked by Ownkey, the link carries the license. The registered [compatibility proxy](architecture.md#access) can use the seller-scoped `releases.downloadLink` operation (`POST /v1/assets/{asset}/download-link`) to request a link without `license_id` after validating a key through a legacy backend.
@@ -25,6 +26,31 @@ specific plans. See [catalog grants](licensing.md#keys-and-catalog) and
   every affected buyer must have a verified equivalent file in a newer stable release. A seller
   can remove a file from a yanked release without a replacement. Each removal keeps the release
   record and its other files.
+
+## Replace a published file
+
+Use this when a published file is wrong and a new version is not worth it, for example minutes after
+the release. Publish a new version when buyers may already have installed it: **a site that has this
+version is not offered an update**, because the version number stays the same. Its owner gets the new
+file only by downloading and installing it again.
+
+1. Call `releases.prepareUpload` with the release, `replace_asset` (the ID of the stored file), its
+   `filename`, a new `request_id`, and the new `size` and `sha256`. Leave out `plan_ids` and
+   `replaces`. The file keeps its own.
+2. `PUT` the bytes to `transfer.url` with `transfer.headers`.
+3. Call `releases.replaceAsset` with the release, `asset` (the stored file), `upload` (the `asset_id`
+   from step 1) and `confirm: true`. Buyers get the old file until this call succeeds.
+
+`releases.replaceAsset` checks the size and SHA-256, then switches the asset to the new object in one
+transaction. Any failure before that leaves the old file in place, and the call is safe to retry. The
+asset keeps its ID, so download links issued earlier serve the new file. `releases.latest` compares its
+cached checksums with the stored ones and shows the new SHA-256 in every data center at once. The data
+export carries the new checksum and size.
+
+The old object stays stored for one hour so that downloads in progress can finish, then the
+reservation sweep clears it. Until then it counts as reserved bytes, so a replacement needs free
+storage for both files. A plan-only file that `replaces` the shared one keeps its own bytes. Replace
+it separately.
 
 ## Uploads and storage
 

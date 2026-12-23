@@ -1,5 +1,6 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
 import { type HostedTierId, hostedTierIds, hostedTiers } from "../billing/tiers";
+import { newId } from "../ids";
 import { statement } from "../licenses/ledger";
 import type { OpContext } from "../ops/context";
 import { Refusal } from "../ops/registry";
@@ -8,6 +9,7 @@ import { directWriterKey, withReleaseFileWrite } from "./pause";
 const gb = 1_000_000_000;
 const reservationMs = 30 * 60 * 1000;
 const directReservationMs = 24 * 60 * 60 * 1000;
+const replacedFileMs = 60 * 60 * 1000;
 export const storageClock = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 const hostedTierList = sql.raw(hostedTierIds.map((id) => `'${id}'`).join(", "));
@@ -232,14 +234,60 @@ export async function commitStorage(
   return insert?.meta.changes === 1;
 }
 
+export async function replaceStoredFile(
+  ctx: OpContext,
+  uploadId: string,
+  stored: { id: string; r2Key: string; size: number },
+  next: { r2Key: string; sha256: string; size: number },
+): Promise<boolean> {
+  const sellerId = ctx.auth.sellerId;
+  const now = ctx.now();
+  const switched = sql`EXISTS (SELECT 1 FROM release_assets
+    WHERE id = ${stored.id} AND seller_id = ${sellerId} AND r2_key = ${next.r2Key})`;
+  const [update] = await ctx.d1.batch([
+    statement(
+      ctx.d1,
+      sql`
+      UPDATE release_assets SET r2_key = ${next.r2Key}, sha256 = ${next.sha256}, size = ${next.size},
+        updated_at = ${now.toISOString()}
+      WHERE id = ${stored.id} AND seller_id = ${sellerId} AND r2_key = ${stored.r2Key}
+        AND EXISTS (SELECT 1 FROM storage_reservations
+          WHERE id = ${uploadId} AND seller_id = ${sellerId} AND r2_key = ${next.r2Key}
+            AND reclaiming = 0 AND expires_at > ${storageClock})
+    `,
+    ),
+    // Downloads that already read the old key can finish before the sweep clears its bytes.
+    statement(
+      ctx.d1,
+      sql`
+      INSERT INTO storage_reservations (id, seller_id, product_id, r2_key, size, expires_at, reclaiming)
+      SELECT ${newId("ast")}, seller_id, product_id, ${stored.r2Key}, ${stored.size},
+        ${new Date(+now + replacedFileMs).toISOString()}, 1
+      FROM storage_reservations WHERE id = ${uploadId} AND r2_key = ${next.r2Key} AND ${switched}
+    `,
+    ),
+    statement(
+      ctx.d1,
+      sql`DELETE FROM storage_reservations
+        WHERE id = ${uploadId} AND r2_key = ${next.r2Key} AND ${switched}`,
+    ),
+  ]);
+  return update?.meta.changes === 1;
+}
+
 interface Reclaimable {
   id: string;
   r2_key: string;
 }
 
 async function fenceStorage(d1: D1Database, files: R2Bucket, reservation: Reclaimable) {
-  // R2 may finish an in-flight PUT after a delete. An empty object blocks its create-only commit.
-  await files.put(reservation.r2_key, "");
+  if (["assets", "direct-assets"].includes(reservation.r2_key.split("/")[1] ?? "")) {
+    // R2 may finish an in-flight PUT after a delete. An empty object blocks its create-only commit.
+    await files.put(reservation.r2_key, "");
+  } else {
+    // A replaced file at a legacy key. An object left there would block its filename.
+    await files.delete(reservation.r2_key);
+  }
   const writer = directWriterKey(reservation.r2_key);
   if (writer) await files.delete(writer);
   await statement(

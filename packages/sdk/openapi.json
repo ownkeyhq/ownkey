@@ -8576,7 +8576,7 @@
     "/v1/releases/{release}/prepare-upload": {
       "post": {
         "operationId": "releases.prepareUpload",
-        "summary": "Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id.",
+        "summary": "Reserve bytes for a file and get a private R2 PUT grant. Send the exact number of bytes outside MCP. Retry with the same request_id. With replace_asset, the file replaces that one once releases.replaceAsset confirms it.",
         "tags": [
           "releases"
         ],
@@ -8635,6 +8635,12 @@
                   "sha256": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "replace_asset": {
+                    "description": "the stored file of this release to replace; give its filename, and leave out plan_ids and replaces, which it keeps",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
                   }
                 },
                 "required": [
@@ -8659,7 +8665,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 80,
-                      "description": "asset id"
+                      "description": "pass it as asset to releases.confirmUpload, or as upload to releases.replaceAsset"
                     },
                     "transfer": {
                       "anyOf": [
@@ -8785,6 +8791,176 @@
                 },
                 "required": [
                   "asset"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "release_id": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "plan_ids": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null = every plan that grants the product"
+                    },
+                    "replaces": {
+                      "description": "the shared file this plan-only file replaces for its plans, as their update",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "platform": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "arch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "release_id",
+                    "filename",
+                    "sha256",
+                    "size",
+                    "plan_ids",
+                    "replaces",
+                    "platform",
+                    "arch",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/releases/{release}/replace-asset": {
+      "post": {
+        "operationId": "releases.replaceAsset",
+        "summary": "Replace the bytes of one stored file, also in a published release, with explicit confirmation. Prepare the new file with releases.prepareUpload and replace_asset and send it first. The file keeps its ID, name, plans and download links. Buyers who already installed this version are not offered an update. Safe to retry after a lost response.",
+        "tags": [
+          "releases"
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "release",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "release id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "asset id"
+                  },
+                  "upload": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "asset_id from releases.prepareUpload"
+                  },
+                  "confirm": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "asset",
+                  "upload",
+                  "confirm"
                 ]
               }
             }
