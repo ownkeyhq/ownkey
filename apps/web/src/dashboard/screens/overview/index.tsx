@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { DashboardOutput, OverviewSummary } from "../../api.ts";
 import { useSession } from "../../auth/session-state.ts";
@@ -58,6 +59,27 @@ export function Overview() {
     ({ isPending, failureCount }) => isPending && failureCount === 0,
   );
   const loading = reading || !OverviewChart;
+  // Another period or provider replaces every block at once, and until then the last set stays.
+  const updating =
+    summary.isPlaceholderData ||
+    chart.isPlaceholderData ||
+    [validHistory, siteHistory].some(
+      ({ isPlaceholderData, failureCount }) => isPlaceholderData && failureCount === 0,
+    );
+  const current = {
+    brand,
+    hasProvider: provider !== undefined,
+    summary: summary.data,
+    chart: chart.data,
+    validHistory: validHistory.data?.daily,
+    siteHistory: siteHistory.data?.daily,
+  };
+  const settled = useRef<typeof current>(undefined);
+  useEffect(() => {
+    if (!loading && !updating) settled.current = current;
+  });
+  const last = settled.current;
+  const shown = updating && last && last.brand === brand ? last : current;
   const loadingBelow = loading || (attention.isPending && attention.failureCount === 0);
   const labeledConnections =
     activityConnections.data ??
@@ -126,23 +148,23 @@ export function Overview() {
         <>
           {summary.isError && !summary.data ? (
             <LoadFailure error={summary.error} retry={() => void summary.refetch()} />
-          ) : summary.data && !loading ? (
-            <Updating active={summary.isPlaceholderData || chart.isPlaceholderData}>
+          ) : shown.summary && !loading ? (
+            <Updating active={updating}>
               <OverviewStats
-                summary={summary.data}
-                validHistory={validHistory.data?.daily}
-                siteHistory={siteHistory.data?.daily}
+                summary={shown.summary}
+                validHistory={shown.validHistory}
+                siteHistory={shown.siteHistory}
                 brand={brand}
-                hasProvider={provider !== undefined}
+                hasProvider={shown.hasProvider}
                 color={chartColor}
               />
               {chart.isError && !chart.data ? (
                 <LoadFailure error={chart.error} retry={() => void chart.refetch()} />
-              ) : chart.data ? (
+              ) : shown.chart ? (
                 <OverviewChart
-                  key={chart.data.period}
-                  chart={chart.data}
-                  pendingCurrency={chart.isPlaceholderData ? currency : undefined}
+                  key={shown.chart.period}
+                  chart={shown.chart}
+                  pendingCurrency={updating ? currency : undefined}
                   breakdown={by ?? "kind"}
                   onBreakdown={(breakdown) =>
                     void navigate({
@@ -167,10 +189,10 @@ export function Overview() {
           ) : items?.length ? (
             <Attention items={items} />
           ) : null}
-          {!loadingBelow && summary.data?.top_products.length ? (
+          {!loadingBelow && shown.summary?.top_products.length ? (
             <TopProducts
-              products={summary.data.top_products}
-              chart={chart.data}
+              products={shown.summary.top_products}
+              chart={shown.chart}
               color={chartColor}
               logos={
                 new Map(products.data?.products.map((product) => [product.id, product.logo_url]))

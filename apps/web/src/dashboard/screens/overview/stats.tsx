@@ -5,6 +5,7 @@ import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
 import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
 import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
+import { cn } from "../../lib/utils.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 
 type Summary = OverviewSummary;
@@ -72,10 +73,12 @@ function tierHint(tier: Tier, hasBrand: boolean) {
 }
 
 export function OverviewLoading() {
-  const stat = (label: string) => ({
+  // On a phone two cards share a row, and the hints of the first two take one line.
+  const stat = (label: string, hint = "h-[39px]") => ({
     ...loadingStat(label),
-    hint: <span className="block h-[39px]" />,
+    hint: <span className={cn("block", hint)} />,
   });
+  const oneLine = "h-[39px] max-[760px]:h-5";
   return (
     <>
       <span role="status" className="ok-skeleton sr-only">
@@ -84,8 +87,8 @@ export function OverviewLoading() {
       <div aria-hidden="true">
         <Stats
           items={[
-            stat("Revenue"),
-            stat("New licenses"),
+            stat("Revenue", oneLine),
+            stat("New licenses", oneLine),
             stat("Valid licenses"),
             stat("Production sites"),
           ]}
