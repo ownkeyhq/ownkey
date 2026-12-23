@@ -38,7 +38,7 @@ export function SitesList({
 }) {
   const [selected, setSelected] = useState<Site>();
   const rowId = useId();
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   const deactivate = useOpMutation("activations.deactivate", {
     invalidates: ["activations", "licenses"],
   });
@@ -85,7 +85,7 @@ export function SitesList({
                       <>
                         <div className="ok-hold-pointer">
                           <HoldButton
-                            disabled={deactivate.isPending}
+                            disabled={!confirmed || deactivate.isPending}
                             description={`${rowId}-${site.id}`}
                             onAssistiveConfirm={() => setSelected(site)}
                             onConfirm={async () => {

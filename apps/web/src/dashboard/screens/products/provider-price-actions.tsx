@@ -39,7 +39,7 @@ export function PriceMappingMenu({
   id: string;
   onAction: (action: MappingAction) => void;
 }) {
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   const trigger = useRef<HTMLButtonElement>(null);
   const picked = useRef<MappingAction | null>(null);
   const currentPlan = useRef<HTMLDivElement>(null);
@@ -51,7 +51,7 @@ export function PriceMappingMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={!canWrite}>
+      <DropdownMenuTrigger asChild disabled={!canWrite || !confirmed}>
         <WriteButton
           id={id}
           ref={trigger}

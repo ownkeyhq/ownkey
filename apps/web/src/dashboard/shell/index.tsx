@@ -38,8 +38,7 @@ export function Shell({
   });
   const { requested, brands, selected } = useBrandSelection();
   const navigate = useNavigate();
-  const readOnly = user.role === "support";
-  const canWrite = confirmed && !readOnly;
+  const canWrite = user.role !== "support";
 
   useEffect(() => {
     if (brands && requested !== undefined && !selected) {
@@ -106,7 +105,7 @@ export function Shell({
   }
 
   return (
-    <RoleContext.Provider value={{ canWrite }}>
+    <RoleContext.Provider value={{ canWrite, confirmed }}>
       <div className="sb-shell">
         <aside className={`sb-desktop border-r border-border bg-plate ${sidebarLayout}`}>
           <Sidebar user={user} onSearch={openPalette} />
@@ -177,7 +176,7 @@ export function Shell({
             </div>
           </header>
           <main ref={scroll} className="min-h-0 min-w-0 overflow-auto">
-            {readOnly ? (
+            {canWrite ? null : (
               <div className="border-b border-border">
                 <p
                   role="note"
@@ -186,7 +185,7 @@ export function Shell({
                   {READ_ONLY}
                 </p>
               </div>
-            ) : null}
+            )}
             {children}
           </main>
         </div>

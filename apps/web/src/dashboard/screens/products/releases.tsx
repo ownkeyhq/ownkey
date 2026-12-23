@@ -257,7 +257,7 @@ function ReleaseFile({
   onReplace: () => void;
   fallbackFocus: () => HTMLElement | null;
 }) {
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   const description = useId();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { error, run, setError } = useBusyAction();
@@ -307,7 +307,7 @@ function ReleaseFile({
                 </span>
                 <HoldButton
                   labels={removeLabels}
-                  disabled={remove.isPending || confirmOpen}
+                  disabled={!confirmed || remove.isPending || confirmOpen}
                   description={description}
                   onAssistiveConfirm={() => {
                     setError(null);

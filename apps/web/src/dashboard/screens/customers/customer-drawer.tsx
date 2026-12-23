@@ -243,7 +243,7 @@ function CustomerMetadata({
 type Recipient = Pick<Customer, "id" | "email">;
 
 function CustomerActions({ customer }: { customer: Recipient }) {
-  const { canWrite } = useContext(RoleContext);
+  const role = useContext(RoleContext);
   const { replace } = useDrawerView();
   const [notice, setNotice] = useState<string>();
   const copy = useBusyAction();
@@ -271,7 +271,7 @@ function CustomerActions({ customer }: { customer: Recipient }) {
             disabled: copy.busy,
             onSelect: () => void copyValue(customer.id, "Customer ID copied."),
           },
-          writeItem(canWrite, {
+          writeItem(role, {
             label: "Send sign-in link",
             disabled: brands.isPending || missingBrand,
             ...(brands.isPending && { reason: "Loading brands…" }),
