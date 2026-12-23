@@ -20,7 +20,7 @@ import {
   replaceWithDirectUpload,
   uploadKeyPrefix,
 } from "../releases/direct";
-import { storageUsage, withQuotaFileWrite } from "../releases/quota";
+import { awaitsCleanup, storageUsage, withQuotaFileWrite } from "../releases/quota";
 import { noPendingRemoval, removalRecorded, removeReleaseAsset } from "../releases/removal";
 import { compareVersions, isVersion } from "../releases/semver";
 import { type NewAsset, storeAsset } from "../releases/store";
@@ -590,7 +590,10 @@ export const releaseOps = [
               ),
             );
           const legacyKey = `${ctx.auth.sellerId}/${release.productId}/${release.version}/${input.filename}`;
-          if (existing || (await ctx.files.head(legacyKey)))
+          if (
+            existing ||
+            (!(await awaitsCleanup(ctx, legacyKey)) && (await ctx.files.head(legacyKey)))
+          )
             throw new Refusal("conflict", "This release already has a file with this name", 409);
         },
       );

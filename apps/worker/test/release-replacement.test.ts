@@ -216,6 +216,40 @@ it("frees the filename of a replaced file at a legacy storage key", async () => 
   expect((await f.served()).text).toBe(newBytes);
 });
 
+it("keeps a file added again while its replaced legacy object waits for cleanup", async () => {
+  const f = await fixture();
+  const legacyKey = `${f.seller.sellerId}/${f.product.id}/3.1.6/format.zip`;
+  await env.FILES.put(legacyKey, oldBytes);
+  await env.DB.prepare("UPDATE release_assets SET r2_key = ? WHERE id = ?")
+    .bind(legacyKey, f.asset)
+    .run();
+  expect((await f.replace(await f.staged(newBytes))).status).toBe(200);
+  const newer = await api(f.seller.admin, "POST", "/v1/releases", {
+    product: f.product.id,
+    version: "3.1.7",
+  });
+  expect((await upload(f.seller.admin, newer.body.id, "format.zip", encode("newer"))).status).toBe(
+    200,
+  );
+  const removal = await api(f.seller.admin, "POST", `${f.path}/remove-asset`, {
+    asset: f.asset,
+    confirm: true,
+  });
+  expect(removal.status).toBe(200);
+  const request_id = crypto.randomUUID();
+  const direct = await f.prepare("another", { request_id, replace_asset: undefined });
+  expect(direct.status).toBe(200);
+  await api(f.seller.admin, "POST", `${f.path}/cancel-upload`, { request_id });
+  const again = await upload(f.seller.admin, f.release, "format.zip", encode(oldBytes));
+  expect(again.status).toBe(200);
+  await f.expireAndSweep();
+  const link = await api(f.seller.admin, "POST", `/v1/assets/${again.body.id}/download-link`, {});
+  const response = await SELF.fetch(link.body.url);
+  expect(response.status).toBe(200);
+  expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(oldBytes);
+  expect(await env.FILES.head(legacyKey)).toBeNull();
+});
+
 it("lets a removal go ahead while the replaced bytes wait for cleanup", async () => {
   const f = await fixture();
   expect((await f.replace(await f.staged(newBytes))).status).toBe(200);

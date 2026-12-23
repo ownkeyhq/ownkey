@@ -275,6 +275,16 @@ export async function replaceStoredFile(
   return update?.meta.changes === 1;
 }
 
+// Read before the object: the sweep deletes the object first and this row last.
+export async function awaitsCleanup(ctx: OpContext, key: string): Promise<boolean> {
+  return (
+    (await statement(
+      ctx.d1,
+      sql`SELECT 1 FROM storage_reservations WHERE seller_id = ${ctx.auth.sellerId} AND r2_key = ${key}`,
+    ).first()) !== null
+  );
+}
+
 interface Reclaimable {
   id: string;
   r2_key: string;

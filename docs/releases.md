@@ -52,6 +52,10 @@ reservation sweep clears it. Until then it counts as reserved bytes, so a replac
 storage for both files. A plan-only file that `replaces` the shared one keeps its own bytes. Replace
 it separately.
 
+A download that breaks off before the switch and resumes after it gets the whole new file when the
+client sends `If-Range`. A client that resumes without it, such as `curl -C -`, joins parts of both
+files and has to download again. The file then fails its `X-Checksum-Sha256`.
+
 ## Uploads and storage
 
 See [upload and reservation limits](billing.md#release-storage) and the
