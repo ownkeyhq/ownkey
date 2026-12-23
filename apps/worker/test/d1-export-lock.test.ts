@@ -31,6 +31,13 @@ function lockedDb(message: string, refuses: (query: string) => boolean) {
   const DB = new Proxy(env.DB, {
     get(db, name) {
       if (name === "prepare") return (query: string) => guard(query, db.prepare(query));
+      if (name === "batch") {
+        return (statements: D1PreparedStatement[]) => {
+          if (!refuses("batch")) return db.batch(statements);
+          refused.push("batch");
+          return Promise.reject(new Error(message));
+        };
+      }
       const value = Reflect.get(db, name);
       return typeof value === "function" ? value.bind(db) : value;
     },
@@ -38,10 +45,10 @@ function lockedDb(message: string, refuses: (query: string) => boolean) {
   return { DB, refused };
 }
 
-async function call(DB: D1Database, key: string, method: string, body?: unknown) {
+async function call(DB: D1Database, key: string, method: string, path: string, body?: unknown) {
   const context = createExecutionContext();
   const response = await worker.fetch(
-    new Request(new URL("/v1/brands", origin), {
+    new Request(new URL(path, origin), {
       method,
       headers: {
         Authorization: `Bearer ${key}`,
@@ -63,14 +70,27 @@ describe("requests while the daily D1 export locks the database", () => {
     const { admin } = await seedSeller();
     const unlocksAt = Date.now() + 700;
     const { DB, refused } = lockedDb(message, () => Date.now() < unlocksAt);
-    expect(await call(DB, admin, "GET")).toBe(200);
+    expect(await call(DB, admin, "GET", "/v1/brands")).toBe(200);
+    expect(refused.length).toBeGreaterThan(0);
+  });
+
+  it("answers a batch of reads once the lock ends", async () => {
+    const { admin } = await seedSeller();
+    const unlocksAt = Date.now() + 700;
+    const { DB, refused } = lockedDb(
+      "D1_ERROR: internal error; reference = e_synthetic",
+      (query) => query === "batch" && Date.now() < unlocksAt,
+    );
+    expect(await call(DB, admin, "GET", "/v1/overview/attention")).toBe(200);
     expect(refused.length).toBeGreaterThan(0);
   });
 
   it.each(locks)("never repeats a write that may have run: %s", async (message) => {
     const { admin } = await seedSeller();
     const { DB, refused } = lockedDb(message, (query) => /^insert into "?brands/i.test(query));
-    expect(await call(DB, admin, "POST", { name: "Synthetic", slug: "synthetic-lock" })).toBe(500);
+    expect(
+      await call(DB, admin, "POST", "/v1/brands", { name: "Synthetic", slug: "synthetic-lock" }),
+    ).toBe(500);
     expect(refused).toHaveLength(1);
   });
 });
