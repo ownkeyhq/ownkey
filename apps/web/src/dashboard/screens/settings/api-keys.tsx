@@ -55,7 +55,7 @@ function formatLastUsed(iso: string, now: number): string {
 export function ApiKeys() {
   const { id } = useParams({ strict: false });
   const navigate = useNavigate({ from: "/settings/api-keys" });
-  const { canWrite } = useContext(RoleContext);
+  const { canWrite, confirmed } = useContext(RoleContext);
   const list = useOp("apiKeys.list", {}, { enabled: canWrite });
   const [creating, setCreating] = useState(false);
   const [showRevoked, setShowRevoked] = useState(false);
@@ -73,13 +73,14 @@ export function ApiKeys() {
       : navigate({ to: "/settings/api-keys", search: true }));
   }
 
-  const loading = list.error ? (
-    <LoadFailure error={list.error} retry={() => void list.refetch()} />
-  ) : (
-    <p className="text-muted" role="status">
-      Loading API keys…
-    </p>
-  );
+  const loading =
+    list.error && confirmed ? (
+      <LoadFailure error={list.error} retry={() => void list.refetch()} />
+    ) : (
+      <p className="text-muted" role="status">
+        Loading API keys…
+      </p>
+    );
 
   return (
     <Page

@@ -286,7 +286,7 @@ function ReleaseFile({
       </div>
       {canWrite || !release.yanked_at ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 min-[641px]:col-start-2 min-[641px]:row-span-2 min-[641px]:row-start-1 min-[641px]:mt-0 min-[641px]:self-center">
-          {release.yanked_at ? null : canWrite ? (
+          {release.yanked_at ? null : canWrite && confirmed ? (
             <CopyButton
               label="Copy 1-hour link"
               value={async () => (await downloadLink.mutateAsync({ asset: asset.id })).url}
