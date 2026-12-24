@@ -3,6 +3,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "../shared/palette.css" layer(base);
 @import "../shared/controls.css" layer(components);
+@import "@reuse-sh/charts/styles.css" layer(components);
 
 :root {
   --primary: var(--fg);
@@ -55,6 +56,20 @@
   --series-other: #6b6b73;
 }
 
+/* The charts follow the dashboard theme. In forced colors they keep the system colors they set. */
+@media (forced-colors: none) {
+  :root {
+    --re-chart-surface: var(--bg);
+    --re-chart-ink: var(--fg);
+    --re-chart-muted: var(--muted);
+    --re-chart-rest: light-dark(#b8b8b4, #4b4b50);
+    --re-chart-line: light-dark(#dcdcd9, #3a3a3d);
+    --re-chart-grid: light-dark(#cfcfcb, #46464a);
+    --re-chart-cross: light-dark(#a9a9a6, #6a6a70);
+    --re-chart-tip: light-dark(#232325, #333336);
+  }
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-fg: var(--fg);
@@ -83,7 +98,6 @@
 
 @layer utilities {
   .ok-palette,
-  [data-slot="chart-tooltip-content"],
   [data-slot="tooltip-content"] {
     @apply border-0 shadow-raised-md;
   }
@@ -98,7 +112,6 @@
   .shadow-raised-lg,
   .ok-filter-menu,
   .ok-palette,
-  [data-slot="chart-tooltip-content"],
   [data-slot="tooltip-content"] {
     --raised-outline: 1px solid CanvasText;
     outline: var(--raised-outline);

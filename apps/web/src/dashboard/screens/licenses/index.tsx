@@ -22,7 +22,7 @@ import { dateSortOptions, ListFilters, wrapSearch } from "../../kit/list-filters
 import { useListSearch, usePublishedSearch } from "../../kit/list-search.ts";
 import { useSearchChoice } from "../../kit/search-choice.ts";
 import { Skeleton } from "../../kit/skeleton.tsx";
-import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
+import { StatSparkline } from "../../kit/sparkline.tsx";
 import { Tooltip } from "../../kit/tooltip.tsx";
 import { preloadLicense } from "../../preload.ts";
 import { useList, useOp } from "../../query.ts";
@@ -80,16 +80,13 @@ export function Licenses() {
   const rows = list.data?.pages.flatMap(({ licenses }) => licenses.slice(0, licensePageSize));
   const counts = list.data?.pages[0]?.counts;
 
-  function trend(value: HistoryKey) {
+  function trend(value: HistoryKey, label: string) {
     if (!daily) return history.isPending ? <span className="block h-8" /> : undefined;
     return (
-      <LinkedSparkline
-        label={`Daily ${value} license counts`}
+      <StatSparkline
+        label={label}
         points={daily.daily.map((day) => ({ date: day.date, value: day[value] }))}
-        from={daily.from}
-        to={daily.to}
         color={color}
-        format={(amount) => `${amount.toLocaleString("en")} ${value}`}
       />
     );
   }
@@ -99,7 +96,7 @@ export function Licenses() {
     const amount = counts[value].toLocaleString("en");
     return {
       label,
-      trend: value === "past_due" ? undefined : trend(value),
+      trend: value === "past_due" ? undefined : trend(value, label),
       value: (
         <Link
           from="/licenses"
@@ -117,16 +114,14 @@ export function Licenses() {
   return (
     <Page title="Licenses">
       {counts || !list.error ? (
-        <SparklineGroup>
-          <Stats
-            items={[
-              stat("valid"),
-              stat("expiring", "Expiring in 30 days"),
-              stat("past_due"),
-              stat("disabled"),
-            ]}
-          />
-        </SparklineGroup>
+        <Stats
+          items={[
+            stat("valid"),
+            stat("expiring", "Expiring in 30 days"),
+            stat("past_due"),
+            stat("disabled"),
+          ]}
+        />
       ) : null}
       <ListFilters
         className={search.hint ? `mb-2 ${wrapSearch}` : wrapSearch}

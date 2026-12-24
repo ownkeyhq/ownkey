@@ -317,11 +317,8 @@ function productStatCells(
     <Sparkline
       key="trend"
       points={trailingAverage(row.daily.map(({ date, revenue }) => ({ date, value: revenue })))}
-      from={stats.from}
-      to={stats.to}
       color={color}
-      flat
-      className="mt-px h-5 w-full min-w-10 max-[760px]:min-w-8"
+      className="min-w-10 max-[760px]:min-w-8"
     />,
     <span key="revenue" className="whitespace-nowrap">
       {stats.currency ? formatMoney(row.revenue, stats.currency) : "—"}

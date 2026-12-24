@@ -1,71 +1,124 @@
-export const barWidth = 8;
-const segmentGap = 2;
+import { barChart } from "@reuse-sh/charts";
+import { formatMoney, fractionDigits } from "../../../shared/format.ts";
+import type { OverviewChart } from "../../api.ts";
+import { count } from "../../kit/index.ts";
+import { formatShortDate, periodWords } from "./stats.tsx";
 
-export type SegmentBox = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  payload: Record<string, unknown>;
+export type Breakdown = "kind" | "product";
+type Bucket = OverviewChart["buckets"][number];
+type Series = {
+  key: string;
+  name: string;
+  color: string;
+  pick: (bucket: Bucket) => Bucket["new"] | undefined;
+  logo?: { name: string; logo_url: string | null };
+  amount: number;
+  count: number;
+  newLicenses?: number;
 };
 
-type SegmentShape =
-  { kind: "dot"; cx: number; cy: number; r: number } | { kind: "path"; d: string };
+const tipDate = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const productColors = [1, 2, 3, 4, 5].map((slot) => `var(--series-${slot})`);
 
-const amountOf = (payload: Record<string, unknown>, key: string) => {
-  const value = payload[key];
-  return typeof value === "number" ? value : 0;
-};
-
-export function segmentShape(
-  { x, y, width, height, payload }: SegmentBox,
-  key: string,
-  order: readonly string[],
-  gap = segmentGap,
-): SegmentShape | null {
-  if (!width) return null;
-  const value = amountOf(payload, key);
-  if (!value) {
-    if (key !== order[0] || order.some((other) => amountOf(payload, other) !== 0)) return null;
-    const r = Math.min(2, width / 2);
-    return { kind: "dot", cx: x + width / 2, cy: y - r, r };
-  }
-  const sign = Math.sign(value);
-  const index = order.indexOf(key);
-  const sameSign = (other: string) => Math.sign(amountOf(payload, other)) === sign;
-  const inner = order.slice(0, index).some(sameSign);
-  const outer = !order.slice(index + 1).some(sameSign);
-  let top = Math.min(y, y + height);
-  let size = Math.abs(height);
-  const cut = !inner ? 0 : outer ? gap : Math.min(gap, Math.max(0, size - 1));
-  size -= cut;
-  if (sign < 0) top += cut;
-  if (outer && size < width) {
-    if (sign > 0) top -= width - size;
-    size = width;
-  }
-  if (size < 1) return null;
-  const round = Math.min(width / 2, size / 2);
-  const joined = gap === 0;
-  const far = joined && !outer ? 0 : round;
-  const near = joined && inner ? 0 : round;
-  const [rt, rb] = sign > 0 ? [far, near] : [near, far];
-  return { kind: "path", d: pill(x, top, width, size, rt, rb) };
+export function showMoney(amount: number, currency: string) {
+  return formatMoney(amount, currency).replace("-", "−");
 }
 
-function pill(x: number, top: number, width: number, height: number, rt: number, rb: number) {
-  const right = x + width;
-  const bottom = top + height;
-  return `M${x},${top + rt}A${rt},${rt} 0 0 1 ${x + rt},${top}H${right - rt}A${rt},${rt} 0 0 1 ${right},${top + rt}V${bottom - rb}A${rb},${rb} 0 0 1 ${right - rb},${bottom}H${x + rb}A${rb},${rb} 0 0 1 ${x},${bottom - rb}Z`;
+export function seriesOf(chart: OverviewChart, breakdown: Breakdown): Series[] {
+  const kind = (key: string, name: string, pick: (bucket: Bucket) => Bucket["new"]) => ({
+    key,
+    name,
+    color: `var(--series-${key})`,
+    pick,
+    amount: chart.buckets.reduce((sum, bucket) => sum + pick(bucket).amount, 0),
+    count: chart.buckets.reduce((sum, bucket) => sum + pick(bucket).count, 0),
+  });
+  const refunds = kind("refund", "Refunds", (bucket) => bucket.refunds);
+  if (breakdown === "kind") {
+    return [
+      kind("new", "New", (bucket) => bucket.new),
+      kind("renewal", "Renewals", (bucket) => bucket.renewal),
+      kind("upgrade", "Upgrades", (bucket) => bucket.upgrade),
+      refunds,
+    ];
+  }
+  const products: Series[] = chart.products.map((product, index) => ({
+    key: `product${index}`,
+    name: product.name,
+    color: productColors[index] ?? "var(--series-other)",
+    pick: (bucket) => bucket.products[index],
+    logo: product,
+    amount: product.amount,
+    count: product.count,
+    newLicenses: product.new_licenses,
+  }));
+  if (chart.other.amount !== 0 || chart.other.count !== 0) {
+    products.push({
+      key: "other",
+      name: chart.other.products ? `Other (${count(chart.other.products, "product")})` : "Other",
+      color: "var(--series-other)",
+      pick: (bucket) => bucket.other,
+      amount: chart.other.amount,
+      count: chart.other.count,
+      newLicenses: chart.other.new_licenses,
+    });
+  }
+  return [...products, refunds];
 }
 
-export function valueTicks(values: number[]) {
-  const low = Math.min(0, ...values);
-  const high = Math.max(0, ...values);
-  const rough = Math.max((high - low) / 3, 1);
-  const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = magnitude * ([1, 2, 5, 10].find((factor) => factor * magnitude >= rough) ?? 10);
-  const first = Math.floor(low / step);
-  const last = Math.max(Math.ceil(high / step), first + 1);
-  return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
+/** The bars of the revenue chart. A point also says how many payments made each amount. */
+export function revenueBars(chart: OverviewChart, series: Series[]) {
+  const currency = chart.currency ?? "USD";
+  const unit = 10 ** fractionDigits(currency);
+  const weekly = chart.bucket === "week";
+  const last = chart.buckets.length - 1;
+  const labels = chart.buckets.map(({ date }, index) => {
+    const start = tipDate.format(new Date(date));
+    const label = weekly ? `Week of ${start.replace(/^\w+ /, "")}` : start;
+    return index === last ? `${label} · ${weekly ? "so far" : "today so far"}` : label;
+  });
+  const bars = barChart({
+    label: `Revenue in ${currency}`,
+    labels,
+    ticks: chart.buckets.map(({ date }, index) =>
+      index === last ? (weekly ? "This week" : "Today") : formatShortDate(date),
+    ),
+    // The key stands for the name, because two products can share one.
+    series: series.every((entry) => entry.count === 0)
+      ? []
+      : series.map(({ key, color, pick }) => ({
+          name: key,
+          color,
+          values: chart.buckets.map((bucket) => (pick(bucket)?.amount ?? 0) / unit),
+        })),
+    // A lone series would fade every bar but the last, and refunds are never background.
+    highlight: series.length === 1 ? "none" : "last",
+    empty: `No payments or refunds in the last ${periodWords(chart.period)}.`,
+  });
+  return {
+    ...bars,
+    read(index: number) {
+      const bucket = chart.buckets[index];
+      const rows = series.flatMap(({ key, name, color, pick }) => {
+        const value = bucket && pick(bucket);
+        if (!value || (!value.amount && !value.count)) return [];
+        const payments = count(value.count, key === "refund" ? "refund" : "payment");
+        const amount = showMoney(value.amount, currency);
+        return [{ name, color, value: `${payments} · ${amount}`, amount: value.amount }];
+      });
+      const net = rows.reduce((sum, { amount }) => sum + amount, 0);
+      const total = { name: "Total", value: showMoney(net, currency) };
+      return {
+        title: labels[index] ?? "",
+        rows: rows.length
+          ? [...rows, ...(rows.length > 1 ? [total] : [])]
+          : [{ name: "No payments", value: "" }],
+      };
+    },
+  };
 }

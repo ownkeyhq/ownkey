@@ -10,3 +10,5 @@ allowBuilds:
   bun: true
   esbuild: true
   workerd: true
+minimumReleaseAgeExclude:
+  - "@reuse-sh/charts@0.1.0"

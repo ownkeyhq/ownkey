@@ -15,8 +15,8 @@ import { distinguishConnections, useActivityConnections } from "../activity/conn
 import { LoadFailure } from "../customers/load-failure.tsx";
 import { paymentPeriods, paymentProviders } from "../payments/filters.ts";
 import { Attention, attentionItems } from "./attention.tsx";
+import { OverviewChart } from "./chart.tsx";
 import { useChartColor } from "./chart-color.ts";
-import { useChart } from "./lazy-chart.tsx";
 import { historyInput, reportInput } from "./reports.ts";
 import { Setup } from "./setup.tsx";
 import { OverviewLoading, OverviewStats } from "./stats.tsx";
@@ -54,11 +54,9 @@ export function Overview() {
   const siteHistory = useOp("overview.productionSiteHistory", history, options);
   const attention = useOp("overview.attention", scope, { enabled: filterReady });
   // The blocks appear together instead of pushing each other. One that fails holds nothing back.
-  const OverviewChart = useChart();
-  const reading = [summary, chart, validHistory, siteHistory, connections, products].some(
+  const loading = [summary, chart, validHistory, siteHistory, connections, products].some(
     ({ isPending, failureCount }) => isPending && failureCount === 0,
   );
-  const loading = reading || !OverviewChart;
   // Another period or provider replaces every block at once, and until then the last set stays.
   const updating =
     summary.isPlaceholderData ||
@@ -226,15 +224,12 @@ function TopProducts({
       date: bucket.date,
       value: (bucket.products[index]?.amount ?? 0) + (bucket.product_refunds?.[index] ?? 0),
     }));
-    const weekly = charted.bucket === "week";
+    if (points.every(({ value }) => value === 0)) return null;
     return (
       <Sparkline
-        points={weekly ? points : trailingAverage(points)}
-        from={charted.from}
-        to={charted.to}
-        stepDays={weekly ? 7 : 1}
+        points={charted.bucket === "week" ? points : trailingAverage(points)}
         color={color}
-        className="max-[760px]:hidden"
+        className="h-6 w-24 max-[760px]:hidden"
       />
     );
   };

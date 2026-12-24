@@ -666,10 +666,10 @@
         ".ok-stats >> dt:text-is(\"New licenses\")",
         ".ok-stats >> dt:text-is(\"Valid licenses\")",
         ".ok-stats >> dt:text-is(\"Production sites\")",
-        ".ok-stats >> role=group[name=/^Daily revenue in USD\\./]",
-        ".ok-stats >> role=group[name=/^Daily new license counts\\./]",
-        ".ok-stats >> role=group[name=/^Daily valid license counts\\./]",
-        ".ok-stats >> role=group[name=/^Daily production site counts\\./]"
+        ".ok-stats >> role=slider[name=\"Revenue\"s]",
+        ".ok-stats >> role=slider[name=\"New licenses\"s]",
+        ".ok-stats >> role=slider[name=\"Valid licenses\"s]",
+        ".ok-stats >> role=slider[name=\"Production sites\"s]"
       ],
       "code": [
         "apps/web/src/dashboard/screens/overview/**",
@@ -688,13 +688,13 @@
       "steps": [
         { "wait": ".ok-stats >> dt:text-is(\"Past due\")" },
         { "hidden": ".ok-stats >> div:has(dt:text-is(\"Past due\")) >> svg" },
-        { "click": ".ok-stats >> role=group[name=/^Daily valid license counts/]" },
+        { "click": ".ok-stats >> role=slider[name=\"Valid\"s]" },
         { "key": "ArrowLeft" }
       ],
       "proof": [
-        ".ok-stats >> role=group[name=/^Daily expiring license counts/]",
-        ".ok-stats >> role=group[name=/^Daily disabled license counts/]",
-        "role=status >> text=/valid$/"
+        ".re-chart-tip >> text=\"Valid\"",
+        ".re-chart-tip >> text=\"Expiring in 30 days\"",
+        ".re-chart-tip >> text=\"Disabled\""
       ],
       "code": [
         "apps/web/src/dashboard/screens/licenses/index.tsx",
@@ -731,7 +731,7 @@
       ],
       "proof": [
         "role=radio[name=\"Product\"s][checked]",
-        "figure:has(figcaption:text-matches(\"^Revenue in USD by product, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
+        "figure:has(figcaption:text-matches(\"^Revenue in USD by product, last 30 days\")) >> .re-chart-marks [data-name=\"product0\"] >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -756,6 +756,7 @@
         }
       ],
       "proof": [
+        "figure >> .re-chart[data-focus]",
         "table >> role=row[name=/^Other \\(2 products\\)/]",
         "table >> role=row[name=/^Publisher Bundle With An Unusually Long/] >> span[aria-hidden=\"true\"]:text-is(\"P\")",
         "table >> role=row[name=/^Backup/]",
@@ -790,43 +791,40 @@
     {
       "id": "overview-chart-hover",
       "title": "Show amount and count per series in the day popover",
-      "path": "/overview",
+      "path": "/overview?period=7d",
       "route": "/overview",
-      "url": "^/overview$",
+      "url": "^/overview\\?period=7d$",
       "steps": [
         {
-          "hover": ".recharts-bar-rectangle path >> nth=0"
+          "hover": "figure .re-chart"
         }
       ],
-      "proof": [
-        "figure >> role=status >> text=/^\\d+ payments?$/",
-        "figure >> role=status >> text=/^\\$[\\d,]+\\.\\d\\d$/"
-      ],
+      "proof": [".re-chart-tip >> text=/^\\d+ payments? · \\$[\\d,]+\\.\\d\\d$/"],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
       "id": "overview-chart-touch",
       "title": "Tap a bar for its popover and tap outside to hide it",
-      "path": "/overview",
+      "path": "/overview?period=7d",
       "route": "/overview",
-      "url": "^/overview$",
+      "url": "^/overview\\?period=7d$",
       "touch": true,
       "maxWidth": 759,
       "steps": [
         {
-          "tap": ".recharts-bar-rectangle path >> nth=0"
+          "tap": "figure .re-chart"
         },
         {
-          "wait": "figure >> role=status"
+          "wait": ".re-chart-tip"
         },
         {
           "tap": "role=heading[level=1]"
         },
         {
-          "hidden": "figure >> role=status"
+          "hidden": ".re-chart-tip"
         }
       ],
-      "proof": "figure:has(figcaption:text-matches(\"^Revenue in USD by kind\")) >> .recharts-bar-rectangle path >> nth=0",
+      "proof": "figure:has(figcaption:text-matches(\"^Revenue in USD by kind\")) >> .re-chart-marks [data-name] >> nth=0",
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
@@ -837,11 +835,11 @@
       "url": "^/overview\\?period=12m$",
       "steps": [
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
-          "value": "ArrowRight"
+          "press": "role=slider[name=\"Revenue in USD\"s]",
+          "value": "Home"
         }
       ],
-      "proof": "figure >> role=status >> text=/^Week of \\d+ \\w+$/",
+      "proof": ".re-chart-tip >> text=/^Week of \\d+ \\w+$/",
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
     {
@@ -852,30 +850,34 @@
       "url": "^/overview\\?period=7d$",
       "steps": [
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=slider[name=\"Revenue in USD\"s]",
+          "value": "Home"
+        },
+        {
+          "press": "role=slider[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=slider[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=slider[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=slider[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
         },
         {
-          "press": "role=application[name=\"Revenue in USD\"s]",
+          "press": "role=slider[name=\"Revenue in USD\"s]",
           "value": "ArrowRight"
         },
-        { "hidden": "figure >> role=status >> text=/estimated amounts?/" }
+        { "hidden": ".re-chart-tip >> text=/estimated amounts?/" }
       ],
       "proof": [
-        "figure >> role=status >> text=\"Refunds\"",
-        "figure >> role=status >> :text-is(\"−$49.00\")"
+        ".re-chart-tip >> text=\"Refunds\"",
+        ".re-chart-tip >> text=\"1 refund · −$49.00\""
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -913,7 +915,7 @@
       ],
       "proof": [
         "role=button[name=\"Currency: EUR\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in EUR by kind, last 30 days\")) >> .recharts-bar-rectangle path >> nth=0"
+        "figure:has(figcaption:text-matches(\"^Revenue in EUR by kind, last 30 days\")) >> .re-chart-marks [data-name] >> nth=0"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -980,7 +982,7 @@
       ],
       "proof": [
         "role=button[name=\"Period: Last 12 months\"s]",
-        "figure:has(figcaption:text-matches(\"^Revenue in USD by kind, last 12 months\")) >> [data-slot=\"chart\"]"
+        "figure:has(figcaption:text-matches(\"^Revenue in USD by kind, last 12 months\")) >> .re-chart"
       ],
       "code": ["apps/web/src/dashboard/screens/overview/**", "packages/core/src/ops/overview.ts"]
     },
@@ -3947,7 +3949,7 @@
         "role=columnheader[name=\"Revenue trend, 30 days\"s]",
         "tr:has-text(\"Publisher Bundle\") >> svg[aria-hidden=\"true\"] >> nth=0",
         "tr:has-text(\"Publisher Bundle\") >> text=\"$1,590.00\"",
-        "tr:has-text(\"Studio Themes\") >> svg:has(path[stroke$=\"var(--border))\"])"
+        "tr:has-text(\"Studio Themes\") >> svg:has(path[stroke=\"var(--re-chart-line)\"])"
       ],
       "code": [
         "apps/web/src/dashboard/screens/products/index.tsx",
