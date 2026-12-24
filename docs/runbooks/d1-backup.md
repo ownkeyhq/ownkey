@@ -45,21 +45,41 @@ is removed and the regular reconciliation trigger is still present.
    pnpm exec wrangler r2 object get "ownkey-backups-production/d1/${BACKUP_DAY:?}.sql" \
      --remote --file "$backup_file"
    test -s "$backup_file"
+   wc -c "$backup_file"
    ```
+
+   Compare the size with the object in the R2 console. A copy cut between two statements looks
+   complete to the next steps.
+
+3. Prepare the copy for import in the same shell. D1 refuses its own export with `no such table`,
+   because it puts rows before the tables they refer to. The script writes the same data in an order
+   and in statement sizes that D1 accepts, and prints how many objects the restored database must
+   have.
+
+   ```sh
+   set -eu
+   import_file=$(mktemp)
+   trap 'rm -f "$backup_file" "$import_file"' EXIT
+   node ../../scripts/prepare-d1-restore.mjs "$backup_file" "$import_file"
+   ```
+
+4. Import the prepared file and check the result.
 
    ```sh
    set -eu
    pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --json \
      --command "SELECT count(*) AS objects FROM sqlite_schema WHERE name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*';" |
      python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)[0]["results"] != [{"objects": 0}])'
-   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$backup_file"
+   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$import_file"
+   pnpm exec wrangler d1 execute "$RESTORE_DB" --remote \
+     --command "SELECT count(*) AS objects FROM sqlite_schema WHERE name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*';"
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA quick_check;'
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA foreign_key_check;'
    ```
 
-3. Confirm `quick_check` returns `ok` and `foreign_key_check` returns zero rows. Verify
-   migration history and representative records in the recovery environment. A production
-   traffic switch requires its own approval.
+5. Confirm the number of objects matches the one the script printed, `quick_check` returns `ok`
+   and `foreign_key_check` returns zero rows. Verify migration history and representative records
+   in the recovery environment. A production traffic switch requires its own approval.
 
 [D1 export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/)
 [Cloudflare D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
