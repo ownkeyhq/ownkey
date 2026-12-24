@@ -4578,7 +4578,7 @@
         }
       ],
       "proof": [
-        "#product-plans >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29\")",
+        "#product-plans >> dt:text-is(\"Renewal price\") + dd:text-is(\"$29.00\")",
         "#product-plans >> dd:text-is(\"Yearly\")"
       ],
       "code": [
@@ -4845,7 +4845,7 @@
           "click": "#product-plans >> role=button[name=/^Blocks Monthly(?: |$)/]"
         }
       ],
-      "proof": "#product-plans >> tr tr:has-text(\"Polar\") >> text=\"€19\"",
+      "proof": "#product-plans >> tr tr:has-text(\"Polar\") >> text=\"€19.00\"",
       "code": [
         "apps/web/src/dashboard/screens/products/**",
         "packages/core/src/ops/plans.ts",
