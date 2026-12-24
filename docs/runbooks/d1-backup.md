@@ -45,7 +45,11 @@ is removed and the regular reconciliation trigger is still present.
    pnpm exec wrangler r2 object get "ownkey-backups-production/d1/${BACKUP_DAY:?}.sql" \
      --remote --file "$backup_file"
    test -s "$backup_file"
+   wc -c "$backup_file"
    ```
+
+   Compare the size with the object in the R2 console. A copy cut between two statements looks
+   complete to the next steps.
 
 3. Prepare the copy for import in the same shell. D1 refuses its own export with `no such table`,
    because it puts rows before the tables they refer to. The script writes the same data in an order

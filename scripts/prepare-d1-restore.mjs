@@ -16,7 +16,10 @@ if (!source || !target) throw new Error("Usage: prepare-d1-restore.mjs <export.s
 // D1 exports a NUL inside text as is, and SQL ends at a NUL.
 const nul = `nul-${randomUUID()}`;
 const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
-db.exec(readFileSync(source, "utf8").replaceAll("\0", nul));
+const dump = readFileSync(source, "utf8");
+// SQLite runs a last statement without its semicolon, so a cut one could pass for a shorter one.
+if (!dump.trimEnd().endsWith(";")) throw new Error("The backup stops inside a statement.");
+db.exec(dump.replaceAll("\0", nul));
 
 const file = openSync(target, "w", 0o600);
 const write = (sql) => {

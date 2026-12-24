@@ -83,4 +83,8 @@ test("a backup that stops inside a statement is refused", (t) => {
   assert.throws(() =>
     prepare(t, `${history}CREATE TABLE a (id TEXT);\nINSERT INTO a VALUES ('cut`),
   );
+  const index =
+    "CREATE TABLE a (id TEXT, gone TEXT);\nCREATE UNIQUE INDEX a_id ON a (id) WHERE gone";
+  assert.throws(() => prepare(t, history + index), /stops inside a statement/);
+  prepare(t, `${history}${index} IS NULL;`);
 });
