@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatMoney } from "../../../shared/format.ts";
 import type { OverviewSummary } from "../../api.ts";
 import { loadingStat, Stats, Truncate } from "../../kit/index.ts";
-import { LinkedSparkline, SparklineGroup } from "../../kit/sparkline.tsx";
+import { StatSparkline } from "../../kit/sparkline.tsx";
 import { cn } from "../../lib/utils.ts";
 import { paymentPeriods } from "../payments/filters.ts";
 
@@ -140,8 +140,6 @@ export function OverviewStats({
           delta: validDelta,
           text: `${validDelta === 0 ? "0 " : ""}since ${formatShortDate(summary.from)}`,
         };
-  const sparkline = { from: summary.from, to: summary.to, color };
-  const count = (noun: string) => (value: number) => `${value.toLocaleString("en")} ${noun}`;
   const items = [
     {
       label: "Revenue",
@@ -158,9 +156,9 @@ export function OverviewStats({
           </>
         ) : undefined,
       trend: main && (
-        <LinkedSparkline
-          {...sparkline}
-          label={`Daily revenue in ${main.currency}`}
+        <StatSparkline
+          color={color}
+          label="Revenue"
           points={main.daily.map(({ date, amount }) => ({ date, value: amount }))}
           format={(value) => formatMoney(value, main.currency)}
         />
@@ -171,11 +169,10 @@ export function OverviewStats({
       value: newLicenses.count.toLocaleString("en"),
       hint: statHint(change(newLicenses.count, newLicenses.previous_count)),
       trend: (
-        <LinkedSparkline
-          {...sparkline}
-          label="Daily new license counts"
+        <StatSparkline
+          color={color}
+          label="New licenses"
           points={newLicenses.daily.map(({ date, count }) => ({ date, value: count }))}
-          format={count("new licenses")}
         />
       ),
     },
@@ -193,11 +190,10 @@ export function OverviewStats({
       ),
       hint: statHint(validChange, [tierHint(licenses.tier, brand !== undefined)], scope),
       trend: validHistory && (
-        <LinkedSparkline
-          {...sparkline}
-          label="Daily valid license counts"
+        <StatSparkline
+          color={color}
+          label="Valid licenses"
           points={validHistory.map(({ date, count }) => ({ date, value: count }))}
-          format={count("valid")}
         />
       ),
     },
@@ -206,19 +202,14 @@ export function OverviewStats({
       value: summary.production_sites.toLocaleString("en"),
       hint: scope,
       trend: siteHistory && (
-        <LinkedSparkline
-          {...sparkline}
-          label="Daily production site counts"
+        <StatSparkline
+          color={color}
+          label="Production sites"
           points={siteHistory.map(({ date, count }) => ({ date, value: count }))}
-          format={count("production sites")}
         />
       ),
     },
   ] as const;
 
-  return (
-    <SparklineGroup>
-      <Stats items={items} />
-    </SparklineGroup>
-  );
+  return <Stats items={items} />;
 }

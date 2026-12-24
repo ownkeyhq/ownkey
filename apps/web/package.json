@@ -12,6 +12,7 @@
     "@fontsource-variable/geist-mono": "5.3.1",
     "@hugeicons/core-free-icons": "4.5.0",
     "@hugeicons/react": "1.1.11",
+    "@reuse-sh/charts": "0.1.0",
     "@sentry/react": "11.28.0",
     "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
@@ -24,8 +25,7 @@
     "lucide-react": "1.94.0",
     "radix-ui": "1.9.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "recharts": "3.11.3"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@ownkey/core": "workspace:*",

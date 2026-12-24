@@ -4,7 +4,6 @@ import { customerList } from "./screens/customers/list-query.ts";
 import { licenseFilters, licenseHistoryInput, licenseList } from "./screens/licenses/list-query.ts";
 import { loadedLicense } from "./screens/licenses/loaded.ts";
 import { notificationList } from "./screens/notifications/list-query.ts";
-import { loadChart } from "./screens/overview/lazy-chart.tsx";
 import { historyInput, reportInput } from "./screens/overview/reports.ts";
 import { paymentList } from "./screens/payments/list-query.ts";
 import { loadedPayment } from "./screens/payments/loaded.ts";
@@ -76,7 +75,6 @@ const inBrand = (brand: string | undefined) => (brand ? { brand } : {});
 export const preloadScreen = {
   overview: forBrand<Parameters<typeof reportInput>[1]>((brand, search) => {
     const report = reportInput(brand, search);
-    void loadChart();
     preloadCatalog();
     void prefetchOp("overview.summaryForDashboard", report);
     void prefetchOp("overview.chart", report);

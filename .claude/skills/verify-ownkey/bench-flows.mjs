@@ -10,7 +10,7 @@ const drawerText = (text) => ({ selector: drawer, text });
 
 const customerReady = [drawerText("Emails"), `${drawer} [data-drawer-opener]`];
 const licenseReady = [`${drawer} article`, drawerText("Subscriptions")];
-const overviewReady = [stats, "main .recharts-surface, main [data-chart], main svg", "main table"];
+const overviewReady = [stats, "main figure .re-chart-marks", "main table"];
 
 async function choose(page, trigger, option) {
   await page.locator(trigger).click();

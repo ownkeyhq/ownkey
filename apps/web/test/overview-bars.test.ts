@@ -1,66 +1,69 @@
 import { expect, test } from "vitest";
-import { segmentShape, valueTicks } from "../src/dashboard/screens/overview/bars.ts";
+import type { OverviewChart } from "../src/dashboard/api.ts";
+import { revenueBars, seriesOf } from "../src/dashboard/screens/overview/bars.ts";
 
-const order = ["new", "renewal", "refund"];
+const none = { amount: 0, count: 0, missing_count: 0 };
+const paid = (amount: number, count: number) => ({ amount, count, missing_count: 0 });
+const bucket = (date: string, values: Partial<OverviewChart["buckets"][number]>) => ({
+  date,
+  days: 1,
+  new: none,
+  renewal: none,
+  upgrade: none,
+  refunds: none,
+  products: [none, none],
+  other: none,
+  ...values,
+});
+const product = { logo_url: null, missing_count: 0, new_licenses: 0 };
+const chart: OverviewChart = {
+  period: "7d",
+  from: "2026-11-01T00:00:00.000Z",
+  to: "2026-11-03T12:00:00.000Z",
+  bucket: "day",
+  currencies: ["USD"],
+  currency: "USD",
+  amount: 8100,
+  previous_amount: 0,
+  missing_count: 0,
+  known_count: 5,
+  previous_missing_count: 0,
+  products: [
+    { ...product, id: "prd_a", name: "Pro", amount: 9000, count: 3 },
+    { ...product, id: "prd_b", name: "Pro", amount: 0, count: 1 },
+  ],
+  other: { ...none, products: 0, new_licenses: 0 },
+  buckets: [
+    bucket("2026-11-01", {
+      new: paid(9000, 4),
+      refunds: paid(-900, 1),
+      products: [paid(9000, 3), paid(0, 1)],
+    }),
+    bucket("2026-11-02", {}),
+    bucket("2026-11-03", { new: paid(0, 1), products: [none, paid(0, 1)] }),
+  ],
+};
 
-test("shortens an inner segment by the gap and rounds both ends of each segment", () => {
-  const payload = { new: 30, renewal: 10 };
-  expect(segmentShape({ x: 0, y: 70, width: 8, height: 30, payload }, "new", order)).toEqual({
-    kind: "path",
-    d: "M0,74A4,4 0 0 1 4,70H4A4,4 0 0 1 8,74V96A4,4 0 0 1 4,100H4A4,4 0 0 1 0,96Z",
+test("says the payments and amount of every kind, their total, and which days had none", () => {
+  const { read } = revenueBars(chart, seriesOf(chart, "kind"));
+  expect(read(0)).toMatchObject({
+    title: "Sun 1 Nov",
+    rows: [
+      { name: "New", value: "4 payments · $90.00" },
+      { name: "Refunds", value: "1 refund · −$9.00" },
+      { name: "Total", value: "$81.00" },
+    ],
   });
-  expect(segmentShape({ x: 0, y: 60, width: 8, height: 10, payload }, "renewal", order)).toEqual({
-    kind: "path",
-    d: "M0,64A4,4 0 0 1 4,60H4A4,4 0 0 1 8,64V64A4,4 0 0 1 4,68H4A4,4 0 0 1 0,64Z",
+  expect(read(1).rows).toEqual([{ name: "No payments", value: "" }]);
+  expect(read(2)).toMatchObject({
+    title: "Tue 3 Nov · today so far",
+    rows: [{ name: "New", value: "1 payment · $0.00" }],
   });
 });
 
-test("keeps the gap below a thin top segment and narrows it for a thin middle one", () => {
-  const payload = { new: 30, renewal: 1, refund: 0 };
-  expect(
-    segmentShape({ x: 0, y: 70, width: 8, height: 2, payload }, "renewal", [
-      "new",
-      "renewal",
-      "upgrade",
-    ]),
-  ).toEqual({
-    kind: "path",
-    d: "M0,66A4,4 0 0 1 4,62H4A4,4 0 0 1 8,66V66A4,4 0 0 1 4,70H4A4,4 0 0 1 0,66Z",
-  });
-  const middle = { new: 30, renewal: 1, upgrade: 10 };
-  expect(
-    segmentShape({ x: 0, y: 70, width: 8, height: 2, payload: middle }, "renewal", [
-      "new",
-      "renewal",
-      "upgrade",
-    ]),
-  ).toEqual({
-    kind: "path",
-    d: "M0,70.5A0.5,0.5 0 0 1 0.5,70H7.5A0.5,0.5 0 0 1 8,70.5V70.5A0.5,0.5 0 0 1 7.5,71H0.5A0.5,0.5 0 0 1 0,70.5Z",
-  });
-});
-
-test("draws a dot on a day with nothing", () => {
-  const payload = { new: 0, renewal: 0, refund: 0 };
-  expect(segmentShape({ x: 10, y: 100, width: 8, height: 0, payload }, "new", order)).toEqual({
-    kind: "dot",
-    cx: 14,
-    cy: 98,
-    r: 2,
-  });
-  expect(segmentShape({ x: 10, y: 100, width: 8, height: 0, payload }, "renewal", order)).toBe(
-    null,
-  );
-});
-
-test("grows a refund below zero to at least a round cap", () => {
-  const payload = { new: 0, renewal: 0, refund: -2 };
-  expect(segmentShape({ x: 0, y: 100, width: 8, height: 2, payload }, "refund", order)).toEqual({
-    kind: "path",
-    d: "M0,104A4,4 0 0 1 4,100H4A4,4 0 0 1 8,104V104A4,4 0 0 1 4,108H4A4,4 0 0 1 0,104Z",
-  });
-});
-
-test("spans negative and positive values with ticks starting below zero", () => {
-  expect(valueTicks([-500, 2000])).toEqual([-1000, 0, 1000, 2000]);
+test("keeps two products of one name apart in the bars and by name in the reading", () => {
+  const series = seriesOf(chart, "product");
+  const bars = revenueBars(chart, series);
+  expect(new Set(bars.legend?.map(({ name }) => name)).size).toBe(series.length);
+  expect(bars.read(0).rows.map(({ name }) => name)).toEqual(["Pro", "Pro", "Refunds", "Total"]);
 });
