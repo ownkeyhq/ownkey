@@ -65,10 +65,11 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `import_runs` | `connection_id`, `source`, `part`, `status`, `counts`, `started_at`, `finished_at` |
 | `external_refs` | `connection_id`, `kind`, `external_id`, `target_id` |
 
-Connection credentials, webhook signing secrets, API keys and their hashes, sign-in state,
-push credentials, and machine fingerprint hashes stay private. The license key itself is part
-of the export so a migrated license can keep working. Provider event bodies, checkout and receipt
-links, provider reconciliation state, match payloads, and delivery errors are omitted. The
+Connection credentials, webhook signing secrets, mailing opt-in settings and their Poise keys, API
+keys and their hashes, sign-in state, push credentials, and machine fingerprint hashes stay
+private. The license key itself is part of the export so a migrated license can keep working.
+Provider event bodies, checkout and receipt links, provider reconciliation state, match payloads,
+and delivery errors are omitted. The
 checkout offer snapshot preserves the JSON fields `productId`, `planId`, `amount`, and
 `currency`. Machine activations retain their record and instance ID with a null site. Brand and
 product URLs that include credentials, a query, or a fragment are replaced with null.

@@ -1,6 +1,7 @@
 import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hasCheckoutOffers } from "../../billing/checkout-offers";
+import { recordMailingOptIn } from "../../billing/mailing-opt-in";
 import { recordRefundCancellation } from "../../billing/refund-cancellation";
 import { subscriptionLinkEligibility } from "../../billing/subscription-link";
 import {
@@ -97,6 +98,7 @@ export const polarOrder = z.object({
   subscription_id: z.string().max(100).nullable(),
   checkout_id: z.string().max(100).nullable().optional(),
   metadata,
+  custom_field_data: z.record(z.string(), z.unknown()).nullish().catch(undefined),
   customer: polarCustomer,
   subscription: polarSubscription.nullable().optional(),
 });
@@ -752,6 +754,17 @@ async function orderPaid(
     ),
     ...paymentNotice(s, order.id),
   );
+  // Polar copies the first answer onto every renewal order, so a renewal is not new consent.
+  if (order.billing_reason === "purchase" || order.billing_reason === "subscription_create") {
+    out.push(
+      ...(await recordMailingOptIn(ctx, connection, {
+        id: order.id,
+        paidAt,
+        email: email(order.customer.email),
+        answers: order.custom_field_data,
+      })),
+    );
+  }
   if (checkout !== null) {
     out.push(
       statement(

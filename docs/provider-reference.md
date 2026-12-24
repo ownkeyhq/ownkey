@@ -145,6 +145,17 @@ before closing a connection.
   selection stops new multi-plan sessions. Before downgrading the Worker to a version without selection
   support, let existing multi-plan sessions pay or expire and finish processing any pending paid events
   for them.
+* Mailing opt-in: `connections.setMailingOptIn` links a live Polar connection to a Poise project with a
+  Poise purchase key, the slug of an optional Polar checkbox field and the version of its label. An
+  `order.paid` with billing reason `purchase` or `subscription_create` and the box ticked records a
+  `mailing.opt_in` event in the same batch as the payment. `subscription_cycle` orders are skipped,
+  because Polar copies the first answer onto them. The 10-minute cron sends the stored request to Poise,
+  outside the event queue, and repeats it after 429, 5xx and timeouts until Poise answers. Any other
+  refusal leaves a failed event to replay. Removing the opt-in drops the requests still waiting, also
+  when another one is set later. Give a changed label a new field slug, because an order that is still
+  being processed gets the version set at that moment. Renaming the field in Polar stops new opt-ins
+  until the slug is set again. Sandbox connections cannot have an opt-in. After a rollback to a Worker
+  without mailing opt-in, replay the `mailing.opt_in` events it marked failed.
 * Prefilled purchases and renewals include the buyer's email and the Ownkey customer id as `external_customer_id`. See [locked renewal prices](licensing.md#locked-renewal-price).
 * After a renewal payment, patch `current_billing_period_end` to the new `paid_until` ([key and billing
   rules](licensing.md#renewals)).

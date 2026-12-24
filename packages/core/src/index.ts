@@ -6,6 +6,7 @@ export { endSession, findSession } from "./auth/sessions";
 export { deliverSignupLink, pruneSignupLinks, type SignupContext } from "./auth/signup";
 export { exchangeUserCode, sendUserSignIn, userAuth } from "./auth/users";
 export { applyHostedSubscription, hostedBillingReady } from "./billing/hosted";
+export { mailingOptInEvent, sendMailingOptIns } from "./billing/mailing-opt-in";
 export {
   applyRefundCancellation,
   refundCancellationEvent,

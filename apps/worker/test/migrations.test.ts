@@ -22,7 +22,7 @@ describe("migrations", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual(schemaTables);
-    expect(schemaTables).toHaveLength(45);
+    expect(schemaTables).toHaveLength(46);
   });
 
   it("create the data model's unique indexes and lookup indexes", async () => {
@@ -50,6 +50,7 @@ describe("migrations", () => {
       "CREATE UNIQUE INDEX lemon_reconciliation_runs_scan ON lemon_reconciliation_runs (connection_id,started_on)",
       "CREATE UNIQUE INDEX license_periods_payment_unique ON license_periods (payment_id)",
       "CREATE UNIQUE INDEX licenses_seller_key_unique ON licenses (seller_id,key_normalized)",
+      "CREATE UNIQUE INDEX mailing_opt_ins_connection_unique ON mailing_opt_ins (connection_id)",
       "CREATE UNIQUE INDEX notifications_user_dedupe_unique ON notifications (user_id,dedupe_key)",
       "CREATE UNIQUE INDEX payments_connection_external_unique ON payments (connection_id,external_payment_id)",
       "CREATE UNIQUE INDEX plan_grants_plan_product_unique ON plan_grants (plan_id,product_id)",
