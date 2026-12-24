@@ -760,6 +760,7 @@ async function orderPaid(
       ...(await recordMailingOptIn(ctx, connection, {
         id: order.id,
         paidAt,
+        email: email(order.customer.email),
         answers: order.custom_field_data,
       })),
     );

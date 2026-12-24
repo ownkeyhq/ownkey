@@ -1,6 +1,5 @@
 import {
   adapterFor,
-  applyMailingOptIn,
   applyRefundCancellation,
   applyUsageLimits,
   dailyUsageHour,
@@ -12,7 +11,6 @@ import {
   log,
   type MailMessage,
   mailingOptInEvent,
-  mailingOptInKey,
   markDeadEmails,
   PermanentError,
   PermanentMailError,
@@ -29,6 +27,7 @@ import {
   refundCancellationKey,
   requeueStaleEmails,
   sendDueLicenseNotices,
+  sendMailingOptIns,
   statement,
   sweepEddSnapshots,
   sweepSellerExports,
@@ -122,14 +121,8 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     await processed(sql`1`, new Date().toISOString()).run();
     return;
   }
-  if (
-    row.event.type === mailingOptInEvent &&
-    row.event.externalEventId.startsWith(mailingOptInKey)
-  ) {
-    await applyMailingOptIn(ctx, row.connection, row.event.body);
-    await processed(sql`1`, new Date().toISOString()).run();
-    return;
-  }
+  // A replay lands here too. The scheduled job sends it.
+  if (row.event.type === mailingOptInEvent) return;
   const { webhook } = adapterFor(row.connection);
   if (!webhook) throw new PermanentError("the connection does not support provider webhooks");
   await webhook.apply(ctx, row.connection, row.event.body, {
@@ -359,6 +352,7 @@ async function reconcile(env: WorkerBindings, ctx?: ExecutionContext): Promise<v
       and(
         eq(providerEvents.status, "pending"),
         eq(providerEvents.attempts, 0),
+        ne(providerEvents.type, mailingOptInEvent),
         sandboxProvidersOnly(env) ? eq(connections.mode, "sandbox") : undefined,
         lt(providerEvents.receivedAt, new Date(now - pendingAfterMs).toISOString()),
       ),
@@ -467,6 +461,13 @@ export async function scheduled(
         providerMode,
       ).catch(() => log("warn", "Polar payment money job failed")),
     ),
+    ...(providerMode === undefined
+      ? [
+          Promise.resolve().then(() =>
+            sendMailingOptIns(backgroundContext(env, "", (p) => ctx?.waitUntil(p))),
+          ),
+        ]
+      : []),
     sweepStorageReservations(env.DB, env.FILES),
     sweepEddSnapshots({ db: drizzle(env.DB), files: env.FILES }, new Date()),
     sweepSellerExports(env.FILES, new Date(controller.scheduledTime)),

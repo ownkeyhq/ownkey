@@ -208,12 +208,7 @@ export const polarAdapter: ProviderAdapter = {
         }
         return;
       }
-      if (applied.statements.length > 0) {
-        await enqueueRefundCancellations(
-          ctx,
-          await ctx.d1.batch<QueuedEventRow>(applied.statements),
-        );
-      }
+      if (applied.statements.length > 0) await ctx.d1.batch(applied.statements);
       await afterOrder(ctx, connection, applied.followUp);
       await marks.processed().run();
     },

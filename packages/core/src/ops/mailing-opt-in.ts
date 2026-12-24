@@ -15,7 +15,7 @@ export const mailingOptInOps = [
   defineOp({
     name: "connections.setMailingOptIn",
     summary:
-      "Subscribe buyers who tick a Polar checkout checkbox to a Poise project's broadcasts. Only a first purchase with the box ticked subscribes. Setting it again replaces the key, which is never returned.",
+      "Subscribe buyers who tick a Polar checkout checkbox to a Poise project's broadcasts. Automatic renewals subscribe nobody. Setting it again replaces the key, which is never returned. To move to another Poise project, remove it first.",
     scope: "admin",
     input: z.object({
       connection: id("connection"),

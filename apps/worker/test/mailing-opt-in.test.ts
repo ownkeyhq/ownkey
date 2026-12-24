@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { api, createFixtureConnection, type Json, seedSeller } from "./helpers";
 import {
   consumeEvents,
@@ -71,6 +72,9 @@ beforeAll(async () => {
 });
 afterAll(() => vi.restoreAllMocks());
 beforeEach(async () => {
+  await env.DB.prepare(
+    "UPDATE provider_events SET status = 'processed' WHERE type = 'mailing.opt_in'",
+  ).run();
   requests.length = 0;
   queued.length = 0;
   answer = async () => Response.json({ outcome: "granted" });
@@ -98,8 +102,15 @@ function stored(orderId: string) {
     .first<{ id: string; status: string; error: string | null }>();
 }
 
-async function buy(answers: unknown) {
-  const purchase = paid(answers);
+function runCron() {
+  return worker.scheduled(
+    { cron: "*/10 * * * *", scheduledTime: Date.now(), noRetry() {} },
+    { ...env, PROVIDER_CONNECTION_MODE: "all" },
+  );
+}
+
+async function buy(answers: unknown, extra: Json = {}) {
+  const purchase = paid(answers, extra);
   await deliverPolar(connection, event("order.paid", purchase));
   expect(await licenseOfOrder(world.seller.sellerId, purchase.id)).not.toBeNull();
   return purchase;
@@ -110,9 +121,10 @@ describe("mailing opt-in at Polar's checkout", () => {
     const purchase = await buy({ "product-news": true, company: "Example" });
     const license = await licenseOfOrder(world.seller.sellerId, purchase.id);
     await deliverPolar(connection, event("order.paid", purchase));
-    expect(queued).toHaveLength(1);
-    await consumeEvents(queued);
-    await consumeEvents(queued);
+    // Poise is never called while a purchase is processed.
+    expect(requests).toEqual([]);
+    await runCron();
+    await runCron();
 
     expect(requests.map(({ body, ...rest }) => ({ ...rest, body: JSON.parse(body) }))).toEqual([
       {
@@ -141,7 +153,6 @@ describe("mailing opt-in at Polar's checkout", () => {
   ])("sells a license and subscribes nobody when the box is %s", async (_, answers) => {
     const purchase = await buy(answers);
     expect(await stored(purchase.id)).toBeNull();
-    expect(queued).toEqual([]);
   });
 
   it("does not take the answer Polar copies onto a renewal as new consent", async () => {
@@ -180,16 +191,62 @@ describe("mailing opt-in at Polar's checkout", () => {
   ])("sends the same command again after %s", async (_, failure) => {
     answer = failure as typeof answer;
     const purchase = await buy({ "product-news": true });
-    const result = await consumeEvents(queued);
-    expect(result.retryMessages).toHaveLength(1);
+    // Longer than the event queue would retry.
+    for (let run = 0; run < 8; run += 1) await runCron();
+    expect(requests).toHaveLength(8);
     expect(await stored(purchase.id)).toMatchObject({ status: "pending" });
 
     // A new label version applies to later orders only.
     await configure(connection, { ...optIn, notice_version: "checkout-v2" });
     answer = async () => Response.json({ outcome: "granted" });
-    await consumeEvents(queued);
+    await runCron();
     expect(await stored(purchase.id)).toMatchObject({ status: "processed", error: null });
-    expect(requests[1]?.body).toBe(requests[0]?.body);
+    expect(new Set(requests.map(({ body }) => body)).size).toBe(1);
+  });
+
+  it("does not let one buyer's failing request hold up the next buyer", async () => {
+    const stuck = await buy({ "product-news": true });
+    const next = await buy({ "product-news": true });
+    answer = async () =>
+      requests.at(-1)?.body.includes(`polar-order:${stuck.id}"`)
+        ? new Response("{}", { status: 500 })
+        : Response.json({ outcome: "granted" });
+    await runCron();
+    await runCron();
+    expect(await stored(stuck.id)).toMatchObject({ status: "pending" });
+    expect(await stored(next.id)).toMatchObject({ status: "processed" });
+  });
+
+  it("keeps waiting opt-ins out of the purchase queue", async () => {
+    answer = async () => new Response("{}", { status: 503 });
+    const first = await buy({ "product-news": true });
+    const second = await buy({ "product-news": true });
+    await env.DB.prepare(
+      "UPDATE provider_events SET received_at = '2026-11-18T10:00:00.000Z' WHERE type = 'mailing.opt_in'",
+    ).run();
+    await runCron();
+    await runCron();
+    const waiting = [await stored(first.id), await stored(second.id)];
+    expect(waiting.map((row) => row?.status)).toEqual(["pending", "pending"]);
+    expect(queued.filter((id) => waiting.some((row) => row?.id === id))).toEqual([]);
+  });
+
+  it("subscribes the address used for this purchase", async () => {
+    const earlier = await buy({});
+    const email = `moved-${seq}@example.test`;
+    const purchase = await buy(
+      { "product-news": true },
+      { customer: { ...earlier.customer, email } },
+    );
+    const license = await licenseOfOrder(world.seller.sellerId, purchase.id);
+    expect(license.customer_id).toBe(
+      (await licenseOfOrder(world.seller.sellerId, earlier.id)).customer_id,
+    );
+    await runCron();
+    expect(JSON.parse(requests[0]?.body ?? "{}")).toMatchObject({
+      email,
+      externalUserId: license.customer_id,
+    });
   });
 
   it.each([400, 401, 409])(
@@ -197,8 +254,9 @@ describe("mailing opt-in at Polar's checkout", () => {
     async (status) => {
       answer = async () => new Response("{}", { status });
       const purchase = await buy({ "product-news": true });
-      const result = await consumeEvents(queued);
-      expect(result.retryMessages).toEqual([]);
+      await runCron();
+      await runCron();
+      expect(requests).toHaveLength(1);
       const failed = await stored(purchase.id);
       expect(failed).toMatchObject({
         status: "failed",
@@ -208,7 +266,9 @@ describe("mailing opt-in at Polar's checkout", () => {
       answer = async () => Response.json({ outcome: "granted" });
       const replay = `/v1/provider-events/${failed?.id}/replay`;
       expect((await api(world.seller.admin, "POST", replay)).status).toBe(200);
-      await consumeEvents(queued);
+      await consumeEvents([failed?.id ?? ""]);
+      expect(requests).toHaveLength(1);
+      await runCron();
       expect(await stored(purchase.id)).toMatchObject({ status: "processed" });
     },
   );
@@ -218,8 +278,10 @@ describe("mailing opt-in at Polar's checkout", () => {
     const path = `/v1/connections/${connection}/mailing-opt-in`;
     expect((await api(world.seller.admin, "DELETE", path)).body).toEqual({ removed: true });
     expect((await api(world.seller.admin, "DELETE", path)).body).toEqual({ removed: false });
-    await consumeEvents(queued);
     const later = await buy({ "product-news": true });
+    // The next project must not get a buyer who agreed to the removed one.
+    await configure(connection, { ...optIn, api_key: "poise_fixture_other_project_key_0123" });
+    await runCron();
     expect(requests).toEqual([]);
     expect(await stored(waiting.id)).toMatchObject({ status: "processed" });
     expect(await stored(later.id)).toBeNull();
