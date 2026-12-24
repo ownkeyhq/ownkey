@@ -47,17 +47,44 @@ is removed and the regular reconciliation trigger is still present.
    test -s "$backup_file"
    ```
 
+3. In the same shell, move every table ahead of the rows. The export writes each table's rows
+   before the tables they refer to, and D1 refuses such a file with `no such table`.
+
+   ```sh
+   set -eu
+   ordered_file=$(mktemp)
+   trap 'rm -f "$backup_file" "$ordered_file"' EXIT
+   python3 - "$backup_file" "$ordered_file" <<'PY'
+   import sqlite3
+   import sys
+
+   tables, rest, statement = [], [], ""
+   with open(sys.argv[1], encoding="utf-8", newline="\n") as backup:
+       for line in backup:
+           statement += line
+           if sqlite3.complete_statement(statement):
+               (tables if statement.startswith("CREATE TABLE") else rest).append(statement)
+               statement = ""
+   if statement.strip():
+       sys.exit("The backup ends in the middle of a statement.")
+   with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as ordered:
+       ordered.writelines(tables + rest)
+   PY
+   ```
+
+4. Import the ordered file into the empty database.
+
    ```sh
    set -eu
    pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --json \
      --command "SELECT count(*) AS objects FROM sqlite_schema WHERE name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*';" |
      python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)[0]["results"] != [{"objects": 0}])'
-   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$backup_file"
+   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$ordered_file"
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA quick_check;'
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA foreign_key_check;'
    ```
 
-3. Confirm `quick_check` returns `ok` and `foreign_key_check` returns zero rows. Verify
+5. Confirm `quick_check` returns `ok` and `foreign_key_check` returns zero rows. Verify
    migration history and representative records in the recovery environment. A production
    traffic switch requires its own approval.
 
