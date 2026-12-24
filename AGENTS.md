@@ -20,7 +20,7 @@ stable and use them in the matching test names.
 - From the root, run one file with `pnpm --filter @ownkey/core test test/tiers.test.ts` or `pnpm --filter @ownkey/worker test test/health.test.ts`. Substitute a package-relative path and append `-t 'test name'` to narrow it further. The Worker command builds the web assets first.
 - Follow [local development](README.md#local-development) to install and run `pnpm check`.
 - Run `pnpm ci:local` from a committed, clean tree before opening or updating a pull request.
-- Times in an Amp orb (18 cores):
+- Times in an Amp orb (4 CPUs):
 
   | Command | Time |
   | --- | --- |
@@ -28,9 +28,12 @@ stable and use them in the matching test names.
   | `pnpm lint` | 1 s |
   | `pnpm typecheck` (`bun check` per package) | 1 s |
   | `pnpm --filter @ownkey/web build` | 2 s |
-  | `pnpm test` | 3 min, almost all of it the Worker tests |
-  | `pnpm check` | 3 min |
-  | `pnpm ci:local` | 2.5 min |
+  | `pnpm test` | 1 min, almost all of it the Worker tests |
+  | `pnpm check` | 1 min |
+  | `pnpm ci:local` | 1 min |
+- [CI](.github/workflows/ci.yml) splits `pnpm ci:local` over five runners. When an `explore()` model
+  check is slow and keeps all its state in D1 and local variables, give its world a `save()`, as in
+  [webhooks.model.test.ts](apps/worker/test/webhooks.model.test.ts).
 - In an orb, `amp orb services ensure` starts the local Worker from
   [.amp/services.yaml](.amp/services.yaml). The Dashboard portal serves the app and the API portal
   serves the API, each on its own host as in production. Seed and sign in with the

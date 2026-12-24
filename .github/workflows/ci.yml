@@ -10,16 +10,26 @@ concurrency:
 
 jobs:
   ci:
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together these run everything `pnpm ci:local` runs on one machine.
+        run:
+          - pnpm ci:local --without-worker-tests
+          - pnpm --filter @ownkey/worker test --maxWorkers=100% --shard=1/4
+          - pnpm --filter @ownkey/worker test --maxWorkers=100% --shard=2/4
+          - pnpm --filter @ownkey/worker test --maxWorkers=100% --shard=3/4
+          - pnpm --filter @ownkey/worker test --maxWorkers=100% --shard=4/4
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: useblacksmith/checkout@v1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm ci:local
+      - run: ${{ matrix.run }}

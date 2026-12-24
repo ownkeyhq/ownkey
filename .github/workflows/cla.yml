@@ -14,7 +14,7 @@ jobs:
       (github.event.issue.pull_request && github.event.issue.state == 'open' &&
       (github.event.comment.body == 'I have read and agree to the Ownkey CLA v1' ||
       github.event.comment.body == 'recheck'))
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
       group: cla-${{ github.event.pull_request.number || github.event.issue.number }}

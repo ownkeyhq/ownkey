@@ -15,6 +15,34 @@ export function clientIp(): string {
   return `198.51.${(ips >> 8) & 255}.${ips & 255}`;
 }
 
+/** Reads every row of the database and returns the way back to exactly those rows. */
+export async function saveDatabase(): Promise<() => Promise<void>> {
+  const tables = await env.DB.prepare(
+    `SELECT t.name, group_concat('"' || c.name || '"', ', ' ORDER BY c.cid) AS columns,
+       group_concat('value ->> ' || c.cid, ', ' ORDER BY c.cid) AS cells
+     FROM sqlite_master t JOIN pragma_table_info(t.name) c
+     WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*' AND t.name NOT GLOB '_cf_*'
+     GROUP BY t.name`,
+  ).all<{ name: string; columns: string; cells: string }>();
+  const rows = await env.DB.batch<{ data: string }>(
+    tables.results.map(({ name, columns }) =>
+      env.DB.prepare(`SELECT json_group_array(json_array(${columns})) AS data FROM "${name}"`),
+    ),
+  );
+  const statements = [
+    env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
+    ...tables.results.map(({ name }) => env.DB.prepare(`DELETE FROM "${name}"`)),
+    ...tables.results.map(({ name, columns, cells }, i) =>
+      env.DB.prepare(`INSERT INTO "${name}" (${columns}) SELECT ${cells} FROM json_each(?)`).bind(
+        rows[i]?.results[0]?.data,
+      ),
+    ),
+  ];
+  return async () => {
+    await env.DB.batch(statements);
+  };
+}
+
 export interface Seller {
   sellerId: string;
   admin: string;

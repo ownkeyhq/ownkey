@@ -7,7 +7,7 @@ import { env } from "cloudflare:test";
 import { addInterval, eventIdOf } from "@ownkey/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { explore, type World as ModelWorld } from "./explore";
-import { api, type Json } from "./helpers";
+import { api, type Json, saveDatabase } from "./helpers";
 import {
   consume,
   fakeLemonSqueezyApi,
@@ -264,6 +264,17 @@ describe("model: Lemon Squeezy webhooks in any order, any number of times", () =
             fingerprint(state) === fingerprint(reference),
         },
         fingerprint: () => `${[...delivered].sort().join(",")}|${fingerprint(state)}`,
+        save: async () => {
+          const restore = await saveDatabase();
+          const names = [...delivered];
+          const flags = [state, lowered, revived, duplicated] as const;
+          return async () => {
+            await restore();
+            delivered.clear();
+            for (const name of names) delivered.add(name);
+            [state, lowered, revived, duplicated] = flags;
+          };
+        },
       };
     };
     const verdict = await explore(make, 7);
