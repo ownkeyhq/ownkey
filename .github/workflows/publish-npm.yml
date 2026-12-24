@@ -83,7 +83,7 @@ jobs:
     needs: pack
     # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     environment: npm
     permissions:
       id-token: write
@@ -97,11 +97,12 @@ jobs:
         with:
           name: npm-packages
           path: npm-packages
-      - name: Publish SDK, then CLI
+      - name: Publish SDK, then CLI, each once npm serves it
         env:
           VERSION: ${{ needs.pack.outputs.version }}
         run: |
           metadata="$RUNNER_TEMP/npm-version.json"
+          released=()
           for package in sdk cli; do
             archive="./npm-packages/ownkeyhq-$package-$VERSION.tgz"
             expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
@@ -125,6 +126,17 @@ jobs:
                 exit 1
                 ;;
             esac
+            # npm can serve a new version minutes after it accepts the publish.
+            released+=("@ownkeyhq/$package@$VERSION")
+            for _ in {1..40}; do
+              if (cd "$(mktemp -d)" && npm install "${released[@]}" --cache "$PWD/cache" \
+                --userconfig /dev/null --ignore-scripts --no-audit --no-fund); then
+                continue 2
+              fi
+              sleep 15
+            done
+            echo "npm still does not serve ${released[*]}. Rerun this job once it does." >&2
+            exit 1
           done
 
   github-release:
