@@ -83,7 +83,7 @@ jobs:
     needs: pack
     # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     environment: npm
     permissions:
       id-token: write
@@ -111,7 +111,10 @@ jobs:
               "https://registry.npmjs.org/@ownkeyhq%2f$package/$VERSION")
             case "$status" in
               404)
-                npm publish "$archive" --access public --ignore-scripts --provenance=false --logs-max=0
+                # npm refuses a version it has accepted and still reviews. The wait below covers it.
+                npm publish "$archive" --access public --ignore-scripts --provenance=false --logs-max=0 \
+                  2>&1 | tee "$RUNNER_TEMP/npm-publish.log" ||
+                  grep -F 'Cannot publish over previously staged version' "$RUNNER_TEMP/npm-publish.log"
                 ;;
               200)
                 integrity=$(node -p 'require(process.argv[1]).dist?.integrity' "$metadata")
@@ -126,16 +129,21 @@ jobs:
                 exit 1
                 ;;
             esac
-            # npm can serve a new version minutes after it accepts the publish.
+            # npm reviews a new version before it serves it, for minutes and sometimes longer.
             released+=("@ownkeyhq/$package@$VERSION")
-            for _ in {1..40}; do
-              if (cd "$(mktemp -d)" && npm install "${released[@]}" --cache "$PWD/cache" \
-                --userconfig /dev/null --ignore-scripts --no-audit --no-fund); then
-                continue 2
+            for _ in {1..120}; do
+              dir=$(mktemp -d)
+              if npm install "${released[@]}" --prefix "$dir" --cache "$dir/cache" \
+                --userconfig /dev/null --ignore-scripts --no-audit --no-fund; then
+                integrity=$(jq -r --arg path "node_modules/@ownkeyhq/$package" \
+                  '.packages[$path].integrity' "$dir/package-lock.json")
+                [[ "$integrity" == "$expected" ]] && continue 2
+                echo "npm serves @ownkeyhq/$package@$VERSION with different integrity." >&2
+                exit 1
               fi
               sleep 15
             done
-            echo "npm still does not serve ${released[*]}. Rerun this job once it does." >&2
+            echo "npm still does not serve ${released[*]}. Rerun this job later." >&2
             exit 1
           done
 
