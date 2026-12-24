@@ -96,9 +96,10 @@ sections directly.
 Preview the chosen version after the changelog edits. Then follow the existing
 npm release process. The release commit on `main` must contain the paired
 version and both changelog sections. Once approved, create and push its
-`npm-vX.Y.Z` tag. The **Publish npm packages** workflow publishes SDK and CLI
-first, then creates one GitHub Release at the same tag with both sections and
-install commands. The service keeps GitHub's Latest label.
+`npm-vX.Y.Z` tag. The **Publish npm packages** workflow publishes the SDK,
+waits until it installs from the public registry with an empty cache, and does
+the same for the CLI. It then creates one GitHub Release at the same tag with
+both sections and install commands. The service keeps GitHub's Latest label.
 
 If publication was interrupted, rerun the failed jobs. To retry from a new
 workflow run, dispatch **Publish npm packages** from `main` with the existing
