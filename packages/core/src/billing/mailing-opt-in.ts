@@ -119,7 +119,7 @@ export async function sendMailingOptIns(ctx: OpContext) {
     .from(providerEvents)
     .innerJoin(connections, eq(connections.id, providerEvents.connectionId))
     .where(and(eq(providerEvents.status, "pending"), eq(providerEvents.type, mailingOptInEvent)))
-    .orderBy(asc(providerEvents.updatedAt))
+    .orderBy(asc(providerEvents.attempts), asc(providerEvents.updatedAt))
     .limit(100);
   for (const event of waiting) {
     let status: "processed" | "failed" | "pending" = "processed";

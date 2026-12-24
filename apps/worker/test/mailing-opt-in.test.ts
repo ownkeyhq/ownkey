@@ -215,6 +215,9 @@ describe("mailing opt-in at Polar's checkout", () => {
     await runCron();
     expect(await stored(stuck.id)).toMatchObject({ status: "pending" });
     expect(await stored(next.id)).toMatchObject({ status: "processed" });
+    const latest = await buy({ "product-news": true });
+    await runCron();
+    expect(await stored(latest.id)).toMatchObject({ status: "processed" });
   });
 
   it("keeps waiting opt-ins out of the purchase queue", async () => {
