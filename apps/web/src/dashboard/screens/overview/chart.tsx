@@ -128,7 +128,8 @@ export function OverviewChart({
               chart={bars}
               focus={hovered}
               aria-describedby={captionId}
-              className={`${plotHeight} focus-visible:outline-primary`}
+              // Product names need more room than the library's 280px beside a count and an amount.
+              className={`${plotHeight} focus-visible:outline-primary [&_.re-chart-tip]:max-w-[min(440px,calc(100vw-16px))]`}
             />
           </div>
         </figure>

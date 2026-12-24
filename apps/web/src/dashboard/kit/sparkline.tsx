@@ -10,6 +10,10 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+// A brand color can vanish on the system background of forced colors, so the line leaves it there.
+const lineColor = (color: string) => `var(--sparkline, ${color})`;
+const systemColor = "forced-colors:[--sparkline:CanvasText]";
+
 /** The daily line of a stat card. The cards of a page read the same day together. */
 export function StatSparkline({
   label,
@@ -25,13 +29,13 @@ export function StatSparkline({
   return (
     <Chart
       group="stats"
-      className="focus-visible:outline-primary"
+      className={cn("focus-visible:outline-primary", systemColor)}
       chart={sparkline({
         label,
         labels: points.map(({ date }) => dayLabel.format(new Date(date))),
         values: points.map(({ value }) => value),
         height: 32,
-        color,
+        color: lineColor(color),
         ...(format && { format }),
       })}
     />
@@ -52,13 +56,13 @@ export function Sparkline({
   return (
     <Chart
       aria-hidden="true"
-      className={cn("pointer-events-none shrink-0", className)}
+      className={cn("pointer-events-none shrink-0", systemColor, className)}
       chart={{
         ...sparkline({
           label: "Revenue trend",
           values: points.map(({ value }) => value),
           height: 20,
-          color: empty ? "var(--re-chart-line)" : color,
+          color: empty ? "var(--re-chart-line)" : lineColor(color),
         }),
         count: 0,
       }}

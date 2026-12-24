@@ -146,7 +146,8 @@ uses the kit and adds no parallel component.
   then clamps. Sparklines align to the bottom of their stat.
 - Charts come from `@reuse-sh/charts` and keep its look: dotted grid, rounded bars, one dark
   tooltip, and a pill that names the point on the axis. `dashboard/styles.css` maps its colors to
-  the dashboard theme. Do not restyle a chart here; change the library.
+  the dashboard theme. Do not restyle a chart here; change the library. The one exception is the
+  wider tooltip of the overview chart, which keeps long product names apart.
 - Sparklines show daily values in UTC, with a dot on the last day. The overview chart stacks
   revenue per day (per week at 12 months), refunds below zero. Its series use the `--series-*`
   tokens, its tooltip adds the number of payments to each amount, and a share table under it dims
