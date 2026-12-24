@@ -8,7 +8,7 @@ import { addInterval } from "@ownkey/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { explore, type World as ModelWorld } from "./explore";
-import { api, type Json } from "./helpers";
+import { api, type Json, saveDatabase } from "./helpers";
 import {
   consumeEvents,
   event,
@@ -358,6 +358,19 @@ describe("model: Polar webhooks in any order, any number of times", () => {
               .every((p) => p.endsWith("tax=1623 fee=200 net=3077")),
         },
         fingerprint: () => `${[...delivered].sort().join(",")}|${fingerprint(state)}`,
+        save: async () => {
+          const restore = await saveDatabase();
+          const names = [...delivered];
+          const flags = [state, lowered, duplicated] as const;
+          const atPolar = providers.subs.get(sub);
+          return async () => {
+            await restore();
+            providers.subs.set(sub, atPolar);
+            delivered.clear();
+            for (const name of names) delivered.add(name);
+            [state, lowered, duplicated] = flags;
+          };
+        },
       };
     };
     const verdict = await explore(make, 7);

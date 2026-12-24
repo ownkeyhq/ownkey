@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pnpm check
+# CI runs the Worker tests in jobs of their own.
+if [ "${1:-}" = --without-worker-tests ]; then
+  pnpm lint
+  pnpm typecheck
+  pnpm -r --filter '!@ownkey/worker' test
+else
+  pnpm check
+fi
 bash scripts/test-deploy.sh
 bash scripts/check-npm-packages.sh
 

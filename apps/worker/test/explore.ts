@@ -4,6 +4,8 @@ export type World = {
   fingerprint: () => string;
   home?: () => boolean;
   teardown?: () => void;
+  /** Keeps the current state and returns the way back to it, so no path is replayed from the start. */
+  save?: () => Promise<() => Promise<void>>;
 };
 
 export type Verdict =
@@ -17,15 +19,17 @@ export async function explore(make: () => World | Promise<World>, depth: number)
   const shortest = new Map<string, string[]>();
   const next = new Map<string, Set<string>>();
   const back = new Set<string>();
-  const queue: { path: string[]; from?: string }[] = [{ path: [] }];
+  type Path = { path: string[]; from?: string; restore?: () => Promise<void>; at?: World };
+  const queue: Path[] = [{ path: [] }];
   let paths = 0;
   while (queue.length > 0) {
-    const { path, from } = queue.shift() as { path: string[]; from?: string };
+    const { path, from, restore, at } = queue.shift() as Path;
     paths++;
-    const world = await make();
+    const world = at ?? (await make());
     try {
       try {
-        for (const name of path) await world.steps[name]?.();
+        await restore?.();
+        for (const name of restore ? path.slice(-1) : path) await world.steps[name]?.();
       } catch (error) {
         return { ok: false, path, broke: `threw: ${(error as Error).message}` };
       }
@@ -39,7 +43,8 @@ export async function explore(make: () => World | Promise<World>, depth: number)
       if (world.home?.()) back.add(key);
       if (path.length < depth) {
         next.set(key, new Set());
-        for (const name of names) queue.push({ path: [...path, name], from: key });
+        const saved = world.save && { restore: await world.save(), at: world };
+        for (const name of names) queue.push({ path: [...path, name], from: key, ...saved });
       } else {
         back.add(key);
       }
