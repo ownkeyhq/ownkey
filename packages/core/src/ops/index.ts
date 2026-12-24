@@ -17,6 +17,7 @@ import {
 } from "./lemon-receipts";
 import { lemonReconciliationOp } from "./lemon-reconciliation";
 import { dashboardLicenseOps, licenseOps } from "./licenses";
+import { mailingOptInOps } from "./mailing-opt-in";
 import { notificationOps } from "./notifications";
 import { dashboardOverviewOps, overviewOps } from "./overview";
 import { paddleClassicOps } from "./paddle-classic";
@@ -35,6 +36,7 @@ export const registry = createRegistry([
   ...productOps,
   ...planOps,
   ...connectionOps,
+  ...mailingOptInOps,
   lemonReceiptsDeleteOp,
   lemonReceiptsListOp,
   lemonReceiptsUploadOp,

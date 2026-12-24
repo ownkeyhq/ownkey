@@ -168,6 +168,20 @@ export type ConnectionRow = Omit<
   "taxBehavior" | "externalStoreSlug" | "stripeMode"
 >;
 
+export const mailingOptIns = sqliteTable(
+  "mailing_opt_ins",
+  {
+    ...owned("moi"),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    apiKey: text("api_key").notNull(),
+    field: text("field").notNull(),
+    noticeVersion: text("notice_version").notNull(),
+  },
+  (t) => [uniqueIndex("mailing_opt_ins_connection_unique").on(t.connectionId)],
+);
+
 export const products = sqliteTable(
   "products",
   {

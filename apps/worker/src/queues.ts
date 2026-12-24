@@ -1,5 +1,6 @@
 import {
   adapterFor,
+  applyMailingOptIn,
   applyRefundCancellation,
   applyUsageLimits,
   dailyUsageHour,
@@ -10,6 +11,8 @@ import {
   isPushMessage,
   log,
   type MailMessage,
+  mailingOptInEvent,
+  mailingOptInKey,
   markDeadEmails,
   PermanentError,
   PermanentMailError,
@@ -116,6 +119,14 @@ async function applyEvent(env: Env, eventId: string, waitUntil: (p: Promise<unkn
     row.event.externalEventId.startsWith(refundCancellationKey)
   ) {
     await applyRefundCancellation(ctx, row.connection, row.event.body);
+    await processed(sql`1`, new Date().toISOString()).run();
+    return;
+  }
+  if (
+    row.event.type === mailingOptInEvent &&
+    row.event.externalEventId.startsWith(mailingOptInKey)
+  ) {
+    await applyMailingOptIn(ctx, row.connection, row.event.body);
     await processed(sql`1`, new Date().toISOString()).run();
     return;
   }
