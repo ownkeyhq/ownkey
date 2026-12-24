@@ -47,46 +47,35 @@ is removed and the regular reconciliation trigger is still present.
    test -s "$backup_file"
    ```
 
-3. In the same shell, move every table ahead of the rows. The export writes each table's rows
-   before the tables they refer to, and D1 refuses such a file with `no such table`.
+3. Prepare the copy for import in the same shell. D1 refuses its own export with `no such table`,
+   because it puts rows before the tables they refer to. The script writes the same data in an order
+   and in statement sizes that D1 accepts, and prints how many objects the restored database must
+   have.
 
    ```sh
    set -eu
-   ordered_file=$(mktemp)
-   trap 'rm -f "$backup_file" "$ordered_file"' EXIT
-   python3 - "$backup_file" "$ordered_file" <<'PY'
-   import sqlite3
-   import sys
-
-   tables, rest, statement = [], [], ""
-   with open(sys.argv[1], encoding="utf-8", newline="\n") as backup:
-       for line in backup:
-           statement += line
-           if sqlite3.complete_statement(statement):
-               (tables if statement.startswith("CREATE TABLE") else rest).append(statement)
-               statement = ""
-   if statement.strip():
-       sys.exit("The backup ends in the middle of a statement.")
-   with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as ordered:
-       ordered.writelines(tables + rest)
-   PY
+   import_file=$(mktemp)
+   trap 'rm -f "$backup_file" "$import_file"' EXIT
+   node ../../scripts/prepare-d1-restore.mjs "$backup_file" "$import_file"
    ```
 
-4. Import the ordered file into the empty database.
+4. Import the prepared file and check the result.
 
    ```sh
    set -eu
    pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --json \
      --command "SELECT count(*) AS objects FROM sqlite_schema WHERE name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*';" |
      python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)[0]["results"] != [{"objects": 0}])'
-   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$ordered_file"
+   pnpm exec wrangler d1 execute "${RESTORE_DB:?}" --remote --file "$import_file"
+   pnpm exec wrangler d1 execute "$RESTORE_DB" --remote \
+     --command "SELECT count(*) AS objects FROM sqlite_schema WHERE name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*';"
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA quick_check;'
    pnpm exec wrangler d1 execute "$RESTORE_DB" --remote --command 'PRAGMA foreign_key_check;'
    ```
 
-5. Confirm `quick_check` returns `ok` and `foreign_key_check` returns zero rows. Verify
-   migration history and representative records in the recovery environment. A production
-   traffic switch requires its own approval.
+5. Confirm the number of objects matches the one the script printed, `quick_check` returns `ok`
+   and `foreign_key_check` returns zero rows. Verify migration history and representative records
+   in the recovery environment. A production traffic switch requires its own approval.
 
 [D1 export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/)
 [Cloudflare D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
