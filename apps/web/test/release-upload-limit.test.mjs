@@ -27,5 +27,5 @@ test("the release form states the smaller of the upload limit and the plan limit
   assert.equal(uploadSizeLimit(false, trial), 100_000_000);
   assert.equal(uploadSizeLimit(true, trial), 1_000_000_000);
   assert.equal(uploadSizeLimit(true, null), 5_000_000_000);
-  assert.equal(uploadSizeLimit(true, 0), 5_000_000_000);
+  assert.equal(uploadSizeLimit(true, 0), 0);
 });

@@ -95,8 +95,7 @@ export function setUploadStatus(queue: UploadQueue, id: string, status: FileStat
 
 export function uploadSizeLimit(directUploadEnabled: boolean, planLimit?: number | null) {
   const limit = directUploadEnabled ? 5_000_000_000 : 100_000_000;
-  // An inactive plan has a zero limit. The server refuses its uploads and says why.
-  return Math.min(limit, planLimit || limit);
+  return Math.min(limit, planLimit ?? limit);
 }
 
 export function uploadSizeError(size: number, directUploadEnabled: boolean) {

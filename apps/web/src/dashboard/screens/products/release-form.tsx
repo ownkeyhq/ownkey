@@ -243,7 +243,8 @@ export function ReleaseForm({
   useUploadGuard(active, canCancelUpload);
   const targets = replacementTargets(files, assets);
   const directUploadEnabled = readConfig().direct_upload_enabled === true;
-  const usage = useOp("releases.storageUsage", {}, { enabled: directUploadEnabled });
+  // Saving waits for every enabled releases query to reload, and this one only feeds a hint.
+  const usage = useOp("releases.storageUsage", {}, { enabled: directUploadEnabled && !busy });
   const sizeLimit =
     directUploadEnabled && !usage.data
       ? undefined
