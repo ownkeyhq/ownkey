@@ -1,4 +1,4 @@
-import { statfsSync } from "node:fs";
+import { accessSync, constants, statfsSync } from "node:fs";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
@@ -6,6 +6,7 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 // Miniflare keeps each test database under TMPDIR and D1 syncs every write, so a disk makes the
 // tests wait. A full run needs about 40 MB; a container can have less shared memory than that.
 try {
+  accessSync("/dev/shm", constants.W_OK);
   const { bavail, bsize } = statfsSync("/dev/shm");
   if (bavail * bsize > 256 * 1024 * 1024) process.env.TMPDIR ??= "/dev/shm";
 } catch {}

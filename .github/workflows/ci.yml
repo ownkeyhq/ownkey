@@ -33,3 +33,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.run }}
+      - name: Require a clean worktree
+        run: git add --all && git diff --cached --exit-code

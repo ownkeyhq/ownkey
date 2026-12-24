@@ -362,8 +362,10 @@ describe("model: Polar webhooks in any order, any number of times", () => {
           const restore = await saveDatabase();
           const names = [...delivered];
           const flags = [state, lowered, duplicated] as const;
+          const atPolar = providers.subs.get(sub);
           return async () => {
             await restore();
+            providers.subs.set(sub, atPolar);
             delivered.clear();
             for (const name of names) delivered.add(name);
             [state, lowered, duplicated] = flags;
