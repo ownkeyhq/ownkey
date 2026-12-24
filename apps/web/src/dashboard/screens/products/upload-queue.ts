@@ -1,4 +1,5 @@
 import type { Output } from "../../api.ts";
+import { formatBytes } from "./format-bytes.ts";
 
 type Release = Output<"releases.list">["releases"][number];
 export type UploadRelease = Pick<Release, "id" | "version" | "channel">;
@@ -92,10 +93,15 @@ export function setUploadStatus(queue: UploadQueue, id: string, status: FileStat
   };
 }
 
+export function uploadSizeLimit(directUploadEnabled: boolean, planLimit?: number | null) {
+  const limit = directUploadEnabled ? 5_000_000_000 : 100_000_000;
+  return Math.min(limit, planLimit ?? limit);
+}
+
 export function uploadSizeError(size: number, directUploadEnabled: boolean) {
   if (size === 0) return "This file is empty.";
-  if (size > (directUploadEnabled ? 5_000_000_000 : 100_000_000))
-    return `This file is over ${directUploadEnabled ? "5 GB" : "100 MB"}.`;
+  const limit = uploadSizeLimit(directUploadEnabled);
+  if (size > limit) return `This file is over ${formatBytes(limit, 1000)}.`;
 }
 
 export function validateUploadFiles(

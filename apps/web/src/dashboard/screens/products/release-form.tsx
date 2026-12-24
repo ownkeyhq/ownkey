@@ -43,6 +43,7 @@ import {
   setUploadStatus,
   type UploadQueue,
   type UploadRelease,
+  uploadSizeLimit,
   validAssetName,
   validateUploadFiles,
 } from "./upload-queue.ts";
@@ -242,6 +243,12 @@ export function ReleaseForm({
   useUploadGuard(active, canCancelUpload);
   const targets = replacementTargets(files, assets);
   const directUploadEnabled = readConfig().direct_upload_enabled === true;
+  // Saving waits for every enabled releases query to reload, and this one only feeds a hint.
+  const usage = useOp("releases.storageUsage", {}, { enabled: directUploadEnabled && !busy });
+  const sizeLimit =
+    directUploadEnabled && !usage.data
+      ? undefined
+      : uploadSizeLimit(directUploadEnabled, usage.data?.file_limit_bytes);
   const fileErrors = validateUploadFiles(
     files,
     assets,
@@ -601,7 +608,10 @@ export function ReleaseForm({
       )}
       <div className="grid min-w-0 gap-3">
         <div className="flex items-start justify-between gap-3">
-          <Field label="Files" help="Optional. Up to 100 MB each.">
+          <Field
+            label="Files"
+            help={sizeLimit ? `Optional. Up to ${formatBytes(sizeLimit, 1000)} each.` : "Optional."}
+          >
             {(attrs) => (
               <input
                 {...attrs}
