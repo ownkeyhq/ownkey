@@ -44,7 +44,7 @@ values as the dashboard and API. Preserve them, or keep a mapping when importing
 | `customers` | `email`, `name`, `country` |
 | `customer_accounts` | `customer_id`, `connection_id`, `external_customer_id` |
 | `licenses` | `key`, `product_id`, `plan_id`, `customer_id`, `disabled_at`, `disabled_reason`, `paid_until`, `support_until`, `activation_limit`, `external_limit`, `free_sites`, `site_exemption`, `locked_renewal_amount`, `locked_renewal_currency`, `source`, `external_license_id`, `external_order_id`, `enabled_at`, `reminders_opted_out_at`, `disabled_spans` |
-| `subscriptions` | `license_id`, `connection_id`, `external_subscription_id`, `migrated_from_id`, `status`, `cancel_at_period_end`, `amount`, `currency`, `current_period_end`, `provider_updated_at`, `external_order_id` |
+| `subscriptions` | `license_id`, `connection_id`, `external_subscription_id`, `migrated_from_id`, `status`, `cancel_at_period_end`, `amount`, `currency`, `current_period_end`, `provider_updated_at`, `external_order_id`, `plan_id` |
 | `checkouts` | `brand_id`, `connection_id`, `customer_id`, `license_id`, `plan_id`, `kind`, `amount`, `currency`, `status`, `expires_at` |
 | `checkout_offers` | `offers` |
 | `payments` | `customer_id`, `license_id`, `connection_id`, `checkout_id`, `external_payment_id`, `external_subscription_id`, `external_order_id`, `kind`, `amount`, `currency`, `tax_amount`, `fee_amount`, `net_amount`, `tax_behavior`, `paid_at`, `imported_at`, `plan_id` |

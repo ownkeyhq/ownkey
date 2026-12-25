@@ -185,6 +185,8 @@ opened for, even if its Polar product was mapped to a sales-only plan before the
   `subscription_update` order gives a key valid to the end of the subscription's current period. When it
   moves from a licensed product to a sales-only one, the key keeps the time already paid and is not renewed.
   Returning to the plan of that key renews it again.
+  `subscriptions.plan_id` holds the sales-only plan of the newest snapshot, so an older event that arrives
+  late cannot tie the key to the subscription again.
 * When a licensed plan gives its Polar product to a sales-only plan, keys it sold before keep renewing.
 * A product with licenses cannot become sales-only. A sales-only product cannot share a bundle, be mapped
   to another provider or be sold through an Ownkey checkout. The Lemon Squeezy and EDD imports skip it.

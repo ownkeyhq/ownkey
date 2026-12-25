@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5f7996fa-46ec-4561-964b-29c13b82f471",
+  "id": "5a5d9bc8-8341-4a29-a18b-5c7646cb33b4",
   "prevId": "11656dc1-3d83-4a76-b809-080c566a345b",
   "tables": {
     "activations": {
@@ -1090,6 +1090,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -1163,6 +1170,19 @@
           "tableTo": "subscriptions",
           "columnsFrom": [
             "migrated_from_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "subscriptions_plan_id_plans_id_fk": {
+          "name": "subscriptions_plan_id_plans_id_fk",
+          "tableFrom": "subscriptions",
+          "tableTo": "plans",
+          "columnsFrom": [
+            "plan_id"
           ],
           "columnsTo": [
             "id"

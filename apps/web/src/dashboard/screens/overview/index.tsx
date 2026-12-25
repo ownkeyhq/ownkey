@@ -279,7 +279,8 @@ function TopProducts({
                 {product.currency ? formatMoney(product.amount, product.currency) : "0"}
               </span>
             </span>,
-            catalog.get(product.product_id)?.sales_only
+            // Without the product list, a zero may belong to a sales-only product.
+            (catalog.get(product.product_id)?.sales_only ?? product.new_licenses === 0)
               ? "—"
               : product.new_licenses.toLocaleString("en"),
           ],

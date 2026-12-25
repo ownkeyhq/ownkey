@@ -318,13 +318,6 @@ function keyOfPlan(s: Scope, subscriptionId: string, planId: string, paidAt: str
     ORDER BY p.paid_at > ${paidAt}, p.paid_at DESC, p.id DESC LIMIT 1)`;
 }
 
-/** Whether a subscription still renews a key, as an order or a snapshot from `at` may claim. */
-function renewsKey(s: Scope, subscriptionId: string, at: string): SQL {
-  if (!s.salesOnly) return sql`1`;
-  return sql`NOT EXISTS (SELECT 1 FROM payments p WHERE p.connection_id = ${s.connectionId}
-    AND p.external_subscription_id = ${subscriptionId} AND p.plan_id IS NOT NULL AND p.paid_at > ${at})`;
-}
-
 type CheckoutRow = typeof checkouts.$inferSelect;
 
 async function checkoutOf(
@@ -494,7 +487,15 @@ function subscriptionSnapshot(
   sub: PolarSubscription,
   license: SQL,
   onlyIf: SQL,
+  salesOnlyPlanId: string | null = null,
 ): Statement[] {
+  const plan = s.salesOnly
+    ? {
+        column: sql`, plan_id`,
+        value: sql`, ${salesOnlyPlanId}`,
+        update: sql`, plan_id = excluded.plan_id`,
+      }
+    : { column: sql``, value: sql``, update: sql`` };
   const status = statusOf(sub);
   const at = snapshotTime(sub);
   const grace = graceSnapshotWrite(
@@ -510,11 +511,11 @@ function subscriptionSnapshot(
       s.d1,
       sql`INSERT INTO subscriptions (id, seller_id, license_id, connection_id, external_subscription_id,
           status, cancel_at_period_end, amount, currency, current_period_end, provider_updated_at,
-          created_at, updated_at ${grace.columns})
+          created_at, updated_at ${grace.columns}${plan.column})
         SELECT ${newId("sub")}, ${s.sellerId}, ${license}, ${s.connectionId}, ${sub.id}, ${status},
           ${sub.cancel_at_period_end ? 1 : 0}, ${sub.amount}, ${sub.currency.toUpperCase()},
           ${sub.current_period_end === null ? null : isoOf(sub.current_period_end)},
-          ${at}, ${s.now}, ${s.now} ${grace.values}
+          ${at}, ${s.now}, ${s.now} ${grace.values}${plan.value}
         WHERE ${onlyIf}
         ON CONFLICT (connection_id, external_subscription_id) DO UPDATE SET
           status = excluded.status,
@@ -524,7 +525,7 @@ function subscriptionSnapshot(
           current_period_end = excluded.current_period_end,
           provider_updated_at = excluded.provider_updated_at,
           license_id = coalesce(subscriptions.license_id, excluded.license_id),
-          updated_at = excluded.updated_at
+          updated_at = excluded.updated_at${plan.update}
         WHERE subscriptions.provider_updated_at IS NULL
           OR subscriptions.provider_updated_at < excluded.provider_updated_at
           OR (subscriptions.provider_updated_at = excluded.provider_updated_at
@@ -552,12 +553,14 @@ export function subscriptionLinkRecords(
   onlyIf: SQL = sql`1`,
 ): Statement[] {
   const attachedLicense = sql`(SELECT ${licenseOfSubscription(s.connectionId, externalId)} WHERE ${onlyIf})`;
+  // The newest snapshot decides: an older one cannot tie a key to a subscription that left it.
+  const licensed = s.salesOnly ? sql`plan_id IS NULL` : sql`1`;
   return [
     statement(
       s.d1,
       sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${externalId}
-          AND license_id IS NULL AND ${license} IS NOT NULL AND ${onlyIf}`,
+          AND license_id IS NULL AND ${license} IS NOT NULL AND ${licensed} AND ${onlyIf}`,
     ),
     statement(
       s.d1,
@@ -573,30 +576,24 @@ export function subscriptionLinkRecords(
   ];
 }
 
-/** Whether a later snapshot took the subscription off a key that an earlier order paid for. */
-function leftKey(s: Scope, sub: PolarSubscription, orderId: string): SQL {
-  if (!s.salesOnly) return sql`0`;
-  return sql`EXISTS (SELECT 1 FROM subscriptions left_sub JOIN payments p
-      ON p.connection_id = left_sub.connection_id AND p.external_subscription_id = left_sub.external_subscription_id
-    WHERE left_sub.connection_id = ${s.connectionId} AND left_sub.external_subscription_id = ${sub.id}
-      AND left_sub.license_id IS NULL AND left_sub.provider_updated_at > ${snapshotTime(sub)}
-      AND p.license_id IS NOT NULL AND p.external_payment_id <> ${orderId})`;
-}
-
 /**
  * Records a subscription to a sales-only product. A key it paid for before keeps its paid time and
  * no longer renews with it.
  */
-function salesOnlySubscriptionRecords(s: Scope, sub: PolarSubscription): Statement[] {
+function salesOnlySubscriptionRecords(
+  s: Scope,
+  sub: PolarSubscription,
+  planId: string,
+): Statement[] {
   return [
     statement(
       s.d1,
-      sql`UPDATE subscriptions SET license_id = NULL, updated_at = ${s.now}
+      sql`UPDATE subscriptions SET license_id = NULL, plan_id = ${planId}, updated_at = ${s.now}
         WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${sub.id}
-          AND license_id IS NOT NULL
+          AND (license_id IS NOT NULL OR plan_id IS NOT ${planId})
           AND (provider_updated_at IS NULL OR provider_updated_at <= ${snapshotTime(sub)})`,
     ),
-    ...subscriptionSnapshot(s, sub, sql`NULL`, sql`1`),
+    ...subscriptionSnapshot(s, sub, sql`NULL`, sql`1`, planId),
   ];
 }
 
@@ -795,6 +792,7 @@ export function pastSaleRecords(s: Scope, order: PolarOrder, planId: string): St
           sql`NULL`,
           sql`NOT EXISTS (SELECT 1 FROM subscriptions WHERE connection_id = ${s.connectionId}
             AND external_subscription_id = ${sub.id})`,
+          planId,
         )
       : []),
   ];
@@ -1057,14 +1055,11 @@ async function orderPaid(
   }
   if (order.subscription) {
     // A recorded order linked its key then, and the subscription may have left it since.
-    const renewed = sold?.recorded
-      ? sql`NULL`
-      : sql`CASE WHEN ${renewsKey(s, order.subscription.id, paidAt)}
-          AND NOT ${leftKey(s, order.subscription, order.id)} THEN ${license} END`;
+    const renewed = sold?.recorded ? sql`NULL` : license;
     out.push(
       ...polarSubscriptionNotices(s, order.subscription),
       ...(sale
-        ? salesOnlySubscriptionRecords(s, order.subscription)
+        ? salesOnlySubscriptionRecords(s, order.subscription, sale.id)
         : subscriptionRecords(s, order.subscription, renewed)),
     );
   } else if (order.subscription_id !== null) {
@@ -1074,7 +1069,7 @@ async function orderPaid(
         sql`UPDATE subscriptions SET license_id = ${license}, updated_at = ${s.now}
           WHERE connection_id = ${s.connectionId} AND external_subscription_id = ${order.subscription_id}
             AND license_id IS NULL AND ${license} IS NOT NULL
-            AND ${renewsKey(s, order.subscription_id, paidAt)}`,
+            ${s.salesOnly ? sql`AND plan_id IS NULL` : sql``}`,
       ),
     );
   }
@@ -1321,7 +1316,10 @@ export async function applyPolarEvent(
     });
     if (sold?.plan?.salesOnly) {
       return {
-        statements: [...polarSubscriptionNotices(s, sub), ...salesOnlySubscriptionRecords(s, sub)],
+        statements: [
+          ...polarSubscriptionNotices(s, sub),
+          ...salesOnlySubscriptionRecords(s, sub, sold.plan.id),
+        ],
         followUp: null,
         ...(sold.unmapped && event.type === "subscription.updated"
           ? { failure: `Polar product ${sub.product_id} has no plan in Ownkey` }
@@ -1349,8 +1347,7 @@ export async function applyPolarEvent(
     }
     const license =
       checkout?.licenseId != null && !awaitingRenewalPayment
-        ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId}
-            AND ${renewsKey(s, sub.id, snapshotTime(sub))})`
+        ? sql`(SELECT id FROM licenses WHERE seller_id = ${s.sellerId} AND id = ${checkout.licenseId})`
         : sql`NULL`;
     const notices = async (onlyIf?: SQL) => [
       ...(statusOf(sub) === "canceled" || sub.status === "canceled"

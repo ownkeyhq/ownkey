@@ -522,6 +522,8 @@ export function migratedSubscriptionTable() {
     graceBlocked: integer("grace_blocked", { mode: "boolean" }).notNull().default(false),
     graceSnapshotAt: text("grace_snapshot_at"),
     graceInvoiceFloorAt: text("grace_invoice_floor_at"),
+    /** The sales-only plan in the newest snapshot. Such a subscription renews no license. */
+    planId: text("plan_id").references(() => plans.id),
   });
 }
 

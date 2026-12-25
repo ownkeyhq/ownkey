@@ -33,6 +33,7 @@ it("sells licenses and reports them before the sales-only migration", async () =
     env.DB.prepare(
       "INSERT INTO seller_users (id, seller_id, user_id, role) VALUES (?, ?, ?, 'owner')",
     ).bind(newId("sus"), sellerId, userId),
+    env.DB.prepare("ALTER TABLE subscriptions DROP COLUMN plan_id"),
     env.DB.prepare("ALTER TABLE payments DROP COLUMN plan_id"),
     env.DB.prepare("ALTER TABLE products DROP COLUMN sales_only"),
   ]);

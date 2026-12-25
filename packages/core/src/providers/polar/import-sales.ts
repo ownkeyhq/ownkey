@@ -87,6 +87,7 @@ export async function importPolarSales(
     sellerId: connection.sellerId,
     connectionId: connection.id,
     now: ctx.now().toISOString(),
+    salesOnly: true,
   };
   const settledBefore = ctx.now().getTime() - settledAfterMs;
   const settled = answer.data.items.filter(

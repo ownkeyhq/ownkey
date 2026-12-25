@@ -506,6 +506,33 @@ describe("moving a subscription between products", () => {
     expect(await subscriptionRow("sub_h")).toMatchObject({ license_id: id });
   });
 
+  it("follows the newest snapshot when an older one or its order comes later", async () => {
+    await api(world.seller.admin, "POST", `/v1/plans/${world.plan.id}/checkouts`, {});
+    const { metadata } =
+      polar.calls.find(({ path }) => path.endsWith("/v1/checkouts/"))?.body ?? {};
+    const bought = {
+      ...order("ord_t1", { product: licensedPolarProduct, metadata, createdAt: ago(5) }),
+      subscription_id: "sub_t",
+      subscription: licensedSub("sub_t", { modifiedAt: ago(5), metadata }),
+    };
+    await deliver("order.paid", bought);
+    const { id } = await licenseOfOrder(world.seller.sellerId, "ord_t1");
+    await deliver("subscription.updated", sub("sub_t", undefined, { modifiedAt: ago(3) }));
+    const stale = licensedSub("sub_t", { modifiedAt: ago(4), metadata });
+    await deliver("subscription.updated", stale);
+    expect(await subscriptionRow("sub_t")).toMatchObject({
+      license_id: null,
+      plan_id: sales.plan.id,
+    });
+    await deliver("order.paid", cycle("ord_t2", 2.5, false, "sub_t"));
+
+    // The renewal's own snapshot is newer than the one inside its order.
+    await deliver("subscription.updated", licensedSub("sub_t", { modifiedAt: ago(0.9) }));
+    await deliver("order.paid", cycle("ord_t3", 1, true, "sub_t"));
+    expect(await paymentRow("ord_t3")).toMatchObject({ license_id: id });
+    expect(await subscriptionRow("sub_t")).toMatchObject({ license_id: id, plan_id: null });
+  });
+
   it("issues one key when two orders after a move are processed together", async () => {
     await deliver(
       "order.paid",

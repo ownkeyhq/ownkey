@@ -18,6 +18,7 @@ import {
   migratedActivationTable,
   migratedLicenseTable,
   migratedPaymentTable,
+  migratedSubscriptionTable,
   planGrants,
   plans,
   products,
@@ -29,7 +30,6 @@ import {
   sellers,
   sellerUsers,
   sitePatterns,
-  subscriptions,
   usageDaily,
   webhookDeliveries,
   webhookEndpoints,
@@ -58,6 +58,7 @@ const pageSize = 500;
 const licenses = migratedLicenseTable();
 const activations = migratedActivationTable();
 const payments = migratedPaymentTable();
+const subscriptions = migratedSubscriptionTable();
 
 function portableUrl(value: unknown) {
   if (typeof value !== "string" || /[?#]/.test(value)) return null;
@@ -279,19 +280,23 @@ const sellerExportTables = [
       computed: { disabled_spans: migrated(licenses, licenses.disabledSpans) },
     },
   ),
-  owned(subscriptions, [
-    "licenseId",
-    "connectionId",
-    "externalSubscriptionId",
-    "migratedFromId",
-    "status",
-    "cancelAtPeriodEnd",
-    "amount",
-    "currency",
-    "currentPeriodEnd",
-    "providerUpdatedAt",
-    "externalOrderId",
-  ]),
+  owned(
+    subscriptions,
+    [
+      "licenseId",
+      "connectionId",
+      "externalSubscriptionId",
+      "migratedFromId",
+      "status",
+      "cancelAtPeriodEnd",
+      "amount",
+      "currency",
+      "currentPeriodEnd",
+      "providerUpdatedAt",
+      "externalOrderId",
+    ],
+    { computed: { plan_id: migrated(subscriptions, subscriptions.planId) } },
+  ),
   owned(checkouts, [
     "brandId",
     "connectionId",
