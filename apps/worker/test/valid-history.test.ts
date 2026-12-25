@@ -733,7 +733,9 @@ describe("licenses.statusHistory import disables", () => {
     expect(daily.at(-1)?.disabled).toBe(1);
     expect((await listCounts({ product: productId })).disabled).toBe(1);
 
+    const overview = await history(window);
     await api(seller.admin, "POST", `/v1/licenses/${licenseId}/enable`);
+    expect((await history(window)).slice(0, -1)).toEqual(overview.slice(0, -1));
     const enabled = (await statusHistory({ products: [productId] })).daily;
     expect(enabled.slice(0, -1)).toEqual(daily.slice(0, -1));
     expect(enabled.at(-1)?.disabled).toBe(0);

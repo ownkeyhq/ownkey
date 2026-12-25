@@ -162,9 +162,8 @@ export async function licenseHistory(
     sql.raw("pl.interval_count"),
   );
   const wanted = new Set(series);
-  const disableDate = wanted.has("disabled")
-    ? sql`CASE WHEN licenses.disabled_at <= ${last} THEN ${disabledSince()} ELSE licenses.disabled_at END`
-    : sql`licenses.disabled_at`;
+  const disableDate = sql`CASE WHEN licenses.disabled_at <= ${last} THEN ${disabledSince()}
+    ELSE licenses.disabled_at END`;
   const keepsSpans = await keepsOffSpans(d1);
   const parts: SQL[] = [];
 
